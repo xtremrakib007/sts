@@ -66,14 +66,16 @@ function buildMessage(event, o, ctx) {
   const id = o.invoiceNo || o.id || '';
   const hi = `Hi ${c.customer || 'there'},`;
   const sign = `\n\n— ${company}`;
-  const link = c.portalUrl ? `\n\nTrack your orders: ${c.portalUrl}` : '';
+  // Every update ends with the customer's portal: their orders, delivery
+  // progress, payments and balance.
+  const link = c.portalUrl ? `\n\n📋 Your orders, delivery and balance:\n${c.portalUrl}` : '';
   if (event === 'confirmed') {
     return `${hi}\n\n✅ Your order *${id}* is confirmed.\nTotal: *${money(o.total)}*${o.deliveryDate ? `\nDelivery date: ${o.deliveryDate}` : ''}\n\nWe will message you when it is on the way.${link}${sign}`;
   }
   if (event === 'outForDelivery') {
     const who = o.deliveryManName ? ` with ${o.deliveryManName}` : '';
     const when = o.status === 'In Transit' ? 'is on the way' : `is scheduled for delivery${o.deliveryDate ? ` on ${o.deliveryDate}` : ''}`;
-    return `${hi}\n\n🚚 Your order *${id}* ${when}${who}.\nAmount: *${money(o.total)}*${sign}`;
+    return `${hi}\n\n🚚 Your order *${id}* ${when}${who}.\nAmount: *${money(o.total)}*${link}${sign}`;
   }
   if (event === 'delivered') {
     const amt = o.deliveredTotal != null ? o.deliveredTotal : o.total;
@@ -82,7 +84,7 @@ function buildMessage(event, o, ctx) {
   if (event === 'cancelled') {
     const failed = o.status === 'Failed';
     const why = o.failureReason || o.cancelReason || '';
-    return `${hi}\n\n${failed ? '⚠️ We could not deliver' : '❌ We have cancelled'} your order *${id}*${why ? `.\nReason: ${why}` : '.'}\n\nPlease contact your salesman if you have any questions.${sign}`;
+    return `${hi}\n\n${failed ? '⚠️ We could not deliver' : '❌ We have cancelled'} your order *${id}*${why ? `.\nReason: ${why}` : '.'}\n\nPlease contact your salesman if you have any questions.${link}${sign}`;
   }
   return '';
 }
@@ -100,7 +102,7 @@ function outboxDoc({ cfg, event, orderId, order, outlet, company, now }) {
   if (outlet.whatsappOptOut) return null;
   const to = normPhone(outlet.whatsapp || outlet.phone);
   if (!to) return null;
-  const portalUrl = outlet.portalToken ? conf.portalBase + outlet.portalToken : '';
+  const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
   const text = buildMessage(event, order, { company, customer: outlet.contact || outlet.name, portalUrl });
   if (!text) return null;
   return { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',

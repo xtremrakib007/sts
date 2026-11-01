@@ -31,7 +31,7 @@ test('Malaysian mobile numbers', () => {
 
 test('outbox message: only when on, chosen, with a mobile number and not opted out', () => {
   const order = { id: 'ORD-1', status: 'Confirmed', total: 309.35, outletId: 'o1', deliveryDate: '2026-11-03' };
-  const outlet = { name: 'RESTORAN AL SAKIN', contact: 'Ali', phone: '0142746992', portalToken: 'tok' };
+  const outlet = { name: 'RESTORAN AL SAKIN', contact: 'Ali', phone: '0142746992', portalToken: 'a'.repeat(32) };
   const base = { event: 'confirmed', orderId: 'doc1', order, outlet, company: 'ST Fresh Mart', now: '2026-11-01T10:00:00Z' };
   assert.equal(W.outboxDoc({ ...base, cfg: {} }), null, 'off by default');
   const d = W.outboxDoc({ ...base, cfg: { enabled: true } });
@@ -39,7 +39,7 @@ test('outbox message: only when on, chosen, with a mobile number and not opted o
   assert.equal(d.status, 'pending');
   assert.match(d.text, /^Hi Ali,/);
   assert.match(d.text, /\*ORD-1\* is confirmed\.\nTotal: \*RM 309\.35\*\nDelivery date: 2026-11-03/);
-  assert.match(d.text, /Track your orders: https:\/\/sales\.stfreshmart\.my\/customer\?t=tok/);
+  assert.match(d.text, /📋 Your orders, delivery and balance:\nhttps:\/\/sales\.stfreshmart\.my\/customer\?t=[a-f0-9]{32}\n\n— ST Fresh Mart$/);
   assert.match(d.text, /— ST Fresh Mart$/);
   assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true, events: { confirmed: false } } }), null);
   assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true }, outlet: { ...outlet, whatsappOptOut: true } }), null);
@@ -80,4 +80,18 @@ test('wiring: order triggers queue once per event; rules; ERP settings; secrets 
   const gi = read('wa-sender/.gitignore');
   assert.match(gi, /config\.json/); assert.match(gi, /wa-auth\//);
   assert.ok(!fs.existsSync(path.join(__dirname, '..', 'wa-sender/config.json')));
+});
+
+test('every update carries the customer portal link; the server makes one when the outlet has none', () => {
+  const url = 'https://sales.stfreshmart.my/customer?t=' + 'b'.repeat(32);
+  const o = { id: 'A', status: 'In Transit', total: 10, failureReason: 'x' };
+  for (const e of W.EVENTS) {
+    const st = e === 'cancelled' ? { ...o, status: 'Failed' } : o;
+    assert.ok(W.buildMessage(e, st, { company: 'X', customer: 'Ali', portalUrl: url }).includes('\n' + url + '\n'), e);
+  }
+  const d = W.outboxDoc({ cfg: { enabled: true }, event: 'delivered', orderId: 'd', order: o, outlet: { phone: '0123456789', portalToken: 'not-a-token' } });
+  assert.doesNotMatch(d.text, /customer\?t=/, 'never a broken link');
+  const idx = read('functions/index.js');
+  assert.match(idx, /if \(outlet && !portal\.isValidToken\(outlet\.portalToken\)\) \{\s*const token = require\('crypto'\)\.randomBytes\(16\)\.toString\('hex'\);/);
+  assert.match(idx, /refs\.map\(\(ref\) => ref\.update\(stamp\)/, 'on the root and zone copies');
 });

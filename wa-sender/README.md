@@ -59,6 +59,7 @@ The card also shows whether the sender is online and how many messages went out 
 - Optional: the **Termux:Boot** app can start `start.sh` when the phone restarts.
 
 ## Good to know
+- Every message ends with the customer's portal link (their orders, delivery and balance); the server makes the link the first time if the outlet has none.
 - Customers get messages on the number in their outlet's **phone** field
   (an optional `whatsapp` field wins). Set `whatsappOptOut: true` on an outlet to stop
   messages to it.

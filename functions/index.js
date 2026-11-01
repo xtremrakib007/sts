@@ -93,13 +93,22 @@ async function _queueWhatsApp(orderId, before, after, zoneId) {
     const cfg = cfgSnap.exists ? cfgSnap.data() : {};
     if (!cfg.enabled) return;
     let outlet = null;
+    const refs = [];
     if (after.outletId) {
-      const r = await db().doc(`outlets/${after.outletId}`).get();
-      if (r.exists) outlet = r.data();
-      else if (zoneId || after.zoneId) {
-        const z = await db().doc(`zones/${zoneId || after.zoneId}/outlets/${after.outletId}`).get();
-        if (z.exists) outlet = z.data();
-      }
+      const zid = zoneId || after.zoneId;
+      const [r, z] = await Promise.all([
+        db().doc(`outlets/${after.outletId}`).get(),
+        zid ? db().doc(`zones/${zid}/outlets/${after.outletId}`).get() : null,
+      ]);
+      [r, z].forEach((s) => { if (s && s.exists) { refs.push(s.ref); if (!outlet) outlet = s.data(); } });
+    }
+    // The message links to the customer's portal: make its link the first
+    // time (same 32-hex token the app makes), on every copy of the outlet.
+    if (outlet && !portal.isValidToken(outlet.portalToken)) {
+      const token = require('crypto').randomBytes(16).toString('hex');
+      const stamp = { portalToken: token, portalCreatedAt: new Date().toISOString(), portalCreatedBy: 'whatsapp' };
+      await Promise.all(refs.map((ref) => ref.update(stamp).catch((e) => console.warn('[whatsapp] portal token', e.message))));
+      outlet = { ...outlet, portalToken: token };
     }
     const [co, erpCo] = await Promise.all([
       db().doc('config/company').get().catch(() => null),
