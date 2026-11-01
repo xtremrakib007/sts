@@ -482,7 +482,8 @@ service cloud.firestore {
 
     match /products/{productId} {
       // Portal users can read the product catalogue
-      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || isPortalUser());
+      // Delivery men see it too (the in-app Catalogue is for every role).
+      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || isPortalUser());
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud());
       allow delete: if isSignedIn() && _isAdmin(ud());
