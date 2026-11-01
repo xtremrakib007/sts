@@ -98,18 +98,28 @@ const outboxId = (orderId, event) => `${String(orderId).replace(/[^A-Za-z0-9_-]/
  * The outbox document, or null when nothing should be sent.
  * @return {object|null}
  */
-function outboxDoc({ cfg, event, orderId, order, outlet, company, now }) {
+function outboxDoc(args) { return outboxPlan(args).doc; }
+
+/**
+ * The outbox document and why (shown in ERP → Settings → WhatsApp):
+ * reason is 'queued', 'off', 'event_off', 'no_outlet', 'opted_out',
+ * 'no_mobile' or 'no_text'.
+ * @return {{doc: object|null, reason: string, phone?: string}}
+ */
+function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   const conf = { ...DEFAULT_CONFIG, ...(cfg || {}), events: { ...DEFAULT_CONFIG.events, ...((cfg || {}).events || {}) } };
-  if (!conf.enabled || !event || !conf.events[event] || !outlet) return null;
-  if (outlet.whatsappOptOut) return null;
+  if (!conf.enabled) return { doc: null, reason: 'off' };
+  if (!event || !conf.events[event]) return { doc: null, reason: 'event_off' };
+  if (!outlet) return { doc: null, reason: 'no_outlet' };
+  if (outlet.whatsappOptOut) return { doc: null, reason: 'opted_out' };
   const to = normPhone(outlet.whatsapp || outlet.phone);
-  if (!to) return null;
+  if (!to) return { doc: null, reason: 'no_mobile', phone: String(outlet.whatsapp || outlet.phone || '') };
   const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
   const name = String(conf.senderName || '').trim() || company || DEFAULT_CONFIG.senderName;
   const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl });
-  if (!text) return null;
-  return { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
-    status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() };
+  if (!text) return { doc: null, reason: 'no_text' };
+  return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
+    status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };
 }
 
-module.exports = { EVENTS, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc };
+module.exports = { EVENTS, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan };
