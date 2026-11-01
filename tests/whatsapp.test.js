@@ -118,3 +118,12 @@ test('ERP test message: admins may queue only a test; the sender sends it first,
   const js = read('wa-sender/index.js');
   assert.match(js, /const pool = tests\.length \? tests : \(quiet \|\| capped \? \[\] : entries\);/);
 });
+
+test('ERP settings: every tab opens its own panel (the WhatsApp tab was blank)', () => {
+  const portal = read('public/portal/index.html');
+  const sw = portal.slice(portal.indexOf('  window.switchTab = function'), portal.indexOf("    if (showId==='settCompany')"));
+  assert.match(sw, /match\(\/switchTab\\\(\'\(\[\^\'\]\+\)\'\/\)/, 'panels come from the tabs themselves');
+  const tabs = [...portal.matchAll(/onclick="switchTab\('([^']+)','settTabs'/g)].map((m) => m[1]);
+  assert.ok(tabs.includes('settWa'));
+  for (const id of tabs) assert.match(portal, new RegExp(`<div id="${id}"`), id + ' panel exists');
+});
