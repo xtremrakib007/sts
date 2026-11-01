@@ -87,6 +87,9 @@ async function bootApp() {
     } else if(lastPg && lastPg!=='dashboard') {
       goPage(lastPg);
     }
+    // Ready: open a notification tapped while the app was starting.
+    window.__bootDone = true;
+    if (typeof _flushPendingNotif === 'function') _flushPendingNotif();
 
     // Warn before leaving only on the website, and only with an order half
     // entered. In the Android app the page reloads for app updates and opens

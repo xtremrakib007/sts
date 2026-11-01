@@ -135,7 +135,7 @@ async function saveCollection() {
   invalidateDashCache();showToast(`Collection of ${fmt(amount)} recorded 💰`,'success');
   loadCollections();renderDashboard();updateSidebarStats();
   // 🔔 Notify admins
-  notifyAdmins('💰 Collection Recorded',`${CU.name} recorded a collection of ${fmt(amount)}`,{tag:'collection-new'});
+  notifyAdmins('💰 Collection Recorded',`${CU.name} recorded a collection of ${fmt(amount)}`,{tag:'collection-new',screen:'collection'});
 }
 
 async function delCollection(id) {

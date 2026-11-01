@@ -22,6 +22,7 @@ const JS_FILES = [
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
+  'js/notif-target.js',
   'js/fcm.js',
   'js/tracking.js',
   'js/dashboard.js',
