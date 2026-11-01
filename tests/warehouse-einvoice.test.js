@@ -131,7 +131,7 @@ test('super_admin is the owner in the rules and the Sales App, and only the owne
 test('ERP products page reads the Sales App catalogue and offers Excel/CSV import and export', () => {
   const p = read('public/portal/index.html');
   assert.match(p, /getDocs\(collection\(_db, 'products'\)\)/, 'root catalogue is listed');
-  assert.match(p, /const \[prods, inv\] = await Promise\.all\(\[_allProducts\(\)/);
+  assert.match(p, /const \[prods, inv(, mins)?\] = await Promise\.all\(\[_allProducts\(\)/);
   assert.match(p, /onclick="exportProducts\('xlsx'\)"/);
   assert.match(p, /accept="\.xlsx,\.csv/);
   assert.match(p, /<script defer src="\/vendor\/read-excel-file\.js"><\/script>/);

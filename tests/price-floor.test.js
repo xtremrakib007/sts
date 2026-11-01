@@ -55,11 +55,11 @@ test('a typed minimum: empty or 0 clears it; negative or text is refused', () =>
   assert.throws(() => P.parseMinPrice('abc'), /positive/);
 });
 
-test('minimum prices are readable and writable only by admins and sub-admins', () => {
+test('minimum prices are readable and writable only by admins, sub-admins and the ERP super admin', () => {
   const rules = read('firestore.rules');
   const m = rules.match(/match \/productMinPrices\/\{productId\} \{([\s\S]*?)\n    \}/);
   assert.ok(m, 'productMinPrices rule exists');
-  assert.match(m[1], /allow read, write: if isSignedIn\(\) && _isAdminOrSub\(ud\(\)\);/);
+  assert.match(m[1], /allow read, write: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);/);
   assert.doesNotMatch(m[1], /_isSalesRep|_isFieldUser|isPortalUser/);
   // Not stored on the product, which salesmen and the shop can read.
   assert.doesNotMatch(read('js/products.js'), /data\s*=\s*\{[^}]*minPrice/);

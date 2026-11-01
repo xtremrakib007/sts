@@ -252,3 +252,31 @@ test('ERP includes salesman-wise/day-wise order reporting and printable delivery
   assert.match(portal, /const orderDay = v\.deliveryDate \|\| v\.scheduledDeliveryDate \|\| v\.date \|\| _localDate\(v\.createdAt\)/);
   assert.match(portal, /if \(orderDay !== dateStr\) return;/);
 });
+
+test('user list: zone admins see only their zone; owner follows Zone View', () => {
+  const users = read('js/users.js'), core = read('js/core.js'), boot = read('js/boot.js');
+  assert.doesNotMatch(users, /getDocs\(rootCol\('users'\)\)/, 'no unfiltered users read');
+  assert.match(users, /_scopeUsers\(uSnpAll\.docs\.map\(d=>\(\{\.\.\.d\.data\(\)\}\)\), false\)/, 'owner not listed in a zone');
+  assert.match(core, /if \(isOwner\(\)\) return _ownerZoneFilter \|\| null;/);
+  assert.match(core, /return CU\.zoneId \|\| '__none__';/, 'zone admin without a zone sees no one else');
+  assert.doesNotMatch(boot, /u\.isOwner\|\|u\.zoneId===CU\.zoneId/);
+  // Load the helpers and check the filter.
+  const src = core.slice(core.indexOf('function _userScopeZone'), core.indexOf('let csvParsedRows'));
+  const mk = (cu, filt) => new Function('CU', '_ownerZoneFilter', 'isOwner', src + '; return _scopeUsers;')(cu, filt, () => !!cu.isOwner);
+  const list = [{ uid: 'o', isOwner: true }, { uid: 'a', zoneId: 'perak' }, { uid: 'b', zoneId: 'penang' }, { uid: 'c' }];
+  assert.deepEqual(mk({ uid: 'a', zoneId: 'perak' })(list, false).map((u) => u.uid), ['a']);
+  assert.deepEqual(mk({ uid: 'o', isOwner: true }, 'perak')(list, false).map((u) => u.uid), ['o', 'a']);
+  assert.deepEqual(mk({ uid: 'o', isOwner: true }, null)(list, false).map((u) => u.uid), ['o', 'a', 'b', 'c']);
+  assert.deepEqual(mk({ uid: 'a', zoneId: 'perak' })(list, true).map((u) => u.uid), ['o', 'a'], 'owner kept for name lookups only');
+});
+
+test('outlet address auto-fill: lookup hosts allowed by the CSP, native GPS, no forbidden headers', () => {
+  const html = read('index.html'), js = read('js/outlets.js');
+  const csp = html.match(/connect-src ([^;]+);/)[1];
+  assert.match(csp, /https:\/\/nominatim\.openstreetmap\.org/);
+  assert.match(csp, /https:\/\/api\.bigdatacloud\.net/);
+  assert.match(js, /nominatim\.openstreetmap\.org\/reverse/);
+  assert.match(js, /api\.bigdatacloud\.net\/data\/reverse-geocode-client/);
+  assert.doesNotMatch(js, /'User-Agent'/, 'a User-Agent header forces a CORS preflight the lookup refuses');
+  assert.match(js, /_getPositionNative\(\)/, 'APK uses the native GPS plugin');
+});

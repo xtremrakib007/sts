@@ -67,6 +67,20 @@ function _usersRef() {
 async function _fetchUsers() {
   return window.__SF.getDocs(_usersRef());
 }
+// Which zone's staff to show: the zone admin's own zone, or the zone the
+// owner picked in Zone View (null = owner on All Zones = everyone).
+function _userScopeZone() {
+  if (!CU) return null;
+  if (isOwner()) return _ownerZoneFilter || null;
+  return CU.zoneId || '__none__';
+}
+// Keep only the users of the active zone. keepOwner keeps the owner's own
+// record (for name lookups), never shown in a zone's user list.
+function _scopeUsers(list, keepOwner) {
+  const zid = _userScopeZone();
+  if (!zid) return list;
+  return list.filter(u => u.uid === CU.uid || u.zoneId === zid || (keepOwner && u.isOwner));
+}
 
 let csvParsedRows = [];
 
