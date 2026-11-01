@@ -5011,7 +5011,7 @@ window.loadWhatsApp = async function() {
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 Send a test message</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input class="finp" id="waTestTo" type="tel" placeholder="e.g. 0123456789" style="max-width:200px" value="${_esc(localStorage.getItem('waTestTo') || '')}">
+        <input class="finp" id="waTestTo" type="tel" placeholder="e.g. 0123456789" style="max-width:200px" value="${_esc((() => { try { return localStorage.getItem('waTestTo') || ''; } catch (e) { return ''; } })())}">
         <button class="btn btn-ghost" id="waTestBtn" onclick="sendWhatsAppTest()">📤 Send test</button>
       </div>
       <div style="font-size:11px;color:var(--tx3);margin-top:4px">Sent straight away by the sender, even at night — works whether or not the switch above is on.</div>
@@ -5287,7 +5287,11 @@ async function settings() {
   window.switchTab = function(showId, tabsId, el) {
     document.querySelectorAll(`#${tabsId} .rtab`).forEach(t=>t.classList.remove('active'));
     el.classList.add('active');
-    ['settCompany','settProducts','settSystem','settDues','settShop'].forEach(id=>{
+    // Panels are whatever the tabs open (switchTab('<id>', …)), so a new tab
+    // never leaves its panel hidden.
+    const ids = [...document.querySelectorAll(`#${tabsId} .rtab`)]
+      .map(t => ((t.getAttribute('onclick') || '').match(/switchTab\('([^']+)'/) || [])[1]).filter(Boolean);
+    [...new Set([...ids, 'settCompany', 'settProducts', 'settSystem', 'settDues', 'settShop', 'settWa'])].forEach(id=>{
       const el2 = document.getElementById(id);
       if(el2) el2.style.display = id===showId?'block':'none';
     });
