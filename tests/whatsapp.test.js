@@ -39,8 +39,8 @@ test('outbox message: only when on, chosen, with a mobile number and not opted o
   assert.equal(d.status, 'pending');
   assert.match(d.text, /^Hi Ali,/);
   assert.match(d.text, /\*ORD-1\* is confirmed\.\nTotal: \*RM 309\.35\*\nDelivery date: 2026-11-03/);
-  assert.match(d.text, /📋 Your orders, delivery and balance:\nhttps:\/\/sales\.stfreshmart\.my\/customer\?t=[a-f0-9]{32}\n\n— ST Fresh Mart$/);
-  assert.match(d.text, /— ST Fresh Mart$/);
+  assert.match(d.text, /📋 Your orders, delivery and balance:\nhttps:\/\/sales\.stfreshmart\.my\/customer\?t=[a-f0-9]{32}\n\n— SAIRAH TRADING SDN BHD$/, 'signed with the company name by default');
+  assert.match(W.outboxDoc({ ...base, cfg: { enabled: true, senderName: 'ST FRESH MART' } }).text, /— ST FRESH MART$/, 'name set in ERP');
   assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true, events: { confirmed: false } } }), null);
   assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true }, outlet: { ...outlet, whatsappOptOut: true } }), null);
   assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true }, outlet: { ...outlet, phone: '05-2541234' } }), null);

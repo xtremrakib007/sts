@@ -5004,6 +5004,7 @@ window.loadWhatsApp = async function() {
     <div style="font-size:12px;color:var(--tx3);margin-bottom:12px">Customers get a WhatsApp message on their outlet's phone number when their order changes. Sent by the WhatsApp sender program on an always-on phone or computer.</div>
     <div class="alert alert-yellow" style="font-size:12px;margin-bottom:14px">⚠️ This uses an unofficial WhatsApp connection: WhatsApp may <strong>ban the sending number</strong>. Use a separate number, not your main business WhatsApp.</div>
     <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:12px"><input type="checkbox" id="waOn" ${c.enabled ? 'checked' : ''}> Send order updates on WhatsApp</label>
+    <div class="fgrp" style="max-width:360px"><label class="flbl">Name in messages</label><input class="finp" id="waName" maxlength="80" value="${_esc(c.senderName || 'SAIRAH TRADING SDN BHD')}"><div style="font-size:11px;color:var(--tx3);margin-top:3px">Messages end with “— ${_esc(c.senderName || 'SAIRAH TRADING SDN BHD')}”</div></div>
     <div style="font-size:12px;font-weight:700;margin-bottom:6px">Which updates</div>
     ${WA_EVENTS.map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waEv_${k}" ${ev[k] ? 'checked' : ''}> ${l}</label>`).join('')}
     <div style="margin:14px 0"><button class="btn btn-primary" onclick="saveWhatsApp()">Save</button> <button class="btn btn-ghost" onclick="loadWhatsApp()">🔄 Refresh</button></div>
@@ -5025,7 +5026,8 @@ window.loadWhatsApp = async function() {
 window.saveWhatsApp = async function() {
   const events = Object.fromEntries(WA_EVENTS.map(([k]) => [k, !!document.getElementById('waEv_' + k)?.checked]));
   try {
-    await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
+    const senderName = (document.getElementById('waName')?.value || '').trim() || 'SAIRAH TRADING SDN BHD';
+    await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
     showToast('WhatsApp settings saved ✓', 'success');
     loadWhatsApp();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
