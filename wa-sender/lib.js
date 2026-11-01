@@ -1,0 +1,29 @@
+// Pure helpers for the sender (tested in ../tests/whatsapp.test.js).
+
+/** Hour (0–23) and day (YYYY-MM-DD) in Malaysia (UTC+8, no DST). */
+export function myt(date) {
+  const d = new Date(date.getTime() + 8 * 3600 * 1000);
+  return { hour: d.getUTCHours(), day: d.toISOString().slice(0, 10) };
+}
+
+/** Night-time: hold messages from quietStart until quietEnd (e.g. 21 → 8). */
+export function isQuiet(date, start = 21, end = 8) {
+  if (start === end) return false;
+  const h = myt(date).hour;
+  return start > end ? (h >= start || h < end) : (h >= start && h < end);
+}
+
+/** Too old to be useful (phone was off for a day): don't send it late. */
+export function isStale(createdAt, now, maxAgeHours = 24) {
+  const t = Date.parse(createdAt);
+  return Number.isFinite(t) && now.getTime() - t > maxAgeHours * 3600 * 1000;
+}
+
+/** A random pause between messages, so sending does not look automated. */
+export function gapMs(min = 8, max = 20, rand = Math.random) {
+  const lo = Math.max(1, min), hi = Math.max(lo, max);
+  return Math.round((lo + (hi - lo) * rand()) * 1000);
+}
+
+/** WhatsApp chat id for a 60… number. */
+export const jidFor = (to) => `${String(to).replace(/\D/g, '')}@s.whatsapp.net`;

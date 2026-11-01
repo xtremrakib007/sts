@@ -1,0 +1,133 @@
+// ═══════════════════════════════════════════════════════════════
+// STSB WhatsApp sender — sends queued order updates to customers.
+//
+// Cloud Functions put each message in Firestore waOutbox (see
+// functions/whatsapp.js). This program, kept running on an always-on
+// phone (Termux) or computer, logs in to WhatsApp as a linked device and
+// sends them one by one: a random pause between messages, a daily limit,
+// nothing at night (held until morning), old messages skipped.
+//
+// ⚠️ Unofficial WhatsApp Web connection: WhatsApp may ban the number.
+// Use a separate number, not your main business WhatsApp.
+//
+// Setup: see README.md.
+// ═══════════════════════════════════════════════════════════════
+import fs from 'node:fs';
+import pino from 'pino';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers } from '@whiskeysockets/baileys';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
+import { isQuiet, isStale, gapMs, jidFor, myt } from './lib.js';
+
+const CFG_FILE = new URL('./config.json', import.meta.url);
+if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
+const cfg = { quietStart: 21, quietEnd: 8, dailyLimit: 250, minGapSeconds: 8, maxGapSeconds: 20, maxAgeHours: 24, ...JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')) };
+const log = (...a) => console.log(new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── Firebase (same public web config as the Sales App) ──
+const app = initializeApp({
+  apiKey: 'AIzaSyC0cO3x4Oqi8GBUhzON-InN3YZTm-RfMyA', authDomain: 'stfm-sales.firebaseapp.com',
+  projectId: 'stfm-sales', storageBucket: 'stfm-sales.firebasestorage.app', appId: '1:53800678989:web:bce1be11a8beb92c084e04',
+});
+const db = getFirestore(app);
+await signInWithEmailAndPassword(getAuth(app), cfg.email, cfg.password)
+  .catch((e) => { console.error('Firebase login failed:', e.message); process.exit(1); });
+log('Firebase: logged in as', cfg.email);
+
+// ── WhatsApp ──
+let sock = null, waReady = false, waNumber = '';
+async function connectWhatsApp() {
+  const { state, saveCreds } = await useMultiFileAuthState(new URL('./wa-auth', import.meta.url).pathname);
+  let pairingAsked = false;
+  sock = makeWASocket({ auth: state, logger: pino({ level: 'warn' }), browser: Browsers.ubuntu('Chrome'), markOnlineOnConnect: false, syncFullHistory: false });
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && !state.creds.registered && !pairingAsked) {
+      pairingAsked = true;
+      const phone = String(cfg.phone || '').replace(/\D/g, '');
+      if (!phone) { console.error('Set "phone" in config.json (the WhatsApp number to send from, e.g. 60123456789).'); process.exit(1); }
+      try {
+        const code = await sock.requestPairingCode(phone);
+        log(`\n\n  PAIRING CODE: ${code}\n\n  On the phone with WhatsApp ${phone}: Settings → Linked devices → Link a device → Link with phone number instead, then enter this code.\n`);
+      } catch (e) { log('Could not get a pairing code:', e.message); }
+    }
+    if (connection === 'open') { waReady = true; waNumber = (sock.user && sock.user.id || '').split(':')[0]; log('WhatsApp: connected as', waNumber); heartbeat(); }
+    if (connection === 'close') {
+      waReady = false;
+      const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output && lastDisconnect.error.output.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        log('WhatsApp logged this device out. Delete the wa-auth folder and start again to link it.');
+        await heartbeat('logged_out'); process.exit(1);
+      }
+      log('WhatsApp: disconnected (' + (code || 'unknown') + '), reconnecting in 5 s…');
+      setTimeout(() => connectWhatsApp().catch((e) => log('reconnect failed', e.message)), 5000);
+    }
+  });
+}
+
+// ── Queue ──
+const queue = new Map();
+const today = () => myt(new Date()).day;
+let sentDay = today(), sentToday = 0, lastError = '';
+try { const s = await getDoc(doc(db, 'waStatus', 'sender')); if (s.exists() && s.data().day === sentDay) sentToday = s.data().sentToday || 0; } catch (e) {}
+
+// A message left "sending" by a crash goes back to the queue.
+for (const d of (await getDocs(query(collection(db, 'waOutbox'), where('status', '==', 'sending')))).docs) {
+  await updateDoc(d.ref, { status: 'pending', error: 'restarted while sending', attempts: (d.data().attempts || 0) + 1 }).catch(() => {});
+}
+onSnapshot(query(collection(db, 'waOutbox'), where('status', '==', 'pending'), limit(100)), (snap) => {
+  snap.docChanges().forEach((ch) => { if (ch.type === 'removed') queue.delete(ch.doc.id); else queue.set(ch.doc.id, ch.doc.data()); });
+}, (e) => { lastError = e.message; log('Queue listener error:', e.message, '— is this account role wa_sender?'); });
+
+async function heartbeat(state) {
+  if (today() !== sentDay) { sentDay = today(); sentToday = 0; }
+  await setDoc(doc(db, 'waStatus', 'sender'), {
+    state: state || (waReady ? (isQuiet(new Date(), cfg.quietStart, cfg.quietEnd) ? 'night' : 'online') : 'connecting'),
+    number: waNumber, at: new Date().toISOString(), day: sentDay, sentToday, pending: queue.size, dailyLimit: cfg.dailyLimit, lastError,
+  }, { merge: true }).catch((e) => log('heartbeat', e.message));
+}
+setInterval(() => heartbeat(), 60 * 1000);
+
+async function sendOne(id, m) {
+  const ref = doc(db, 'waOutbox', id);
+  queue.delete(id);
+  if (isStale(m.createdAt, new Date(), cfg.maxAgeHours)) { await updateDoc(ref, { status: 'expired' }); log('Skipped (too old):', id); return false; }
+  await updateDoc(ref, { status: 'sending', lockedAt: new Date().toISOString() });
+  try {
+    const jid = jidFor(m.to);
+    const [r] = await sock.onWhatsApp(m.to);
+    if (!r || !r.exists) { await updateDoc(ref, { status: 'invalid_number', error: 'not on WhatsApp' }); log('Not on WhatsApp:', m.to, id); return false; }
+    const res = await sock.sendMessage(r.jid || jid, { text: m.text });
+    await updateDoc(ref, { status: 'sent', sentAt: new Date().toISOString(), waId: (res && res.key && res.key.id) || '' });
+    sentToday++; lastError = '';
+    log('Sent', m.event, 'to', m.to, '(' + (m.outletName || '') + ')', id);
+    return true;
+  } catch (e) {
+    const attempts = (m.attempts || 0) + 1;
+    lastError = e.message;
+    await updateDoc(ref, { status: attempts >= 3 ? 'failed' : 'pending', attempts, error: String(e.message || e).slice(0, 300) }).catch(() => {});
+    log('Send failed', id, e.message);
+    return false;
+  }
+}
+
+async function worker() {
+  for (;;) {
+    try {
+      if (today() !== sentDay) { sentDay = today(); sentToday = 0; }
+      if (!waReady || !queue.size) { await sleep(5000); continue; }
+      if (isQuiet(new Date(), cfg.quietStart, cfg.quietEnd)) { await sleep(60 * 1000); continue; }
+      if (sentToday >= cfg.dailyLimit) { await sleep(5 * 60 * 1000); continue; }
+      const [id, m] = [...queue.entries()].sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
+      const sent = await sendOne(id, m);
+      await heartbeat();
+      await sleep(sent ? gapMs(cfg.minGapSeconds, cfg.maxGapSeconds) : 2000);
+    } catch (e) { log('worker', e.message); await sleep(10000); }
+  }
+}
+
+process.on('SIGINT', async () => { await heartbeat('offline'); process.exit(0); });
+await connectWhatsApp();
+worker();

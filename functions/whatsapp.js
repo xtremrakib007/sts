@@ -1,0 +1,112 @@
+// ═══════════════════════════════════════════════════════════════
+// WhatsApp order updates to customers (outlets).
+//
+// The server never talks to WhatsApp. On an order change it writes the
+// message to waOutbox/{orderId_event}; the sender program (wa-sender/,
+// running on an always-on phone or computer, logged in to WhatsApp Web)
+// sends it. Settings: stsb_config/whatsapp (ERP → Settings → WhatsApp).
+//
+// NOTE: wa-sender uses an unofficial WhatsApp Web connection. WhatsApp
+// may ban the number it uses; use a separate number.
+//
+// Pure logic, tested in tests/whatsapp.test.js; triggers in index.js.
+// ═══════════════════════════════════════════════════════════════
+const EVENTS = ['confirmed', 'outForDelivery', 'delivered', 'cancelled'];
+const DEFAULT_CONFIG = {
+  enabled: false,
+  events: { confirmed: true, outForDelivery: true, delivered: true, cancelled: true },
+  portalBase: 'https://sales.stfreshmart.my/customer?t=',
+};
+
+/**
+ * Which customer update an order change means, or null.
+ * @param {object|null} before order before (null when just created)
+ * @param {object} after order now
+ * @return {string|null} one of EVENTS
+ */
+function eventFor(before, after) {
+  if (!after || after.appDeleted) return null;
+  const was = before ? before.status : null;
+  const now = after.status;
+  if (was === now) return null;
+  if (now === 'Confirmed' && !['Assigned', 'In Transit', 'Delivered'].includes(was)) return 'confirmed';
+  if ((now === 'Assigned' || now === 'In Transit') && was !== 'Assigned' && was !== 'In Transit') return 'outForDelivery';
+  if (now === 'Delivered') return 'delivered';
+  if (now === 'Cancelled' || now === 'Failed') return 'cancelled';
+  return null;
+}
+
+/**
+ * A Malaysian mobile number in international form (60…), or '' if it
+ * cannot be one. "012-345 6789" → "60123456789".
+ * @param {string} raw
+ * @return {string}
+ */
+function normPhone(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = '6' + d;
+  else if (!d.startsWith('60')) d = '60' + d;
+  // 60 + 1x mobile: 11–12 digits in all
+  return /^601\d{8,9}$/.test(d) ? d : '';
+}
+
+const money = (v) => 'RM ' + (Number.isFinite(Number(v)) ? Number(v) : 0).toFixed(2);
+
+/**
+ * The message text.
+ * @param {string} event
+ * @param {object} o order
+ * @param {object} ctx { company, customer, portalUrl }
+ * @return {string}
+ */
+function buildMessage(event, o, ctx) {
+  const c = ctx || {};
+  const company = c.company || 'Sairah Trading';
+  const id = o.invoiceNo || o.id || '';
+  const hi = `Hi ${c.customer || 'there'},`;
+  const sign = `\n\n— ${company}`;
+  // Every update ends with the customer's portal: their orders, delivery
+  // progress, payments and balance.
+  const link = c.portalUrl ? `\n\n📋 Your orders, delivery and balance:\n${c.portalUrl}` : '';
+  if (event === 'confirmed') {
+    return `${hi}\n\n✅ Your order *${id}* is confirmed.\nTotal: *${money(o.total)}*${o.deliveryDate ? `\nDelivery date: ${o.deliveryDate}` : ''}\n\nWe will message you when it is on the way.${link}${sign}`;
+  }
+  if (event === 'outForDelivery') {
+    const who = o.deliveryManName ? ` with ${o.deliveryManName}` : '';
+    const when = o.status === 'In Transit' ? 'is on the way' : `is scheduled for delivery${o.deliveryDate ? ` on ${o.deliveryDate}` : ''}`;
+    return `${hi}\n\n🚚 Your order *${id}* ${when}${who}.\nAmount: *${money(o.total)}*${link}${sign}`;
+  }
+  if (event === 'delivered') {
+    const amt = o.deliveredTotal != null ? o.deliveredTotal : o.total;
+    return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*\n\nThank you for your order!${link}${sign}`;
+  }
+  if (event === 'cancelled') {
+    const failed = o.status === 'Failed';
+    const why = o.failureReason || o.cancelReason || '';
+    return `${hi}\n\n${failed ? '⚠️ We could not deliver' : '❌ We have cancelled'} your order *${id}*${why ? `.\nReason: ${why}` : '.'}\n\nPlease contact your salesman if you have any questions.${link}${sign}`;
+  }
+  return '';
+}
+
+/** Outbox doc id: one message per order and event, however often it triggers. */
+const outboxId = (orderId, event) => `${String(orderId).replace(/[^A-Za-z0-9_-]/g, '')}_${event}`.slice(0, 200);
+
+/**
+ * The outbox document, or null when nothing should be sent.
+ * @return {object|null}
+ */
+function outboxDoc({ cfg, event, orderId, order, outlet, company, now }) {
+  const conf = { ...DEFAULT_CONFIG, ...(cfg || {}), events: { ...DEFAULT_CONFIG.events, ...((cfg || {}).events || {}) } };
+  if (!conf.enabled || !event || !conf.events[event] || !outlet) return null;
+  if (outlet.whatsappOptOut) return null;
+  const to = normPhone(outlet.whatsapp || outlet.phone);
+  if (!to) return null;
+  const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
+  const text = buildMessage(event, order, { company, customer: outlet.contact || outlet.name, portalUrl });
+  if (!text) return null;
+  return { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
+    status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() };
+}
+
+module.exports = { EVENTS, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc };

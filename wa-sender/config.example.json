@@ -1,0 +1,11 @@
+{
+  "email": "wa-sender@yourcompany.com",
+  "password": "the password of the wa_sender account",
+  "phone": "60123456789",
+  "quietStart": 21,
+  "quietEnd": 8,
+  "dailyLimit": 250,
+  "minGapSeconds": 8,
+  "maxGapSeconds": 20,
+  "maxAgeHours": 24
+}

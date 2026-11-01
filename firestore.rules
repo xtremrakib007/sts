@@ -490,6 +490,20 @@ service cloud.firestore {
 
     // Minimum selling price per product: admins and sub-admins only, so
     // salesmen and portal users can never read it.
+    // WhatsApp order updates. Queued by Cloud Functions only; the wa-sender
+    // account (role wa_sender) reads them and marks them sent / failed.
+    function _isWaSender(u) { return u.get('role','') == 'wa_sender' && u.get('status','active') == 'active'; }
+    match /waOutbox/{msgId} {
+      allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+      allow update: if isSignedIn() && _isWaSender(ud())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId']);
+      allow create, delete: if false;
+    }
+    match /waStatus/{docId} {
+      allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+      allow write: if isSignedIn() && _isWaSender(ud()) && docId == 'sender';
+    }
+
     // The ERP's super admin (stsb_users profile) may manage them too.
     match /productMinPrices/{productId} {
       allow read, write: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
