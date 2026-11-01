@@ -14,6 +14,8 @@
 const EVENTS = ['confirmed', 'outForDelivery', 'delivered', 'cancelled'];
 const DEFAULT_CONFIG = {
   enabled: false,
+  // How messages are signed (ERP → Settings → WhatsApp → Name in messages).
+  senderName: 'SAIRAH TRADING SDN BHD',
   events: { confirmed: true, outForDelivery: true, delivered: true, cancelled: true },
   portalBase: 'https://sales.stfreshmart.my/customer?t=',
 };
@@ -62,7 +64,7 @@ const money = (v) => 'RM ' + (Number.isFinite(Number(v)) ? Number(v) : 0).toFixe
  */
 function buildMessage(event, o, ctx) {
   const c = ctx || {};
-  const company = c.company || 'Sairah Trading';
+  const company = c.company || DEFAULT_CONFIG.senderName;
   const id = o.invoiceNo || o.id || '';
   const hi = `Hi ${c.customer || 'there'},`;
   const sign = `\n\n— ${company}`;
@@ -103,7 +105,8 @@ function outboxDoc({ cfg, event, orderId, order, outlet, company, now }) {
   const to = normPhone(outlet.whatsapp || outlet.phone);
   if (!to) return null;
   const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
-  const text = buildMessage(event, order, { company, customer: outlet.contact || outlet.name, portalUrl });
+  const name = String(conf.senderName || '').trim() || company || DEFAULT_CONFIG.senderName;
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl });
   if (!text) return null;
   return { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() };
