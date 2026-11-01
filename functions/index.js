@@ -1363,3 +1363,41 @@ exports.shopOrderStatus = functions.firestore.document('orders/{orderId}').onUpd
   } catch (e) { console.error('[ERP→shop] status', after.shopOrderId, e.message); await _shopStatus({ ok: false, error: e.message }); }
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// CATALOGUE AUTO-LOGIN — POST /api/shop-sso (hosting rewrite)
+// A sales rep / sub-admin / admin gets a one-time ticket the shop swaps for
+// a staff login. Logic and notes: shop-sso.js.
+// ═══════════════════════════════════════════════════════════════
+const sso = require('./shop-sso');
+
+exports.shopSso = functions.https.onRequest(async (req, res) => {
+  const origin = req.get('Origin') || '';
+  if (origin && sso.allowedOrigin(origin)) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Max-Age', '3600');
+  }
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  if (origin && !sso.allowedOrigin(origin)) { res.status(403).json({ error: 'Not allowed' }); return; }
+  const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+  if (!m) { res.status(401).json({ error: 'Log in first.' }); return; }
+  try {
+    let decoded;
+    try { decoded = await admin.auth().verifyIdToken(m[1], true); } catch (e) { res.status(401).json({ error: 'Log in again.' }); return; }
+    const us = await db().doc(`users/${decoded.uid}`).get();
+    const u = us.exists ? us.data() : null;
+    if (!sso.canUseShopSso(u)) { res.status(403).json({ error: 'Your role is not logged in to the shop automatically.' }); return; }
+    const cfg = await _shopCfg();
+    const ticket = sso.newTicket();
+    await _shopDb(cfg.projectId).doc(`ssoTickets/${ticket}`).set(sso.ticketDoc(decoded.uid, u, Date.now()));
+    res.json({ ticket });
+  } catch (e) {
+    console.error('[shopSso]', e);
+    res.status(500).json({ error: 'Could not log in to the shop: ' + (e.message || 'unknown error') });
+  }
+});

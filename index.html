@@ -9,7 +9,7 @@
          SECURITY HEADERS (added improvement pass)
          ═══════════════════════════════════════════════════════ -->
     <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googleapis.com https://*.gstatic.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.firebasestorage.googleapis.com https://*.firebaseapp.com; connect-src 'self' https://stfm-sales.web.app https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none';">
+        content="default-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.firebaseapp.com https://*.firebaseio.com https://*.firebase.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googleapis.com https://*.gstatic.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.firebasestorage.googleapis.com https://*.firebaseapp.com; connect-src 'self' https://stfm-sales.web.app https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://www.stfreshmart.my https://stfreshmart.my;">
     <!-- erp.stfreshmart.my is the same site: send it straight to the ERP -->
     <script>if (/^erp\./i.test(location.hostname) && !/^\/portal(\/|$)/.test(location.pathname)) location.replace('/portal' + location.search + location.hash);</script>
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
@@ -917,6 +917,25 @@
                     </div>
                     <div id="zonesGrid"
                         style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px"></div>
+                </div>
+                <div id="pageCatalogue" class="page">
+                    <div class="page-hdr" style="margin-bottom:10px">
+                        <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
+                        <div class="page-hdr-info">
+                            <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🛍️ Catalogue</div>
+                            <div style="font-size:11px;color:var(--tx3)">www.stfreshmart.my — products, prices and photos</div>
+                        </div>
+                        <div style="display:flex;gap:6px;margin-left:auto">
+                            <button class="btn btn-ghost btn-sm" onclick="reloadCatalogue()" title="Reload">🔄</button>
+                            <button class="btn btn-ghost btn-sm" onclick="shareCatalogue()" title="Share the shop link with a customer">📤</button>
+                            <button class="btn btn-ghost btn-sm" onclick="openCatalogueExternal()" title="Open in the browser">↗️</button>
+                        </div>
+                    </div>
+                    <div id="catalogueWrap" style="position:relative;height:calc(100dvh - 190px);min-height:420px;border:1px solid var(--bdr);border-radius:var(--r2);overflow:hidden;background:#fff">
+                        <div id="catalogueMsg" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--tx3);font-size:13px;text-align:center;padding:20px">⏳ Loading the catalogue…</div>
+                        <iframe id="catalogueFrame" title="stfreshmart.my catalogue" style="position:relative;width:100%;height:100%;border:0;display:block;background:transparent"
+                            referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write; geolocation"></iframe>
+                    </div>
                 </div>
                 <div id="pageNotifications" class="page">
                     <div class="page-hdr" style="margin-bottom:20px">
@@ -2380,6 +2399,7 @@
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES]                 },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
+        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ALL,'storeman']                   },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'monitoring',    ico:'👁️',  lbl:'Rep Monitoring',  roles:[...R_ADMIN]                            },
         { page:'users',         ico:'👥', lbl:'Users',           roles:[...R_ADMIN],             badgeId:'device-req-badge'},
