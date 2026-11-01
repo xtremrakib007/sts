@@ -25,6 +25,7 @@
     if (/^(pcspercarton|ctnsize|cartonsize|pcsperctn|packsize)$/.test(k)) return 'ctnSize';
     if (/^(cartonprice|cartonpricerm|ctnprice|ctnpricerm)$/.test(k)) return 'ctnPrice';
     if (/^(maxdiscount%?|maxdiscount|discountlimit|maxdisc%?)$/.test(k)) return 'maxDiscount';
+    if (/^(minprice|minpricerm|minpricepc|minpricepcrm|minimumprice|minimumpricerm|minsellingprice|minsellingpricerm|minimumsellingprice|minimumsellingpricerm|floorprice|floorpricerm|lowestprice)$/.test(k)) return 'minPrice';
     if (/^(instockyesno|instock|stock|status)$/.test(k)) return 'stockStatus';
     if (/^(onhandbulk|onhand|onhandqty|qtyonhand|stockqty|quantity|qty|openingstock)$/.test(k)) return 'onHand';
     if (/^(notes|note|remarks|description)$/.test(k)) return 'notes';
@@ -50,6 +51,16 @@
     const step = num(rule && rule.round) || 0.01;
     v = Math.ceil(r2(v / step) - 1e-9) * step;
     return r2(v);
+  }
+
+  // A minimum-price cell: undefined = leave as is (blank or no column),
+  // null = clear it (0), else the price. Throws on text that is not a price.
+  function minPriceCell(x) {
+    if (x === undefined || x === null || String(x).trim() === '') return undefined;
+    const t = String(x).replace(/rm/i, '').replace(/,/g, '').trim();
+    const v = Number(t);
+    if (!isFinite(v) || v < 0) throw new Error('not a price: ' + String(x).trim());
+    return v === 0 ? null : r2(v);
   }
 
   const isOut = (st) => ['no', 'n', 'false', '0', 'out', 'out_of_stock', 'out of stock'].includes(st);
@@ -149,8 +160,14 @@
       else if (!b && hasQty(sv)) onHand = num(sv.onHand);
       if (onHand != null) onHand = Math.max(0, r2(onHand));
 
+      // Minimum price per pcs: the single row's when paired, else the row's.
+      // Kept out of `data` — it is admin-only and saved apart from the product.
+      let minPrice;
+      try { minPrice = minPriceCell(s && b && minPriceCell(sv.minPrice) !== undefined ? sv.minPrice : v.minPrice); }
+      catch (e) { errors.push(`Row ${head.line} (${name}): minimum price ${e.message} — left unchanged`); minPrice = undefined; }
+
       plan.push({
-        id: match ? match.id : null, before: match || null, line: head.line, paired: !!(b && s), fromMargin: !!useRule, onHand,
+        id: match ? match.id : null, before: match || null, line: head.line, paired: !!(b && s), fromMargin: !!useRule, onHand, minPrice,
         data: {
           name, sku: sku || singleSku, barcode, category: String(v.category ?? (match?.category || 'General')).trim() || 'General',
           unit, price, cost, ctnSize, ctnPrice, ctnCost,
@@ -161,7 +178,44 @@
         },
       });
     }
-    return { plan, errors, hasPrice, hasStock: fields.includes('onHand'), singles: pairedSingles.size };
+    return { plan, errors, hasPrice, hasStock: fields.includes('onHand'), hasMinPrice: fields.includes('minPrice'), singles: pairedSingles.size };
+  }
+
+  // Minimum prices only: a sheet with Name and/or SKU (or Barcode) and a
+  // "Min price" column. Each row is matched to an existing product (SKU /
+  // barcode first, then name); new products are never created here.
+  // current: productId → minimum now. Returns the changes to save.
+  function buildMinPricePlan(rows, existing, current) {
+    const fields = (rows[0] || []).map(productField);
+    if (!fields.includes('minPrice')) return { error: 'The sheet needs a "Min price" column — download the minimum price sheet' };
+    if (!fields.includes('name') && !fields.includes('sku') && !fields.includes('barcode')) return { error: 'The sheet needs a "Name" or "SKU" column to find each product' };
+    const bySku = new Map(), byName = new Map();
+    existing.forEach((p) => {
+      [p.sku, p.singleSku, p.barcode, p.singleBarcode].filter(Boolean).forEach((k) => bySku.set(String(k).trim().toLowerCase(), p));
+      byName.set(String(p.name || '').toLowerCase().trim(), p);
+    });
+    const cur = current || {};
+    const updates = [], errors = [], seen = new Set();
+    let unchanged = 0;
+    rows.slice(1).forEach((r, i) => {
+      const line = i + 2;
+      const v = {}; fields.forEach((f, j) => { if (f && v[f] == null) v[f] = r[j]; });
+      const clean = (x) => String(x ?? '').trim().replace(/^'/, '');
+      const name = clean(v.name), sku = clean(v.sku), barcode = clean(v.barcode);
+      if (!name && !sku && !barcode) { if (r.some((x) => String(x ?? '').trim())) errors.push(`Row ${line}: no name or SKU`); return; }
+      let mp;
+      try { mp = minPriceCell(v.minPrice); } catch (e) { errors.push(`Row ${line} (${name || sku}): minimum price ${e.message}`); return; }
+      if (mp === undefined) return; // blank: leave this product as it is
+      const p = [sku, barcode].filter(Boolean).map((k) => bySku.get(k.toLowerCase())).find(Boolean) || (name && byName.get(name.toLowerCase()));
+      if (!p) { errors.push(`Row ${line} (${name || sku}): no product with this SKU or name`); return; }
+      if (seen.has(p.id)) { errors.push(`Row ${line} (${p.name}): product listed twice — first row used`); return; }
+      seen.add(p.id);
+      const before = num(cur[p.id]) > 0 ? num(cur[p.id]) : null;
+      if ((before ?? null) === (mp ?? null)) { unchanged++; return; }
+      updates.push({ id: p.id, name: p.name, sku: p.sku || '', price: num(p.price), before, minPrice: mp,
+        aboveList: mp != null && num(p.price) > 0 && mp > num(p.price) });
+    });
+    return { updates, errors, unchanged };
   }
 
   // New prices for existing products from their cost (bulk margin tool).
@@ -221,7 +275,7 @@
     });
   }
 
-  const api = { productField, packSize, priceFromCost, buildImportPlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
+  const api = { productField, packSize, priceFromCost, minPriceCell, buildImportPlan, buildMinPricePlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ProductImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

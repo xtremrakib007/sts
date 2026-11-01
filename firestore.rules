@@ -490,8 +490,9 @@ service cloud.firestore {
 
     // Minimum selling price per product: admins and sub-admins only, so
     // salesmen and portal users can never read it.
+    // The ERP's super admin (stsb_users profile) may manage them too.
     match /productMinPrices/{productId} {
-      allow read, write: if isSignedIn() && _isAdminOrSub(ud());
+      allow read, write: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
     }
 
     match /attendance/{recordId} {

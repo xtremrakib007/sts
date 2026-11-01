@@ -1,12 +1,16 @@
 // ═══════════════ USERS ═══════════════
 async function loadUsers() {
   if(!isAdmin()){showToast('Access denied','error');return;}
-  // Users collection is shared — owner sees all, others see only their zone
-  const uSnpAll = await window.__SF.getDocs(rootCol('users'));
-  const allFetched = uSnpAll.docs.map(d=>({...d.data()}));
-  const users = isOwner()
-    ? allFetched
-    : allFetched.filter(u=>u.isOwner||u.zoneId===CU.zoneId||u.uid===CU.uid);
+  // Zone admins see only their zone's staff (the query is zone-scoped, as the
+  // rules require). The owner sees everyone on All Zones, or only the zone
+  // picked in Zone View.
+  const uSnpAll = await _fetchUsers();
+  const users = _scopeUsers(uSnpAll.docs.map(d=>({...d.data()})), false)
+    .sort((a,b)=>(a.uid===CU.uid?-1:b.uid===CU.uid?1:0)||String(a.name||'').localeCompare(String(b.name||'')));
+  if(!users.length){
+    document.getElementById('usersTbody').innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:20px">No users in this zone yet</td></tr>';
+    return;
+  }
   const roleLabel={admin:'Admin',sub_admin:'Sub Admin',sales_rep:'Sales Rep',delivery_man:'Delivery Man',storeman:'Storeman'};
   const roleBadge={admin:'bdg-acc',sub_admin:'bdg-pur',sales_rep:'bdg-blu',delivery_man:'bdg-grn',storeman:'bdg-ylw'};
   document.getElementById('usersTbody').innerHTML=users.map(u=>{
@@ -21,7 +25,7 @@ async function loadUsers() {
              :'<span style="font-size:10px;color:var(--tx3)">—</span>')
       :'';
     return`<tr>
-    <td><div style="display:flex;align-items:center;gap:9px"><div class="ava ava-sm">${u.name[0]}</div>
+    <td><div style="display:flex;align-items:center;gap:9px"><div class="ava ava-sm">${(u.name||'?')[0]}</div>
       <div><span style="font-size:13px;font-weight:600">${u.name}</span>${isOwnerUser?'<span class="bdg bdg-acc" style="font-size:9px;margin-left:5px">👑 Owner</span>':''}</div></div></td>
     <td style="font-size:12px;color:var(--tx2)">${u.email}</td>
     <td><span class="bdg ${roleBadge[u.role]||'bdg-gry'}">${roleLabel[u.role]||u.role}</span></td>

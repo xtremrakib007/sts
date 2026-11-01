@@ -114,3 +114,23 @@ test('portal exposes functions used by inline handlers (module script)', () => {
   assert.match(html, /--chart-1:#00b07a/);
   assert.match(html, /--chart-1:#008f62/);
 });
+
+test('product-wise report: qty, value, returns, average price, customers, stock and one-product breakdown', () => {
+  const items = [{ name: 'Tea', sku: 'T1', qty: 40, reservedQty: 5 }];
+  const more = [...orders, {orderId: 'F', date: '2026-10-05', status: 'delivered', total: 40, deliveredAt: '2026-10-06', repId: 'r2', repName: 'Rep 2',
+    customer: 'Shop Y', outletId: 'o2', items: [{name: 'Tea', sku: 'T1', qty: 4, price: 10, total: 40}]}];
+  const p = R.productReport({orders: more, creditNotes, ledger, items, from: '2026-10-01', to: '2026-10-31'});
+  const tea = p.rows.find((r) => r.key === 't1');
+  assert.deepEqual([tea.lines, tea.customers, tea.salesmen, tea.qtyOrdered, tea.qtyDelivered, tea.returnQty, tea.ordered, tea.delivered, tea.returns, tea.net, tea.cogs, tea.onHand, tea.lastSold],
+      [2, 2, 2, 14, 14, 1, 130, 130, 9, 121, 60, 35, '2026-10-05']);
+  assert.equal(tea.avgPrice, 9.29, 'order discount shared into the unit price');
+  const sugar = p.rows.find((r) => r.key === 's1');
+  assert.deepEqual([sugar.qtyOrdered, sugar.qtyDelivered, sugar.delivered, sugar.onHand], [10, 5, 25, null]);
+  assert.equal(p.totals.products, 2);
+  assert.equal(p.detail, undefined);
+  const d = R.productReport({orders: more, creditNotes, ledger, items, from: '2026-10-01', to: '2026-10-31', product: 't1'}).detail;
+  assert.deepEqual(d.byCustomer.map((x) => [x.label, x.qty, x.value]), [['Shop X', 10, 90], ['Shop Y', 4, 40]]);
+  assert.deepEqual(d.bySalesman.map((x) => x.label), ['Rep 1', 'Rep 2']);
+  assert.deepEqual(d.byDay.map((x) => x.key), ['2026-10-01', '2026-10-05']);
+  assert.match(html, /\['products', '🛍️ Products'\]/, 'Products tab in Reports');
+});

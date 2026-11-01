@@ -369,6 +369,21 @@ body.store-mode .adm-only{display:none!important}
     <div class="mhead"><div class="mhead-title" id="productModalTitle">Add Product</div><button class="mclose" onclick="closeModal('mProduct')">✕</button></div>
     <div class="mbody">
       <input type="hidden" id="productDocId">
+      <div class="fgrp"><label class="flbl">Product Photo</label>
+        <div style="display:flex;gap:12px;align-items:center">
+          <div id="productPhotoPrev" style="width:76px;height:76px;border-radius:10px;background:var(--s2);border:1px solid var(--bdr);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;opacity:.85">📷</div>
+          <div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:0">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost" style="font-size:12px;padding:6px 10px" onclick="document.getElementById('productPhotoFile').click()">🖼️ Choose photo</button>
+              <button type="button" class="btn btn-ghost" style="font-size:12px;padding:6px 10px" onclick="document.getElementById('productPhotoCam').click()">📷 Camera</button>
+              <button type="button" class="btn btn-ghost" id="productPhotoDel" style="font-size:12px;padding:6px 10px;display:none" onclick="productPhotoClear()">🗑 Remove</button>
+            </div>
+            <div style="font-size:11px;color:var(--tx3)">JPG / PNG / WEBP. Shrunk to 800px; reps see it in the Sales App.</div>
+          </div>
+        </div>
+        <input type="file" id="productPhotoFile" accept="image/*" style="display:none" onchange="productPhotoPicked(this)">
+        <input type="file" id="productPhotoCam" accept="image/*" capture="environment" style="display:none" onchange="productPhotoPicked(this)">
+      </div>
       <div class="frow">
         <div class="fgrp"><label class="flbl">Product Name *</label><input class="finp" id="productName" placeholder="Product name"></div>
         <div class="fgrp"><label class="flbl">SKU / Code</label><input class="finp" id="productSku" placeholder="SKU-001"></div>
@@ -390,7 +405,10 @@ body.store-mode .adm-only{display:none!important}
         <div class="fgrp"><label class="flbl">Carton Price (RM)</label><input class="finp" id="productCtnPrice" type="number" step="0.01" placeholder="blank = pcs × price"></div>
       </div>
       <div class="frow">
+        <div class="fgrp"><label class="flbl">🔒 Minimum Selling Price / pc (RM)</label><input class="finp" id="productMinPrice" type="number" step="0.01" min="0" placeholder="blank = no minimum"><div style="font-size:10px;color:var(--tx3);margin-top:3px">Admins only — salesmen never see it. Discounts below it are flagged.</div></div>
         <div class="fgrp"><label class="flbl">Max Discount Allowed (%)</label><input class="finp" id="productMaxDiscount" type="number" placeholder="0" min="0" max="100"></div>
+      </div>
+      <div class="frow">
         <div class="fgrp"><label class="flbl">In Sales App</label><select class="finp" id="productStatus"><option value="in_stock">Available to order</option><option value="out_of_stock">Hidden — out of stock / discontinued</option></select></div>
       </div>
       <div class="fgrp"><label class="flbl">Notes</label><textarea class="finp" id="productNotes" rows="2" placeholder="Description, specs..."></textarea></div>
@@ -1806,6 +1824,12 @@ window.saveProduct = async function() {
     notes: document.getElementById('productNotes').value.trim(),
     updatedAt: ts(), updatedBy: uid()
   };
+  let minPrice;
+  try { minPrice = _parseMin(document.getElementById('productMinPrice').value); } catch (e) { showToast(e.message, 'error'); return; }
+  if (minPrice && minPrice > price && !confirm(`The minimum price ${fmt(minPrice)} is above the selling price ${fmt(price)}.\n\nSave anyway?`)) return;
+  // Photo: only written when it was changed in this form ('' = removed).
+  const ph = window.__prodPhoto;
+  const photoPatch = ph && ph.changed ? { photo: ph.data || '', photoUpdatedAt: ts() } : {};
   const dup = (await _allProducts()).find(p => data.sku && p.sku === data.sku && p.id !== document.getElementById('productDocId').value);
   if (dup) { showToast(`SKU ${data.sku} is already used by ${dup.name}`,'error'); return; }
   // One id for the ERP product, the Sales App catalogue and the stock item,
@@ -1813,7 +1837,7 @@ window.saveProduct = async function() {
   const id = document.getElementById('productDocId').value || doc(collection(_db, C('products'))).id;
   const isNew = !document.getElementById('productDocId').value;
   try {
-    await setDoc(doc(_db, C('products'), id), { ...data, ...(isNew ? { createdAt: ts(), source: 'erp' } : {}) }, { merge: true });
+    await setDoc(doc(_db, C('products'), id), { ...data, ...photoPatch, ...(isNew ? { createdAt: ts(), source: 'erp' } : {}) }, { merge: true });
     const invRef = doc(_db, C('inventory'), id), inv = await getDoc(invRef);
     const invFields = { name, sku: data.sku, unit: data.unit, category: data.category, ctnSize, ctnPrice, costPrice: data.cost, sellingPrice: price, updatedAt: ts() };
     if (inv.exists()) await updateDoc(invRef, invFields); else await setDoc(invRef, { ...invFields, minStock: 0, createdAt: ts() });
@@ -1822,8 +1846,15 @@ window.saveProduct = async function() {
       // Sales App catalogue (root products collection, read by every zone).
       await setDoc(doc(_db, 'products', id), { name, sku: data.sku, category: data.category, unit: data.unit, price, cost: data.cost,
         ctnSize, ctnPrice, stockStatus: data.stockStatus, description: data.notes, maxDiscount: data.maxDiscount,
+        ...(photoPatch.photo !== undefined ? { photo: photoPatch.photo, photoUpdatedAt: new Date().toISOString() } : {}),
         updatedAt: new Date().toISOString(), updatedBy: uid(), source: 'erp', ...(isNew ? { createdAt: new Date().toISOString() } : {}) }, { merge: true });
     } catch (e) { appOk = false; console.warn('[products] Sales App catalogue', e.message); }
+    const before = (await _loadMinPrices())[id] || null;
+    if ((before || null) !== (minPrice || null)) {
+      try { await _saveMinPrices([{ id, minPrice }]); }
+      catch (e) { showToast('Product saved, but the minimum price was not: ' + e.message, 'warn'); }
+    }
+    window.__prodPhoto = null;
     showToast(appOk ? `Product ${isNew ? 'added' : 'updated'} ✓ — Sales App catalogue updated` : 'Saved in ERP, but your account cannot update the Sales App catalogue (needs an admin login)', appOk ? 'success' : 'warn');
     closeModal('mProduct');
     if (window.__curPage==='settings') settings();
@@ -1850,16 +1881,126 @@ window.editProduct = async function(id) {
   document.getElementById('productStatus').value = v.stockStatus==='out_of_stock' ? 'out_of_stock' : 'in_stock';
   document.getElementById('productMaxDiscount').value = v.maxDiscount||0;
   document.getElementById('productNotes').value = v.notes||v.description||'';
+  document.getElementById('productMinPrice').value = (await _loadMinPrices(true))[id] || '';
+  window.__prodPhoto = { data: v.photo || '', changed: false };
+  _productPhotoShow();
   document.getElementById('productModalTitle').textContent = 'Edit Product';
   openModal('mProduct');
 };
 
 window.newProduct = function() {
-  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes'].forEach(i => { document.getElementById(i).value = ''; });
+  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice'].forEach(i => { document.getElementById(i).value = ''; });
+  window.__prodPhoto = { data: '', changed: false };
+  _productPhotoShow();
   document.getElementById('productMaxDiscount').value = '0';
   document.getElementById('productStatus').value = 'in_stock';
   document.getElementById('productModalTitle').textContent = 'Add Product';
   openModal('mProduct');
+};
+
+// ── Product photo in the product form ──
+function _productPhotoShow() {
+  const d = (window.__prodPhoto || {}).data || '';
+  const box = document.getElementById('productPhotoPrev'), del = document.getElementById('productPhotoDel');
+  if (box) box.innerHTML = d ? `<img src="${_esc(d)}" alt="" style="width:100%;height:100%;object-fit:cover">` : '📷';
+  if (del) del.style.display = d ? '' : 'none';
+}
+window.productPhotoPicked = async function(input) {
+  const f = input.files && input.files[0]; input.value = '';
+  if (!f) return;
+  if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name)) { showToast('Choose an image file', 'warn'); return; }
+  try {
+    window.__prodPhoto = { data: await _shrinkPhoto(f), changed: true };
+    _productPhotoShow();
+  } catch (e) { showToast('Could not read the photo: ' + e.message, 'error'); }
+};
+window.productPhotoClear = function() {
+  window.__prodPhoto = { data: '', changed: true };
+  _productPhotoShow();
+};
+
+// ── Minimum selling price (per pc): productMinPrices/{productId} ──
+// Admin-only (Firestore rules): never stored on the product, which the
+// Sales App and the shop can read. The Sales App checks discounts against it.
+let _minPriceCache = null;
+function _parseMin(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const x = Number(v);
+  if (!Number.isFinite(x) || x < 0) throw new Error('Minimum price must be a positive number');
+  return x === 0 ? null : Math.round(x * 100) / 100;
+}
+async function _loadMinPrices(force) {
+  if (_minPriceCache && !force) return _minPriceCache;
+  const m = {};
+  try {
+    const snap = await _fsGetDocs(collection(_db, 'productMinPrices'));
+    snap.docs.forEach(d => { const v = Number(d.data().minPrice) || 0; if (v > 0) m[d.id] = v; });
+  } catch (e) { console.warn('[minPrice] load', e.message); }
+  return (_minPriceCache = m);
+}
+// entries: [{ id, minPrice }] — minPrice null/0 clears it.
+async function _saveMinPrices(entries) {
+  const now = new Date().toISOString(), by = { updatedAt: now, updatedBy: uid(), updatedByName: _user?.name || _user?.email || '' };
+  for (let i = 0; i < entries.length; i += 400) {
+    const batch = writeBatch(_db);
+    entries.slice(i, i + 400).forEach(e => batch.set(doc(_db, 'productMinPrices', e.id), { minPrice: e.minPrice || 0, ...by }, { merge: true }));
+    await batch.commit();
+  }
+  const m = _minPriceCache || {};
+  entries.forEach(e => { if (e.minPrice) m[e.id] = e.minPrice; else delete m[e.id]; });
+  _minPriceCache = m;
+}
+
+// Minimum price sheet: every product with its price and current minimum.
+// Fill in the "Min price" column and import it back (blank = unchanged, 0 = clear).
+const MINP_HEADER = ['Name', 'SKU', 'Unit', 'Price (RM)', 'Min price (RM)'];
+window.exportMinPrices = async function(fmtType) {
+  const [list, mins] = await Promise.all([_allProducts(), _loadMinPrices(true)]);
+  const rows = list.map(p => [_xlSafe(p.name || ''), _xlSafe(p.sku || ''), p.unit || 'pcs', _n(p.price), mins[p.id] || '']);
+  const name = `minimum-prices-${new Date().toISOString().slice(0, 10)}`;
+  if (fmtType === 'csv' || typeof window.writeXlsxFile !== 'function') { _downloadCsv(name + '.csv', MINP_HEADER, rows); return; }
+  const out = window.writeXlsxFile([MINP_HEADER.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: [{ width: 36 }, { width: 16 }, { width: 8 }, { width: 12 }, { width: 16 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+window.importMinPricesFile = async function(input) {
+  const file = input.files && input.files[0]; input.value = '';
+  if (!file) return;
+  let rows;
+  try { rows = await _readSheet(file); } catch (e) { showToast('Could not read the file: ' + e.message, 'error'); return; }
+  if (!rows || rows.length < 2) { showToast('The file has no rows', 'error'); return; }
+  const [prods, mins] = await Promise.all([_allProducts(), _loadMinPrices(true)]);
+  const res = window.ProductImport.buildMinPricePlan(rows, prods, mins);
+  if (res.error) { showToast(res.error, 'error'); return; }
+  window.__minpImport = res.updates;
+  const ab = res.updates.filter(u => u.aboveList).length;
+  const body = `
+    <div style="font-size:13px;margin-bottom:10px"><strong>${_esc(file.name)}</strong>: <span class="badge badge-blue">${res.updates.length} change${res.updates.length === 1 ? '' : 's'}</span>
+      <span class="badge badge-gray">${res.unchanged} unchanged</span> ${res.errors.length ? `<span class="badge badge-red">${res.errors.length} skipped</span>` : ''} ${ab ? `<span class="badge badge-yellow">${ab} above the selling price</span>` : ''}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Matched by SKU / barcode, then by name. Blank cells leave a product unchanged; 0 clears its minimum. Minimum prices are per pc and visible to admins only.</div>
+    ${res.errors.length ? `<div style="font-size:12px;color:var(--red);max-height:110px;overflow:auto;margin-bottom:10px">${res.errors.slice(0, 50).map(_esc).join('<br>')}</div>` : ''}
+    <div class="twrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>Product</th><th>SKU</th><th style="text-align:right">Price</th><th style="text-align:right">Min now</th><th style="text-align:right">New min</th></tr></thead><tbody>
+      ${res.updates.slice(0, 500).map(u => `<tr><td>${_esc(u.name)}</td><td style="font-size:11px">${_esc(u.sku || '—')}</td><td style="text-align:right">${fmt(u.price)}</td>
+        <td style="text-align:right">${u.before ? fmt(u.before) : '—'}</td>
+        <td style="text-align:right;${u.aboveList ? 'color:var(--red);font-weight:700' : ''}">${u.minPrice ? fmt(u.minPrice) : '<span style="color:var(--tx3)">cleared</span>'}</td></tr>`).join('')
+      || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:20px">Nothing to change</td></tr>'}
+    </tbody></table></div>`;
+  _stockModal('mMinpImport', '🔒 Import minimum prices', body,
+    `<button class="btn btn-ghost" onclick="closeModal('mMinpImport')">Cancel</button><button class="btn btn-primary" id="minpGo" onclick="runMinPriceImport()" ${res.updates.length ? '' : 'disabled'}>Save ${res.updates.length} minimum price${res.updates.length === 1 ? '' : 's'}</button>`, true);
+};
+window.runMinPriceImport = async function() {
+  const ups = window.__minpImport || []; if (!ups.length) return;
+  const btn = document.getElementById('minpGo'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    await _saveMinPrices(ups.map(u => ({ id: u.id, minPrice: u.minPrice })));
+    closeModal('mMinpImport');
+    showToast(`${ups.length} minimum price(s) saved ✓`, 'success');
+    window.__minpImport = null;
+    if (window.__curPage === 'products') products();
+  } catch (e) {
+    showToast('Could not save: ' + e.message + ' (needs an admin login)', 'error');
+    if (btn) { btn.disabled = false; btn.textContent = 'Retry'; }
+  }
 };
 
 window.deleteProduct = async function(id) {
@@ -3920,7 +4061,88 @@ const ReportsCore = (() => {
       byCustomer: sortRows(by.customer), byProduct: sortRows(by.product), byReason: sortRows(by.reason) };
   }
 
-  return { day, orderDay, sales, fulfilment, ageing, collections, inventory, returnsReport };
+  // Product-wise report: one row per product (matched by SKU, else name) —
+  // quantities, values, returns, average selling price, cost and margin,
+  // how many customers / salesmen bought it and the stock on hand now.
+  // With `product` (a row key) it also breaks that product down by
+  // customer, salesman and day.
+  function productReport({ orders, creditNotes, ledger, items, from, to, product }) {
+    const live = (orders || []).filter(o => isLive(o) && inRange(orderDay(o), from, to));
+    const liveIds = new Set(live.map(o => o.orderId || o.id));
+    const cogs = {};
+    (ledger || []).forEach(e => {
+      if (e.type !== 'sale' || !liveIds.has(e.ref)) return;
+      const k = e.ref + '|' + prodKey(e);
+      cogs[k] = (cogs[k] || 0) - n(e.value);
+    });
+    const stock = {};
+    (items || []).forEach(x => {
+      [x.sku, x.name].filter(Boolean).forEach(v => {
+        const k = String(v).trim().toLowerCase();
+        if (!stock[k]) stock[k] = { qty: n(x.qty) - n(x.reservedQty), unit: x.unit || '' };
+      });
+    });
+    const rows = {};
+    const blank = (key, label) => ({ key, label, sku: '', lines: 0, qtyOrdered: 0, qtyDelivered: 0, ordered: 0, delivered: 0,
+      returnQty: 0, returns: 0, cogs: 0, cust: new Set(), reps: new Set(), last: '' });
+    const row = (k, it) => {
+      const r = rows[k] = rows[k] || blank(k, it.name || it.sku || '?');
+      if (!r.sku && it.sku) r.sku = it.sku;
+      return r;
+    };
+    const detail = product ? { customer: {}, salesman: {}, day: {} } : null;
+    const add = (map, k, label, q, v) => {
+      const d = map[k] = map[k] || { key: k, label, qty: 0, value: 0, orders: 0 };
+      d.qty += q; d.value += v; d.orders++;
+    };
+    live.forEach(o => {
+      const id = o.orderId || o.id, rt = ratio(o), od = orderDay(o);
+      (o.items || []).forEach((it, i) => {
+        const k = prodKey(it), r = row(k, it);
+        const q = n(it.qty);
+        const dq = isDelivered(o) ? (Array.isArray(o.deliveredItems) && o.deliveredItems[i] ? n(o.deliveredItems[i].qty) : q) : 0;
+        const unit = q > 0 ? (lineNet(it) * rt) / q : 0;
+        r.lines++; r.qtyOrdered += q; r.qtyDelivered += dq;
+        r.ordered += lineNet(it) * rt; r.delivered += unit * dq;
+        r.cogs += cogs[id + '|' + k] || 0;
+        r.cust.add(custKey(o.outletId, o.customer));
+        if (o.repId || o.repName) r.reps.add(o.repId || o.repName);
+        if (od > r.last) r.last = od;
+        if (detail && k === product) {
+          const v = lineNet(it) * rt;
+          add(detail.customer, custKey(o.outletId, o.customer), o.customer || '—', q, v);
+          add(detail.salesman, o.repId || o.repName || '—', o.repName || o.repId || '—', q, v);
+          add(detail.day, od, od, q, v);
+        }
+      });
+    });
+    (creditNotes || []).forEach(c => {
+      if (!inRange(day(c.createdAt), from, to)) return;
+      (c.lines || []).forEach(l => { const r = row(prodKey(l), l); r.returnQty += n(l.qty); r.returns += n(l.amount); });
+    });
+    const list = Object.values(rows).map(r => {
+      const net = r.delivered - r.returns, margin = r.cogs ? net - r.cogs : null;
+      const st = stock[r.key] || stock[String(r.sku || '').trim().toLowerCase()] || null;
+      return { key: r.key, label: r.label, sku: r.sku, lines: r.lines, customers: r.cust.size, salesmen: r.reps.size, lastSold: r.last,
+        qtyOrdered: r2(r.qtyOrdered), qtyDelivered: r2(r.qtyDelivered), returnQty: r2(r.returnQty),
+        ordered: r2(r.ordered), delivered: r2(r.delivered), returns: r2(r.returns), net: r2(net), cogs: r2(r.cogs),
+        avgPrice: r.qtyOrdered > 0 ? r2(r.ordered / r.qtyOrdered) : null,
+        margin: margin == null ? null : r2(margin), marginPct: margin == null || net <= 0 ? null : Math.round((margin / net) * 1000) / 10,
+        onHand: st ? r2(st.qty) : null };
+    }).sort((a, b) => b.net - a.net || b.ordered - a.ordered || a.label.localeCompare(b.label));
+    const t = list.reduce((s, r) => ({ qtyOrdered: s.qtyOrdered + r.qtyOrdered, qtyDelivered: s.qtyDelivered + r.qtyDelivered, ordered: s.ordered + r.ordered,
+      delivered: s.delivered + r.delivered, returns: s.returns + r.returns, net: s.net + r.net }), { qtyOrdered: 0, qtyDelivered: 0, ordered: 0, delivered: 0, returns: 0, net: 0 });
+    const out = { rows: list, totals: { products: list.length, qtyOrdered: r2(t.qtyOrdered), qtyDelivered: r2(t.qtyDelivered), ordered: r2(t.ordered),
+      delivered: r2(t.delivered), returns: r2(t.returns), net: r2(t.net) } };
+    if (detail) {
+      const fin = (m, byKey) => Object.values(m).map(d => ({ ...d, qty: r2(d.qty), value: r2(d.value) }))
+        .sort(byKey ? (a, b) => a.key.localeCompare(b.key) : (a, b) => b.value - a.value);
+      out.detail = { product: list.find(r => r.key === product) || null, byCustomer: fin(detail.customer), bySalesman: fin(detail.salesman), byDay: fin(detail.day, true) };
+    }
+    return out;
+  }
+
+  return { day, orderDay, sales, fulfilment, ageing, collections, inventory, returnsReport, productReport };
 })();
 // </reports-core>
 
@@ -3930,7 +4152,7 @@ const ReportsCore = (() => {
 //  date range, CSV export and print. Calculations live in ReportsCore.
 // ═══════════════════════════════════════════
 const REPORT_TABS = [
-  ['sales', '📈 Sales'], ['delivery', '🚚 Delivery'], ['ageing', '⏳ Receivables'],
+  ['sales', '📈 Sales'], ['products', '🛍️ Products'], ['delivery', '🚚 Delivery'], ['ageing', '⏳ Receivables'],
   ['collections', '💰 Collections'], ['inventory', '📦 Inventory'], ['returns', '↩️ Returns'],
 ];
 function _repRange(preset) {
@@ -4056,6 +4278,43 @@ function _renderReport(st, data) {
         s.rows.map(r => [r.label, r.orders, ...(isProd ? [r.qty] : []), fmt(r.ordered), fmt(r.delivered), fmt(r.returns), fmt(r.net), _m(r.cogs || null), _m(r.margin), _pct(r.marginPct)]),
         isProd ? ['', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r'] : ['', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r'])}
       <div style="font-size:11px;color:var(--tx3)">Orders by order date (cancelled excluded). Returns by credit-note date. Cost = cost of goods delivered from the stock ledger; margin shows only where costs were recorded.</div>`;
+  }
+  if (st.tab === 'products') {
+    const p = R.productReport({ ...data, from: st.from, to: st.to, product: st.product || null });
+    const t = p.totals, top = p.rows[0];
+    const opts = '<option value="">— All products —</option>' + p.rows.map(r => `<option value="${_esc(r.key)}"${st.product === r.key ? ' selected' : ''}>${_esc(r.label)}${r.sku ? ' · ' + _esc(r.sku) : ''}</option>`).join('');
+    const q = v => (v == null ? '—' : _qty(v));
+    let html = `<div class="kpi-grid">
+        ${_kpi('🛍️', t.products, 'Products sold', '--blu')}
+        ${_kpi('📦', _qty(t.qtyOrdered), 'Qty ordered', '--blu', _qty(t.qtyDelivered) + ' delivered')}
+        ${_kpi('💵', fmt(t.net), 'Net sales', '--acc', 'delivered − returns')}
+        ${_kpi('↩️', fmt(t.returns), 'Returns', '--red')}
+        ${_kpi('🏆', top ? _esc(top.label) : '—', 'Top product', '--pur', top ? fmt(top.net) : '')}
+      </div>
+      <div style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:12px;color:var(--tx3)">Product</span>
+        <select class="finp" style="width:min(340px,80vw)" onchange="window.__rep.product=this.value;reports()">${opts}</select>
+        ${st.product ? '<button class="btn btn-ghost" style="font-size:12px" onclick="window.__rep.product=\'\';reports()">✕ Show all</button>' : ''}</div>`;
+    const d = p.detail;
+    if (d && d.product) {
+      const x = d.product;
+      html += `<div class="kpi-grid">
+          ${_kpi('📦', _qty(x.qtyOrdered), 'Qty ordered', '--blu', _qty(x.qtyDelivered) + ' delivered · ' + _qty(x.returnQty) + ' returned')}
+          ${_kpi('💵', fmt(x.net), 'Net sales', '--acc')}
+          ${_kpi('🏷️', _m(x.avgPrice), 'Average price', '--blu', 'per unit, after discounts')}
+          ${_kpi('📊', _m(x.margin), 'Gross margin', '--pur', x.marginPct == null ? 'needs stock costs' : x.marginPct + '% of net')}
+          ${_kpi('👥', x.customers, 'Customers', '--acc', x.salesmen + ' salesman(s)')}
+          ${_kpi('🏬', q(x.onHand), 'Available stock now', '--ylw')}
+        </div>
+        ${_table(`${x.label} — by customer`, ['Customer', 'Orders', 'Qty', 'Value'], d.byCustomer.map(r => [r.label, r.orders, _qty(r.qty), fmt(r.value)]), ['', 'r', 'r', 'r'])}
+        ${_table(`${x.label} — by salesman`, ['Salesman', 'Orders', 'Qty', 'Value'], d.bySalesman.map(r => [r.label, r.orders, _qty(r.qty), fmt(r.value)]), ['', 'r', 'r', 'r'])}
+        ${_table(`${x.label} — by day`, ['Day', 'Orders', 'Qty', 'Value'], d.byDay.map(r => [r.label, r.orders, _qty(r.qty), fmt(r.value)]), ['', 'r', 'r', 'r'])}`;
+    } else if (st.product) {
+      html += '<div class="card" style="padding:16px;margin-bottom:14px;color:var(--tx3)">This product has no sales in the period.</div>';
+    }
+    if (!d) html += _table('Product-wise sales', ['Product', 'SKU', 'Orders', 'Customers', 'Qty ordered', 'Qty delivered', 'Qty returned', 'Avg price', 'Ordered', 'Delivered', 'Returns', 'Net', 'Cost', 'Margin', 'Margin %', 'Stock now', 'Last sold'],
+      p.rows.map(r => [r.label, r.sku || '', r.lines, r.customers, _qty(r.qtyOrdered), _qty(r.qtyDelivered), _qty(r.returnQty), _m(r.avgPrice), fmt(r.ordered), fmt(r.delivered), fmt(r.returns), fmt(r.net), _m(r.cogs || null), _m(r.margin), _pct(r.marginPct), q(r.onHand), r.lastSold || '']),
+      ['', '', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', '']);
+    return html + '<div style="font-size:11px;color:var(--tx3)">Orders by order date (cancelled excluded); returns by credit-note date. Products are matched by SKU, else by name. Average price = ordered value ÷ qty ordered. Stock now = on hand minus reserved.</div>';
   }
   if (st.tab === 'delivery') {
     const f = R.fulfilment({ orders: data.orders, from: st.from, to: st.to, today });
@@ -5305,16 +5564,17 @@ async function _oneProduct(id) {
 // ── Product import / export (Excel .xlsx or CSV) ──
 const PRODUCT_COLS = [
   ['name', 'Name'], ['sku', 'SKU'], ['category', 'Category'], ['unit', 'Unit'], ['price', 'Price (RM)'], ['cost', 'Cost (RM)'],
-  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
+  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
 ];
 const _xlSafe = v => (typeof v === 'string' && /^[=+@\t\r]/.test(v)) ? "'" + v : v; // no formula injection
 function _productRow(p) {
   return PRODUCT_COLS.map(([k]) => k === 'stockStatus' ? (p.stockStatus === 'out_of_stock' ? 'no' : 'yes')
-    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
+    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
 }
 
 window.exportProducts = async function(fmtType) {
-  const list = await _allProducts();
+  const [all, mins] = await Promise.all([_allProducts(), _loadMinPrices(true)]);
+  const list = all.map(p => ({ ...p, minPrice: mins[p.id] || '' }));
   const header = PRODUCT_COLS.map(c => c[1]);
   const name = `products-${new Date().toISOString().slice(0, 10)}`;
   if (fmtType === 'csv') { _downloadCsv(name + '.csv', header, list.map(_productRow)); return; }
@@ -5325,7 +5585,7 @@ window.exportProducts = async function(fmtType) {
 
 window.downloadProductTemplate = async function() {
   const header = PRODUCT_COLS.map(c => c[1]);
-  const sample = ['100PLUS 500ML*24', '100P-500', 'BEVERAGE', 'pcs', 1.9, 1.5, 24, 43, 5, 'yes', ''];
+  const sample = ['100PLUS 500ML*24', '100P-500', 'BEVERAGE', 'pcs', 1.9, 1.5, 24, 43, 5, 1.7, 'yes', ''];
   if (typeof window.writeXlsxFile === 'function') await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), sample], 'products-template.xlsx');
   else _downloadCsv('products-template.csv', header, [sample]);
 };
@@ -5355,18 +5615,22 @@ function _parseCsv(text) {
 window.__impRule = window.__impRule || { pct: 10, mode: 'markup', round: 0.01, apply: 'missing' };
 window.__impStock = window.__impStock ?? true;
 
+// Rows ([header, ...data]) of an Excel (.xlsx) or CSV file.
+async function _readSheet(file) {
+  if (/\.xlsx$/i.test(file.name)) {
+    if (typeof window.readXlsxFile !== 'function') throw new Error('Excel library not loaded — save the sheet as CSV');
+    const r = await window.readXlsxFile(file);
+    return Array.isArray(r) && r.length && r[0] && Array.isArray(r[0].data) ? r[0].data : r;
+  }
+  if (/\.(csv|txt)$/i.test(file.name)) return _parseCsv(await file.text());
+  throw new Error('Choose an .xlsx or .csv file (old .xls: save it as .xlsx first)');
+}
+
 window.importProductsFile = async function(input) {
   const file = input.files && input.files[0]; input.value = '';
   if (!file) return;
   let rows;
-  try {
-    if (/\.xlsx$/i.test(file.name)) {
-      if (typeof window.readXlsxFile !== 'function') throw new Error('Excel library not loaded — save the sheet as CSV');
-      const r = await window.readXlsxFile(file);
-      rows = Array.isArray(r) && r.length && r[0] && Array.isArray(r[0].data) ? r[0].data : r;
-    } else if (/\.(csv|txt)$/i.test(file.name)) rows = _parseCsv(await file.text());
-    else throw new Error('Choose an .xlsx or .csv file (old .xls: save it as .xlsx first)');
-  } catch (e) { showToast('Could not read the file: ' + e.message, 'error'); return; }
+  try { rows = await _readSheet(file); } catch (e) { showToast('Could not read the file: ' + e.message, 'error'); return; }
   if (!rows || rows.length < 2) { showToast('The file has no product rows', 'error'); return; }
   window.__impSrc = { rows, fileName: file.name, existing: await _allProducts() };
   _renderImportPreview(true);
@@ -5403,14 +5667,15 @@ function _renderImportPreview(open) {
       <input type="checkbox" id="impStock" ${window.__impStock ? 'checked' : ''} onchange="window.__impStock=this.checked" style="margin-top:2px">
       <span><strong>📦 Set stock to the sheet's On Hand</strong> (${plan.filter(p => p.onHand > 0).length} products with stock)<br>
       <span style="color:var(--tx3)">New items get <b>opening stock</b>; items that already hold stock get a <b>stock count</b> to the sheet's figure (never added twice). Counts worth RM 200+ wait in Stock Approvals for a second admin. Carton + single products count in single units.</span></span></label>` : ''}
+    ${res.hasMinPrice ? `<div style="font-size:12px;margin-bottom:8px">🔒 <strong>${plan.filter(p => p.minPrice !== undefined).length}</strong> minimum price(s) from the "Min price" column (per pc, admins only; blank = unchanged, 0 = clear).</div>` : ''}
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Matched by SKU / barcode, then by name. A "(Single)" row becomes the unit price of its carton product.${res.hasStock ? '' : ' The sheet has no On Hand column, so stock is not changed.'}</div>
     ${errors.length ? `<div style="font-size:12px;color:var(--red);max-height:110px;overflow:auto;margin-bottom:10px">${errors.slice(0, 50).map(_esc).join('<br>')}</div>` : ''}
-    <div class="twrap" style="max-height:340px;overflow:auto"><table><thead><tr><th></th><th>Product</th><th>SKU</th><th>Category</th><th>Unit</th><th style="text-align:right">Cost</th><th style="text-align:right">Price</th><th style="text-align:right">Carton</th>${res.hasStock ? '<th style="text-align:right">On hand</th>' : ''}</tr></thead><tbody>
+    <div class="twrap" style="max-height:340px;overflow:auto"><table><thead><tr><th></th><th>Product</th><th>SKU</th><th>Category</th><th>Unit</th><th style="text-align:right">Cost</th><th style="text-align:right">Price</th><th style="text-align:right">Carton</th>${res.hasMinPrice ? '<th style="text-align:right">🔒 Min</th>' : ''}${res.hasStock ? '<th style="text-align:right">On hand</th>' : ''}</tr></thead><tbody>
       ${plan.slice(0, 400).map(p => { const d = p.data; return `<tr><td>${p.id ? '<span class="badge badge-blue">update</span>' : '<span class="badge badge-green">new</span>'}</td>
         <td>${_esc(d.name)}${p.paired ? '<div style="font-size:10px;color:var(--tx3)">carton + single</div>' : ''}</td><td style="font-size:11px">${_esc(d.sku || '—')}</td><td>${_esc(d.category)}</td><td>${_esc(d.unit)}</td>
         <td style="text-align:right;font-size:11px">${d.cost ? fmt(d.cost) : '—'}${d.ctnCost ? `<div style="color:var(--tx3)">ctn ${fmt(d.ctnCost)}</div>` : ''}</td>
         <td style="text-align:right">${fmt(d.price)}${was(p, 'price')}</td>
-        <td style="text-align:right;font-size:11px">${d.ctnSize ? `${_qty(d.ctnSize)} × · ${fmt(d.ctnPrice)}` : '—'}${d.ctnSize ? was(p, 'ctnPrice') : ''}</td>${res.hasStock ? `<td style="text-align:right;font-size:11px">${p.onHand == null ? '—' : `${_qty(p.onHand)} ${_esc(d.unit)}`}</td>` : ''}</tr>`; }).join('')}
+        <td style="text-align:right;font-size:11px">${d.ctnSize ? `${_qty(d.ctnSize)} × · ${fmt(d.ctnPrice)}` : '—'}${d.ctnSize ? was(p, 'ctnPrice') : ''}</td>${res.hasMinPrice ? `<td style="text-align:right;font-size:11px;${p.minPrice && p.minPrice > d.price ? 'color:var(--red);font-weight:700' : ''}">${p.minPrice === undefined ? '—' : p.minPrice === null ? 'clear' : fmt(p.minPrice)}</td>` : ''}${res.hasStock ? `<td style="text-align:right;font-size:11px">${p.onHand == null ? '—' : `${_qty(p.onHand)} ${_esc(d.unit)}`}</td>` : ''}</tr>`; }).join('')}
     </tbody></table></div>`;
   const foot = `<button class="btn btn-ghost" onclick="closeModal('mProdImport')">Cancel</button><button class="btn btn-primary" id="prodImportGo" onclick="runProductImport()" ${plan.length ? '' : 'disabled'}>Import ${plan.length} product${plan.length === 1 ? '' : 's'}</button>`;
   if (open || !document.getElementById('mProdImport')) _stockModal('mProdImport', '⬆️ Import products', body, foot, true);
@@ -5439,6 +5704,13 @@ window.runProductImport = async function() {
       done = Math.min(plan.length, i + 120);
       if (btn) btn.textContent = `Importing… ${done}/${plan.length}`;
     }
+    // Minimum prices from the sheet (admin-only collection, not on the product).
+    const mins = plan.filter(p => p.minPrice !== undefined).map(p => ({ id: p.id || p.newId, minPrice: p.minPrice }));
+    let minErr = '';
+    if (mins.length) {
+      if (btn) btn.textContent = 'Saving minimum prices…';
+      try { await _saveMinPrices(mins); } catch (e) { minErr = e.message; }
+    }
     // Stock: bring each item to the sheet's on-hand count via the stock ledger.
     let moves = [];
     if (window.__impStock && plan.some(p => p.onHand != null)) {
@@ -5456,7 +5728,8 @@ window.runProductImport = async function() {
     }
     closeModal('mProdImport');
     const opens = moves.filter(m => m.type === 'opening').length, counts = moves.length - opens;
-    showToast(`Imported ${plan.length} product(s) ✓${moves.length ? ` · stock: ${opens} opening, ${counts} count${counts === 1 ? '' : 's'} posting` : ''} — Sales App catalogue updated`, 'success');
+    showToast(`Imported ${plan.length} product(s) ✓${mins.length && !minErr ? ` · ${mins.length} minimum price(s)` : ''}${moves.length ? ` · stock: ${opens} opening, ${counts} count${counts === 1 ? '' : 's'} posting` : ''} — Sales App catalogue updated`, 'success');
+    if (minErr) showToast('Minimum prices were not saved: ' + minErr, 'warn');
     if (window.__curPage === 'products') products();
   } catch (e) {
     showToast(`Stopped after ${done} product(s): ${e.message}`, 'error');
@@ -5528,7 +5801,7 @@ window.applyPriceMargin = async function() {
 async function erpProducts() {
   const mc = document.getElementById('mainContent');
   try {
-    const [prods, inv] = await Promise.all([_allProducts(), getDocs(collection(_db, C('inventory')))]);
+    const [prods, inv, mins] = await Promise.all([_allProducts(), getDocs(collection(_db, C('inventory'))), _loadMinPrices(true)]);
     const items = inv.docs.map(d => ({ id: d.id, ...d.data() }));
     const rows = prods.map(v => {
       const st = items.find(x => x.id === v.id) || _matchInventory(items, v.sku) || _matchInventory(items, v.name);
@@ -5541,13 +5814,14 @@ async function erpProducts() {
         <td style="text-align:right;font-family:'DM Mono',monospace">${fmt(v.price)}</td>
         <td style="text-align:right;font-family:'DM Mono',monospace">${v.cost ? fmt(v.cost) : '—'}</td>
         <td style="text-align:right">${margin == null ? '—' : margin + '%'}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${mins[v.id] ? `<span style="color:${_n(v.price) < mins[v.id] ? 'var(--red)' : 'var(--tx)'}" title="${_n(v.price) < mins[v.id] ? 'Selling price is below the minimum' : 'Minimum selling price per pc'}">${fmt(mins[v.id])}</span>` : '<span style="color:var(--tx3)">—</span>'}</td>
         <td style="text-align:right">${_n(v.maxDiscount) ? _n(v.maxDiscount) + '%' : '—'}</td>
         <td style="text-align:right;font-family:'DM Mono',monospace">${avail == null ? '<span style="color:var(--tx3)">not stocked</span>' : `<a href="#" onclick="event.preventDefault();openStockHistory('${st.id}')" style="color:${avail <= 0 ? 'var(--red)' : 'var(--tx)'}">${_qty(avail)}</a>`}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="editProduct('${v.id}')">✏️</button>
           <button class="btn btn-danger" style="padding:4px 8px;font-size:11px" onclick="deleteProduct('${v.id}')">🗑</button></td></tr>`;
     }).join('');
     mc.innerHTML = `
-      <div class="pbar"><div><div class="page-title">Products</div><div class="page-sub">${prods.length} products · price, cost, margin, discount limit and available stock</div></div>
+      <div class="pbar"><div><div class="page-title">Products</div><div class="page-sub">${prods.length} products · price, cost, margin, minimum price, discount limit and available stock</div></div>
         <div class="srch-bar" style="flex-wrap:wrap"><input class="srch-inp" placeholder="Search name, SKU…" oninput="filterTable(this,'prodTbl')">
         <button class="btn btn-ghost" onclick="document.getElementById('prodImportFile').click()" title="Import from Excel (.xlsx) or CSV">⬆️ Import</button>
         <input type="file" id="prodImportFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importProductsFile(this)">
@@ -5557,9 +5831,12 @@ async function erpProducts() {
         <button class="btn btn-ghost" onclick="openPriceMargin()" title="Set selling prices from cost with a margin">💲 Price margin</button>
         <button class="btn btn-ghost" onclick="document.getElementById('prodPhotoFiles').click()" title="Upload many product photos at once; each file is matched by its name (SKU, barcode or product name)">🖼️ Bulk photos</button>
         <input type="file" id="prodPhotoFiles" accept="image/*" multiple style="display:none" onchange="bulkPhotosPicked(this)">
+        <button class="btn btn-ghost" onclick="exportMinPrices('xlsx')" title="Download every product with its minimum selling price; fill the Min price column and import it back">🔒 Min price sheet</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('minPriceFile').click()" title="Import minimum selling prices from Excel (.xlsx) or CSV">🔒 Import min prices</button>
+        <input type="file" id="minPriceFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importMinPricesFile(this)">
         <button class="btn btn-primary" onclick="newProduct()">+ Add Product</button></div></div>
-      <div class="card"><div class="twrap"><table id="prodTbl"><thead><tr><th>Product</th><th>Category</th><th>Unit</th><th style="text-align:right">Price</th><th style="text-align:right">Cost</th><th style="text-align:right">Margin</th><th style="text-align:right">Max disc.</th><th style="text-align:right">Available</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">No products yet</td></tr>'}</tbody></table></div></div>`;
+      <div class="card"><div class="twrap"><table id="prodTbl"><thead><tr><th>Product</th><th>Category</th><th>Unit</th><th style="text-align:right">Price</th><th style="text-align:right">Cost</th> <th style="text-align:right">Margin</th><th style="text-align:right" title="Minimum selling price per pc (admins only)">🔒 Min price</th><th style="text-align:right">Max disc.</th><th style="text-align:right">Available</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:30px">No products yet</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
 }
 

@@ -845,25 +845,32 @@ function _populateRouteDropdown(selectId, selectedVal) {
 }
 
 // ── Outlet location helpers ──
-function pinOutletLocation() {
-  if(!navigator.geolocation){showToast('Geolocation not supported','error');return;}
+// GPS fix: the native plugin in the APK (navigator.geolocation is unreliable
+// there), the browser API on the web.
+async function _outletGps() {
+  if (typeof _getPositionNative === 'function') return _getPositionNative();
+  if (!navigator.geolocation) throw new Error('Geolocation not supported');
+  return new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+}
+
+function _setOutletPin(lat, lng, acc) {
+  const latEl=document.getElementById('oLat');if(latEl)latEl.value=lat.toFixed(6);
+  const lngEl=document.getElementById('oLng');if(lngEl)lngEl.value=lng.toFixed(6);
+  const d=document.getElementById('outletLocDisplay');
+  if(d)d.innerHTML=`<span style="color:var(--grn)">✅ ${lat.toFixed(6)}, ${lng.toFixed(6)}</span><span style="font-size:10px;color:var(--tx3);margin-left:6px">(±${Math.round(acc||0)}m)</span>`;
+  const clr=document.getElementById('clearLocBtn');if(clr)clr.style.display='inline-flex';
+}
+
+async function pinOutletLocation() {
   showToast('Getting GPS location…','info');
-  navigator.geolocation.getCurrentPosition(pos=>{
-    const lat=pos.coords.latitude.toFixed(6);
-    const lng=pos.coords.longitude.toFixed(6);
-    const acc=Math.round(pos.coords.accuracy);
-    const latEl=document.getElementById('oLat');
-    const lngEl=document.getElementById('oLng');
-    if(latEl)latEl.value=lat;
-    if(lngEl)lngEl.value=lng;
-    const d=document.getElementById('outletLocDisplay');
-    if(d)d.innerHTML=`<span style="color:var(--grn)">✅ ${lat}, ${lng}</span><span style="font-size:10px;color:var(--tx3);margin-left:6px">(±${acc}m)</span>`;
-    const clr=document.getElementById('clearLocBtn');if(clr)clr.style.display='inline-flex';
+  try {
+    const pos = await _outletGps();
+    _setOutletPin(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
     showToast('Location pinned ✅','success');
-  },err=>{
-    showToast('Could not get location. Enable GPS and try again.','error');
-    console.warn('GPS error',err.message);
-  },{enableHighAccuracy:true,timeout:12000,maximumAge:0});
+  } catch (err) {
+    console.warn('GPS error', err && err.message);
+    showToast('Could not get location. Enable GPS and location permission, then try again.','error');
+  }
 }
 
 function clearOutletLocation() {
@@ -873,64 +880,67 @@ function clearOutletLocation() {
   const clr=document.getElementById('clearLocBtn');if(clr)clr.style.display='none';
 }
 
-async function autoFillAddress() {
-  if(!navigator.geolocation){showToast('Geolocation not supported','error');return;}
-  showToast('Getting location…','info');
-  navigator.geolocation.getCurrentPosition(async pos=>{
-    const lat=pos.coords.latitude;
-    const lng=pos.coords.longitude;
-    // Pin coordinates
-    const latEl=document.getElementById('oLat');if(latEl)latEl.value=lat.toFixed(6);
-    const lngEl=document.getElementById('oLng');if(lngEl)lngEl.value=lng.toFixed(6);
-    const d=document.getElementById('outletLocDisplay');
-    const acc=Math.round(pos.coords.accuracy);
-    if(d)d.innerHTML=`<span style="color:var(--grn)">✅ ${lat.toFixed(6)}, ${lng.toFixed(6)}</span><span style="font-size:10px;color:var(--tx3);margin-left:6px">(±${acc}m)</span>`;
-    const clr=document.getElementById('clearLocBtn');if(clr)clr.style.display='inline-flex';
-    try {
-      // zoom=18 = building level; addressdetails=1 gives structured fields; namedetails=1 gives building name
-      const url=`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1&namedetails=1&zoom=18`;
-      const resp=await fetch(url,{headers:{'Accept-Language':'en','User-Agent':'STSB-App'}});
-      const json=await resp.json();
-      if(json&&json.address){
-        const a=json.address;
+// fetch JSON with a time limit
+async function _fetchJson(url, ms) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const t = ctl ? setTimeout(() => ctl.abort(), ms || 10000) : null;
+  try {
+    const r = await fetch(url, ctl ? { signal: ctl.signal } : {});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { if (t) clearTimeout(t); }
+}
 
-        // ── Lot / unit number ──────────────────────────────────────────────
-        // OSM may have it in house_number; also check top-level name for "No X / Lot X / PT X"
-        let lotNum=a.house_number||'';
-        if(!lotNum){
-          const topName=json.name||(json.namedetails&&json.namedetails.name)||'';
-          if(/^(No\.?\s*\d|Lot\s*\d|PT\s*\d|Unit\s*\d|\d)/i.test(topName)) lotNum=topName;
-        }
-        // Only fill lot field if OSM returned something AND field is currently empty
-        const lotEl=document.getElementById('oLotNum');
-        if(lotEl&&lotNum&&!lotEl.value) lotEl.value=lotNum;
-
-        // ── Street ────────────────────────────────────────────────────────
-        const road=a.road||a.street||a.pedestrian||a.path||'';
-        // ── Estate / taman / suburb ───────────────────────────────────────
-        const suburb=a.neighbourhood||a.suburb||a.quarter||a.residential||a.village||a.hamlet||'';
-        // ── Postcode + city ───────────────────────────────────────────────
-        const city=a.city||a.town||a.municipality||a.county||'';
-        const postcodeCity=[a.postcode,city].filter(Boolean).join(' ');
-        // ── State, Country ────────────────────────────────────────────────
-        const tail=[a.state,a.country].filter(Boolean).join(', ');
-
-        const addrBody=[road,suburb,postcodeCity,tail].filter(Boolean).join(', ');
-        const addrEl=document.getElementById('oAddr');
-        if(addrEl) addrEl.value=addrBody||json.display_name||'';
-
-        const gotLot=!!(lotEl&&lotEl.value);
-        showToast(gotLot?'Address & lot filled ✅':'Address filled — enter lot/unit no manually ✅','success');
-      } else {
-        showToast('Location pinned. Address not found — enter manually.','warn');
+// Turn coordinates into { lot, addr }. OpenStreetMap (Nominatim) first, then
+// BigDataCloud as a backup when Nominatim is down or rate-limits the phone.
+// Both allow browser requests (CORS) and are listed in the page's CSP.
+async function _reverseGeocode(lat, lng) {
+  try {
+    const j = await _fetchJson(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1&namedetails=1&zoom=18&accept-language=en`, 10000);
+    if (j && j.address) {
+      const a = j.address;
+      let lot = a.house_number || '';
+      if (!lot) {
+        const topName = j.name || (j.namedetails && j.namedetails.name) || '';
+        if (/^(No\.?\s*\d|Lot\s*\d|PT\s*\d|Unit\s*\d|\d)/i.test(topName)) lot = topName;
       }
-    } catch(e){
-      console.warn('[autoFillAddress]',e.message);
-      showToast('Location pinned. Could not fetch address.','warn');
+      const road = a.road || a.street || a.pedestrian || a.path || '';
+      const suburb = a.neighbourhood || a.suburb || a.quarter || a.residential || a.village || a.hamlet || '';
+      const city = a.city || a.town || a.municipality || a.county || '';
+      const addr = [road, suburb, [a.postcode, city].filter(Boolean).join(' '), [a.state, a.country].filter(Boolean).join(', ')]
+        .filter(Boolean).join(', ') || j.display_name || '';
+      if (addr) return { lot, addr };
     }
-  },err=>{
-    showToast('Could not get location. Enable GPS.','error');
-  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  } catch (e) { console.warn('[reverseGeocode] nominatim', e.message); }
+  const b = await _fetchJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`, 10000);
+  const admin = ((b && b.localityInfo && b.localityInfo.administrative) || []).map(x => x.name);
+  const city = b.city || b.locality || '';
+  const addr = [b.locality && b.locality !== city ? b.locality : '', [b.postcode, city].filter(Boolean).join(' '),
+    [b.principalSubdivision || admin[1] || '', b.countryName || ''].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+  return { lot: '', addr };
+}
+
+async function autoFillAddress() {
+  showToast('Getting location…','info');
+  let pos;
+  try { pos = await _outletGps(); }
+  catch (err) { showToast('Could not get location. Enable GPS and location permission.','error'); return; }
+  const lat=pos.coords.latitude, lng=pos.coords.longitude;
+  _setOutletPin(lat, lng, pos.coords.accuracy);
+  if (!navigator.onLine) { showToast('Location pinned. No internet: type the address manually.','warn'); return; }
+  showToast('Looking up the address…','info');
+  try {
+    const { lot, addr } = await _reverseGeocode(lat, lng);
+    if (!addr) { showToast('Location pinned. Address not found — enter manually.','warn'); return; }
+    const lotEl=document.getElementById('oLotNum');
+    if(lotEl&&lot&&!lotEl.value) lotEl.value=lot;   // never overwrite a typed lot no
+    const addrEl=document.getElementById('oAddr');
+    if(addrEl) addrEl.value=addr;
+    showToast(lotEl&&lotEl.value?'Address & lot filled ✅':'Address filled — enter lot/unit no manually ✅','success');
+  } catch(e){
+    console.warn('[autoFillAddress]',e.message);
+    showToast('Location pinned. Could not fetch address — enter manually.','warn');
+  }
 }
 
 function openWhatsApp(outletId) {

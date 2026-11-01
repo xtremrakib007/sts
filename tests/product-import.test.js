@@ -154,3 +154,37 @@ test('outlet QR is drawn on the device and links to the web app', () => {
   assert.match(js, /_outletQr\(url\)\.createSvgTag/);
   assert.match(js, /fs\.writeFile\(\{path:'STSB\/'\+name,data,directory:'DOCUMENTS',recursive:true\}\)/);
 });
+
+test('minimum price: a "Min price" column is read per row, kept out of the product data', () => {
+  const rows = [['Name', 'SKU', 'Price', 'Min price (RM)'], ['Tea', 'T1', 2, '1.50'], ['Sugar', 'S1', 3, ''], ['Salt', 'S2', 3, 0], ['Rice', 'R1', 5, 'abc']];
+  const { plan, errors, hasMinPrice } = P.buildImportPlan(rows, [], null);
+  assert.equal(hasMinPrice, true);
+  assert.deepEqual(plan.map((p) => p.minPrice), [1.5, undefined, null, undefined], 'blank = unchanged, 0 = clear');
+  assert.ok(plan.every((p) => !('minPrice' in p.data)), 'never written onto the product (salesmen and shop can read products)');
+  assert.match(errors.join(), /Row 5 \(Rice\): minimum price not a price/);
+  assert.equal(P.productField('Minimum Selling Price'), 'minPrice');
+  assert.equal(P.productField('Price (RM)'), 'price');
+});
+
+test('minimum price sheet: matched by SKU then name; changes only; unknown products reported', () => {
+  const prods = [{ id: 'a', sku: 'T1', name: 'Tea', price: 2 }, { id: 'b', sku: 'S1', name: 'Sugar', price: 3 }, { id: 'c', name: 'Milo', price: 4 }];
+  const rows = [['Name', 'SKU', 'Min price (RM)'], ['', 'T1', 'RM 2.5'], ['Sugar', 'S1', '0'], ['milo', '', '3'], ['Nope', 'X9', '1'], ['Tea', 'T1', '9'], ['Blank', '', '']];
+  const r = P.buildMinPricePlan(rows, prods, { b: 1, c: 3 });
+  assert.deepEqual(r.updates.map((u) => [u.id, u.before, u.minPrice, u.aboveList]), [['a', null, 2.5, true], ['b', 1, null, false]]);
+  assert.equal(r.unchanged, 1, 'Milo already at 3');
+  assert.match(r.errors.join('|'), /Row 5 \(Nope\): no product/);
+  assert.match(r.errors.join('|'), /Row 6 \(Tea\): product listed twice/);
+  assert.match(P.buildMinPricePlan([['Name', 'Price']], prods, {}).error, /Min price/);
+});
+
+test('ERP product form: photo and minimum price; min price sheet import/export', () => {
+  const portal = read('public/portal/index.html');
+  assert.match(portal, /id="productPhotoFile" accept="image\/\*"/);
+  assert.match(portal, /id="productPhotoCam" accept="image\/\*" capture="environment"/);
+  assert.match(portal, /id="productMinPrice"/);
+  assert.match(portal, /batch\.set\(doc\(_db, 'productMinPrices', e\.id\)/, 'saved in the admin-only collection');
+  assert.match(portal, /window\.ProductImport\.buildMinPricePlan\(rows, prods, mins\)/);
+  assert.match(portal, /\['minPrice', 'Min price \(RM\)'\]/, 'in the product export / template');
+  const rules = read('firestore.rules');
+  assert.match(rules, /match \/productMinPrices\/\{productId\} \{\s*allow read, write: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);/);
+});

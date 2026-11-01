@@ -438,9 +438,7 @@ async function _bootLoad(source) {
 
   allZones    = znDocs.map(d=>({id:d.id,...d.data()}));
   allOutlets  = _scopeOutlets(ouDocs.map(d=>({id:d.id,...d.data()})), ordDocs.map(d=>d.data()));
-  allUsers    = isOwner()
-    ? uSnap.docs.map(d=>({...d.data()}))
-    : uSnap.docs.map(d=>({...d.data()})).filter(u=>u.isOwner||u.zoneId===CU.zoneId||u.uid===CU.uid);
+  allUsers    = _scopeUsers(uSnap.docs.map(d=>({...d.data()})), true);
   allProducts = _applyProductOverrides(prSnap.docs, ovMap);
   allRoutes   = rtDocs.map(d=>({id:d.id,...d.data()}));
   if (!fromCache) {
@@ -485,9 +483,7 @@ async function loadCachedData(force = false) {
   const _dmOrders = isDeliveryMan()
     ? (await sfGet('orders', [window.__SF.where('deliveryManId', '==', CU.uid)])).map(d => d.data()) : [];
   allOutlets = _scopeOutlets(ouDocs.map(d=>({id:d.id,...d.data()})), _dmOrders);
-  allUsers   = isOwner()
-    ? uSnap.docs.map(d=>({...d.data()}))
-    : uSnap.docs.map(d=>({...d.data()})).filter(u=>u.isOwner||u.zoneId===CU.zoneId||u.uid===CU.uid);
+  allUsers   = _scopeUsers(uSnap.docs.map(d=>({...d.data()})), true);
   allProducts = _applyProductOverrides(prDocs.docs, _ovMap2);
   allRoutes  = rtDocs.map(d=>({id:d.id,...d.data()}));
   _cacheTs = Date.now();
