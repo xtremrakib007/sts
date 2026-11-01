@@ -32,7 +32,7 @@ test('driver, delivery date, delivered day, failure reason and late flag', () =>
 test('orders list and order details show it; loaded in the app bundle', () => {
   const js = read('js/orders.js');
   assert.match(js, /<td>\$\{_deliveryCell\(o,today\)\}<\/td>/);
-  assert.match(js, /\$\{statusBar\}\$\{_deliveryTracker\(o\)\}/);
+  assert.match(js, /\$\{statusBar\}(\$\{discPanel\})?\$\{_deliveryTracker\(o\)\}/);
   assert.match(read('index.html'), /<script src="js\/delivery-status\.js"><\/script>/);
   assert.match(read('build.js'), /'js\/delivery-status\.js',/);
 });

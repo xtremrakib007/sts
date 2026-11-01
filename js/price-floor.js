@@ -104,7 +104,42 @@
     return x === 0 ? null : r2(x);
   }
 
-  const api = { lineGross, linePcs, netUnitPrice, lastPrices, priceCheck, parseMinPrice };
+  /**
+   * The products a salesman asked a discount on, one row each: the line's
+   * value, the discount (as asked: % or RM) and the price per pcs after it.
+   * Uses each line's own discount; older orders kept them only in
+   * order.discount.items, matched by product id.
+   * @param {object} order Sales App order
+   * @param {Object<string, number>} [minPrices] productId → minimum per pcs (admins)
+   * @return {{lines: Array, total: number}}
+   */
+  function discountLines(order, minPrices) {
+    const o = order || {};
+    const byPid = {};
+    ((o.discount && o.discount.items) || []).forEach((d) => { if (d && d.pid) byPid[d.pid] = d; });
+    const lines = (o.items || []).map((it) => {
+      const own = it.discount && n(it.discount.amount) > 0 ? it.discount : null;
+      const old = !own && byPid[it.pid] ? byPid[it.pid] : null;
+      const amount = own ? n(own.amount) : old ? n(old.discountAmount) : 0;
+      if (!(amount > 0)) return null;
+      const type = own ? own.type : old.discountType;
+      const value = own ? n(own.value) : n(old.discountValue);
+      const gross = r2(lineGross(it));
+      const pcs = linePcs(it);
+      const min = minPrices && n(minPrices[it.pid]) > 0 ? n(minPrices[it.pid]) : null;
+      const net = pcs > 0 ? r2(Math.max(0, gross - amount) / pcs) : null;
+      return {
+        pid: it.pid || '', name: it.name || it.pid || '', qtyDisplay: it.qtyDisplay || String(n(it.qty)),
+        gross, type: type || 'fixed', value, amount: r2(amount),
+        pct: gross > 0 ? Math.round((amount / gross) * 1000) / 10 : null,
+        listPrice: n(it.price), netPrice: net, minPrice: min,
+        belowMin: min !== null && net !== null && net + 1e-9 < min,
+      };
+    }).filter(Boolean);
+    return { lines, total: r2(lines.reduce((s, l) => s + l.amount, 0)) };
+  }
+
+  const api = { lineGross, linePcs, netUnitPrice, lastPrices, priceCheck, parseMinPrice, discountLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   Object.assign(root, { PriceFloor: api });
 })(typeof window !== 'undefined' ? window : globalThis);

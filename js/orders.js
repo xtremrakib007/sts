@@ -129,7 +129,7 @@ async function loadOrders() {
     const belowMin=isAdmin()&&discPending&&PriceFloor.priceCheck(o.items||[],minPrices,{}).belowMin.length>0;
     const creditPending=!!(o.creditHold&&o.creditHold.status==='pending');
     const discBadge=hasDiscount
-      ?`<span class="bdg ${discApproved?'bdg-grn':discRejected?'bdg-red':'bdg-ylw'}" style="font-size:10px;margin-left:4px" title="Discount: ${o.discount.type==='percent'?o.discount.value+'%':fmt(o.discount.amount)}">🏷️${discPending?'?':discApproved?'✓':'✕'}</span>`:'';
+      ?`<span class="bdg ${discApproved?'bdg-grn':discRejected?'bdg-red':'bdg-ylw'}" style="font-size:10px;margin-left:4px" title="${escH('Discount '+fmt(o.discount.amount)+': '+(PriceFloor.discountLines(o).lines.map(l=>l.name+' −'+fmt(l.amount)).join(', ')||''))}">🏷️${discPending?'?':discApproved?'✓':'✕'}</span>`:'';
     const erpBadge=o.erpSynced
       ?`<span class="bdg bdg-grn" style="font-size:9px;margin-left:4px" title="Synced to ERP">ERP✓</span>`
       :o.erpHeld
@@ -1175,7 +1175,9 @@ async function approveDiscount(id, approve=true) {
     :o.discount.type==='percent'?`${o.discount.value}% (${fmt(discAmt)})`:fmt(discAmt);
 
   const action=approve?'APPROVE':'REJECT';
-  const priceInfo=approve?await _discountPriceSummary(o):'';
+  const dl=PriceFloor.discountLines(o).lines;
+  const perProduct=dl.length?'Discount by product:\n'+dl.slice(0,15).map(l=>`• ${l.name} (${l.qtyDisplay}): −${fmt(l.amount)}${l.type==='percent'?' ('+l.value+'%)':''}`).join('\n')+(dl.length>15?`\n… and ${dl.length-15} more`:'')+'\n\n':'';
+  const priceInfo=perProduct+(approve?await _discountPriceSummary(o):'');
   if(!confirm(`${action} discount of ${discLabel} for order ${o.id||id}?\n\n${priceInfo}${approve?'Discount will be applied and order sent to ERP.':'Order will proceed at full price and be sent to ERP.'}`))return;
 
   const discStatus=approve?'approved':'rejected';
@@ -1397,6 +1399,24 @@ function _deliveryCell(o,today){
     (sub?`<div style="font-size:10px;color:var(--tx3);margin-top:3px">${sub}</div>`:'')+
     (d.reason?`<div style="font-size:10px;color:var(--red);margin-top:3px">${escH(d.reason)}</div>`:'');
 }
+// Which products the salesman asked a discount on (app only, not printed).
+async function _discountPanel(o){
+  if(!(o.discount&&o.discount.amount>0)&&!(o.items||[]).some(it=>it.discount&&it.discount.amount>0))return'';
+  const mins=isAdmin()?await loadMinPrices().catch(()=>({})):{};
+  const {lines,total}=PriceFloor.discountLines(o,mins);
+  if(!lines.length)return'';
+  const st=o.discount&&o.discount.status||'pending';
+  const stBadge=st==='approved'?'<span class="bdg bdg-grn" style="font-size:10px">Approved</span>':st==='rejected'?'<span class="bdg bdg-red" style="font-size:10px">Rejected</span>':'<span class="bdg bdg-ylw" style="font-size:10px">Waiting for approval</span>';
+  const rows=lines.map(l=>`<tr style="border-top:1px solid var(--bdr)">
+      <td style="padding:6px 4px;font-size:12px"><div style="font-weight:600">${escH(l.name)}</div><div style="font-size:10px;color:var(--tx3)">${escH(l.qtyDisplay)} · ${fmt(l.gross)}</div></td>
+      <td style="padding:6px 4px;text-align:right;font-size:12px;white-space:nowrap"><div style="color:var(--red);font-weight:700">− ${fmt(l.amount)}</div><div style="font-size:10px;color:var(--tx3)">${l.type==='percent'?escH(String(l.value))+'%':l.pct!=null?escH(String(l.pct))+'%':''}</div></td>
+      <td style="padding:6px 4px;text-align:right;font-size:12px;white-space:nowrap"><div>${l.netPrice==null?'—':fmt(l.netPrice)}<span style="font-size:10px;color:var(--tx3)">/pcs</span></div><div style="font-size:10px;color:var(--tx3)">was ${fmt(l.listPrice)}</div>${l.minPrice!=null?`<div style="font-size:10px;color:${l.belowMin?'var(--red)':'var(--tx3)'};font-weight:${l.belowMin?700:400}">🔒 min ${fmt(l.minPrice)}${l.belowMin?' ⚠️':''}</div>`:''}</td>
+    </tr>`).join('');
+  return `<div class="card" style="padding:12px;margin-bottom:10px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><span style="font-size:12px;font-weight:700">🏷️ Discount by product</span>${stBadge}<span style="margin-left:auto;font-size:12px;font-weight:700;color:var(--red)">− ${fmt(total)}</span></div>
+    <div style="font-size:10px;color:var(--tx3);margin-bottom:4px">${lines.length} of ${(o.items||[]).length} product(s) · asked by ${escH(o.discount&&o.discount.requestedByName||userName(o.createdBy))}</div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr style="font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.3px"><th style="text-align:left;padding:4px">Product</th><th style="text-align:right;padding:4px">Discount</th><th style="text-align:right;padding:4px">Price after</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
 // Step tracker in the order details.
 function _deliveryTracker(o){
   const d=DeliveryStatus.deliveryInfo(o,todayStr());
@@ -1448,7 +1468,8 @@ async function viewOrder(docId) {
     ${discountInfo&&discountInfo.status!=='approved'?`<span class="bdg ${discountInfo.status==='rejected'?'bdg-red':'bdg-ylw'}">🏷️ Discount ${fmt(discountInfo.amount)} ${escH(discountInfo.status)}</span>`:''}
   </div>${(o.requestedItems||[]).length?`<div class="oc-req-box" style="margin-bottom:10px"><div class="oc-req-head">🔔 Requested if restocked <span>not on this invoice unless the office added it</span></div>
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
-  const invoiceHtml=`${statusBar}${_deliveryTracker(o)}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
+  const discPanel=await _discountPanel(o);
+  const invoiceHtml=`${statusBar}${discPanel}${_deliveryTracker(o)}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
   window.__currentInvoiceSheet=sheet;
   document.getElementById('mOrdDetTitle').textContent='Invoice — '+(o.invoiceNo||o.id||o._docId);
   document.getElementById('mOrdDetBody').innerHTML=invoiceHtml;

@@ -70,8 +70,29 @@ test('the app loads it only for admins and shows it in the approval dialog', () 
   assert.match(products, /async function loadMinPrices[\s\S]*?if\(!isAdmin\(\)\)return \{\};/);
   assert.match(products, /rootDocRef\('productMinPrices',pid\)/);
   const orders = read('js/orders.js');
-  assert.match(orders, /const priceInfo=approve\?await _discountPriceSummary\(o\):'';/);
+  assert.match(orders, /const priceInfo=perProduct\+\(approve\?await _discountPriceSummary\(o\):''\);/);
   assert.match(orders, /BELOW MINIMUM PRICE/);
   assert.match(read('build.js'), /'js\/price-floor\.js'/);
   assert.match(read('index.html'), /<script src="js\/price-floor\.js"><\/script>/);
+});
+
+test('discount by product: each discounted line with amount, % and price after; older orders from order.discount.items', () => {
+  const o = {
+    items: [
+      { pid: 'dal', name: 'DAL AUSTRALIA 10Kg', price: 24.05, qty: 5, qtyDisplay: '5ctn', discount: { type: 'fixed', value: 10, amount: 10 } },
+      { pid: 'bw', name: 'Bawang', price: 25.25, qty: 5, discount: { type: 'percent', value: 10, amount: 12.63 } },
+      { pid: 'chili', name: 'Chili Api', price: 62.85, qty: 1 },
+    ],
+    discount: { type: 'multi', amount: 22.63, status: 'pending' },
+  };
+  const r = P.discountLines(o, { bw: 24 });
+  assert.deepEqual(r.lines.map((l) => [l.name, l.gross, l.amount, l.type, l.pct, l.netPrice, l.belowMin]),
+      [['DAL AUSTRALIA 10Kg', 120.25, 10, 'fixed', 8.3, 22.05, false], ['Bawang', 126.25, 12.63, 'percent', 10, 22.72, true]]);
+  assert.equal(r.total, 22.63);
+  const old = { items: [{ pid: 'a', name: 'A', price: 10, qty: 2 }], discount: { items: [{ pid: 'a', discountType: 'percent', discountValue: 5, discountAmount: 1 }] } };
+  assert.deepEqual(P.discountLines(old).lines.map((l) => [l.name, l.amount, l.value]), [['A', 1, 5]]);
+  assert.deepEqual(P.discountLines({ items: [{ pid: 'x', price: 1, qty: 1 }] }).lines, []);
+  const js = read('js/orders.js');
+  assert.match(js, /\$\{statusBar\}\$\{discPanel\}\$\{_deliveryTracker\(o\)\}/, 'shown in the order details');
+  assert.match(js, /Discount by product:/, 'listed in the approval prompt');
 });
