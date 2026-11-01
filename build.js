@@ -40,6 +40,7 @@ const JS_FILES = [
   'js/misc.js',
   'js/price-floor.js',
   'js/delivery-status.js',
+  'js/catalogue.js',
   'js/advance-core.js',
   'js/advances.js',
   'js/boot.js'

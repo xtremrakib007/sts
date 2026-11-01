@@ -152,9 +152,12 @@ async function worker() {
     try {
       if (today() !== sentDay) { sentDay = today(); sentToday = 0; }
       if (!waReady || !queue.size) { await sleep(5000); continue; }
-      if (isQuiet(new Date(), cfg.quietStart, cfg.quietEnd)) { await sleep(60 * 1000); continue; }
-      if (sentToday >= cfg.dailyLimit) { await sleep(5 * 60 * 1000); continue; }
-      const [id, m] = [...queue.entries()].sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
+      // Test messages from ERP go first and ignore night hours and the daily limit.
+      const quiet = isQuiet(new Date(), cfg.quietStart, cfg.quietEnd), capped = sentToday >= cfg.dailyLimit;
+      const entries = [...queue.entries()], tests = entries.filter(([, x]) => x.event === 'test');
+      const pool = tests.length ? tests : (quiet || capped ? [] : entries);
+      if (!pool.length) { await sleep(quiet || capped ? 15000 : 5000); continue; }
+      const [id, m] = pool.sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
       const sent = await sendOne(id, m);
       await heartbeat();
       await sleep(sent ? gapMs(cfg.minGapSeconds, cfg.maxGapSeconds) : 2000);

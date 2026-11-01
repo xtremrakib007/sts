@@ -9,9 +9,12 @@ function erpCol(name) { return `${ERP_TENANT_PREFIX}_${name}`; }
 let _stockMap = {}; // { [sku]: { qty, reservedQty, name, unit, ctnSize } }
 let _stockLoaded = false;
 
+// Everyone reads stockLevels (stock only, copied by Cloud Functions); ERP
+// staff fall back to the ERP's own records if the copy is not there yet.
 async function _loadStock() {
   try {
-    const snap = await window.__SF.getDocs(
+    let snap = await window.__SF.getDocs(window.__SF.collection(window.__SF.db, 'stockLevels')).catch(() => null);
+    if (!snap || snap.empty) snap = await window.__SF.getDocs(
       window.__SF.collection(window.__SF.db, erpCol('inventory'))
     );
     _stockMap = {};

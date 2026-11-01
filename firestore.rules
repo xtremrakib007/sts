@@ -482,7 +482,8 @@ service cloud.firestore {
 
     match /products/{productId} {
       // Portal users can read the product catalogue
-      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || isPortalUser());
+      // Delivery men see it too (the in-app Catalogue is for every role).
+      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || isPortalUser());
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud());
       allow delete: if isSignedIn() && _isAdmin(ud());
@@ -497,7 +498,14 @@ service cloud.firestore {
       allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
       allow update: if isSignedIn() && _isWaSender(ud())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId']);
-      allow create, delete: if false;
+      // ERP admins may queue a test message (Settings → WhatsApp → Send test).
+      allow create: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+        && msgId.matches('test_[A-Za-z0-9_-]{6,60}')
+        && request.resource.data.keys().hasOnly(['to', 'text', 'event', 'status', 'attempts', 'createdAt', 'orderId', 'orderNo', 'outletName', 'requestedBy'])
+        && request.resource.data.event == 'test' && request.resource.data.status == 'pending' && request.resource.data.attempts == 0
+        && request.resource.data.to is string && request.resource.data.to.matches('601[0-9]{8,9}')
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+      allow delete: if false;
     }
     match /waStatus/{docId} {
       allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
@@ -758,6 +766,13 @@ service cloud.firestore {
     // a ledger entry. Item details (name, SKU, prices, reorder level) stay
     // editable by ERP admins; new items start at zero and get opening stock
     // through a stock request.
+    // Stock only (no costs), copied from stsb_inventory by Cloud Functions,
+    // so sales reps and delivery men can see what is left.
+    match /stockLevels/{invId} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isStsbStaff());
+      allow write: if false;
+    }
+
     match /stsb_inventory/{itemId} {
       allow read: if isStsbStaff();
       allow delete: if isStsbERPAdmin();

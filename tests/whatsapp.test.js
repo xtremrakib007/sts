@@ -74,7 +74,7 @@ test('wiring: order triggers queue once per event; rules; ERP settings; secrets 
   assert.equal((idx.match(/await _queueWhatsApp\(/g) || []).length, 4, 'both order create and update triggers, root and zone');
   assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{wa\.outboxId\(orderId, event\)\}`\)\.create\(docData\)/);
   const rules = read('firestore.rules');
-  assert.match(rules, /match \/waOutbox\/\{msgId\}[\s\S]*?allow create, delete: if false;/);
+  assert.match(rules, /match \/waOutbox\/\{msgId\}[\s\S]*?allow delete: if false;/);
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId'\]\)/);
   assert.match(read('public/portal/index.html'), /setDoc\(doc\(_db, C\('config'\), 'whatsapp'\)/);
   const gi = read('wa-sender/.gitignore');
@@ -104,4 +104,17 @@ test('sender keeps a steady connection: no history sync, backoff, one copy only'
   assert.match(js, /fetchLatestWaWebVersion\(\)/);
   assert.match(js, /The sender is already running/);
   assert.match(read('wa-sender/.gitignore'), /sender\.lock/);
+});
+
+test('ERP test message: admins may queue only a test; the sender sends it first, even at night', () => {
+  const rules = read('firestore.rules');
+  assert.match(rules, /msgId\.matches\('test_\[A-Za-z0-9_-\]\{6,60\}'\)/);
+  assert.match(rules, /request\.resource\.data\.event == 'test' && request\.resource\.data\.status == 'pending'/);
+  assert.match(rules, /request\.resource\.data\.to\.matches\('601\[0-9\]\{8,9\}'\)/);
+  const portal = read('public/portal/index.html');
+  assert.match(portal, /onclick="sendWhatsAppTest\(\)">📤 Send test<\/button>/);
+  assert.match(portal, /setDoc\(doc\(_db, 'waOutbox', id\), \{\s*to, event: 'test', status: 'pending', attempts: 0/);
+  assert.match(portal, /onSnapshot\(doc\(_db, 'waOutbox', id\)/, 'shows the result live');
+  const js = read('wa-sender/index.js');
+  assert.match(js, /const pool = tests\.length \? tests : \(quiet \|\| capped \? \[\] : entries\);/);
 });

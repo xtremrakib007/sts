@@ -82,7 +82,7 @@ const PAGE_META={
   zones:{title:'Zone Management',sub:'Manage zones — scope data access by region or territory'},
   outletstructure:{title:'Outlet Structure',sub:'Sales rep → route → outlets hierarchy'},
   advances:{title:'My Advances',sub:'Salary / cash advances and staff loans'},
-  catalogue:{title:'Catalogue',sub:'www.stfreshmart.my'},
+  catalogue:{title:'Catalogue',sub:'Products, prices and photos'},
   liveLocations:{title:'Live Locations',sub:'Where field staff are now'},
   auditLog:{title:'Audit Log',sub:'Who did what, and when'},
   errorLog:{title:'Error Log',sub:'Errors staff hit in the app'},
@@ -185,11 +185,11 @@ window.addEventListener('load',()=>{
 });
 
 
-// ═══════════════ CATALOGUE (www.stfreshmart.my) ═══════════════
-// The online shop shown inside the app for every role. Loaded once, on the
-// first visit, and kept so going back to it does not reload the page.
+// ═══════════════ ONLINE SHOP TAB (www.stfreshmart.my) ═══════════════
+// The Catalogue's second tab (the native product list is js/catalogue.js).
+// Loaded once, on first opening the tab, and kept between visits.
 const CATALOGUE_URL='https://www.stfreshmart.my/';
-function loadCatalogue(force){
+function loadShopWeb(force){
   const f=document.getElementById('catalogueFrame'),msg=document.getElementById('catalogueMsg');
   if(!f)return;
   if(f.dataset.loaded&&!force)return;
@@ -227,7 +227,10 @@ async function _catalogueTicket(){
     return null;
   }
 }
-function reloadCatalogue(){loadCatalogue(true);}
+function reloadCatalogue(){
+  if(typeof _catTab!=='undefined'&&_catTab==='shop'){loadShopWeb(true);return;}
+  loadCachedData(true).then(()=>{if(typeof _stockLoaded!=='undefined')_stockLoaded=false;loadCatalogue();}).catch(e=>showToast('Could not refresh: '+e.message,'error'));
+}
 function openCatalogueExternal(){window.open(CATALOGUE_URL,'_blank','noopener');}
 async function shareCatalogue(){
   const data={title:'ST Fresh Mart',text:'Order online from ST Fresh Mart:',url:CATALOGUE_URL};
