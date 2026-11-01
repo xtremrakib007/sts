@@ -26,6 +26,10 @@
         "destination": "/customer.html"
       },
       {
+        "source": "/api/shop-sso",
+        "function": "shopSso"
+      },
+      {
         "source": "/portal",
         "destination": "/portal/index.html"
       },

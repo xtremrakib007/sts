@@ -200,7 +200,32 @@ function loadCatalogue(force){
   if(msg){msg.style.display='flex';msg.textContent='⏳ Loading the catalogue…';}
   f.onload=()=>{if(msg)msg.style.display='none';};
   f.dataset.loaded='1';
-  f.src=CATALOGUE_URL+(force?'?r='+Date.now():'');
+  const url=CATALOGUE_URL+(force?'?r='+Date.now():'');
+  // Sales reps, sub-admins and admins are logged in to the shop as staff:
+  // a one-time ticket in the URL fragment (never sent to a server, removed
+  // by the shop at once). Anyone else, or on any failure: shop as a guest.
+  _catalogueTicket().then(t=>{f.src=t?url+'#sso='+t:url;},()=>{f.src=url;});
+}
+const _CATALOGUE_SSO_ROLES=['sales_rep','sub_admin','admin','super_admin'];
+async function _catalogueTicket(){
+  if(!CU||!_CATALOGUE_SSO_ROLES.includes(CU.role))return null;
+  try{
+    const idToken=await window.__SF.auth.currentUser.getIdToken();
+    // The APK is served from https://localhost: call the hosted endpoint.
+    const native=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform();
+    const ep=(native?'https://stfm-sales.web.app':'')+'/api/shop-sso';
+    const ctl=typeof AbortController==='function'?new AbortController():null;
+    const tm=ctl?setTimeout(()=>ctl.abort(),10000):null;
+    const r=await fetch(ep,{method:'POST',headers:{Authorization:'Bearer '+idToken},...(ctl?{signal:ctl.signal}:{})});
+    if(tm)clearTimeout(tm);
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ticket)throw new Error(j.error||('HTTP '+r.status));
+    return j.ticket;
+  }catch(e){
+    console.warn('[catalogue] auto-login',e.message);
+    showToast('Catalogue opened as a guest — automatic shop login failed','warn');
+    return null;
+  }
 }
 function reloadCatalogue(){loadCatalogue(true);}
 function openCatalogueExternal(){window.open(CATALOGUE_URL,'_blank','noopener');}
