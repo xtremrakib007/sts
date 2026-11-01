@@ -67,3 +67,16 @@ The card also shows whether the sender is online and how many messages went out 
 - If the sender is off, messages wait in the queue; anything older than
   24 h is skipped rather than sent late.
 - If WhatsApp logs the device out, delete the `wa-auth` folder and link again.
+
+## Troubleshooting
+- **`disconnected (515)` once right after linking**: normal, WhatsApp asks the
+  new device to reconnect.
+- **`disconnected (408)` again and again**: the connection timed out. Update
+  (`git pull`, then restart `bash start.sh`): the sender skips chat history
+  and waits longer between retries. Also check the phone is not saving battery
+  on Termux (Battery → Unrestricted) and has a steady internet connection.
+- **`another copy … took over this login` (440)**: two senders, or WhatsApp
+  Web open in a browser on the same number. Keep only one running.
+- **`The sender is already running`**: a copy is open in another Termux
+  window. Stop it, or delete `sender.lock` if nothing is running.
+- **`logged this device out` (401)**: delete the `wa-auth` folder and link again.

@@ -14,15 +14,24 @@
 // ═══════════════════════════════════════════════════════════════
 import fs from 'node:fs';
 import pino from 'pino';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
-import { isQuiet, isStale, gapMs, jidFor, myt } from './lib.js';
+import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs } from './lib.js';
 
 const CFG_FILE = new URL('./config.json', import.meta.url);
 if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
 const cfg = { quietStart: 21, quietEnd: 8, dailyLimit: 250, minGapSeconds: 8, maxGapSeconds: 20, maxAgeHours: 24, ...JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')) };
+// Only one sender at a time: two copies on the same WhatsApp login keep
+// kicking each other off.
+const LOCK = new URL('./sender.lock', import.meta.url);
+try {
+  const pid = Number(fs.readFileSync(LOCK, 'utf8'));
+  if (pid && pid !== process.pid) { try { process.kill(pid, 0); console.error(`The sender is already running (process ${pid}). Stop it first (Ctrl+C in its window), or delete sender.lock if it is not running.`); process.exit(1); } catch (e) { /* stale lock */ } }
+} catch (e) { /* no lock */ }
+fs.writeFileSync(LOCK, String(process.pid));
+process.on('exit', () => { try { if (Number(fs.readFileSync(LOCK, 'utf8')) === process.pid) fs.unlinkSync(LOCK); } catch (e) {} });
 const log = (...a) => console.log(new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,10 +47,26 @@ log('Firebase: logged in as', cfg.email);
 
 // ── WhatsApp ──
 let sock = null, waReady = false, waNumber = '';
+let waVersion = null, failures = 0, openedAt = 0;
 async function connectWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(new URL('./wa-auth', import.meta.url).pathname);
   let pairingAsked = false;
-  sock = makeWASocket({ auth: state, logger: pino({ level: 'warn' }), browser: Browsers.ubuntu('Chrome'), markOnlineOnConnect: false, syncFullHistory: false });
+  // WhatsApp's current web version: an old one makes the server drop us.
+  if (!waVersion) {
+    try { const v = await fetchLatestWaWebVersion(); if (v && v.version) { waVersion = v.version; log('WhatsApp web version', waVersion.join('.')); } }
+    catch (e) { log('Could not check the WhatsApp version, using the built-in one'); }
+  }
+  if (sock) { try { sock.ev.removeAllListeners(); sock.end(undefined); } catch (e) {} }
+  sock = makeWASocket({
+    auth: state, logger: pino({ level: 'error' }), browser: Browsers.macOS('Desktop'), ...(waVersion ? { version: waVersion } : {}),
+    markOnlineOnConnect: false,
+    // The sender only sends: no chat history. Processing it on a phone
+    // stalls the program long enough for WhatsApp's keep-alive to time out
+    // (error 408 every ~40 s).
+    syncFullHistory: false, shouldSyncHistoryMessage: () => false,
+    generateHighQualityLinkPreview: false, getMessage: async () => undefined,
+    keepAliveIntervalMs: 25000, connectTimeoutMs: 60000, defaultQueryTimeoutMs: 60000,
+  });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && !state.creds.registered && !pairingAsked) {
@@ -53,16 +78,25 @@ async function connectWhatsApp() {
         log(`\n\n  PAIRING CODE: ${code}\n\n  On the phone with WhatsApp ${phone}: Settings → Linked devices → Link a device → Link with phone number instead, then enter this code.\n`);
       } catch (e) { log('Could not get a pairing code:', e.message); }
     }
-    if (connection === 'open') { waReady = true; waNumber = (sock.user && sock.user.id || '').split(':')[0]; log('WhatsApp: connected as', waNumber); heartbeat(); }
+    if (connection === 'open') { waReady = true; openedAt = Date.now(); waNumber = (sock.user && sock.user.id || '').split(':')[0]; log('WhatsApp: connected as', waNumber); heartbeat(); }
     if (connection === 'close') {
       waReady = false;
-      const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output && lastDisconnect.error.output.statusCode;
+      const err = lastDisconnect && lastDisconnect.error;
+      const code = err && err.output && err.output.statusCode;
+      // A connection that stayed up 2 minutes counts as healthy again.
+      failures = openedAt && Date.now() - openedAt > 2 * 60 * 1000 ? 0 : failures + 1;
+      openedAt = 0;
       if (code === DisconnectReason.loggedOut) {
         log('WhatsApp logged this device out. Delete the wa-auth folder and start again to link it.');
         await heartbeat('logged_out'); process.exit(1);
       }
-      log('WhatsApp: disconnected (' + (code || 'unknown') + '), reconnecting in 5 s…');
-      setTimeout(() => connectWhatsApp().catch((e) => log('reconnect failed', e.message)), 5000);
+      if (code === DisconnectReason.connectionReplaced) {
+        log('WhatsApp: another copy of the sender (or WhatsApp Web) took over this login. Close the other one; retrying in 60 s.');
+      }
+      // 515 right after linking is normal: WhatsApp asks for one restart.
+      const wait = code === DisconnectReason.restartRequired ? 1000 : code === DisconnectReason.connectionReplaced ? 60000 : reconnectDelayMs(failures);
+      log(`WhatsApp: disconnected (${code || 'unknown'}${err && err.message ? ': ' + err.message : ''}), reconnecting in ${Math.round(wait / 1000)} s…`);
+      setTimeout(() => connectWhatsApp().catch((e) => { log('reconnect failed', e.message); setTimeout(() => connectWhatsApp().catch(() => {}), 30000); }), wait);
     }
   });
 }
