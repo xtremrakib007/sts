@@ -264,3 +264,15 @@ test('ERP Sales Orders: salesmen orders and customer (online shop) orders are se
   assert.match(html, /🛒 Customer orders/);
   assert.match(html, /onclick="window\.__soTab='customer';goPage\('salesOrders'\)"/);
 });
+
+test('Catalogue tile opens www.stfreshmart.my inside the app for every role', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'js/ui.js'), 'utf8');
+  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ALL,'storeman'\]/);
+  assert.match(html, /<div id="pageCatalogue" class="page">[\s\S]*?<iframe id="catalogueFrame"/);
+  assert.match(html.match(/frame-src ([^;]+);/)[1], /https:\/\/www\.stfreshmart\.my/, 'CSP lets the page embed the shop');
+  assert.match(ui, /const CATALOGUE_URL='https:\/\/www\.stfreshmart\.my\/';/);
+  assert.match(ui, /if\(pg==='catalogue'\)loadCatalogue\(\);/);
+  assert.match(ui, /pg!=='zones'&&pg!=='catalogue'/, 'open even without a zone');
+});

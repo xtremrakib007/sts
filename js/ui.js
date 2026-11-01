@@ -82,6 +82,7 @@ const PAGE_META={
   zones:{title:'Zone Management',sub:'Manage zones — scope data access by region or territory'},
   outletstructure:{title:'Outlet Structure',sub:'Sales rep → route → outlets hierarchy'},
   advances:{title:'My Advances',sub:'Salary / cash advances and staff loans'},
+  catalogue:{title:'Catalogue',sub:'www.stfreshmart.my'},
   liveLocations:{title:'Live Locations',sub:'Where field staff are now'},
   auditLog:{title:'Audit Log',sub:'Who did what, and when'},
   errorLog:{title:'Error Log',sub:'Errors staff hit in the app'},
@@ -92,7 +93,7 @@ function goPage(pg) {
   if(pg==='deliveries'&&!isAdmin()){showToast('Access denied','error');return;}
   if(pg==='delivery'&&CU.role!=='delivery_man'&&!isAdmin()){showToast('Access denied','error');return;}
   // Zone guard: non-owner without zone can only access zones page + dashboard
-  if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'){
+  if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'&&pg!=='catalogue'){
     showToast('You have no zone assigned. Contact the Owner.','error');return;
   }
   // ★ Persist last page across accidental exits
@@ -121,6 +122,7 @@ function goPage(pg) {
   if(pg==='outletstructure')loadOutletStructure();
   if(pg==='zones')loadZones();
   if(pg==='advances')loadMyAdvances();
+  if(pg==='catalogue')loadCatalogue();
   // Update zone bar visibility for owner
   _updateOwnerZoneBar(pg);
   // close mobile sidebar
@@ -182,3 +184,32 @@ window.addEventListener('load',()=>{
   });
 });
 
+
+// ═══════════════ CATALOGUE (www.stfreshmart.my) ═══════════════
+// The online shop shown inside the app for every role. Loaded once, on the
+// first visit, and kept so going back to it does not reload the page.
+const CATALOGUE_URL='https://www.stfreshmart.my/';
+function loadCatalogue(force){
+  const f=document.getElementById('catalogueFrame'),msg=document.getElementById('catalogueMsg');
+  if(!f)return;
+  if(f.dataset.loaded&&!force)return;
+  if(!navigator.onLine){
+    if(msg){msg.style.display='flex';msg.innerHTML='📡 No internet. Connect and tap 🔄 to load the catalogue.';}
+    return;
+  }
+  if(msg){msg.style.display='flex';msg.textContent='⏳ Loading the catalogue…';}
+  f.onload=()=>{if(msg)msg.style.display='none';};
+  f.dataset.loaded='1';
+  f.src=CATALOGUE_URL+(force?'?r='+Date.now():'');
+}
+function reloadCatalogue(){loadCatalogue(true);}
+function openCatalogueExternal(){window.open(CATALOGUE_URL,'_blank','noopener');}
+async function shareCatalogue(){
+  const data={title:'ST Fresh Mart',text:'Order online from ST Fresh Mart:',url:CATALOGUE_URL};
+  try{
+    const Sh=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;
+    if(Sh&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){await Sh.share({...data,dialogTitle:'Share catalogue'});return;}
+    if(navigator.share){await navigator.share(data);return;}
+    await navigator.clipboard.writeText(CATALOGUE_URL);showToast('Link copied ✅','success');
+  }catch(e){if(e&&e.name!=='AbortError')showToast('Could not share: '+e.message,'error');}
+}
