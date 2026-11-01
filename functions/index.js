@@ -80,6 +80,42 @@ async function _sendPush(tokens, title, body, data = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// WhatsApp order updates: queue a message in waOutbox for wa-sender.
+// The doc id is order + event and create() fails if it exists, so the
+// root and zone copies of the same change queue one message only.
+// ─────────────────────────────────────────────────────────────
+const wa = require('./whatsapp');
+async function _queueWhatsApp(orderId, before, after, zoneId) {
+  try {
+    const event = wa.eventFor(before, after);
+    if (!event) return;
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+    if (!cfg.enabled) return;
+    let outlet = null;
+    if (after.outletId) {
+      const r = await db().doc(`outlets/${after.outletId}`).get();
+      if (r.exists) outlet = r.data();
+      else if (zoneId || after.zoneId) {
+        const z = await db().doc(`zones/${zoneId || after.zoneId}/outlets/${after.outletId}`).get();
+        if (z.exists) outlet = z.data();
+      }
+    }
+    const [co, erpCo] = await Promise.all([
+      db().doc('config/company').get().catch(() => null),
+      db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
+    ]);
+    const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || (co && co.exists && co.data().name) || 'ST Fresh Mart';
+    const docData = wa.outboxDoc({ cfg, event, orderId, order: after, outlet, company });
+    if (!docData) return;
+    await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(docData);
+  } catch (e) {
+    if (e.code === 6 || /already exists/i.test(e.message || '')) return; // the other copy queued it
+    console.error('[whatsapp] queue', orderId, e.message);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
 // 1. PUSH QUEUE
 // ─────────────────────────────────────────────────────────────
 exports.onPushQueueCreated = functions.firestore
@@ -98,6 +134,7 @@ exports.onOrderCreatedRoot = functions.firestore
   .document('orders/{orderId}')
   .onCreate(async (snap) => {
     const d = snap.data();
+    await _queueWhatsApp(snap.id, null, d, d.zoneId);
     const tokens = await _getAdminTokens(d.zoneId);
     await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
   });
@@ -106,6 +143,7 @@ exports.onOrderCreatedZone = functions.firestore
   .document('zones/{zoneId}/orders/{orderId}')
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
+    await _queueWhatsApp(snap.id, null, d, ctx.params.zoneId);
     const tokens = await _getAdminTokens(ctx.params.zoneId);
     await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
   });
@@ -119,6 +157,7 @@ exports.onOrderUpdatedRoot = functions.firestore
     const before = change.before.data();
     const after  = change.after.data();
     if (before.status === after.status) return;
+    await _queueWhatsApp(change.after.id, before, after, after.zoneId);
     const repUid = after.createdBy || after.repUid;
     if (!repUid) return;
     const tokens = await _getTokenForUid(repUid, after.zoneId);
@@ -138,6 +177,7 @@ exports.onOrderUpdatedZone = functions.firestore
     const before = change.before.data();
     const after  = change.after.data();
     if (before.status === after.status) return;
+    await _queueWhatsApp(change.after.id, before, after, ctx.params.zoneId);
     const repUid = after.createdBy || after.repUid;
     if (!repUid) return;
     const tokens = await _getTokenForUid(repUid, ctx.params.zoneId);

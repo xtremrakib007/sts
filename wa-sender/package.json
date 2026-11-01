@@ -1,0 +1,15 @@
+{
+  "name": "stsb-wa-sender",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sends queued STSB order updates to customers on WhatsApp (unofficial WhatsApp Web connection)",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "firebase": "^12.0.0",
+    "pino": "^9.6.0"
+  }
+}

@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const W = require('../functions/whatsapp.js');
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+
+test('which update an order change means', () => {
+  assert.equal(W.eventFor(null, { status: 'Confirmed' }), 'confirmed', 'auto-confirmed at creation');
+  assert.equal(W.eventFor(null, { status: 'Pending' }), null);
+  assert.equal(W.eventFor({ status: 'Pending' }, { status: 'Confirmed' }), 'confirmed');
+  assert.equal(W.eventFor({ status: 'Confirmed' }, { status: 'Assigned' }), 'outForDelivery');
+  assert.equal(W.eventFor({ status: 'Assigned' }, { status: 'In Transit' }), null, 'only once');
+  assert.equal(W.eventFor({ status: 'Confirmed' }, { status: 'In Transit' }), 'outForDelivery');
+  assert.equal(W.eventFor({ status: 'In Transit' }, { status: 'Delivered' }), 'delivered');
+  assert.equal(W.eventFor({ status: 'Pending' }, { status: 'Cancelled' }), 'cancelled');
+  assert.equal(W.eventFor({ status: 'In Transit' }, { status: 'Failed' }), 'cancelled');
+  assert.equal(W.eventFor({ status: 'Failed' }, { status: 'Confirmed' }), 'confirmed');
+  assert.equal(W.eventFor({ status: 'Assigned' }, { status: 'Confirmed' }), null, 'rescheduled back to the queue');
+  assert.equal(W.eventFor({ status: 'Confirmed' }, { status: 'Confirmed' }), null);
+});
+
+test('Malaysian mobile numbers', () => {
+  assert.equal(W.normPhone('012-345 6789'), '60123456789');
+  assert.equal(W.normPhone('0113 7258 129'), '601137258129');
+  assert.equal(W.normPhone('+60 12 345 6789'), '60123456789');
+  assert.equal(W.normPhone('123456789'), '60123456789');
+  assert.equal(W.normPhone('05-2541234'), '', 'landline');
+  assert.equal(W.normPhone(''), '');
+});
+
+test('outbox message: only when on, chosen, with a mobile number and not opted out', () => {
+  const order = { id: 'ORD-1', status: 'Confirmed', total: 309.35, outletId: 'o1', deliveryDate: '2026-11-03' };
+  const outlet = { name: 'RESTORAN AL SAKIN', contact: 'Ali', phone: '0142746992', portalToken: 'tok' };
+  const base = { event: 'confirmed', orderId: 'doc1', order, outlet, company: 'ST Fresh Mart', now: '2026-11-01T10:00:00Z' };
+  assert.equal(W.outboxDoc({ ...base, cfg: {} }), null, 'off by default');
+  const d = W.outboxDoc({ ...base, cfg: { enabled: true } });
+  assert.equal(d.to, '60142746992');
+  assert.equal(d.status, 'pending');
+  assert.match(d.text, /^Hi Ali,/);
+  assert.match(d.text, /\*ORD-1\* is confirmed\.\nTotal: \*RM 309\.35\*\nDelivery date: 2026-11-03/);
+  assert.match(d.text, /Track your orders: https:\/\/sales\.stfreshmart\.my\/customer\?t=tok/);
+  assert.match(d.text, /— ST Fresh Mart$/);
+  assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true, events: { confirmed: false } } }), null);
+  assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true }, outlet: { ...outlet, whatsappOptOut: true } }), null);
+  assert.equal(W.outboxDoc({ ...base, cfg: { enabled: true }, outlet: { ...outlet, phone: '05-2541234' } }), null);
+  assert.equal(W.outboxId('doc/1', 'delivered'), 'doc1_delivered');
+});
+
+test('messages for each update', () => {
+  const m = (e, o) => W.buildMessage(e, o, { company: 'X', customer: 'Ali' });
+  assert.match(m('outForDelivery', { id: 'A', status: 'In Transit', deliveryManName: 'Raju', total: 10 }), /\*A\* is on the way with Raju\./);
+  assert.match(m('outForDelivery', { id: 'A', status: 'Assigned', deliveryDate: '2026-11-03', total: 10 }), /scheduled for delivery on 2026-11-03/);
+  assert.match(m('delivered', { id: 'A', total: 50, deliveredTotal: 40, partial: true }), /delivered \(part of the order\)\.\nAmount: \*RM 40\.00\*/);
+  assert.match(m('cancelled', { id: 'A', status: 'Failed', failureReason: 'Shop closed' }), /could not deliver your order \*A\*\.\nReason: Shop closed/);
+  assert.match(m('cancelled', { id: 'A', status: 'Cancelled' }), /cancelled your order \*A\*\./);
+});
+
+test('sender helpers: night hours (MYT), stale messages, random gap', async () => {
+  const L = await import('../wa-sender/lib.js');
+  assert.equal(L.isQuiet(new Date('2026-11-01T13:30:00Z')), true, '21:30 MYT');
+  assert.equal(L.isQuiet(new Date('2026-11-01T23:59:00Z')), true, '07:59 MYT');
+  assert.equal(L.isQuiet(new Date('2026-11-02T00:00:00Z')), false, '08:00 MYT');
+  assert.equal(L.isQuiet(new Date('2026-11-01T12:59:00Z')), false, '20:59 MYT');
+  assert.equal(L.isStale('2026-11-01T00:00:00Z', new Date('2026-11-02T01:00:00Z'), 24), true);
+  assert.equal(L.isStale('2026-11-01T00:00:00Z', new Date('2026-11-01T20:00:00Z'), 24), false);
+  assert.equal(L.gapMs(8, 20, () => 0), 8000);
+  assert.equal(L.gapMs(8, 20, () => 1), 20000);
+  assert.equal(L.jidFor('60123456789'), '60123456789@s.whatsapp.net');
+});
+
+test('wiring: order triggers queue once per event; rules; ERP settings; secrets not committed', () => {
+  const idx = read('functions/index.js');
+  assert.equal((idx.match(/await _queueWhatsApp\(/g) || []).length, 4, 'both order create and update triggers, root and zone');
+  assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{wa\.outboxId\(orderId, event\)\}`\)\.create\(docData\)/);
+  const rules = read('firestore.rules');
+  assert.match(rules, /match \/waOutbox\/\{msgId\}[\s\S]*?allow create, delete: if false;/);
+  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId'\]\)/);
+  assert.match(read('public/portal/index.html'), /setDoc\(doc\(_db, C\('config'\), 'whatsapp'\)/);
+  const gi = read('wa-sender/.gitignore');
+  assert.match(gi, /config\.json/); assert.match(gi, /wa-auth\//);
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'wa-sender/config.json')));
+});

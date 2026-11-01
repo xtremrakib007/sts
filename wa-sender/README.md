@@ -1,0 +1,68 @@
+# STSB WhatsApp sender
+
+Sends order updates to customers on WhatsApp automatically:
+✅ order confirmed · 🚚 out for delivery · 📦 delivered · ❌ cancelled / ⚠️ delivery failed.
+
+The STSB server puts each message in a queue (Firestore `waOutbox`). This
+program runs on an **always-on phone or computer**, is logged in to WhatsApp
+as a *linked device*, and sends the queued messages.
+
+> ⚠️ **This uses an unofficial WhatsApp Web connection.** It is free, but it is
+> against WhatsApp's terms and **WhatsApp may ban the number**. Use a
+> **separate SIM / WhatsApp number**, not your main business number.
+
+To lower the risk it waits 8–20 s between messages, sends at most 250 a day,
+holds messages from 9 pm to 8 am, skips messages older than 24 h, and only
+messages customers who have an order. All of this can be changed in
+`config.json`.
+
+## One-time setup
+
+### 1. A login for the sender (Firebase console, project `stfm-sales`)
+1. **Authentication → Users → Add user**: an email such as
+   `wa-sender@stfreshmart.my` and a strong password. Copy the **User UID**.
+2. **Firestore → `users` → Add document**, document ID = that UID, fields:
+   - `name` (string): `WhatsApp sender`
+   - `email` (string): the same email
+   - `role` (string): `wa_sender`
+   - `status` (string): `active`
+
+This account can only read the WhatsApp queue and mark messages sent.
+
+### 2. Install on the phone (Termux)
+```
+pkg update && pkg install -y nodejs-lts git
+cd ~/sts && git pull          # or: git clone https://github.com/xtremrakib007/sts.git
+cd wa-sender
+npm install
+cp config.example.json config.json
+nano config.json              # email, password, phone (the number that sends, e.g. 60123456789)
+```
+On a computer the same steps work with Node.js 20+ installed.
+
+### 3. Link WhatsApp
+```
+bash start.sh
+```
+It prints a **PAIRING CODE**. On the phone that has the sending WhatsApp number:
+**WhatsApp → Settings → Linked devices → Link a device → Link with phone number
+instead**, and enter the code. The sender shows `WhatsApp: connected`.
+
+### 4. Turn it on
+ERP → **Settings → 💬 WhatsApp**: switch it on and choose which updates to send.
+The card also shows whether the sender is online and how many messages went out today.
+
+## Keep it running (Android)
+- Settings → Apps → Termux → Battery → **Unrestricted** (no battery optimisation).
+- Keep the phone on the charger and Wi-Fi.
+- `start.sh` takes a wake lock and restarts the sender if it stops.
+- Optional: the **Termux:Boot** app can start `start.sh` when the phone restarts.
+
+## Good to know
+- Customers get messages on the number in their outlet's **phone** field
+  (an optional `whatsapp` field wins). Set `whatsappOptOut: true` on an outlet to stop
+  messages to it.
+- Each order sends each update once, even if the order changes again.
+- If the sender is off, messages wait in the queue; anything older than
+  24 h is skipped rather than sent late.
+- If WhatsApp logs the device out, delete the `wa-auth` folder and link again.
