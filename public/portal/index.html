@@ -5008,6 +5008,15 @@ window.loadWhatsApp = async function() {
     <div style="font-size:12px;font-weight:700;margin-bottom:6px">Which updates</div>
     ${WA_EVENTS.map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waEv_${k}" ${ev[k] ? 'checked' : ''}> ${l}</label>`).join('')}
     <div style="margin:14px 0"><button class="btn btn-primary" onclick="saveWhatsApp()">Save</button> <button class="btn btn-ghost" onclick="loadWhatsApp()">🔄 Refresh</button></div>
+    <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-bottom:12px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 Send a test message</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="finp" id="waTestTo" type="tel" placeholder="e.g. 0123456789" style="max-width:200px" value="${_esc(localStorage.getItem('waTestTo') || '')}">
+        <button class="btn btn-ghost" id="waTestBtn" onclick="sendWhatsAppTest()">📤 Send test</button>
+      </div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:4px">Sent straight away by the sender, even at night — works whether or not the switch above is on.</div>
+      <div id="waTestResult" style="font-size:12px;margin-top:6px"></div>
+    </div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;font-size:12px">
       <div style="font-weight:700;margin-bottom:6px">Sender</div>
       <div>${ico} ${_esc(txt)}${st && st.number ? ` · number <strong>${_esc(st.number)}</strong>` : ''}</div>
@@ -5018,11 +5027,58 @@ window.loadWhatsApp = async function() {
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">Recent messages</div>
       <div class="twrap"><table><thead><tr><th>When</th><th>Customer</th><th>Order</th><th>Update</th><th>Status</th></tr></thead><tbody>
       ${recent.map(m => `<tr><td style="font-size:11px">${_esc(String(m.createdAt || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:12px">${_esc(m.outletName || '')}<div style="font-size:10px;color:var(--tx3)">${_esc(m.to || '')}</div></td>
-        <td style="font-size:11px">${_esc(m.orderNo || '')}</td><td style="font-size:11px">${_esc((WA_EVENTS.find(e => e[0] === m.event) || [, m.event])[1])}</td>
+        <td style="font-size:11px">${_esc(m.orderNo || '')}</td><td style="font-size:11px">${_esc(m.event === 'test' ? '🧪 Test message' : (WA_EVENTS.find(e => e[0] === m.event) || [, m.event])[1])}</td>
         <td><span class="badge ${badge(m.status)}">${_esc(String(m.status || '').replace('_', ' '))}</span>${m.error ? `<div style="font-size:10px;color:var(--tx3)">${_esc(m.error)}</div>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:16px">No messages yet</td></tr>'}
       </tbody></table></div></div>`;
 };
+// Same rule as the server (functions/whatsapp.js normPhone): Malaysian mobile, 60…
+function _waPhone(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = '6' + d; else if (!d.startsWith('60')) d = '60' + d;
+  return /^601\d{8,9}$/.test(d) ? d : '';
+}
+let _waTestUnsub = null;
+window.sendWhatsAppTest = async function() {
+  const raw = document.getElementById('waTestTo')?.value || '', to = _waPhone(raw);
+  const out = document.getElementById('waTestResult'), btn = document.getElementById('waTestBtn');
+  if (!to) { showToast('Enter a Malaysian mobile number, e.g. 0123456789', 'error'); return; }
+  try { localStorage.setItem('waTestTo', raw); } catch (e) {}
+  const name = (document.getElementById('waName')?.value || '').trim() || 'SAIRAH TRADING SDN BHD';
+  const id = 'test_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  if (btn) btn.disabled = true;
+  try {
+    await setDoc(doc(_db, 'waOutbox', id), {
+      to, event: 'test', status: 'pending', attempts: 0, createdAt: new Date().toISOString(),
+      orderId: '', orderNo: 'TEST', outletName: 'Test message', requestedBy: uid(),
+      text: `✅ Test message from the STSB ERP.\n\nWhatsApp order updates are working: customers will get a message like this when their order is confirmed, on the way, delivered or cancelled.\n\n— ${name}`,
+    });
+  } catch (e) { if (btn) btn.disabled = false; showToast('Could not queue the test: ' + e.message + (/permission/i.test(e.message) ? ' (deploy the Firestore rules first)' : ''), 'error'); return; }
+  const show = (ico, msg, col) => { if (out) out.innerHTML = `<span style="color:${col || 'var(--tx2)'}">${ico} ${_esc(msg)}</span>`; };
+  show('⏳', `Waiting for the sender to send it to ${to}…`);
+  if (_waTestUnsub) _waTestUnsub();
+  const t0 = Date.now();
+  const late = setTimeout(() => show('⚠️', 'Not picked up after 60 s: the sender is not running or not connected. Check Termux (bash start.sh) and that it shows "connected".', 'var(--ylw)'), 60000);
+  _waTestUnsub = onSnapshot(doc(_db, 'waOutbox', id), snap => {
+    const m = snap.data() || {};
+    if (m.status === 'sending') show('📤', 'The sender is sending it…');
+    if (['sent', 'failed', 'invalid_number', 'expired'].includes(m.status)) {
+      clearTimeout(late); if (_waTestUnsub) { _waTestUnsub(); _waTestUnsub = null; } if (btn) btn.disabled = false;
+      if (m.status === 'sent') show('✅', `Sent to ${to} in ${Math.round((Date.now() - t0) / 1000)} s. Check WhatsApp on that phone.`, 'var(--acc)');
+      else if (m.status === 'invalid_number') show('❌', `${to} is not on WhatsApp.`, 'var(--red)');
+      else show('❌', `Not sent: ${m.error || m.status}`, 'var(--red)');
+      loadWhatsAppRecentOnly();
+    }
+  }, e => show('❌', e.message, 'var(--red)'));
+  setTimeout(() => { if (btn) btn.disabled = false; }, 5000);
+};
+// Refresh the message list without redrawing the test box.
+async function loadWhatsAppRecentOnly() {
+  const keep = document.getElementById('waTestResult')?.innerHTML;
+  await loadWhatsApp();
+  const el = document.getElementById('waTestResult'); if (el && keep) el.innerHTML = keep;
+}
 window.saveWhatsApp = async function() {
   const events = Object.fromEntries(WA_EVENTS.map(([k]) => [k, !!document.getElementById('waEv_' + k)?.checked]));
   try {
