@@ -118,7 +118,8 @@ async function loadOrders() {
   if(dateTo)orders=orders.filter(o=>o.date<=dateTo);
   orders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
 
-  const sBadge={Pending:'bdg-ylw',Confirmed:'bdg-blu',Delivered:'bdg-grn',Cancelled:'bdg-red'};
+  const sBadge={Pending:'bdg-ylw',Confirmed:'bdg-blu',Assigned:'bdg-blu','In Transit':'bdg-acc',Delivered:'bdg-grn',Failed:'bdg-red',Cancelled:'bdg-red'};
+  const today=todayStr();
   const tbody=document.getElementById('ordersTbody');
   tbody.innerHTML=orders.map(o=>{
     const hasDiscount=o.discount&&o.discount.amount>0;
@@ -142,7 +143,7 @@ async function loadOrders() {
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</span>${discBadge}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.date||'—'}</td>
     <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span>${discPending?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:3px">🏷️ Disc?</span>':''}${belowMin?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="An item\'s price after discount is below its minimum price">🔒 Below min</span>':''}${creditPending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="Over credit limit by ${fmt(o.creditHold.exceededBy)}">💳 Credit?</span>`:''}</td>
-    <td style="font-size:11px;color:var(--tx3)">ERP</td>
+    <td>${_deliveryCell(o,today)}</td>
     <td>
       <div style="display:flex;gap:5px;flex-wrap:wrap">
         <button class="btn btn-ghost btn-xs" onclick="viewOrder('${o._docId}')">👁</button>
@@ -1388,11 +1389,42 @@ async function _invoiceCompany() {
   return _invoiceCompanyCache;
 }
 
+// Delivery progress for the orders list: status, driver and date.
+function _deliveryCell(o,today){
+  const d=DeliveryStatus.deliveryInfo(o,today);
+  const sub=[d.driver?'🧑‍✈️ '+escH(d.driver):'',d.deliveredOn?'✅ '+escH(d.deliveredOn):d.date&&!d.done?'📅 '+escH(d.date):''].filter(Boolean).join(' · ');
+  return `<span class="bdg ${d.cls}" style="font-size:10px;white-space:nowrap">${d.icon} ${escH(d.label)}</span>${d.late?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px">Late</span>':''}`+
+    (sub?`<div style="font-size:10px;color:var(--tx3);margin-top:3px">${sub}</div>`:'')+
+    (d.reason?`<div style="font-size:10px;color:var(--red);margin-top:3px">${escH(d.reason)}</div>`:'');
+}
+// Step tracker in the order details.
+function _deliveryTracker(o){
+  const d=DeliveryStatus.deliveryInfo(o,todayStr());
+  if(d.key==='cancelled')return'';
+  const steps=DeliveryStatus.STEPS.map((s,i)=>{
+    const on=i<=d.step, cur=i===d.step&&!d.done;
+    const col=d.key==='failed'&&i===d.step?'var(--red)':on?'var(--acc)':'var(--bdr)';
+    return `<div style="flex:1;min-width:0;text-align:center">
+      <div style="height:4px;border-radius:2px;background:${col};margin-bottom:5px"></div>
+      <div style="font-size:9px;line-height:1.2;color:${on?'var(--tx)':'var(--tx3)'};font-weight:${cur?'700':'500'}">${escH(i===5&&d.key==='partial'?'Partly delivered':i===4&&d.key==='failed'?'Failed':s)}</div></div>`;
+  }).join('');
+  const lines=[
+    d.driver?`🧑‍✈️ Driver: <strong>${escH(d.driver)}</strong>`:'',
+    d.date?`📅 Delivery date: <strong>${escH(d.date)}</strong>${d.late?' <span class="bdg bdg-red" style="font-size:9px">Late</span>':''}`:'',
+    d.deliveredOn?`✅ Delivered on <strong>${escH(d.deliveredOn)}</strong>`:'',
+    d.reason?`<span style="color:var(--red)">⚠️ ${escH(d.reason)}</span>`:'',
+  ].filter(Boolean).join('<br>');
+  return `<div class="card" style="padding:12px;margin-bottom:10px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span style="font-size:12px;font-weight:700">🚚 Delivery</span><span class="bdg ${d.cls}" style="font-size:10px">${d.icon} ${escH(d.label)}</span></div>
+    <div style="display:flex;gap:4px">${steps}</div>
+    ${lines?`<div style="font-size:12px;color:var(--tx2);margin-top:10px;line-height:1.7">${lines}</div>`:''}</div>`;
+}
+
 async function viewOrder(docId) {
   const _od=await window.__SF.getDoc(docRef('orders',docId));
   const o=_od.exists()?{_docId:_od.id,..._od.data()}:null;
   if(!o)return;
-  const sBadge={Pending:'bdg-ylw',Confirmed:'bdg-blu',Delivered:'bdg-grn',Cancelled:'bdg-red'};
+  const sBadge={Pending:'bdg-ylw',Confirmed:'bdg-blu',Assigned:'bdg-blu','In Transit':'bdg-acc',Delivered:'bdg-grn',Failed:'bdg-red',Cancelled:'bdg-red'};
   const outlet=allOutlets.find(x=>x.id===o.outletId)||{name:'Unknown',address:'',phone:''};
   const createdByUser=allUsers.find(u=>u.uid===o.createdBy)||{name:o.createdByName||'Unknown'};
   const discountInfo=o.discount&&o.discount.amount>0?o.discount:null;
@@ -1416,7 +1448,7 @@ async function viewOrder(docId) {
     ${discountInfo&&discountInfo.status!=='approved'?`<span class="bdg ${discountInfo.status==='rejected'?'bdg-red':'bdg-ylw'}">🏷️ Discount ${fmt(discountInfo.amount)} ${escH(discountInfo.status)}</span>`:''}
   </div>${(o.requestedItems||[]).length?`<div class="oc-req-box" style="margin-bottom:10px"><div class="oc-req-head">🔔 Requested if restocked <span>not on this invoice unless the office added it</span></div>
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
-  const invoiceHtml=`${statusBar}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
+  const invoiceHtml=`${statusBar}${_deliveryTracker(o)}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
   window.__currentInvoiceSheet=sheet;
   document.getElementById('mOrdDetTitle').textContent='Invoice — '+(o.invoiceNo||o.id||o._docId);
   document.getElementById('mOrdDetBody').innerHTML=invoiceHtml;
