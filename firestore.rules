@@ -766,6 +766,13 @@ service cloud.firestore {
     // a ledger entry. Item details (name, SKU, prices, reorder level) stay
     // editable by ERP admins; new items start at zero and get opening stock
     // through a stock request.
+    // Stock only (no costs), copied from stsb_inventory by Cloud Functions,
+    // so sales reps and delivery men can see what is left.
+    match /stockLevels/{invId} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isStsbStaff());
+      allow write: if false;
+    }
+
     match /stsb_inventory/{itemId} {
       allow read: if isStsbStaff();
       allow delete: if isStsbERPAdmin();

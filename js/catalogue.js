@@ -3,6 +3,7 @@
 // price (per pcs and per carton), pieces per carton, availability and, for
 // staff who can see ERP stock, the quantity left. Search and category
 // filters; tap a product for its details and to share it with a customer.
+// Stock left comes from stockLevels, which every staff role can read.
 // The online shop (www.stfreshmart.my) is the second tab (js/ui.js).
 let _catCat = '', _catQ = '', _catTab = 'products';
 
@@ -23,8 +24,8 @@ async function loadCatalogue() {
     try { await loadCachedData(true); } catch (e) { console.warn('[catalogue]', e.message); }
   }
   renderCatalogue();
-  // ERP stock (admins / sub-admins); others see available / out of stock.
-  if (typeof _loadStock === 'function' && !_stockLoaded && isAdmin()) _loadStock().then(renderCatalogue).catch(() => {});
+  // Stock left, for every role (stockLevels copy; see js/orders.js _loadStock).
+  if (typeof _loadStock === 'function' && !_stockLoaded) _loadStock().then(renderCatalogue).catch(() => {});
 }
 
 // Price shown big: the carton price when sold by carton, else per pcs.

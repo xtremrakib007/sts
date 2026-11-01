@@ -1456,3 +1456,38 @@ exports.shopSso = functions.https.onRequest(async (req, res) => {
     res.status(500).json({ error: 'Could not log in to the shop: ' + (e.message || 'unknown error') });
   }
 });
+
+// ═══════════════════════════════════════════════════════════════
+// STOCK LEVELS for every staff role (stock only, no costs): stockLevels.
+// Kept in step on every ERP stock change, and rebuilt every 6 hours (also
+// fills it the first time after deploy). Logic: stock-levels.js.
+// ═══════════════════════════════════════════════════════════════
+const stockLevels = require('./stock-levels');
+
+exports.stockLevelOnWrite = functions.firestore.document(`${erp.erpCol('inventory')}/{invId}`).onWrite(async (change, ctx) => {
+  const ref = db().doc(`stockLevels/${ctx.params.invId}`);
+  if (!change.after.exists) { await ref.delete().catch(() => {}); return null; }
+  const before = change.before.exists ? change.before.data() : null, after = change.after.data();
+  if (!stockLevels.stockLevelChanged(before, after)) return null;
+  await ref.set(stockLevels.stockLevelDoc(after));
+  return null;
+});
+
+async function _rebuildStockLevels() {
+  const [inv, cur] = await Promise.all([db().collection(erp.erpCol('inventory')).get(), db().collection('stockLevels').get()]);
+  const now = new Date().toISOString(), keep = new Set(inv.docs.map((d) => d.id));
+  const writes = [
+    ...inv.docs.map((d) => (b) => b.set(db().doc(`stockLevels/${d.id}`), stockLevels.stockLevelDoc(d.data(), now))),
+    ...cur.docs.filter((d) => !keep.has(d.id)).map((d) => (b) => b.delete(d.ref)),
+  ];
+  for (let i = 0; i < writes.length; i += 400) {
+    const b = db().batch();
+    writes.slice(i, i + 400).forEach((w) => w(b));
+    await b.commit();
+  }
+  console.log(`[stockLevels] ${inv.size} item(s) copied`);
+}
+exports.stockLevelsRebuild = functions.pubsub.schedule('every 6 hours').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+  await _rebuildStockLevels();
+  return null;
+});
