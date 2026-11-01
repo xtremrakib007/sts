@@ -578,7 +578,10 @@
                             <option value="">All Status</option>
                             <option>Pending</option>
                             <option>Confirmed</option>
+                            <option value="Assigned">With driver</option>
+                            <option value="In Transit">On the way</option>
                             <option>Delivered</option>
+                            <option>Failed</option>
                             <option>Cancelled</option>
                         </select> <select class="finp btn-ghost" id="ordRepFilter"
                             style="width:160px;padding:9px 12px;font-size:12px;display:none" onchange="loadOrders()">
@@ -2336,6 +2339,7 @@
     <script src="js/broadcast.js"></script>
     <script src="js/misc.js"></script>
     <script src="js/price-floor.js"></script>
+    <script src="js/delivery-status.js"></script>
     <script src="js/advance-core.js"></script>
     <script src="js/advances.js"></script>
     <script src="js/boot.js"></script>
