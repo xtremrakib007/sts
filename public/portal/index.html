@@ -4981,17 +4981,21 @@ window.runDuesReminderNow = async function() {
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
 const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
+const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
+  no_outlet: 'Skipped: outlet not found', opted_out: 'Skipped: outlet opted out', no_mobile: 'Skipped: outlet has no mobile number', no_text: 'Skipped' };
 const WA_STATE = { online: ['🟢', 'Online — sending'], night: ['🌙', 'Online — night hours, messages wait until morning'], connecting: ['🟡', 'Connecting to WhatsApp'], offline: ['🔴', 'Stopped'], logged_out: ['🔴', 'Logged out by WhatsApp — link it again'] };
 window.loadWhatsApp = async function() {
   const card = document.getElementById('waCard'); if (!card) return;
-  let c = {}, st = null, recent = [];
+  let c = {}, st = null, recent = [], srv = null;
   try {
-    const [cs, ss, rs] = await Promise.all([
+    const [cs, ss, rs, sv] = await Promise.all([
       getDoc(doc(_db, C('config'), 'whatsapp')),
       getDoc(doc(_db, 'waStatus', 'sender')).catch(() => null),
       _fsGetDocs(query(collection(_db, 'waOutbox'), orderBy('createdAt', 'desc'), limit(15))).catch(() => ({ docs: [] })),
+      getDoc(doc(_db, 'waStatus', 'server')).catch(() => null),
     ]);
     if (cs.exists()) c = cs.data();
+    if (sv && sv.exists()) srv = sv.data();
     if (ss && ss.exists()) st = ss.data();
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
@@ -5022,6 +5026,14 @@ window.loadWhatsApp = async function() {
       <div>${ico} ${_esc(txt)}${st && st.number ? ` · number <strong>${_esc(st.number)}</strong>` : ''}</div>
       ${st ? `<div style="color:var(--tx3);margin-top:3px">Sent today: ${st.sentToday || 0} of ${st.dailyLimit || 250} · waiting: ${st.pending || 0}${st.lastError ? ` · last error: ${_esc(st.lastError)}` : ''}</div>` : ''}
       ${!st ? '<div style="color:var(--tx3);margin-top:6px">Setup: in the <code>sts</code> repository, folder <code>wa-sender</code> → README.md (install on the phone with Termux, link the WhatsApp number with a pairing code).</div>' : ''}
+    </div>
+    <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px;font-size:12px">
+      <div style="font-weight:700;margin-bottom:6px">Server — last order checks</div>
+      ${srv && (srv.last || []).length ? `<div class="twrap"><table><thead><tr><th>When</th><th>Order</th><th>Update</th><th>Result</th></tr></thead><tbody>${srv.last.map(x => `<tr>
+        <td style="font-size:11px">${_esc(String(x.at || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:11px">${_esc(x.orderNo || x.orderId)}</td>
+        <td style="font-size:11px">${_esc((WA_EVENTS.find(e => e[0] === x.event) || [, x.event])[1])}</td>
+        <td style="font-size:11px;color:${x.result === 'queued' ? 'var(--acc)' : 'var(--red)'}">${_esc(WA_RESULT[x.result] || x.result)}${x.phone && x.result === 'no_mobile' ? ` (${_esc(x.phone)})` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div style="color:var(--tx3)">No order checked yet. If an order was confirmed after you switched WhatsApp on, the server part is not deployed: on the phone in <code>~/sts</code> run <code>git pull</code> and <code>firebase deploy --only functions</code>.</div>`}
     </div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">Recent messages</div>

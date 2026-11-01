@@ -85,13 +85,25 @@ async function _sendPush(tokens, title, body, data = {}) {
 // root and zone copies of the same change queue one message only.
 // ─────────────────────────────────────────────────────────────
 const wa = require('./whatsapp');
-async function _queueWhatsApp(orderId, before, after, zoneId) {
+// What the server decided for the last orders (ERP → Settings → WhatsApp),
+// so a missing message shows why: switched off, no mobile number, …
+async function _waTrace(orderId, order, event, result, phone) {
   try {
-    const event = wa.eventFor(before, after);
+    const ref = db().doc('waStatus/server');
+    const s = await ref.get();
+    const last = ((s.exists && s.data().last) || []).filter((x) => !(x.orderId === String(orderId) && x.event === event));
+    last.unshift({ at: new Date().toISOString(), orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', event, result, phone: phone || '' });
+    await ref.set({ at: new Date().toISOString(), last: last.slice(0, 15) });
+  } catch (e) { console.warn('[whatsapp] trace', e.message); }
+}
+async function _queueWhatsApp(orderId, before, after, zoneId) {
+  let event = null;
+  try {
+    event = wa.eventFor(before, after);
     if (!event) return;
     const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
     const cfg = cfgSnap.exists ? cfgSnap.data() : {};
-    if (!cfg.enabled) return;
+    if (!cfg.enabled) { await _waTrace(orderId, after, event, 'off'); return; }
     let outlet = null;
     const refs = [];
     if (after.outletId) {
@@ -115,12 +127,14 @@ async function _queueWhatsApp(orderId, before, after, zoneId) {
       db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
     ]);
     const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || (co && co.exists && co.data().name) || 'ST Fresh Mart';
-    const docData = wa.outboxDoc({ cfg, event, orderId, order: after, outlet, company });
-    if (!docData) return;
-    await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(docData);
+    const plan = wa.outboxPlan({ cfg, event, orderId, order: after, outlet, company });
+    if (!plan.doc) { await _waTrace(orderId, after, event, plan.reason, plan.phone); return; }
+    await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(plan.doc);
+    await _waTrace(orderId, after, event, 'queued', plan.doc.to);
   } catch (e) {
     if (e.code === 6 || /already exists/i.test(e.message || '')) return; // the other copy queued it
     console.error('[whatsapp] queue', orderId, e.message);
+    if (event) await _waTrace(orderId, after, event, 'error: ' + String(e.message || e).slice(0, 200));
   }
 }
 

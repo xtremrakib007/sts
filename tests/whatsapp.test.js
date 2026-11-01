@@ -72,7 +72,7 @@ test('sender helpers: night hours (MYT), stale messages, random gap', async () =
 test('wiring: order triggers queue once per event; rules; ERP settings; secrets not committed', () => {
   const idx = read('functions/index.js');
   assert.equal((idx.match(/await _queueWhatsApp\(/g) || []).length, 4, 'both order create and update triggers, root and zone');
-  assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{wa\.outboxId\(orderId, event\)\}`\)\.create\(docData\)/);
+  assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{wa\.outboxId\(orderId, event\)\}`\)\.create\(plan\.doc\)/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/waOutbox\/\{msgId\}[\s\S]*?allow delete: if false;/);
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId'\]\)/);
@@ -126,4 +126,21 @@ test('ERP settings: every tab opens its own panel (the WhatsApp tab was blank)',
   const tabs = [...portal.matchAll(/onclick="switchTab\('([^']+)','settTabs'/g)].map((m) => m[1]);
   assert.ok(tabs.includes('settWa'));
   for (const id of tabs) assert.match(portal, new RegExp(`<div id="${id}"`), id + ' panel exists');
+});
+
+test('server records why an order update was or was not queued (shown in ERP)', () => {
+  const order = { id: 'ORD-1', status: 'Confirmed', total: 1, outletId: 'o1' };
+  const outlet = { name: 'Kedai', phone: '0123456789' };
+  const p = (cfg, ol, event = 'confirmed') => W.outboxPlan({ cfg, event, orderId: 'd', order, outlet: ol });
+  assert.equal(p({}, outlet).reason, 'off');
+  assert.equal(p({ enabled: true, events: { confirmed: false } }, outlet).reason, 'event_off');
+  assert.equal(p({ enabled: true }, null).reason, 'no_outlet');
+  assert.equal(p({ enabled: true }, { ...outlet, whatsappOptOut: true }).reason, 'opted_out');
+  assert.deepEqual([p({ enabled: true }, { ...outlet, phone: '05-2541234' }).reason, p({ enabled: true }, { ...outlet, phone: '05-2541234' }).phone], ['no_mobile', '05-2541234']);
+  const ok = p({ enabled: true }, outlet);
+  assert.equal(ok.reason, 'queued'); assert.equal(ok.doc.to, '60123456789');
+  const idx = read('functions/index.js');
+  assert.match(idx, /if \(!cfg\.enabled\) \{ await _waTrace\(orderId, after, event, 'off'\); return; \}/);
+  assert.match(idx, /await _waTrace\(orderId, after, event, 'queued', plan\.doc\.to\);/);
+  assert.match(read('public/portal/index.html'), /Server — last order checks/);
 });
