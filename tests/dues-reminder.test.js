@@ -62,5 +62,5 @@ test('reminder is wired: hourly job, send-now trigger, ERP settings, app dues li
   assert.match(portal, /doc\(_db, C\('config'\), 'duesReminder'\)/);
   assert.match(portal, /runNowAt: new Date\(\)\.toISOString\(\)/);
   assert.match(read('js/collections.js'), /async function loadOutletDues\(\)/);
-  assert.match(read('js/fcm.js'), /goPage\(screen\)/);
+  assert.match(read('js/fcm.js'), /try \{ goPage\(t\.page\); \}/, 'a tap opens the page the push names');
 });

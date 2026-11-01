@@ -40,19 +40,25 @@ async function _getTokenForUid(uid, zoneId) {
   return [...tokens];
 }
 
+// data says what a tap opens: screen (page) plus the record (orderId,
+// outletId, collectionId…), read by openNotifTarget() in js/fcm.js.
+// notifId is also the Android tag, so the root and zone copies of the same
+// event (both trigger) show as one notification, not two.
 async function _sendPush(tokens, title, body, data = {}) {
   if (!tokens || !tokens.length) return;
   const unique = [...new Set(tokens.filter(Boolean))];
   if (!unique.length) return;
+  const payload = Object.fromEntries(
+    Object.entries({ screen: 'dashboard', type: 'general', notifId: Date.now().toString(), ...data })
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => [k, String(v)])
+  );
   const msg = {
     tokens: unique,
     notification: { title: title || 'STSB', body: body || '' },
-    android: { priority: 'high', notification: { sound: 'default', channelId: 'fcm_default_channel', color: '#22c55e' } },
-    apns:    { payload: { aps: { sound: 'default', badge: 1 } } },
-    data: Object.fromEntries(
-      Object.entries({ screen: 'dashboard', type: 'general', notifId: Date.now().toString(), ...data })
-        .map(([k, v]) => [k, String(v)])
-    ),
+    android: { priority: 'high', notification: { sound: 'default', channelId: 'fcm_default_channel', color: '#22c55e', tag: payload.notifId.slice(0, 120) } },
+    apns:    { payload: { aps: { sound: 'default', badge: 1, 'thread-id': payload.notifId.slice(0, 64) } } },
+    data: payload,
   };
   try {
     const res = await admin.messaging().sendEachForMulticast(msg);
@@ -93,7 +99,7 @@ exports.onOrderCreatedRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order' });
+    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
   });
 
 exports.onOrderCreatedZone = functions.firestore
@@ -101,7 +107,7 @@ exports.onOrderCreatedZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order' });
+    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -123,7 +129,7 @@ exports.onOrderUpdatedRoot = functions.firestore
       'Failed':    ['⚠️ Delivery Failed',  `Delivery failed for order ${after.id || ''}`],
     };
     const m = msgs[after.status];
-    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update' });
+    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update', orderId: change.after.id, notifId: `order_${change.after.id}_${after.status}` });
   });
 
 exports.onOrderUpdatedZone = functions.firestore
@@ -142,7 +148,7 @@ exports.onOrderUpdatedZone = functions.firestore
       'Failed':    ['⚠️ Delivery Failed',  `Delivery failed for order ${after.id || ''}`],
     };
     const m = msgs[after.status];
-    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update' });
+    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update', orderId: change.after.id, notifId: `order_${change.after.id}_${after.status}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -153,7 +159,7 @@ exports.onCollectionCreatedRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection' });
+    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
 
 exports.onCollectionCreatedZone = functions.firestore
@@ -161,7 +167,7 @@ exports.onCollectionCreatedZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection' });
+    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -173,7 +179,7 @@ exports.onAttendanceCreatedRoot = functions.firestore
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
     const isOut = !!d.checkOut;
-    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance' });
+    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance', notifId: `att_${snap.id}` });
   });
 
 exports.onAttendanceCreatedZone = functions.firestore
@@ -182,7 +188,7 @@ exports.onAttendanceCreatedZone = functions.firestore
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
     const isOut = !!d.checkOut;
-    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance' });
+    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance', notifId: `att_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -194,7 +200,7 @@ exports.onBroadcastRoot = functions.firestore
     const d = snap.data();
     const uSnap = await db().collection('users').get();
     const tokens = uSnap.docs.map(u => u.data().fcmToken).filter(Boolean);
-    await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast' });
+    await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast', notifId: `bc_${snap.id}` });
   });
 
 exports.onBroadcastZone = functions.firestore
@@ -203,7 +209,7 @@ exports.onBroadcastZone = functions.firestore
     const d = snap.data();
     const uSnap = await db().collection(`zones/${ctx.params.zoneId}/users`).get();
     const tokens = uSnap.docs.map(u => u.data().fcmToken).filter(Boolean);
-    await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast' });
+    await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast', notifId: `bc_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -214,7 +220,7 @@ exports.onOutletCreatedRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet' });
+    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet', outletId: snap.id, notifId: `outlet_${snap.id}` });
   });
 
 exports.onOutletCreatedZone = functions.firestore
@@ -222,7 +228,7 @@ exports.onOutletCreatedZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet' });
+    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet', outletId: snap.id, notifId: `outlet_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -233,7 +239,7 @@ exports.onVisitCreatedRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '📍 New Visit', `${d.repName || 'A rep'} visited ${d.outletName || 'an outlet'}`, { screen: 'monitoring', type: 'visit' });
+    await _sendPush(tokens, '📍 New Visit', `${d.repName || 'A rep'} visited ${d.outletName || 'an outlet'}`, { screen: 'monitoring', type: 'visit', outletId: d.outletId || '', notifId: `visit_${snap.id}` });
   });
 
 exports.onVisitCreatedZone = functions.firestore
@@ -241,7 +247,7 @@ exports.onVisitCreatedZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '📍 New Visit', `${d.repName || 'A rep'} visited ${d.outletName || 'an outlet'}`, { screen: 'monitoring', type: 'visit' });
+    await _sendPush(tokens, '📍 New Visit', `${d.repName || 'A rep'} visited ${d.outletName || 'an outlet'}`, { screen: 'monitoring', type: 'visit', outletId: d.outletId || '', notifId: `visit_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────

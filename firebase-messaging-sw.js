@@ -69,6 +69,9 @@ self.addEventListener('notificationclick', (event) => {
   const data   = event.notification.data || {};
   const screen = data.screen || null;
   const notifId = data.notifId || null;
+  // Everything the app needs to open the exact record (order, outlet …).
+  const target = {};
+  ['screen', 'type', 'orderId', 'outletId', 'collectionId', 'notifId'].forEach((k) => { if (data[k]) target[k] = String(data[k]).slice(0, 200); });
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
@@ -81,14 +84,15 @@ self.addEventListener('notificationclick', (event) => {
             type:    'NOTIF_CLICK',
             screen,
             notifId,
+            data:    target,
           });
           return;
         }
       }
       // No existing tab — open a new one (with ?screen= so fcm.js
       // can pick it up after the app finishes initialising)
-      const url = screen
-        ? `${self.registration.scope}?screen=${encodeURIComponent(screen)}`
+      const url = Object.keys(target).length
+        ? `${self.registration.scope}?notif=${encodeURIComponent(JSON.stringify(target))}`
         : self.registration.scope;
       return clients.openWindow(url);
     })

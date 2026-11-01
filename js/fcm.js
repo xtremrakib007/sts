@@ -131,24 +131,54 @@ async function _saveTokenToFirestore(token) {
 // FIX 1: Called when notification is tapped (from SW postMessage
 //        or from Capacitor pushNotificationActionPerformed).
 // Map screen names to your actual page-switching function.
-function _navigateToScreen(screen) {
-  if (!screen) return;
-  console.log('[FCM] Navigating to screen:', screen);
-  // Replace showPage() with whatever your app uses to switch tabs/pages
-  if (typeof showPage === 'function') {
-    showPage(screen);
-    return;
-  }
-  if (typeof goPage === 'function' && CU) {
-    try { goPage(screen); } catch (e) { console.warn('[FCM] goPage', screen, e.message); }
-    return;
-  }
-  // Fallback: check ?screen= on page URL (app closed → reopened)
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('screen')) {
-    url.searchParams.delete('screen');
-    window.history.replaceState({}, '', url);
-  }
+function _navigateToScreen(screen) { openNotifTarget({ screen }); }
+
+// ── Open exactly what a tapped notification is about ─────────
+// Every tap path (Android app, browser, in-app banner, app opened from a
+// notification) lands here with the push data. Until the app has finished
+// starting (logged in, data loaded, last page restored) the tap is kept
+// and opened by _flushPendingNotif() from boot.js, so it is never lost or
+// overwritten by the start-up page.
+let _pendingNotif = null;
+function openNotifTarget(data) {
+  data = data || {};
+  if (!(typeof CU !== 'undefined' && CU && window.__bootDone)) { _pendingNotif = data; return; }
+  _pendingNotif = null;
+  const t = NotifTarget.resolveNotifTarget(data, {
+    role: CU.role, admin: isAdmin(),
+    hasPage: pg => !!document.getElementById('page' + pg.charAt(0).toUpperCase() + pg.slice(1)),
+  });
+  console.log('[FCM] Opening', t);
+  // A window left open would hide what was tapped.
+  document.querySelectorAll('.moverlay.show').forEach(m => { if (m.id) closeM(m.id); });
+  try { goPage(t.page); } catch (e) { console.warn('[FCM] goPage', t.page, e.message); }
+  const later = fn => setTimeout(() => { Promise.resolve().then(fn).catch(e => console.warn('[FCM] open', t, e.message)); }, 250);
+  if (t.action === 'order') later(async () => {
+    const s = await window.__SF.getDoc(docRef('orders', t.id)).catch(() => null);
+    if (s && s.exists()) return viewOrder(t.id);
+    showToast('That order is no longer available', 'warn');
+  });
+  else if (t.action === 'outlet') later(() => {
+    if (allOutlets.some(o => o.id === t.id)) return viewOutlet(t.id);
+    showToast('That outlet is not in your list', 'warn');
+  });
+  else if (t.action === 'deviceRequests') later(() => loadDeviceRequests());
+}
+// Called by boot.js once the app is ready: a tap that came in while it was
+// starting, or the app opened by a notification (?notif=… / ?screen=…).
+function _flushPendingNotif() {
+  try {
+    const url = new URL(window.location.href);
+    const raw = url.searchParams.get('notif'), screen = url.searchParams.get('screen');
+    if (raw || screen) {
+      let d = { screen };
+      try { if (raw) d = JSON.parse(raw); } catch (e) {}
+      url.searchParams.delete('notif'); url.searchParams.delete('screen');
+      window.history.replaceState({}, '', url);
+      if (!_pendingNotif) _pendingNotif = d;
+    }
+  } catch (e) {}
+  if (_pendingNotif) openNotifTarget(_pendingNotif);
 }
 
 // ── Native Capacitor push (Android/iOS APK) ──────────────────
@@ -241,8 +271,9 @@ async function _initCapacitorPush() {
 
     // FIX 1 (native): notification tapped → navigate to correct screen
     PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-      const data = action.notification.data || {};
-      if (data.screen) _navigateToScreen(data.screen);
+      const data = (action.notification && action.notification.data) || {};
+      if (data.notifId) _isDuplicate(data.notifId);
+      openNotifTarget(data);
     });
 
     console.log('[FCM] Capacitor native push initialized ✅');
@@ -319,18 +350,13 @@ async function initFCM() {
       if (event.data?.type === 'NOTIF_CLICK') {
         // Also mark as seen so onMessage doesn't re-show if app was backgrounded
         if (event.data?.notifId) _isDuplicate(event.data.notifId);
-        _navigateToScreen(event.data.screen);
+        openNotifTarget(event.data.data || { screen: event.data.screen });
       }
       // All other SW message types (e.g. PUSH_RECEIVED) are intentionally ignored here
       // to prevent duplicate banners. onMessage above is the sole foreground banner source.
     });
 
-    // FIX 1 (web): handle ?screen= if app was closed when notif was tapped
-    const urlScreen = new URLSearchParams(window.location.search).get('screen');
-    if (urlScreen) {
-      // Small delay so the app finishes its own init first
-      setTimeout(() => _navigateToScreen(urlScreen), 800);
-    }
+    // ?notif= / ?screen= (app opened by a tap) is handled by _flushPendingNotif().
 
   } catch(e) {
     console.warn('[FCM] initFCM error:', e.message);
@@ -363,7 +389,7 @@ function _showInAppNotif(title, body, data={}) {
   // Tapping the banner body navigates to the screen
   wrap.addEventListener('click', (e) => {
     if (e.target.tagName === 'BUTTON') return;
-    if (data.screen) _navigateToScreen(data.screen);
+    openNotifTarget(data);
     wrap.remove();
   });
 
