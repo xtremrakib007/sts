@@ -27,3 +27,9 @@ export function gapMs(min = 8, max = 20, rand = Math.random) {
 
 /** WhatsApp chat id for a 60… number. */
 export const jidFor = (to) => `${String(to).replace(/\D/g, '')}@s.whatsapp.net`;
+
+/** Wait before reconnecting: 5 s, then longer while it keeps failing (max 2 min). */
+export function reconnectDelayMs(failures) {
+  const n = Math.max(0, Number(failures) || 0);
+  return Math.min(120000, 5000 * Math.pow(2, Math.max(0, n - 1)));
+}
