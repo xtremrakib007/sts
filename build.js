@@ -28,6 +28,7 @@ const JS_FILES = [
   'js/dashboard.js',
   'js/attendance.js',
   'js/orders.js',
+  'js/outlet-dupes.js',
   'js/outlets.js',
   'js/products.js',
   'js/collections.js',
