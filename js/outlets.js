@@ -731,6 +731,43 @@ async function editOutlet(id) {
   openM('mOutlet');
 }
 
+// Every outlet in the zone (not only this rep's own), fresh from the server,
+// so another rep's outlet with the same name is found too.
+async function _findOutletByName(name, excludeId) {
+  try { if (typeof _sfMemo !== 'undefined') _sfMemo.delete(_zoneReadPath('outlets')); } catch (e) {}
+  let list = [];
+  try { list = (await sfGet('outlets')).map(d => ({ id: d.id, ...d.data() })); } catch (e) { console.warn('[outlets] duplicate check', e.message); }
+  return OutletDupes.findDuplicate([...list, ...allOutlets], name, excludeId);
+}
+function _showDuplicateOutlet(dup, name) {
+  const who = dup.assignedRepName || dup.createdByName || '';
+  const where = [dup.area, dup.route].filter(Boolean).join(' · ');
+  const mine = allOutlets.some(o => o.id === dup.id);
+  const msg = `"${dup.name}" is already added${where ? ` (${where})` : ''}${who ? `, sales rep ${who}` : ''}.\n\nEach outlet can be added only once.` +
+    (mine ? '\n\nOpen the existing outlet?' : '\n\nIt belongs to another sales rep — ask your admin to assign it to you.');
+  if (mine) { if (confirm(msg)) { closeM('mOutlet'); viewOutlet(dup.id); } }
+  else alert(msg);
+  showToast(`"${name}" already exists — not saved`, 'error');
+}
+
+// Admins: outlets that share a name (added more than once), to clean up.
+async function openDuplicateOutlets() {
+  if (!isAdmin()) return;
+  try { if (typeof _sfMemo !== 'undefined') _sfMemo.delete(_zoneReadPath('outlets')); } catch (e) {}
+  const list = (await sfGet('outlets')).map(d => ({ id: d.id, ...d.data() }));
+  const groups = OutletDupes.duplicateGroups(list);
+  const body = document.getElementById('mOutletDupesBody');
+  body.innerHTML = groups.length ? `<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">${groups.length} name(s) used by more than one outlet. Keep the right one; delete or rename the others (their orders stay on the outlet they were placed for).</div>` +
+    groups.map(g => `<div class="card" style="padding:10px 12px;margin-bottom:10px">
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px">${escH(g[0].name)} <span class="bdg bdg-red" style="font-size:10px">${g.length}×</span></div>
+      ${g.map((o, i) => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--bdr)">
+        <div style="flex:1;min-width:0;font-size:12px"><div>${escH(o.name)} ${i === 0 ? '<span class="bdg bdg-grn" style="font-size:9px">first added</span>' : ''}</div>
+          <div style="font-size:11px;color:var(--tx3)">${escH([o.area, o.route, o.phone, o.assignedRepName || o.createdByName, String(o.createdAt || '').slice(0, 10)].filter(Boolean).join(' · '))}</div></div>
+        <button class="btn btn-ghost btn-xs" onclick="closeM('mOutletDupes');viewOutlet('${escH(o.id)}')">👁 Open</button></div>`).join('')}
+    </div>`).join('') : '<div style="text-align:center;color:var(--tx3);padding:24px">✅ No duplicate outlets</div>';
+  openM('mOutletDupes');
+}
+
 async function saveOutlet() {
   try {
     const nameEl=document.getElementById('oName');
@@ -799,6 +836,13 @@ async function saveOutlet() {
       color:COLORS[allOutlets.length%COLORS.length],
       lat:rawLat?parseFloat(rawLat):null, lng:rawLng?parseFloat(rawLng):null, zoneId:CU.zoneId||null,
     };
+
+    // One entry per shop: no other outlet in the zone may have this name.
+    if(!editId||(existing&&OutletDupes.outletKey(existing.name)!==OutletDupes.outletKey(name))){
+      const dup=await _findOutletByName(name,editId);
+      if(dup){_showDuplicateOutlet(dup,name);return;}
+    }
+    data.nameKey=OutletDupes.outletKey(name);
 
     if(editId){
       if(existing&&isSalesRep&&name!==existing.name){showToast('Outlet name cannot be changed. Contact Admin.','error');return;}
