@@ -154,11 +154,15 @@ async function _saveSelfie(kind, dataUrl) {
   try {
     const { storage, storageRef, uploadBytes, getDownloadURL } = window.__SF;
     if (!storage || !storageRef || !uploadBytes) throw new Error('Storage not available');
+    // Offline the upload would keep retrying for minutes: keep the photo on the record.
+    if (typeof _isOffline === 'function' && _isOffline()) throw new Error('offline');
     const path = `attendance/${CU.uid}/${todayStr()}_${kind}_${Date.now()}.jpg`;
     const blob = await (await fetch(dataUrl)).blob();
     const ref = storageRef(storage, path);
-    await uploadBytes(ref, blob, { contentType: 'image/jpeg' });
-    return { url: await getDownloadURL(ref), path };
+    // A weak signal can stall an upload for minutes: give up after a while.
+    const capped = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('upload too slow')), ms); })]).finally(() => clearTimeout(t)); };
+    await capped(uploadBytes(ref, blob, { contentType: 'image/jpeg' }), 20000);
+    return { url: await capped(getDownloadURL(ref), 10000), path };
   } catch (e) {
     console.warn('[attendance] selfie upload failed, keeping it on the record:', e.message);
     return { url: dataUrl, path: '' };

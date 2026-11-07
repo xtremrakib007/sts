@@ -13,8 +13,10 @@ let _stockLoaded = false;
 // staff fall back to the ERP's own records if the copy is not there yet.
 async function _loadStock() {
   try {
-    let snap = await window.__SF.getDocs(window.__SF.collection(window.__SF.db, 'stockLevels')).catch(() => null);
-    if (!snap || snap.empty) snap = await window.__SF.getDocs(
+    // Offline: the stock last seen on this phone, without waiting for the network.
+    const get = r => _isOffline() && window.__SF.getDocsFromCache ? window.__SF.getDocsFromCache(r) : window.__SF.getDocs(r);
+    let snap = await get(window.__SF.collection(window.__SF.db, 'stockLevels')).catch(() => null);
+    if (!snap || snap.empty) snap = await get(
       window.__SF.collection(window.__SF.db, erpCol('inventory'))
     );
     _stockMap = {};
@@ -112,7 +114,8 @@ async function loadOrders() {
     : isAdmin() ? await sfGet('orders')
     : await sfGet('orders',[where('createdBy','==',CU.uid)]);
 
-  let orders=ordDocs.map(d=>({_docId:d.id,...d.data()}));
+  // _unsent: saved on this phone, not yet confirmed by the server (offline).
+  let orders=ordDocs.map(d=>({_docId:d.id,...d.data(),_unsent:!!d.metadata?.hasPendingWrites}));
   // Admins: minimum prices to flag discount requests that go below them.
   const minPrices=isAdmin()?await loadMinPrices():{};
   if(srch)orders=orders.filter(o=>(o.id||o._docId).toLowerCase().includes(srch)||outletName(o.outletId).toLowerCase().includes(srch)||userName(o.createdBy).toLowerCase().includes(srch));
@@ -140,7 +143,7 @@ async function loadOrders() {
         ?`<span class="bdg bdg-ylw" style="font-size:9px;margin-left:4px" title="Held — awaiting ${pricePending?'price check':creditPending?'credit':'discount'} approval">ERP⏳</span>`
         :`<span class="bdg bdg-gry" style="font-size:9px;margin-left:4px" title="Pending ERP sync">ERP?</span>`;
     return`<tr>
-    <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</span>${erpBadge}</td>
+    <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</span>${o._unsent?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:4px" title="Saved on this phone — sent automatically when you are back online">⏳ Not sent yet</span>':erpBadge}</td>
     <td style="font-size:12px">${outletName(o.outletId)}</td>
     <td style="font-size:12px;color:var(--tx2)">${userName(o.createdBy)}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.items?.length||0} item${(o.items?.length||0)!==1?'s':''}</td>
@@ -1182,7 +1185,9 @@ async function saveOrder() {
     closeOrderCatalog();
     invalidateDashCache();
 
-    if(creditHold){
+    if(_isOffline()){
+      showToast(`📴 Order ${ordId} saved on this phone — it will be sent automatically when you are back online`,'warn');
+    } else if(creditHold){
       showToast(`Order ${ordId} placed ✅\n⏳ Over credit limit by ${fmt(creditHold.exceededBy)} — waiting for admin approval`,'warn');
     } else if(hasDiscount){
       showToast(`Order ${ordId} placed ✅\n⏳ Discount ${fmt(totalDiscountAmt)} pending admin approval — will appear in ERP after approval`,'warn');

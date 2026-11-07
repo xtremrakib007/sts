@@ -63,7 +63,7 @@ test('staff can check out on their own attendance record only', () => {
 
 test('selfies go to Storage; a failed upload keeps the photo on the record', async () => {
   const uploads = [];
-  const sandbox = { document: { addEventListener() {} }, fetch, console: { warn() {} },
+  const sandbox = { document: { addEventListener() {} }, fetch, setTimeout, clearTimeout, console: { warn() {} },
     CU: { uid: 'u1' }, todayStr: () => '2026-11-08', _userLat: null, _userLng: null,
     window: { __SF: { storage: {}, storageRef: (_, p) => ({ p }), getDownloadURL: async (r) => 'https://files/' + r.p,
       uploadBytes: async (r, blob, meta) => { uploads.push([r.p, blob.size, meta.contentType]); } } } };

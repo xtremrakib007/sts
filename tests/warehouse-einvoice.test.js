@@ -227,17 +227,20 @@ test('outlets: every role gets a Nearby list sorted by distance', () => {
 // ── Owner Zone View: writes follow the zone being viewed ───────────────────
 
 function loadCore(store, user, zoneFilter) {
-  const ref = (...p) => ({ path: p.slice(1).join('/') });
+  const ref = (...p) => { const path = p.slice(1).join('/'); return { path, id: path.split('/').pop() }; };
+  let auto = 0;
   const SF = {
     db: {},
-    collection: ref, doc: ref,
+    collection: ref,
+    // doc(collectionRef) makes a new id, like Firestore
+    doc: (...p) => (p.length === 1 ? (() => { const id = 'n' + (++auto); return { path: p[0].path + '/' + id, id }; })() : ref(...p)),
     addDoc: async (c, d) => { const id = 'n' + Object.keys(store).length; store[c.path + '/' + id] = { ...d }; return { id }; },
     setDoc: async (r, d) => { store[r.path] = { ...d }; },
     updateDoc: async (r, d) => { if (!store[r.path]) throw Object.assign(new Error('no doc'), { code: 'not-found' }); Object.assign(store[r.path], d); },
     deleteDoc: async (r) => { delete store[r.path]; },
     getDoc: async (r) => ({ exists: () => !!store[r.path], data: () => store[r.path] }),
   };
-  const ctx = { console, window: { __SF: SF }, document: { getElementById: () => null }, invalidateCache: () => {} };
+  const ctx = { console, setTimeout, clearTimeout, window: { __SF: SF }, document: { getElementById: () => null }, invalidateCache: () => {} };
   vm.createContext(ctx);
   vm.runInContext(read('js/core.js').replace(/^"use strict";/, '') +
     `\nCU=${JSON.stringify(user)};_ownerZoneFilter=${JSON.stringify(zoneFilter)};allZones=[{id:'z1',name:'Ipoh'}];` +
