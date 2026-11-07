@@ -1248,9 +1248,10 @@
                         <option value="">All Routes</option>
                     </select></div>
                 <div class="fgrp"><label class="flbl">Outlet *</label> <select id="ordOutlet" class="finp"
-                        style="font-size:15px;padding:13px 14px">
+                        style="font-size:15px;padding:13px 14px" onchange="ocOutletChanged()">
                         <option value="">Select outlet...</option>
                     </select></div>
+                <div id="ocOutletInfo"></div>
                 <div class="fgrp"><label class="flbl">Order Date</label> <input type="date" id="ordDate" class="finp"
                         style="font-size:15px;padding:13px 14px"></div>
                 <div class="fgrp"><label class="flbl">Notes (optional)</label> <textarea id="ordNotes" class="finp"
@@ -1271,6 +1272,7 @@
                     style="display:none;position:relative;padding:7px 14px;gap:6px">🛒 <span
                         id="ocCartCount">0</span></button>
             </div>
+            <div id="ocOutletBanner"></div>
             <div class="oc-searchrow"><input
                     id="ocSearch" class="finp" placeholder="🔍 Search products..."
                     style="margin:0;font-size:14px;padding:9px 13px" oninput="ocSearchProducts()"><select
@@ -2359,6 +2361,7 @@
     <script src="js/tracking.js"></script>
     <script src="js/dashboard.js"></script>
     <script src="js/attendance.js"></script>
+    <script src="js/outlet-account.js"></script>
     <script src="js/orders.js"></script>
     <script src="js/outlet-dupes.js"></script>
     <script src="js/outlets.js"></script>

@@ -203,6 +203,8 @@ async function openNewOrder(preselectedOutletId=null) {
   const visibleOutlets=isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid);
   window._ocAllOutlets=visibleOutlets.filter(o=>o.balanceStatus!=='pending'||!o.openingBalance);
   _ocPopulateOutlets('');
+  _ocAcct=null;
+  const _oi=document.getElementById('ocOutletInfo');if(_oi)_oi.innerHTML='';
   document.getElementById('ordDate').value=todayStr();
   document.getElementById('ordNotes').value='';
 
@@ -219,6 +221,7 @@ async function openNewOrder(preselectedOutletId=null) {
       document.getElementById('ocStep3').style.display='none';
       document.getElementById('ocOutletLabel').textContent=targetOutlet.name;
       ocRenderCatalog();
+      _ocRenderBanner();
       showToast(`📦 Order for ${targetOutlet.name}`,'info');
       return;
     }
@@ -227,6 +230,105 @@ async function openNewOrder(preselectedOutletId=null) {
   document.getElementById('ocStep1').style.display='flex';
   document.getElementById('ocStep2').style.display='none';
   document.getElementById('ocStep3').style.display='none';
+}
+
+// ── Outlet account on the New Order screen: dues and last order ─────────────
+// Logic: js/outlet-account.js. Loaded when an outlet is picked; shown in
+// full under the outlet (step 1) and as one line above the products.
+let _ocAcct = null; // { outletId, dues, last }
+async function _ocLoadAccount(outletId) {
+  if (_ocAcct && _ocAcct.outletId === outletId) return _ocAcct;
+  const outlet = allOutlets.find(o => o.id === outletId) || {};
+  const { where } = window.__SF;
+  const [ordD, colD] = await Promise.all([
+    sfGet('orders', [where('outletId', '==', outletId)]),
+    sfGet('collections', [where('outletId', '==', outletId)]),
+  ]);
+  const orders = ordD.map(d => ({ _docId: d.id, ...d.data() }));
+  const acct = { outletId,
+    dues: OutletAccount.outletDues({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
+    last: OutletAccount.lastOrder(orders) };
+  // Another outlet may have been picked while this one loaded.
+  if (document.getElementById('ordOutlet')?.value === outletId) _ocAcct = acct;
+  return acct;
+}
+
+function _ocDuesLine(d) {
+  if (!(d.due > 0)) return '<span style="color:var(--grn);font-weight:700">✅ Nothing owed</span>';
+  const late = d.unpaidDays != null && d.unpaidDays > 30;
+  return `<span style="color:${late ? 'var(--red)' : 'var(--ylw)'};font-weight:700">🧾 Owes ${fmt(d.due)}</span>`
+    + (d.unpaidDays != null ? ` <span style="color:var(--tx3)">· unpaid ${d.unpaidDays} day${d.unpaidDays === 1 ? '' : 's'}</span>` : '');
+}
+
+function _ocAccountHtml(a) {
+  const d = a.dues, o = a.last;
+  const chips = [['0–30 days', d.buckets.d0_30], ['31–60', d.buckets.d31_60], ['61–90', d.buckets.d61_90], ['90+', d.buckets.d90]]
+    .filter(([, v]) => v > 0).map(([l, v], i) => `<span class="bdg ${i === 0 ? 'bdg-ylw' : 'bdg-red'}" style="font-size:10px">${l}: ${fmt(v)}</span>`).join(' ');
+  const pay = d.lastPayment ? `Last payment ${fmt(d.lastPayment.amount)} on ${escH(d.lastPayment.date)}` : 'No payments yet';
+  const credit = d.creditLimit > 0 ? ` · Credit limit ${fmt(d.creditLimit)}, <strong style="color:${d.available > 0 ? 'var(--grn)' : 'var(--red)'}">${fmt(d.available)} left</strong>` : '';
+  const items = o ? o.items.slice(0, 3).map(it => escH(it.name || '')).join(', ') + (o.items.length > 3 ? ` +${o.items.length - 3} more` : '') : '';
+  return `<div class="card" style="padding:12px;margin-bottom:12px">
+      <div style="font-size:13px">${_ocDuesLine(d)}</div>
+      ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${chips}</div>` : ''}
+      <div style="font-size:11px;color:var(--tx3);margin-top:6px">${pay}${credit}</div>
+      ${d.due > 0 ? `<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="closeOrderCatalog();openNewCollection('${escH(a.outletId)}')">💰 Collect payment</button>` : ''}
+    </div>
+    <div class="card" style="padding:12px;margin-bottom:12px">
+      ${o ? `<div style="font-size:12px;font-weight:700">🔁 Last order <span style="font-weight:500;color:var(--tx3)">${escH(o.id || '')} · ${escH(o.date || '')}</span></div>
+        <div style="font-size:11px;color:var(--tx2);margin:4px 0 8px">${o.items.length} product${o.items.length === 1 ? '' : 's'} · ${fmt(OutletAccount.amountDue(o))} — ${items}</div>
+        <button class="btn btn-primary btn-sm" onclick="ocRepeatLastOrder()">🔁 Repeat this order</button>`
+      : '<div style="font-size:12px;color:var(--tx3)">🔁 No earlier orders for this outlet</div>'}
+    </div>`;
+}
+
+async function ocOutletChanged() {
+  const id = document.getElementById('ordOutlet')?.value || '';
+  const box = document.getElementById('ocOutletInfo');
+  _ocAcct = null;
+  if (!box) return;
+  if (!id) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div style="font-size:12px;color:var(--tx3);padding:4px 0 12px">Loading the outlet\'s account…</div>';
+  try {
+    const a = await _ocLoadAccount(id);
+    if (document.getElementById('ordOutlet')?.value === id) box.innerHTML = _ocAccountHtml(a);
+  } catch (e) { box.innerHTML = ''; console.warn('[order] outlet account:', e.message); }
+}
+
+// One line above the products: dues, and Repeat while the cart is empty.
+async function _ocRenderBanner() {
+  const el = document.getElementById('ocOutletBanner');
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (!el) return;
+  if (!id) { el.innerHTML = ''; return; }
+  try {
+    const a = await _ocLoadAccount(id);
+    if (document.getElementById('ordOutlet')?.value !== id) return;
+    el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:var(--s2);border-bottom:1px solid var(--bdr);font-size:12px">
+      <span>${_ocDuesLine(a.dues)}</span>
+      ${a.last && !ordItems.length ? `<button class="btn btn-ghost btn-xs" style="margin-left:auto" onclick="ocRepeatLastOrder()">🔁 Repeat last order</button>` : ''}</div>`;
+  } catch (e) { el.innerHTML = ''; }
+}
+
+// Fills the cart with the outlet's last order at today's prices.
+async function ocRepeatLastOrder() {
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (!id) { showToast('Select an outlet first', 'warn'); return; }
+  const a = await _ocLoadAccount(id);
+  if (!a.last) { showToast('No earlier order for this outlet', 'info'); return; }
+  if ((ordItems.length || ordRequests.length) && !confirm('Replace the products already in the cart with the last order?')) return;
+  const plan = OutletAccount.repeatPlan(a.last, pid => allProducts.find(p => p.id === pid), _ocIsOut);
+  ordItems = []; ordRequests = []; _ocDraft = {};
+  plan.add.forEach(x => _ocSetItem(x.product, x.ctnQty, x.pcsQty, null));
+  plan.request.forEach(x => { const it = _ocBuildItem(x.product, x.ctnQty, x.pcsQty); if (it) ordRequests.push(_ocRequestLine(it)); });
+  if (!ordItems.length && !ordRequests.length) { showToast('None of the last order\'s products are sold any more', 'warn'); return; }
+  document.getElementById('ocOutletLabel').textContent = outletName(id);
+  ['ocStep1', 'ocStep2'].forEach(s => { const el = document.getElementById(s); if (el) el.style.display = 'none'; });
+  document.getElementById('ocStep3').style.display = 'flex';
+  ocRenderCart(); ocUpdateCartBtn();
+  const notes = [`${ordItems.length} product${ordItems.length === 1 ? '' : 's'} added at today's prices`];
+  if (plan.request.length) notes.push(`${plan.request.length} out of stock — requested`);
+  if (plan.gone.length) notes.push(`not sold any more: ${plan.gone.join(', ')}`);
+  showToast('🔁 ' + notes.join(' · ') + '. Check the quantities.', plan.gone.length || plan.request.length ? 'warn' : 'success');
 }
 
 function _ocPopulateOutlets(routeId) {
@@ -242,6 +344,7 @@ function ocFilterOutletsByRoute() {
   const routeId=document.getElementById('ordRoute')?.value||'';
   _ocPopulateOutlets(routeId);
   document.getElementById('ordOutlet').value='';
+  ocOutletChanged();
 }
 
 function closeOrderCatalog(){
@@ -260,6 +363,7 @@ function ocGoProducts(){
   _ocCatFilter='';
   const bar=document.getElementById('ocCatBar');if(bar)bar.style.display='flex';
   ocRenderCatalog();
+  _ocRenderBanner();
 }
 
 function ocBack(){
@@ -283,6 +387,7 @@ function ocBackToProducts(){
   const bar=document.getElementById('ocCatBar');if(bar)bar.style.display='flex';
   ocRenderCatalog();
   ocUpdateCartBtn();
+  _ocRenderBanner();
 }
 
 let _ocCatFilter = ''; // category picked in the dropdown ('' = all)
