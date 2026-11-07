@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const N = require('../functions/notify-messages.js');
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+
+test('new order: admins are told what needs approval', () => {
+  assert.equal(N.orderCreated({ id: 'ORD-1', createdByName: 'Ali' }, 'd1').title, '📦 New Order');
+  const c = N.orderCreated({ id: 'ORD-1', createdByName: 'Ali', creditHold: { status: 'pending', exceededBy: 120 } }, 'd1');
+  assert.equal(c.title, '💳 Credit Limit Approval Needed');
+  assert.match(c.body, /Ali placed ORD-1 — RM 120\.00 over/);
+  const d = N.orderCreated({ id: 'ORD-1', discount: { status: 'pending', amount: 5 } }, 'd1');
+  assert.equal(d.title, '🏷️ Discount Approval Needed');
+  assert.equal(d.to, 'admins');
+});
+
+test('order updates: the rep hears about decisions and status, admins about rep cancels', () => {
+  const t = (b, a) => N.orderUpdated(b, a, 'd1').map((m) => m.to + ':' + m.title);
+  assert.deepEqual(t({ status: 'Pending' }, { status: 'Pending' }), []);
+  assert.deepEqual(t({ status: 'Pending', creditHold: { status: 'pending' } }, { status: 'Confirmed', creditHold: { status: 'approved' } }),
+    ['rep:✅ Credit Approved', 'rep:✅ Order Confirmed']);
+  assert.deepEqual(t({ status: 'Pending', discount: { status: 'pending' } }, { status: 'Pending', discount: { status: 'rejected' } }),
+    ['rep:❌ Discount Rejected']);
+  assert.deepEqual(t({ status: 'Confirmed' }, { status: 'Cancelled', createdBy: 'r1', cancelledBy: 'r1' }),
+    ['rep:❌ Order Cancelled', 'admins:❌ Order Cancelled']);
+  assert.deepEqual(t({ status: 'Confirmed' }, { status: 'Cancelled', createdBy: 'r1', cancelledBy: 'admin' }), ['rep:❌ Order Cancelled']);
+});
+
+test('attendance, outlets and advance requests', () => {
+  const a = N.attendance({ userName: 'Ali', checkInTime: '09:05' }, 'x', 'in');
+  assert.equal(a.body, 'Ali checked in at 09:05');
+  assert.equal(N.attendance({ userName: 'Ali', checkOutTime: '18:00' }, 'x', 'out').title, '🏁 Check-Out');
+  assert.equal(N.checkedOut({ checkOutTime: '' }, { checkOutTime: '18:00' }), true);
+  assert.equal(N.checkedOut({ checkOutTime: '18:00' }, { checkOutTime: '18:00' }), false);
+  assert.equal(N.outletCreated({ name: 'K', paymentType: 'credit', creditStatus: 'pending' }, 'o').title, '🏦 Credit Approval Needed');
+  assert.equal(N.outletCreated({ name: 'K', paymentType: 'cash' }, 'o').title, '🏪 New Outlet');
+  assert.match(N.advanceRequested({ staffName: 'Dan', amount: 200 }, 'a').body, /Dan asked for RM 200\.00/);
+});
+
+test('the server sends every push; the app holds no FCM key and sends none', () => {
+  const fcm = read('js/fcm.js');
+  assert.doesNotMatch(fcm, /fcmServerKey|sendPushToUsers|pushQueue/);
+  const app = ['index.html', ...fs.readdirSync(path.join(__dirname, '..', 'js')).filter((f) => f.endsWith('.js') && f !== 'app.min.js').map((f) => 'js/' + f)];
+  for (const f of app) {
+    const src = read(f);
+    assert.doesNotMatch(src, /fcmServerKey|fcm\.googleapis\.com|notifyAdmins\(|notifyRep\(|notifyUser\(/, f);
+  }
+  const fn = read('functions/index.js');
+  for (const name of ['onOrderCreatedRoot', 'onOrderUpdatedZone', 'onAttendanceUpdatedRoot', 'onAttendanceUpdatedZone', 'onAdvanceRequested', 'onOutletCreatedZone']) {
+    assert.match(fn, new RegExp('exports\\.' + name + ' = '), name);
+  }
+});
+
+test('reps cannot write ERP orders directly', () => {
+  const rules = read('firestore.rules');
+  const i = rules.indexOf('match /stsb_orders/{orderId} {');
+  const block = rules.slice(i, rules.indexOf('match /', i + 10));
+  assert.match(block, /allow create: if isStsbERPAdmin\(\);/);
+  assert.doesNotMatch(block, /allow create:[^;]*sales_rep/);
+});

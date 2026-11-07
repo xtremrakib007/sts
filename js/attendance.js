@@ -171,8 +171,6 @@ async function doCheckIn() {
   showToast(`Checked in at ${timeStr} ✅`,'success');
   loadAttHistory();
   loadMyAttReport();
-  // 🔔 Notify admins
-  notifyAdmins('⏰ Check-In',`${CU.name} checked in at ${timeStr}`,{tag:'attendance-checkin',screen:'monitoring'});
 }
 
 async function doCheckOut() {
@@ -199,8 +197,6 @@ async function doCheckOut() {
   showToast(`Checked out at ${timeStr} — Great work!`,'success');
   loadAttHistory();
   loadMyAttReport();
-  // 🔔 Notify admins
-  notifyAdmins('⏰ Check-Out',`${CU.name} checked out at ${timeStr}`,{tag:'attendance-checkout',screen:'monitoring'});
 }
 
 function updateLiveHours() {

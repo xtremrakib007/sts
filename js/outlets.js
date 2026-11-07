@@ -869,8 +869,6 @@ async function saveOutlet() {
       await sfAdd('outlets',data);
       const msg=paymentType==='credit'&&!isAdmin()?'Outlet added — credit terms pending admin approval.':'Outlet added';
       showToast(msg,'success');
-      // 🔔 Notify admins if credit approval needed
-      if(paymentType==='credit'&&!isAdmin()) notifyAdmins('🏦 Credit Approval Needed',`${CU.name} added outlet "${name}" — credit terms pending approval`,{tag:'credit-pending',screen:'outlets'});
     }
     closeM('mOutlet');
     await loadCachedData();

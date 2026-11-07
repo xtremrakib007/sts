@@ -71,7 +71,11 @@ test('sender helpers: night hours (MYT), stale messages, random gap', async () =
 
 test('wiring: order triggers queue once per event; rules; ERP settings; secrets not committed', () => {
   const idx = read('functions/index.js');
-  assert.equal((idx.match(/await _queueWhatsApp\(/g) || []).length, 4, 'both order create and update triggers, root and zone');
+  assert.equal((idx.match(/await _queueWhatsApp\(/g) || []).length, 2, 'once in the create and once in the update helper');
+  assert.match(idx, /async function _onOrderCreated\(snap, zoneId\) \{[^}]*await _queueWhatsApp\(snap\.id, null, d, zoneId\)/);
+  assert.match(idx, /if \(before\.status !== after\.status\) await _queueWhatsApp\(change\.after\.id, before, after, zoneId\)/);
+  for (const t of ['onOrderCreatedRoot', 'onOrderCreatedZone']) assert.match(idx, new RegExp('exports\\.' + t + '[\\s\\S]{0,120}_onOrderCreated\\('));
+  for (const t of ['onOrderUpdatedRoot', 'onOrderUpdatedZone']) assert.match(idx, new RegExp('exports\\.' + t + '[\\s\\S]{0,120}_onOrderUpdated\\('));
   assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{wa\.outboxId\(orderId, event\)\}`\)\.create\(plan\.doc\)/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/waOutbox\/\{msgId\}[\s\S]*?allow delete: if false;/);

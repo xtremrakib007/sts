@@ -67,7 +67,8 @@ const ORDER_STATUS_MAP = {
 function isHeldFromErp(o) {
   return !!o.erpHeld ||
     (o.status === 'Pending' && !!o.discount && o.discount.status === 'pending') ||
-    (!!o.creditHold && o.creditHold.status === 'pending');
+    (!!o.creditHold && o.creditHold.status === 'pending') ||
+    (!!o.priceHold && o.priceHold.status === 'pending');
 }
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);

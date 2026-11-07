@@ -226,7 +226,9 @@ test('STSB ERP tenant collections have explicit role-gated rules before deny-all
   for (const collection of ['users','products','orders','inventory','invoices','suppliers','transfers','hq_orders','collections','config']) {
     assert.match(block, new RegExp('match \\/stsb_' + collection + '\\/{'));
   }
-  assert.match(block, /match \/stsb_orders\/{orderId} \{[\s\S]*stsbProfile\(\)\.get\('role', ''\) == 'sales_rep'[\s\S]*resource\.data\.repId == request\.auth\.uid[\s\S]*request\.resource\.data\.repId == request\.auth\.uid/);
+  const ordersRule = block.slice(block.indexOf('match /stsb_orders/{orderId} {'), block.indexOf('match /stsb_', block.indexOf('match /stsb_orders/{orderId} {') + 10));
+  assert.match(ordersRule, /stsbProfile\(\)\.get\('role', ''\) == 'sales_rep' && resource\.data\.repId == request\.auth\.uid/, 'reps read their own ERP orders');
+  assert.match(ordersRule, /allow create: if isStsbERPAdmin\(\);/, 'only the server bridge and ERP admins create ERP orders');
   assert.doesNotMatch(block, /allow read, write: if isSignedIn\(\);/);
 });
 

@@ -151,9 +151,73 @@
     '</div>';
   }
 
+  // Small receipt for a portable thermal printer (58 mm or 80 mm roll).
+  // Same invoice data as renderSalesInvoice; black text only, no logo,
+  // one column, so it prints sharply on any ESC/POS printer driver.
+  function renderThermalReceipt(inv, paperMm) {
+    var mm = Number(paperMm) === 80 ? 80 : 58;
+    var printMm = mm === 80 ? 72 : 48; // printable width of the roll
+    var fs = mm === 80 ? 12 : 10.5;
+    var c = {}, k;
+    for (k in DEFAULT_COMPANY) c[k] = DEFAULT_COMPANY[k];
+    var src = inv.company || {};
+    for (k in src) if (src[k] != null && src[k] !== '') c[k] = src[k];
+    if (!src.address && (src.addr1 || src.city)) {
+      c.address = [src.addr1, src.addr2, [src.postcode, src.city].filter(Boolean).join(' '), src.state].filter(Boolean).join(', ');
+    }
+    var rows = invoiceRows(inv.items);
+    var subtotal = rows.reduce(function (s, r) { return s + r.total; }, 0);
+    var sst = num(inv.sst), transport = num(inv.transport);
+    var total = inv.total != null ? num(inv.total) : subtotal + sst + transport;
+    var discount = Math.max(0, Math.round((subtotal + sst + transport - total) * 100) / 100);
+    var paid = num(inv.paid), cashReturn = num(inv.cashReturn);
+    var due = Math.max(0, Math.round((total - paid) * 100) / 100);
+    var line = '<div style="border-top:1px dashed #000;margin:5px 0"></div>';
+    var lr = function (l, r, bold) {
+      return '<div style="display:flex;justify-content:space-between;gap:6px' + (bold ? ';font-weight:800' : '') + '"><span>' + l + '</span><span style="text-align:right;white-space:nowrap">' + r + '</span></div>';
+    };
+    var cust = inv.customer || {};
+    return '<style>@page{size:' + mm + 'mm auto;margin:0}html,body{margin:0;padding:0;background:#fff}' +
+      '.thermal-receipt,.thermal-receipt *{box-sizing:border-box;color:#000!important;background:#fff!important}' +
+      '@media print{.thermal-receipt{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>' +
+      '<div class="thermal-receipt" style="width:' + printMm + 'mm;margin:0 auto;padding:3mm 0 6mm;font-family:Arial,Helvetica,sans-serif;font-size:' + fs + 'px;line-height:1.3;word-wrap:break-word">' +
+        '<div style="text-align:center">' +
+          '<div style="font-size:' + (fs + 2) + 'px;font-weight:800">' + esc(c.branchName || c.name) + '</div>' +
+          (c.branchName ? '<div style="font-weight:700">' + esc(c.name) + '</div>' : '') +
+          '<div>' + esc(c.address) + '</div>' +
+          (c.phone ? '<div>Tel ' + esc(c.phone) + '</div>' : '') +
+          (c.tin || c.sstNo ? '<div>' + [c.tin ? 'TIN ' + esc(c.tin) : '', c.sstNo ? 'SST ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+        '</div>' + line +
+        '<div style="text-align:center;font-weight:800;font-size:' + (fs + 1) + 'px">' + esc(inv.title || 'Sales Invoice') + '</div>' +
+        lr('No.', esc(inv.number || '')) + lr('Date', esc(inv.date || '')) +
+        (inv.orderRef ? lr('Order', esc(inv.orderRef)) : '') +
+        (inv.salesBy ? lr('Sales by', esc(inv.salesBy)) : '') + line +
+        '<div style="font-weight:700">' + esc(cust.name || '') + '</div>' +
+        (cust.address ? '<div>' + esc(cust.address) + '</div>' : '') +
+        (cust.mobile ? '<div>Tel ' + esc(cust.mobile) + '</div>' : '') + line +
+        rows.map(function (r) {
+          return '<div style="margin-bottom:3px"><div style="font-weight:700">' + esc(r.desc) + '</div>' +
+            lr(qty(r.qty) + ' ' + esc(r.unit) + ' x ' + money(r.price), money(r.total)) + '</div>';
+        }).join('') + line +
+        lr('Sub Total', money(subtotal)) +
+        (sst ? lr('SST', money(sst)) : '') +
+        (discount ? lr('Discount', '-' + money(discount)) : '') +
+        (transport ? lr('Transport', money(transport)) : '') +
+        '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (RM)', money(total), true) + '</div>' +
+        lr('Paid', money(paid)) + lr('Due', money(due), true) +
+        (cashReturn ? lr('Cash Return', money(cashReturn)) : '') + line +
+        (inv.notes ? '<div>Note: ' + esc(inv.notes) + '</div>' + line : '') +
+        (inv.qrSvg ? '<div style="text-align:center"><div style="width:' + (mm === 80 ? 30 : 24) + 'mm;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:' + (fs - 1.5) + 'px">Scan for E-Invoice</div></div>' + line : '') +
+        '<div style="text-align:center">' + esc(c.terms || '') + '</div>' +
+        '<div style="text-align:center;margin-top:4px;font-weight:700">Thank you!</div>' +
+        '<div style="margin-top:16px;border-top:1px solid #000;text-align:center;padding-top:2px">Received by</div>' +
+      '</div>';
+  }
+
   global.renderSalesInvoice = renderSalesInvoice;
   global.invoiceAmountInWords = amountInWords;
   global.invoiceRows = invoiceRows;
+  global.renderThermalReceipt = renderThermalReceipt;
   global.INVOICE_DEFAULT_COMPANY = DEFAULT_COMPANY;
-  if (typeof module === 'object' && module.exports) module.exports = { renderSalesInvoice: renderSalesInvoice, amountInWords: amountInWords, invoiceRows: invoiceRows, DEFAULT_COMPANY: DEFAULT_COMPANY };
+  if (typeof module === 'object' && module.exports) module.exports = { renderSalesInvoice: renderSalesInvoice, renderThermalReceipt: renderThermalReceipt, amountInWords: amountInWords, invoiceRows: invoiceRows, DEFAULT_COMPANY: DEFAULT_COMPANY };
 })(typeof window !== 'undefined' ? window : globalThis);
