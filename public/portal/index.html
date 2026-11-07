@@ -4240,7 +4240,56 @@ const ReportsCore = (() => {
     return out;
   }
 
-  return { day, orderDay, sales, fulfilment, ageing, collections, inventory, returnsReport, productReport };
+  // Customer statement: what the customer was billed and paid in a period,
+  // with the balance brought forward and a running balance. Same rules as
+  // ageing: a debt is the delivered value on the delivery date; collections
+  // (not rejected or void) and credit notes are payments. The ageing of the
+  // closing balance is the ageing row for this customer at the end date.
+  function statement({ orders, collections, creditNotes, key, from, to }) {
+    const nameToOutlet = {};
+    (orders || []).forEach(o => { if (o.outletId && o.customer) nameToOutlet[String(o.customer).trim().toLowerCase()] = o.outletId; });
+    const keyOf = (outletId, name) => custKey(outletId || nameToOutlet[String(name || '').trim().toLowerCase()], name);
+    const entries = [];
+    let customer = '';
+    (orders || []).forEach(o => {
+      if (!isLive(o) || !isDelivered(o) || keyOf(o.outletId, o.customer) !== key) return;
+      customer = customer || o.customer;
+      entries.push({ day: day(o.deliveredAt) || orderDay(o), type: 'invoice', ref: o.invoiceNo || o.orderId || o.id || '',
+        detail: o.invoiceNo && o.orderId && o.invoiceNo !== o.orderId ? 'Order ' + o.orderId : (o.repName ? 'Sales by ' + o.repName : ''),
+        debit: r2(deliveredValue(o)), credit: 0 });
+    });
+    (collections || []).forEach(x => {
+      if (x.status === 'rejected' || x.status === 'void' || keyOf(x.outletId, x.customer) !== key) return;
+      customer = customer || x.customer;
+      entries.push({ day: x.date || day(x.createdAt), type: 'payment', ref: x.collectionId || x.id || '',
+        detail: ['Payment', x.method || x.mode, x.orderRef ? 'for ' + x.orderRef : ''].filter(Boolean).join(' · '), debit: 0, credit: r2(n(x.amount)) });
+    });
+    (creditNotes || []).forEach(x => {
+      if (keyOf(x.outletId, x.customer) !== key) return;
+      customer = customer || x.customer;
+      entries.push({ day: day(x.createdAt), type: 'credit_note', ref: x.number || x.id || '',
+        detail: 'Credit note' + (x.orderId ? ' · order ' + x.orderId : '') + (x.reason ? ' · ' + x.reason : ''), debit: 0, credit: r2(n(x.amount)) });
+    });
+    const order = { invoice: 0, credit_note: 1, payment: 2 };
+    entries.sort((a, z) => (a.day || '').localeCompare(z.day || '') || order[a.type] - order[z.type]);
+    let opening = 0;
+    entries.filter(e => (e.day || '') < from).forEach(e => { opening += e.debit - e.credit; });
+    let bal = r2(opening);
+    const lines = entries.filter(e => inRange(e.day, from, to)).map(e => { bal = r2(bal + e.debit - e.credit); return { ...e, balance: bal }; });
+    const sum = k => r2(lines.reduce((s, l) => s + l[k], 0));
+    const age = ageing({ orders, collections, creditNotes, asOf: to }).rows.find(r => r.key === key) || null;
+    return { key, customer: customer || '—', from, to, opening: r2(opening), lines,
+      billed: sum('debit'), paid: sum('credit'), closing: lines.length ? bal : r2(opening), ageing: age };
+  }
+
+  // Customers that appear on delivered orders, for the statement picker.
+  function customers({ orders }) {
+    const m = {};
+    (orders || []).forEach(o => { if (isLive(o) && (o.outletId || o.customer)) { const k = custKey(o.outletId, o.customer); if (!m[k]) m[k] = o.customer || k; } });
+    return Object.entries(m).map(([key, name]) => ({ key, name })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  }
+
+  return { day, orderDay, sales, fulfilment, ageing, statement, customers, collections, inventory, returnsReport, productReport };
 })();
 // </reports-core>
 
@@ -4441,7 +4490,8 @@ function _renderReport(st, data) {
       ${_table('Receivables ageing by customer', ['Customer', '0–30', '31–60', '61–90', '90+', 'Unapplied credit', 'Total', 'Oldest (days)'],
         a.rows.map(r => [r.customer, fmt(r.current), fmt(r.d31), fmt(r.d61), fmt(r.d90), r.unapplied ? fmt(r.unapplied) : '', fmt(r.total), r.oldestDays ?? '']),
         ['', 'r', 'r', 'r', 'r', 'r', 'r', 'r'])}
-      <div style="font-size:11px;color:var(--tx3)">Debt starts on the delivery date at the delivered value. Collections (except rejected) and credit notes pay the oldest debts first.</div>`;
+      <div style="font-size:11px;color:var(--tx3)">Debt starts on the delivery date at the delivered value. Collections (except rejected) and credit notes pay the oldest debts first.</div>
+      ${_statementPicker(data, st)}`;
   }
   if (st.tab === 'collections') {
     const c = R.collections({ collections: data.collections, orders: data.orders, from: st.from, to: st.to });
@@ -4486,6 +4536,84 @@ window._repExport = function() {
   tables.forEach((t, i) => { if (i) rows.push([]); rows.push([t.title]); rows.push(t.header); t.rows.forEach(r => rows.push(r)); });
   _downloadCsv(`report-${st.tab}-${st.from}-to-${st.to}.csv`, [`Report: ${st.tab}`, `${st.from} to ${st.to}`], rows);
 };
+
+// ── Customer statement (Reports → Receivables) ──────────────────────────────
+// Pick a customer and period; prints invoices, payments and credit notes with
+// the balance brought forward, a running balance and the ageing at the end.
+function _statementPicker(data, st) {
+  const custs = ReportsCore.customers({ orders: data.orders });
+  const owing = new Set(ReportsCore.ageing({ ...data, asOf: st.to }).rows.filter(r => r.total > 0.004).map(r => r.key));
+  const t = new Date(st.to + 'T00:00:00');
+  const from = window.__stmtFrom || _localDate(new Date(t.getFullYear(), t.getMonth() - 2, 1));
+  return `<div class="card" style="padding:14px;margin-top:14px">
+    <div style="font-weight:700;margin-bottom:8px">📄 Customer statement</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <select class="finp" id="stmtCust" style="width:240px"><option value="">— Choose a customer —</option>
+        ${custs.map(c => `<option value="${_esc(c.key)}"${window.__stmtCust === c.key ? ' selected' : ''}>${_esc(c.name)}${owing.has(c.key) ? ' · owes' : ''}</option>`).join('')}</select>
+      <span style="font-size:12px;color:var(--tx3)">from</span>
+      <input class="finp" type="date" id="stmtFrom" value="${_esc(from)}" style="width:150px">
+      <span style="font-size:12px;color:var(--tx3)">to</span>
+      <input class="finp" type="date" id="stmtTo" value="${_esc(st.to)}" style="width:150px">
+      <button class="btn btn-primary" onclick="printStatement()">📄 Print statement</button>
+    </div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Invoices, payments and credit notes in the period with the balance brought forward, a running balance and how old the amount due is.</div>
+  </div>`;
+}
+
+window.printStatement = async function(key, from, to) {
+  key = key || document.getElementById('stmtCust')?.value;
+  from = from || document.getElementById('stmtFrom')?.value;
+  to = to || document.getElementById('stmtTo')?.value;
+  if (!key) { showToast('Choose a customer', 'warn'); return; }
+  if (!from || !to || from > to) { showToast('Check the dates', 'warn'); return; }
+  window.__stmtCust = key; window.__stmtFrom = from;
+  const w = window.open('', '_blank');
+  if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
+  w.document.write('<p style="font-family:Arial;padding:20px">Preparing statement…</p>');
+  try {
+    const data = window.__repData || await _loadReportData(false);
+    const [co, outlet] = await Promise.all([
+      getDoc(doc(_db, C('config'), 'company')).then(d => (d.exists() ? d.data() : {})).catch(() => ({})),
+      key.startsWith('name:') ? Promise.resolve({}) : getDoc(doc(_db, 'outlets', key)).then(d => (d.exists() ? d.data() : {})).catch(() => ({})),
+    ]);
+    const s = ReportsCore.statement({ ...data, key, from, to });
+    w.document.open();
+    w.document.write(_statementHtml(s, { ...(window.INVOICE_DEFAULT_COMPANY || {}), ...Object.fromEntries(Object.entries(co).filter(([, v]) => v != null && v !== '')) }, outlet));
+    w.document.close();
+  } catch (e) { w.close(); showToast('Could not make the statement: ' + e.message, 'error'); }
+};
+
+function _statementHtml(s, c, outlet) {
+  const m = v => _n(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const addr = c.address || [c.addr1, c.addr2, [c.postcode, c.city].filter(Boolean).join(' '), c.state].filter(Boolean).join(', ');
+  const a = s.ageing || { current: 0, d31: 0, d61: 0, d90: 0 };
+  const due = Math.max(0, s.closing);
+  const rows = s.lines.map(l => `<tr><td>${_esc(l.day)}</td><td>${_esc(l.type === 'invoice' ? 'Invoice' : l.type === 'payment' ? 'Payment' : 'Credit note')}</td>
+      <td>${_esc(l.ref)}</td><td>${_esc(l.detail)}</td><td class="r">${l.debit ? m(l.debit) : ''}</td><td class="r">${l.credit ? m(l.credit) : ''}</td><td class="r">${m(l.balance)}</td></tr>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Statement ${_esc(s.customer)} ${_esc(s.to)}</title><style>
+    @page{size:A4;margin:12mm}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:12px;margin:0}
+    .hd{display:flex;gap:14px;align-items:flex-start;border-bottom:3px double #111;padding-bottom:10px}.hd img{max-width:90px;max-height:72px}
+    h1{font-size:16px;margin:0}h2{text-align:center;font-size:15px;margin:12px 0}.box{display:flex;justify-content:space-between;gap:16px;margin-bottom:12px}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #111;padding:5px 6px;text-align:left}th{background:#f2f2f2}.r{text-align:right}
+    .sum td{border:0;padding:2px 6px}.age th,.age td{text-align:right}.muted{color:#555;font-size:11px}</style></head><body>
+    <div class="hd">${c.logo ? `<img src="${_esc(c.logo)}" alt="">` : ''}<div><h1>${_esc(c.name || '')}</h1>${c.branchName ? `<div><strong>${_esc(c.branchName)}</strong></div>` : ''}
+      <div>${_esc(addr || '')}</div>${c.phone ? `<div>Phone ${_esc(c.phone)}</div>` : ''}${c.email ? `<div>Email ${_esc(c.email)}</div>` : ''}</div></div>
+    <h2>Statement of Account</h2>
+    <div class="box"><div><strong>${_esc(s.customer)}</strong>${outlet.address ? `<div>${_esc(outlet.address)}</div>` : ''}${outlet.phone ? `<div>Tel ${_esc(outlet.phone)}</div>` : ''}</div>
+      <div><div><strong>Period:</strong> ${_esc(s.from)} to ${_esc(s.to)}</div><div><strong>Printed:</strong> ${_esc(_localDate())}</div></div></div>
+    <table><thead><tr><th>Date</th><th>Type</th><th>Ref.</th><th>Details</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead><tbody>
+      <tr><td>${_esc(s.from)}</td><td colspan="5"><strong>Balance brought forward</strong></td><td class="r"><strong>${m(s.opening)}</strong></td></tr>
+      ${rows || '<tr><td colspan="7" class="muted" style="text-align:center">No transactions in this period</td></tr>'}
+    </tbody></table>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><table class="sum" style="width:300px">
+      <tr><td>Brought forward</td><td class="r">${m(s.opening)}</td></tr><tr><td>Invoiced</td><td class="r">${m(s.billed)}</td></tr>
+      <tr><td>Paid and credited</td><td class="r">− ${m(s.paid)}</td></tr>
+      <tr><td style="border-top:1.5px solid #111"><strong>${s.closing < 0 ? 'Credit balance' : 'Amount due'}</strong></td><td class="r" style="border-top:1.5px solid #111"><strong>RM ${m(Math.abs(s.closing))}</strong></td></tr></table></div>
+    ${due > 0 ? `<h3 style="font-size:13px;margin:16px 0 6px">Amount due by age (as of ${_esc(s.to)})</h3><table class="age"><thead><tr><th>0–30 days</th><th>31–60 days</th><th>61–90 days</th><th>Over 90 days</th><th>Total due</th></tr></thead>
+      <tbody><tr><td>${m(a.current)}</td><td>${m(a.d31)}</td><td>${m(a.d61)}</td><td>${m(a.d90)}</td><td><strong>${m(due)}</strong></td></tr></tbody></table>` : ''}
+    ${c.bankAcc || c.chequePayee ? `<p class="muted" style="margin-top:14px">Please pay to <strong>${_esc(c.chequePayee || c.name || '')}</strong>${c.bankName ? ', ' + _esc(c.bankName) : ''}${c.bankAcc ? ' ' + _esc(c.bankAcc) : ''}. Please tell us if anything on this statement is not right.</p>` : ''}
+    <script>window.onload=()=>window.print()<\/script></body></html>`;
+}
 
 window._repPrint = function() {
   const st = window.__rep, w = window.open('', '_blank');

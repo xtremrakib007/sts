@@ -134,3 +134,44 @@ test('product-wise report: qty, value, returns, average price, customers, stock 
   assert.deepEqual(d.byDay.map((x) => x.key), ['2026-10-01', '2026-10-05']);
   assert.match(html, /\['products', '🛍️ Products'\]/, 'Products tab in Reports');
 });
+
+test('customer statement: brought forward, running balance, ageing at the end', () => {
+  const data = {
+    orders: [
+      { orderId: 'O1', invoiceNo: 'INV-1', customer: 'Kedai A', outletId: 'kA', status: 'delivered', total: 100, deliveredAt: '2026-08-10' },
+      { orderId: 'O2', invoiceNo: 'INV-2', customer: 'Kedai A', outletId: 'kA', status: 'delivered', total: 300, deliveredTotal: 250, deliveredAt: '2026-10-05', repName: 'Ali' },
+      { orderId: 'O3', customer: 'Kedai A', outletId: 'kA', status: 'cancelled', total: 999, deliveredAt: '2026-10-06' },
+      { orderId: 'O4', customer: 'Kedai A', outletId: 'kA', status: 'processing', total: 80, date: '2026-10-20' },   // not delivered: not billed yet
+      { orderId: 'O5', customer: 'Kedai B', outletId: 'kB', status: 'delivered', total: 70, deliveredAt: '2026-10-07' },
+    ],
+    collections: [
+      { collectionId: 'C1', outletId: 'kA', amount: 60, date: '2026-09-01', method: 'cash' },
+      { collectionId: 'C2', outletId: 'kA', amount: 100, date: '2026-10-15', method: 'bank', orderRef: 'O2' },
+      { collectionId: 'C3', outletId: 'kA', amount: 500, date: '2026-10-16', status: 'rejected' },
+      { collectionId: 'C4', outletId: 'kB', amount: 70, date: '2026-10-08' },
+    ],
+    creditNotes: [{ number: 'CN-1', outletId: 'kA', amount: 20, orderId: 'O2', reason: 'damaged', createdAt: '2026-10-10T03:00:00Z' }],
+  };
+  const s = R.statement({ ...data, key: 'kA', from: '2026-10-01', to: '2026-10-31' });
+  assert.equal(s.customer, 'Kedai A');
+  assert.equal(s.opening, 40, '100 billed − 60 paid before the period');
+  assert.deepEqual(s.lines.map((l) => [l.day, l.type, l.ref, l.debit, l.credit, l.balance]), [
+    ['2026-10-05', 'invoice', 'INV-2', 250, 0, 290],
+    ['2026-10-10', 'credit_note', 'CN-1', 0, 20, 270],
+    ['2026-10-15', 'payment', 'C2', 0, 100, 170],
+  ]);
+  assert.equal(s.lines[0].detail, 'Order O2');
+  assert.equal(s.lines[2].detail, 'Payment · bank · for O2');
+  assert.deepEqual([s.billed, s.paid, s.closing], [250, 120, 170]);
+  assert.deepEqual([s.ageing.current, s.ageing.d31, s.ageing.total], [170, 0, 170], 'oldest bill paid first');
+  // a quiet period still shows what is carried forward
+  const q = R.statement({ ...data, key: 'kA', from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual([q.opening, q.lines.length, q.closing], [170, 0, 170]);
+  assert.deepEqual(R.customers({ orders: data.orders }).map((c) => c.key), ['kA', 'kB']);
+});
+
+test('Receivables tab offers a printable customer statement', () => {
+  assert.match(html, /\$\{_statementPicker\(data, st\)\}/);
+  assert.match(html, /window\.printStatement = async function\(key, from, to\)/);
+  assert.match(html, /<h2>Statement of Account<\/h2>/);
+});

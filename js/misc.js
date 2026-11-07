@@ -129,36 +129,65 @@ async function saveNPVisit() {
     await sfAdd('visits',data);
     closeM('mNPVisit');
     showToast('Non-productive visit logged 📝','success');
+    if(typeof refreshRoutePlan==='function')refreshRoutePlan();
   }catch(e){showToast('Error saving visit: '+e.message,'error');}
 }
 
 // ═══════════════ SALES TARGET ═══════════════
-let MONTHLY_TARGET_DYNAMIC = 500000; // overridden by Firestore
+// Targets: targets/{uid}-{YYYY-MM} per rep, targets/__all__-{YYYY-MM} for the
+// team. A rep's card shows their own target; admins see the team target and
+// every rep's progress. Progress and pace: js/targets.js.
+let _targets={month:'',all:null,byUser:{}};
+let _targetOrders=[];
 
 async function loadSalesTarget() {
+  const m=todayStr().slice(0,7);
   try {
-    const m=todayStr().slice(0,7);
-    const targetId=`__all__-${m}`;
-    const snap=await window.__SF.getDoc(docRef('targets',targetId));
-    if(snap.exists()){ MONTHLY_TARGET_DYNAMIC=snap.data().amount||500000; }
-    // Rerender ring if dashboard is active
-    const rd=document.getElementById('ringDash');
-    if(rd){ _refreshTargetRing(); }
-  } catch(e){}
+    const {where}=window.__SF;
+    const docs=await sfGet('targets',[where('month','==',m)]);
+    const byUser={};let all=null;
+    docs.forEach(d=>{const t=d.data();if(t.userId==='__all__')all=Number(t.amount)||null;else if(t.userId)byUser[t.userId]=Number(t.amount)||0;});
+    _targets={month:m,all,byUser};
+  } catch(e){ console.warn('[targets]',e.message); }
+  _renderTargetCard();
 }
 
-function _refreshTargetRing() {
-  const rTarget=document.getElementById('rTarget');
-  if(rTarget)rTarget.textContent=fmt(MONTHLY_TARGET_DYNAMIC);
-  // Recompute pct from existing rAchieved value
-  const rAch=document.getElementById('rAchieved');
-  if(!rAch)return;
-  const achieved=parseFloat(rAch.textContent.replace(/[^\d.]/g,''))||0;
-  const pct=Math.min(100,Math.round(achieved/Math.max(MONTHLY_TARGET_DYNAMIC,1)*100));
-  const offset=289-(pct/100)*289;
-  const rd=document.getElementById('ringDash');if(rd)rd.setAttribute('stroke-dashoffset',offset);
-  const rp=document.getElementById('ringPct');if(rp)rp.textContent=pct+'%';
+function _renderTargetCard() {
+  if(!CU||typeof SalesTargets==='undefined')return;
+  const today=todayStr(), month=today.slice(0,7);
+  const target=isAdmin()?_targets.all:_targets.byUser[CU.uid];
+  const p=SalesTargets.progress({orders:_targetOrders,target,month,today,uid:isAdmin()?null:CU.uid});
+  const pct=Math.min(100,p.pct||0);
+  const rd=document.getElementById('ringDash');if(rd)rd.setAttribute('stroke-dashoffset',289-(pct/100)*289);
+  const rp=document.getElementById('ringPct');if(rp)rp.textContent=p.pct==null?'—':p.pct+'%';
+  const rt=document.getElementById('rTarget');if(rt)rt.textContent=p.target?fmt(p.target):'Not set';
+  const ra=document.getElementById('rAchieved');if(ra)ra.textContent=fmt(p.achieved);
+  const sub=document.querySelector('#rTarget')?.closest('.card')?.querySelector('.card-sub');
+  if(sub)sub.textContent=isAdmin()?'Team sales this month':'Your sales this month';
+  const pace=document.getElementById('rPace');
+  if(pace){
+    const badge={done:['bdg-grn','🎉 Target reached'],on_track:['bdg-grn','✅ On track'],behind:['bdg-red','⚠️ Behind']}[p.pace];
+    pace.innerHTML=!p.target
+      ?`<div style="font-size:12px;color:var(--tx3)">${isAdmin()?'No team target for this month — tap ⚙️ Set.':'No target set for you this month.'}${p.projected?` At this rate: ${fmt(p.projected)} this month.`:''}</div>`
+      :`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px">
+          <span class="bdg ${badge[0]}" style="font-size:10px">${badge[1]}</span>
+          ${p.pace==='done'?'':`<span><strong>${fmt(p.remaining)}</strong> to go · ${p.daysLeft} day${p.daysLeft===1?'':'s'} left${p.perDay!=null?` · <strong>${fmt(p.perDay)}</strong>/day`:''}</span>`}</div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Today ${fmt(p.todaySales)} · ${p.gap>=0?`${fmt(p.gap)} ahead of`:`${fmt(-p.gap)} behind`} plan · at this rate ${fmt(p.projected)} by month end</div>`;
+  }
+  const team=document.getElementById('rTeam');
+  if(team){
+    if(!isAdmin()){team.innerHTML='';return;}
+    const reps=allUsers.filter(u=>u.role==='sales_rep'&&u.status!=='disabled');
+    const rows=SalesTargets.team({orders:_targetOrders,targets:_targets.byUser,reps,month,today});
+    const col=r=>r.pace==='behind'?'var(--red)':r.pace==='none'?'var(--tx3)':'var(--grn)';
+    team.innerHTML=rows.length?`<div style="font-size:12px;font-weight:700;margin:12px 0 6px">Reps this month</div>${rows.map(r=>`<div style="padding:6px 0;border-top:1px solid var(--bdr)">
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span style="font-weight:600">${escH(r.rep.name||'')}</span>
+          <span>${fmt(r.achieved)}${r.target?` / ${fmt(r.target)} · <strong style="color:${col(r)}">${r.pct}%</strong>`:' · <span style="color:var(--tx3)">no target</span>'}</span></div>
+        ${r.target?`<div style="height:5px;border-radius:3px;background:var(--s2);margin-top:4px;overflow:hidden"><div style="height:100%;width:${Math.min(100,r.pct)}%;background:${col(r)}"></div></div>`:''}
+      </div>`).join('')}`:'';
+  }
 }
+const _refreshTargetRing=_renderTargetCard;
 
 function openSetTarget() {
   if(!isAdmin()){showToast('Admin only','error');return;}
@@ -207,9 +236,9 @@ async function saveSalesTarget() {
     if(CU&&CU.zoneId&&!isOwner()){
       try{await window.__SF.setDoc(rootDocRef('targets',targetId),{..._tdata,_zoneId:CU.zoneId});}catch(e){}
     }
-    if(userId==='__all__'&&month===todayStr().slice(0,7)){
-      MONTHLY_TARGET_DYNAMIC=amount;
-      _refreshTargetRing();
+    if(month===todayStr().slice(0,7)){
+      if(userId==='__all__')_targets.all=amount;else _targets.byUser[userId]=amount;
+      _renderTargetCard();
     }
     closeM('mSalesTarget');
     showToast(`Target ${fmt(amount)} set for ${targetUser} — ${month} 🎯`,'success');

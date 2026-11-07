@@ -441,14 +441,16 @@
                                 <div>
                                     <div style="margin-bottom:10px">
                                         <div style="font-size:11px;color:var(--tx3)">Target</div>
-                                        <div style="font-family:Syne,sans-serif;font-size:16px;font-weight:700" id="rTarget">৳0</div>
+                                        <div style="font-family:Syne,sans-serif;font-size:16px;font-weight:700" id="rTarget">—</div>
                                     </div>
                                     <div>
                                         <div style="font-size:11px;color:var(--tx3)">Achieved</div>
-                                        <div style="font-family:Syne,sans-serif;font-size:16px;font-weight:700;color:var(--acc)" id="rAchieved">৳0</div>
+                                        <div style="font-family:Syne,sans-serif;font-size:16px;font-weight:700;color:var(--acc)" id="rAchieved">—</div>
                                     </div>
                                 </div>
                             </div>
+                            <div id="rPace" style="margin-top:12px"></div>
+                            <div id="rTeam"></div>
                         </div>
                     </div>
                     <div class="g2">
@@ -829,6 +831,7 @@
                         </div>
                         <button class="btn btn-primary btn-sm" onclick="openNewRoute()">+ Add Route</button>
                     </div>
+                    <div id="routePlan"></div>
                     <div class="fbar">
                         <div class="srch"><input class="finp" placeholder="Search routes..." oninput="loadRoutes()"
                                 id="routeSrch"></div>
@@ -1962,7 +1965,11 @@
                             class="finp">
                             <option value="">Unassigned</option>
                         </select></div>
-                </div><input type="hidden" id="rEditId">
+                </div>
+                <div class="fgrp" style="margin-top:12px"><label class="flbl">Visit days</label>
+                    <div id="rDays" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+                    <div style="font-size:11px;color:var(--tx3);margin-top:4px">The rep sees this route's outlets in Today's plan on these days.</div></div>
+                <input type="hidden" id="rEditId">
             </div>
             <div class="mfoot"><button class="btn btn-ghost btn-sm" onclick='closeM("mRoute")'>Cancel</button> <button
                     class="btn btn-primary btn-sm" onclick="saveRoute()">Save Route</button></div>
@@ -2359,6 +2366,7 @@
     <script src="js/notif-target.js"></script>
     <script src="js/fcm.js"></script>
     <script src="js/tracking.js"></script>
+    <script src="js/targets.js"></script>
     <script src="js/dashboard.js"></script>
     <script src="js/attendance.js"></script>
     <script src="js/outlet-account.js"></script>
@@ -2367,6 +2375,7 @@
     <script src="js/outlets.js"></script>
     <script src="js/products.js"></script>
     <script src="js/collections.js"></script>
+    <script src="js/route-plan.js"></script>
     <script src="js/routes.js"></script>
     <script src="js/deliveries.js"></script>
     <script src="js/reports.js"></script>

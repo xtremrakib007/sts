@@ -124,6 +124,16 @@ describe('orders', () => {
   });
 });
 
+describe('routes', () => {
+  test('a rep makes their own route with visit days and changes only name, notes and days', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'routes/r1'), { name: 'North', days: [1, 3], repId: 'rep', createdBy: 'rep' }));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'routes/r1'), { days: [1, 3, 5], description: 'x', updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('rep'), 'routes/r1'), { repId: 'rep2' }), 'assignment stays with admins');
+    await assertFails(updateDoc(doc(as('rep2'), 'routes/r1'), { days: [2] }), 'not someone else\'s route');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'routes/r1'), { repId: 'rep2', days: [2] }));
+  });
+});
+
 describe('ERP and notifications', () => {
   test('reps cannot write ERP orders; they read only their own', async () => {
     await assertFails(setDoc(doc(as('rep'), 'stsb_orders/x'), { repId: 'rep', total: 1 }));
