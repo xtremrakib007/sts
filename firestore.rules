@@ -278,7 +278,14 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && _inZone(ud(), zoneId)
           && request.resource.data.userId == request.auth.uid;
-        allow update: if isSignedIn() && _isAdminOrSub(ud()) && _inZone(ud(), zoneId);
+        // Anyone checks out on their own record (check-out fields only); admins edit any.
+        allow update: if isSignedIn() && _inZone(ud(), zoneId) && (
+            _isAdminOrSub(ud())
+          || (resource.data.userId == request.auth.uid
+              && request.resource.data.userId == resource.data.userId
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp']))
+          );
         allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
       }
 
@@ -521,7 +528,14 @@ service cloud.firestore {
       allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()));
       allow create: if isSignedIn()
         && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && _isAdminOrSub(ud());
+      // Anyone checks out on their own record (check-out fields only); admins edit any.
+      allow update: if isSignedIn() && (
+          _isAdminOrSub(ud())
+        || (resource.data.userId == request.auth.uid
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp']))
+        );
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
 
