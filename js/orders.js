@@ -1488,7 +1488,7 @@ async function viewOrder(docId) {
     number:o.invoiceNo||o.id||o._docId, orderRef:o.invoiceNo&&o.id&&o.id!==o.invoiceNo?o.id:'',
     date:(o.date||'')+time, salesBy:createdByUser.name,
     customer:{id:outlet.code||outlet.customerCode||(outlet.id?String(outlet.id).slice(0,8).toUpperCase():''),name:outlet.name,address:outlet.address,mobile:outlet.phone},
-    items:o.items||[], total:o.deliveredTotal!=null?o.deliveredTotal:o.total,
+    items:o.items||[], discountStatus:o.discount?o.discount.status:undefined, total:o.deliveredTotal!=null?o.deliveredTotal:o.total,
     sst:o.sst, transport:o.transportCost, paid:o.paidAmount, cashReturn:o.cashReturn, notes:o.notes,
   });
   // App-only status line, outside the printable invoice.

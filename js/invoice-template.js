@@ -48,11 +48,26 @@
     return words + ' only';
   }
 
+  // A line's discount: the Sales App stores {type, value, amount}, the ERP a
+  // number (with discountType / discountValue). status is the order's
+  // discount status: 'pending' shows it as requested (not taken off yet),
+  // 'rejected' shows none.
+  function lineDiscount(it, status) {
+    if (status === 'rejected') return null;
+    var d = it && it.discount, obj = d && typeof d === 'object';
+    var amount = obj ? num(d.amount) : num(d);
+    if (!(amount > 0)) return null;
+    var type = (obj ? d.type : '') || it.discountType || '';
+    var value = obj ? d.value : it.discountValue;
+    return { amount: amount, label: type === 'percent' && num(value) ? qty(num(value)) + '%' : '', pending: status === 'pending' };
+  }
+
   // Order/invoice lines → printed rows. A line with cartons and loose
   // pieces prints as two rows (CTN at the carton price, then PCS).
-  function invoiceRows(items) {
+  function invoiceRows(items, discountStatus) {
     var rows = [];
     (items || []).forEach(function (it) {
+      var start = rows.length;
       var name = it.name || '', unit = String(it.unit || 'PCS').toUpperCase();
       var ctnQty = num(it.ctnQty), ctnSize = num(it.ctnSize), pcsQty = num(it.pcsQty);
       if (ctnQty > 0 && ctnSize > 0) {
@@ -62,6 +77,14 @@
       } else {
         var q = pcsQty > 0 ? pcsQty : num(it.qty);
         rows.push({ desc: name, qty: q, unit: unit, price: num(it.price), total: q * num(it.price) });
+      }
+      // The line's discount shows on its last printed row.
+      var disc = lineDiscount(it, discountStatus);
+      rows.forEach(function (r, i) { if (i >= start) r.net = r.total; });
+      if (disc && rows.length > start) {
+        var last = rows[rows.length - 1];
+        last.disc = disc;
+        if (!disc.pending) last.net = Math.max(0, last.total - disc.amount);
       }
     });
     return rows;
@@ -75,7 +98,8 @@
     if (!src.address && (src.addr1 || src.city)) {
       c.address = [src.addr1, src.addr2, [src.postcode, src.city].filter(Boolean).join(' '), src.state, 'MALAYSIA'].filter(Boolean).join(', ');
     }
-    var rows = invoiceRows(inv.items);
+    var rows = invoiceRows(inv.items, inv.discountStatus);
+    var hasDisc = rows.some(function (r) { return r.disc; });
     var subtotal = rows.reduce(function (s, r) { return s + r.total; }, 0);
     var sst = num(inv.sst), transport = num(inv.transport);
     // Discount is whatever separates the line values from the invoice total
@@ -129,11 +153,18 @@
       '<table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:12px"><thead><tr>' +
         '<th style="' + cell + 'width:34px;text-align:left">Sl.</th><th style="' + cell + 'text-align:left">Description</th>' +
         '<th style="' + cell + 'width:56px;text-align:right">Qnty</th><th style="' + cell + 'width:50px;text-align:center">Unit</th>' +
-        '<th style="' + cell + 'width:78px;text-align:right">Unit Price</th><th style="' + cell + 'width:82px;text-align:right">Total</th></tr></thead><tbody>' +
+        '<th style="' + cell + 'width:78px;text-align:right">Unit Price</th>' +
+        (hasDisc ? '<th style="' + cell + 'width:84px;text-align:right">Discount</th>' : '') +
+        '<th style="' + cell + 'width:82px;text-align:right">Total</th></tr></thead><tbody>' +
         rows.map(function (r, i) {
+          var d = r.disc;
+          var discCell = !hasDisc ? '' : '<td style="' + cell + 'text-align:right">' + (d
+            ? '-' + money(d.amount) + (d.label || d.pending ? '<div style="font-size:10px">' + [d.label, d.pending ? 'requested' : ''].filter(Boolean).join(' · ') + '</div>' : '')
+            : '') + '</td>';
           return '<tr><td style="' + cell + 'text-align:center">' + (i + 1) + '</td><td style="' + cell + '">' + esc(r.desc) + '</td>' +
             '<td style="' + cell + 'text-align:right">' + qty(r.qty) + '</td><td style="' + cell + 'text-align:center">' + esc(r.unit) + '</td>' +
-            '<td style="' + cell + 'text-align:right">' + money(r.price) + '</td><td style="' + cell + 'text-align:right">' + money(r.total) + '</td></tr>';
+            '<td style="' + cell + 'text-align:right">' + money(r.price) + '</td>' + discCell +
+            '<td style="' + cell + 'text-align:right">' + money(r.net != null ? r.net : r.total) + '</td></tr>';
         }).join('') +
       '</tbody></table>' +
       '<div style="display:flex;justify-content:flex-end;margin-top:10px"><table class="si-sum" style="width:280px;border-collapse:collapse;font-size:12px">' +
@@ -165,7 +196,7 @@
     if (!src.address && (src.addr1 || src.city)) {
       c.address = [src.addr1, src.addr2, [src.postcode, src.city].filter(Boolean).join(' '), src.state].filter(Boolean).join(', ');
     }
-    var rows = invoiceRows(inv.items);
+    var rows = invoiceRows(inv.items, inv.discountStatus);
     var subtotal = rows.reduce(function (s, r) { return s + r.total; }, 0);
     var sst = num(inv.sst), transport = num(inv.transport);
     var total = inv.total != null ? num(inv.total) : subtotal + sst + transport;
@@ -197,7 +228,9 @@
         (cust.mobile ? '<div>Tel ' + esc(cust.mobile) + '</div>' : '') + line +
         rows.map(function (r) {
           return '<div style="margin-bottom:3px"><div style="font-weight:700">' + esc(r.desc) + '</div>' +
-            lr(qty(r.qty) + ' ' + esc(r.unit) + ' x ' + money(r.price), money(r.total)) + '</div>';
+            lr(qty(r.qty) + ' ' + esc(r.unit) + ' x ' + money(r.price), money(r.total)) +
+            (r.disc ? lr('Disc' + (r.disc.label ? ' ' + r.disc.label : '') + (r.disc.pending ? ' (requested)' : ''), '-' + money(r.disc.amount)) +
+              (r.disc.pending ? '' : lr('', money(r.net), true)) : '') + '</div>';
         }).join('') + line +
         lr('Sub Total', money(subtotal)) +
         (sst ? lr('SST', money(sst)) : '') +
@@ -219,5 +252,5 @@
   global.invoiceRows = invoiceRows;
   global.renderThermalReceipt = renderThermalReceipt;
   global.INVOICE_DEFAULT_COMPANY = DEFAULT_COMPANY;
-  if (typeof module === 'object' && module.exports) module.exports = { renderSalesInvoice: renderSalesInvoice, renderThermalReceipt: renderThermalReceipt, amountInWords: amountInWords, invoiceRows: invoiceRows, DEFAULT_COMPANY: DEFAULT_COMPANY };
+  if (typeof module === 'object' && module.exports) module.exports = { lineDiscount: lineDiscount, renderSalesInvoice: renderSalesInvoice, renderThermalReceipt: renderThermalReceipt, amountInWords: amountInWords, invoiceRows: invoiceRows, DEFAULT_COMPANY: DEFAULT_COMPANY };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -76,3 +76,41 @@ test('ERP prints a receipt from orders and invoices', () => {
   assert.ok((html.match(/printReceipt\(/g) || []).length >= 3, 'order list, order view and invoice list');
   assert.match(html, /onchange="setReceiptMm\(this\.value\)"/);
 });
+
+test('a salesman\'s discount shows on its product row', () => {
+  const items = [
+    { name: 'Rice', price: 20, qty: 3, discount: { type: 'percent', value: 10, amount: 6 } },
+    { name: 'Oil', price: 5, ctnQty: 1, ctnSize: 12, ctnPrice: 55, pcsQty: 2, qty: 14, discount: { type: 'fixed', value: 5, amount: 5 } },
+    { name: 'Salt', price: 1, qty: 4 },
+  ];
+  const rows = T.invoiceRows(items, 'approved');
+  assert.deepEqual(rows.map((r) => [r.desc, r.unit, r.total, r.net, r.disc ? r.disc.amount + r.disc.label : '']),
+    [['Rice', 'PCS', 60, 54, '610%'], ['Oil', 'CTN', 55, 55, ''], ['Oil', 'PCS', 10, 5, '5'], ['Salt', 'PCS', 4, 4, '']],
+    'carton + pcs line: the discount sits on its last row');
+  const html = T.renderSalesInvoice({ number: 'ORD-1', items, total: 118, discountStatus: 'approved' });
+  assert.match(html, />Discount<\/th>/);
+  assert.match(html, /-6\.00<div style="font-size:10px">10%<\/div>/);
+  assert.match(html, />54\.00<\/td><\/tr>/, 'row total after discount');
+  // waiting for approval: shown as requested, not taken off
+  const pend = T.renderSalesInvoice({ items, total: 129, discountStatus: 'pending' });
+  assert.match(pend, /-6\.00<div style="font-size:10px">10% · requested<\/div><\/td><td[^>]*>60\.00/);
+  // rejected or no discount: no column
+  assert.doesNotMatch(T.renderSalesInvoice({ items, total: 129, discountStatus: 'rejected' }), />Discount<\/th>/);
+  assert.doesNotMatch(T.renderSalesInvoice({ items: [items[2]], total: 4 }), />Discount<\/th>/);
+  // ERP lines: amount as a number with the basis alongside
+  assert.equal(T.lineDiscount({ discount: 2, discountType: 'percent', discountValue: 5 }).label, '5%');
+  assert.match(T.renderThermalReceipt({ items, total: 118 }, 58), /Disc 10%<\/span><span[^>]*>-6\.00/);
+});
+
+test('ERP lines keep the discount basis and drop a rejected discount', () => {
+  const E = require('../functions/erp-sync.js');
+  const it = { pid: 'p', name: 'Rice', price: 20, qty: 3, _lineTotal: 60, discount: { type: 'percent', value: 10, amount: 6 } };
+  const a = E.mapItem(it);
+  assert.deepEqual([a.discount, a.discountType, a.discountValue, a.total], [6, 'percent', 10, 54]);
+  const r = E.mapItem(it, false);
+  assert.deepEqual([r.discount, r.discountType, r.total], [0, '', 60]);
+  const base = { id: 'O1', items: [it], subtotal: 60, total: 60, status: 'Confirmed' };
+  const erp = (d) => E.buildErpOrder({ order: { ...base, discount: d }, docId: 'O1', nowIso: '2026-11-08T00:00:00Z' }).items[0].total;
+  assert.equal(erp({ status: 'rejected', amount: 6 }), 60);
+  assert.equal(erp({ status: 'approved', amount: 6 }), 54);
+});

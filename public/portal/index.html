@@ -2732,7 +2732,7 @@ window.viewErpOrder = async function(orderId) {
       ${delivered ? `<td style="text-align:right">${_qty(delivered[i] ? delivered[i].qty : 0)}</td>` : ''}
       ${Object.keys(returned).length ? `<td style="text-align:right">${_qty(returned[i] || 0)}</td>` : ''}
       <td style="text-align:right">${fmt(it.price)}</td>
-      <td style="text-align:right">${_n(it.discount) ? fmt(it.discount) : '—'}</td>
+      <td style="text-align:right">${_n(it.discount) ? `<span style="color:var(--red)">− ${fmt(it.discount)}</span><div style="font-size:10px;color:var(--tx3)">${it.discountType === 'percent' && _n(it.discountValue) ? _qty(_n(it.discountValue)) + '% · ' : ''}${_n(it.qty) ? fmt(_n(it.total) / _n(it.qty)) + '/pcs after' : ''}</div>` : '—'}</td>
       <td style="text-align:right"><strong>${fmt(it.total != null ? it.total : _n(it.price) * _n(it.qty))}</strong></td></tr>`).join('');
   const step = (label, at, who) => at ? `<div style="font-size:12px;margin-bottom:4px">✓ <strong>${label}</strong> <span style="color:var(--tx3)">${_esc(String(typeof at === 'string' ? at : _localDate(at)).replace('T', ' ').slice(0, 16))}${who ? ' · ' + _esc(who) : ''}</span></div>` : '';
   const live = !['cancelled'].includes(o.status) && !o.appDeleted;
@@ -2811,7 +2811,8 @@ function _invoiceFromOrder(orderId, o, no) {
     return { name: it.name || '', sku: it.sku || '', unit: it.unit || 'pcs', qty, price: _n(it.price),
       // cartons + pieces print as separate invoice rows (not after a partial delivery)
       ...(!delivered && _n(it.ctnQty) && _n(it.ctnSize) ? { ctnQty: _n(it.ctnQty), pcsQty: _n(it.pcsQty), ctnSize: _n(it.ctnSize), ctnPrice: _n(it.ctnPrice) } : {}),
-      discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, total: Math.round(unit * qty * 100) / 100 };
+      discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, discountType: it.discountType || '', discountValue: _n(it.discountValue),
+      total: Math.round(unit * qty * 100) / 100 };
   }).filter(it => it.qty > 0);
   const total = o.deliveredTotal != null ? _n(o.deliveredTotal) : _n(o.total);
   const subtotal = Math.round(items.reduce((s, it) => s + it.total, 0) * 100) / 100;
