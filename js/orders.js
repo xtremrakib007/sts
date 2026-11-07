@@ -889,18 +889,13 @@ function ocRenderCart(){
   list.innerHTML=ordItems.map((item,i)=>{
     const p=allProducts.find(x=>x.id===item.pid)||{};
     const photo=p.photo?`<img src="${p.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`:'📦';
-    const lineTotal=item._lineTotal??item.price*item.qty;
     const disc=item.discount||{type:'',value:0,amount:0};
-    const discAmt=disc.amount||0;
-    const finalLine=Math.max(0,lineTotal-discAmt);
     return`<div style="padding:12px;background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
         <div style="width:48px;height:48px;border-radius:8px;background:var(--s2);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;overflow:hidden">${photo}</div>
         <div style="flex:1;min-width:0">
           <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name}</div>
-          <div style="font-size:11px;color:var(--tx3)">${item.qtyDisplay||item.qty} × ${fmt(item.price)}</div>
-          <div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:${discAmt>0?'var(--tx3)':'var(--acc)'};${discAmt>0?'text-decoration:line-through;font-size:12px;':''}">${fmt(lineTotal)}</div>
-          ${discAmt>0?`<div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--acc)">${fmt(finalLine)} <span style="font-size:10px;color:var(--ylw)">(-${fmt(discAmt)})</span></div>`:''}
+          <div id="ocCartPrice-${i}">${_ocCartPriceHtml(item)}</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;align-items:center">
           <button onclick="ocEditItem(${i})" style="background:var(--s2);border:1px solid var(--bdr);border-radius:6px;padding:5px 9px;color:var(--tx2);font-size:12px;cursor:pointer">✏️</button>
@@ -929,12 +924,38 @@ function ocRenderCart(){
   ocUpdateCartTotals();
 }
 
+// A cart line's price, with the salesman's discount beside it:
+//   3pcs × RM 20.00
+//   🏷️ 10% off  −RM 6.00 · RM 18.00/pcs   (needs admin approval)
+//   RM 60.00 (struck)  RM 54.00
+function _ocCartPriceHtml(item){
+  const gross=item._lineTotal??item.price*item.qty;
+  const d=item.discount||{};
+  const amt=Number(d.amount)||0;
+  const head=`<div style="font-size:11px;color:var(--tx3)">${escH(String(item.qtyDisplay||item.qty))} × ${fmt(item.price)}${item.ctnQty>0&&item.ctnPrice?` <span style="white-space:nowrap">(ctn ${fmt(item.ctnPrice)})</span>`:''}</div>`;
+  if(!(amt>0))return head+`<div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--acc)">${fmt(gross)}</div>`;
+  const net=Math.max(0,gross-amt);
+  const per=item.qty>0?net/item.qty:null;
+  const basis=d.type==='percent'?`${Number(d.value)||0}% off`:`${fmt(Number(d.value)||amt)} off`;
+  return head+`<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:3px 0;font-size:11px">
+      <span class="bdg bdg-ylw" style="font-size:10px">🏷️ ${escH(basis)}</span>
+      <span style="color:var(--red);font-weight:700">−${fmt(amt)}</span>
+      ${per!=null?`<span style="color:var(--tx2)">· ${fmt(per)}/pcs</span>`:''}
+      <span style="color:var(--tx3);font-size:10px">needs admin approval</span></div>
+    <div style="font-family:'Syne',sans-serif;font-weight:700"><span style="font-size:12px;color:var(--tx3);text-decoration:line-through">${fmt(gross)}</span> <span style="font-size:14px;color:var(--acc)">${fmt(net)}</span></div>`;
+}
+function _ocRefreshCartPrice(idx){
+  const el=document.getElementById('ocCartPrice-'+idx);
+  if(el&&ordItems[idx])el.innerHTML=_ocCartPriceHtml(ordItems[idx]);
+}
+
 function ocItemDiscountType(idx,type){
   if(!ordItems[idx])return;
   if(!type){ordItems[idx].discount={type:'',value:0,amount:0};}
   else{ordItems[idx].discount={type,value:0,amount:0};}
   const inp=document.getElementById(`itemDiscVal-${idx}`);
   if(inp){inp.disabled=!type;inp.value='';}
+  _ocRefreshCartPrice(idx);
   ocUpdateCartTotals();
 }
 
@@ -942,6 +963,7 @@ function ocItemDiscountValue(idx,val){
   if(!ordItems[idx])return;
   const disc=ordItems[idx].discount||{type:'',value:0,amount:0};
   ordItems[idx].discount=_ocDiscAmount({type:disc.type,value:val},ordItems[idx]._lineTotal??ordItems[idx].price*ordItems[idx].qty);
+  _ocRefreshCartPrice(idx);
   ocUpdateCartTotals();
 }
 

@@ -114,3 +114,23 @@ test('ERP lines keep the discount basis and drop a rejected discount', () => {
   assert.equal(erp({ status: 'rejected', amount: 6 }), 60);
   assert.equal(erp({ status: 'approved', amount: 6 }), 54);
 });
+
+test('Sales App cart: the discount shows on the product line and updates as it is typed', () => {
+  const src = read('js/orders.js');
+  const fn = src.slice(src.indexOf('function _ocCartPriceHtml(item){'), src.indexOf('function _ocRefreshCartPrice('));
+  const cartPrice = new Function('fmt', 'escH', fn + '; return _ocCartPriceHtml;')((v) => 'RM ' + Number(v).toFixed(2), String);
+  const plain = cartPrice({ qtyDisplay: '3pcs', qty: 3, price: 20, _lineTotal: 60 });
+  assert.match(plain, /3pcs × RM 20\.00/);
+  assert.doesNotMatch(plain, /off/);
+  const pct = cartPrice({ qtyDisplay: '3pcs', qty: 3, price: 20, _lineTotal: 60, discount: { type: 'percent', value: 10, amount: 6 } });
+  assert.match(pct, /🏷️ 10% off/);
+  assert.match(pct, /−RM 6\.00/);
+  assert.match(pct, /RM 18\.00\/pcs/);
+  assert.match(pct, /line-through">RM 60\.00<\/span> <span[^>]*>RM 54\.00/);
+  assert.match(pct, /needs admin approval/);
+  assert.match(cartPrice({ qty: 14, ctnQty: 1, ctnPrice: 55, price: 5, _lineTotal: 65, discount: { type: 'fixed', value: 5, amount: 5 } }), /🏷️ RM 5\.00 off/);
+  // typing a discount redraws that line, not only the cart total
+  assert.match(src, /function ocItemDiscountValue\(idx,val\)\{[\s\S]*?_ocRefreshCartPrice\(idx\);\s*ocUpdateCartTotals\(\);/);
+  assert.match(src, /function ocItemDiscountType\(idx,type\)\{[\s\S]*?_ocRefreshCartPrice\(idx\);\s*ocUpdateCartTotals\(\);/);
+  assert.match(src, /<div id="ocCartPrice-\$\{i\}">\$\{_ocCartPriceHtml\(item\)\}<\/div>/);
+});
