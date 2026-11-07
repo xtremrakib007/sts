@@ -35,7 +35,8 @@
     "test:order-filters": "node --test tests/order-filters.test.js",
     "test:notify": "node --test tests/notify-messages.test.js",
     "test:price-check": "node --test tests/price-check.test.js",
-    "test:dates": "node --test tests/dates.test.js"
+    "test:dates": "node --test tests/dates.test.js",
+    "test:rules": "npm test --prefix emulator-tests"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "1.2.26",

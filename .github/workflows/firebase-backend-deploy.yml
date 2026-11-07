@@ -15,6 +15,7 @@ on:
       - 'firestore.rules'
       - 'firestore.indexes.json'
       - 'firebase.json'
+      - 'emulator-tests/**'
       - '.github/workflows/firebase-backend-deploy.yml'
   workflow_dispatch:
 
@@ -44,6 +45,16 @@ jobs:
 
       - name: Run regression tests
         run: npm test
+
+      # Rules are deployed below; never ship rules that fail their tests.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Security rules tests (Firestore emulator)
+        run: |
+          npm ci --prefix emulator-tests
+          npm test --prefix emulator-tests
 
       - name: Write service account key
         env:

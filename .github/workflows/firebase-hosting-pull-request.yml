@@ -27,6 +27,14 @@ jobs:
         run: npm run build
       - name: Run regression tests
         run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Security rules tests (Firestore emulator)
+        run: |
+          npm ci --prefix emulator-tests
+          npm test --prefix emulator-tests
       - name: Verify generated files
         run: |
           test -s public/index.html
