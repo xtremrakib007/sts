@@ -134,3 +134,30 @@ test('Sales App cart: the discount shows on the product line and updates as it i
   assert.match(src, /function ocItemDiscountType\(idx,type\)\{[\s\S]*?_ocRefreshCartPrice\(idx\);\s*ocUpdateCartTotals\(\);/);
   assert.match(src, /<div id="ocCartPrice-\$\{i\}">\$\{_ocCartPriceHtml\(item\)\}<\/div>/);
 });
+
+test('ERP Sales Orders list shows the discount amount and the products it is on', () => {
+  const html = read('public/portal/index.html');
+  const fns = html.slice(html.indexOf('function _soDiscount(v) {'), html.indexOf('// Sales Orders: folders'));
+  const fmt = (v) => 'RM ' + Number(v).toFixed(2);
+  const badgeStatus = (s) => `[${s}]`;
+  const _n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const _qty = (v) => String(_n(v));
+  const _esc = (v) => String(v).replace(/</g, '&lt;');
+  const { _soDiscount, _soDiscountCell } = new Function('fmt', 'badgeStatus', '_n', '_qty', '_esc',
+    fns + '; return { _soDiscount, _soDiscountCell };')(fmt, badgeStatus, _n, _qty, _esc);
+  const v = { discountStatus: 'pending', subtotal: 129, total: 129, items: [
+    { name: 'Rice', discount: 6, discountType: 'percent', discountValue: 10 },
+    { name: 'Oil', discount: 5, discountType: 'fixed', discountValue: 5 },
+    { name: 'Salt', discount: 0 },
+    { name: 'Sugar', discount: 1, discountType: 'percent', discountValue: 2 },
+  ] };
+  assert.equal(_soDiscount(v).amount, 12);
+  const cell = _soDiscountCell(v);
+  assert.match(cell, /\[pending\]/);
+  assert.match(cell, /− RM 12\.00/);
+  assert.match(cell, /🏷️ Rice <strong>10%<\/strong>, Oil <strong>RM 5\.00<\/strong> \+1 more/);
+  assert.match(cell, /title="Rice: 10% = − RM 6\.00\nOil: − RM 5\.00\nSugar: 2% = − RM 1\.00"/);
+  assert.match(_soDiscountCell({ ...v, discountStatus: 'rejected' }), /text-decoration:line-through">− RM 12\.00/);
+  assert.equal(_soDiscountCell({ discountStatus: 'not_required', items: [{ name: 'Salt' }] }), '[not_required]');
+  assert.match(html, /<td>\$\{_soDiscountCell\(v\)\}<\/td>/);
+});

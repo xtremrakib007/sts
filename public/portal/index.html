@@ -3230,9 +3230,9 @@ async function salesOrders() {
       return `<tr data-st="${_esc(v.status||'pending')}">
         <td style="font-family:'DM Mono',monospace;font-size:11px"><a href="#" onclick="event.preventDefault();viewErpOrder('${d._id}')" style="color:var(--acc)">${_esc(v.orderId||d._id)}</a>${v.invoiceNo?`<div style="font-size:10px;color:var(--tx3)">🧾 ${_esc(v.invoiceNo)}</div>`:''}</td>
         <td><strong>${_esc(v.customer||'—')}</strong>${custInfo}${drv}</td>
-        <td style="font-family:'DM Mono',monospace">${fmt(v.total||0)}</td>
+        <td style="font-family:'DM Mono',monospace">${fmt(v.total||0)}${_soDiscount(v).amount && v.discountStatus !== 'rejected' && _n(v.subtotal) > _n(v.total) ? `<div style="font-size:10px;color:var(--tx3);text-decoration:line-through">${fmt(v.subtotal)}</div>` : ''}</td>
         <td>${badgeStatus(v.status||'pending')}</td>
-        <td>${badgeStatus(v.discountStatus||'not_required')}</td>
+        <td>${_soDiscountCell(v)}</td>
         <td>${badgeStatus(v.deliveryStatus||'pending')}</td>
         <td>${badgeStatus(v.collectionStatus||'not_required')}</td>
         <td style="font-size:11px;color:var(--tx3)">${fmtDate(v.createdAt)}</td>
@@ -3286,6 +3286,27 @@ async function salesOrders() {
     window.__soEmpty = tab === 'customer' ? 'No customer orders yet — orders placed on stfreshmart.my appear here.' : 'No orders yet';
     _soRender();
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+
+// Sales Orders: the salesman's discount — amount and the products it is on.
+function _soDiscount(v) {
+  const lines = (v.items || []).filter(it => _n(it.discount) > 0).map(it => ({
+    name: it.name || it.sku || 'Item', amount: _n(it.discount),
+    label: it.discountType === 'percent' && _n(it.discountValue) ? _qty(_n(it.discountValue)) + '%' : fmt(_n(it.discount)),
+  }));
+  const fromLines = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  return { lines, amount: Math.max(fromLines, _n(v.discount)) };
+}
+function _soDiscountCell(v) {
+  const st = v.discountStatus || 'not_required';
+  const d = _soDiscount(v);
+  if (!d.amount || st === 'not_required') return d.amount ? `<span style="color:var(--red);font-family:'DM Mono',monospace;font-size:12px">− ${fmt(d.amount)}</span>` : badgeStatus(st);
+  const all = d.lines.map(l => `${l.name}: ${l.label === fmt(l.amount) ? '' : l.label + ' = '}− ${fmt(l.amount)}`).join('\n');
+  const shown = d.lines.slice(0, 2).map(l => `${_esc(l.name)} <strong>${_esc(l.label)}</strong>`).join(', ');
+  const more = d.lines.length > 2 ? ` +${d.lines.length - 2} more` : '';
+  return `${badgeStatus(st)}
+    <div style="font-family:'DM Mono',monospace;font-size:12px;color:${st === 'rejected' ? 'var(--tx3)' : 'var(--red)'};margin-top:3px;${st === 'rejected' ? 'text-decoration:line-through' : ''}">− ${fmt(d.amount)}</div>
+    ${d.lines.length ? `<div style="font-size:10px;color:var(--tx3);max-width:190px;white-space:normal" title="${_esc(all)}">🏷️ ${shown}${more}</div>` : ''}`;
 }
 
 // Sales Orders: folders (open / assigned · ready to go / delivered /
