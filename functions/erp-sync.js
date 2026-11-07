@@ -80,10 +80,12 @@ const clean = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => 
  * @param {object} item
  * @return {object}
  */
-function mapItem(item) {
+function mapItem(item, applyDiscount = true) {
   const qty = num(item.qty);
   const price = num(item.price);
-  const discount = num(item.discount && item.discount.amount);
+  // A rejected discount request is not taken off the line.
+  const d = applyDiscount && item.discount && typeof item.discount === 'object' ? item.discount : null;
+  const discount = d ? num(d.amount) : 0;
   // _lineTotal is the app's pre-discount line value (carton pricing).
   const lineTotal = (item._lineTotal != null ? num(item._lineTotal) : price * qty) - discount;
   return {
@@ -98,6 +100,9 @@ function mapItem(item) {
     unit: item.unit || 'pcs',
     price,
     discount,
+    // How the salesman asked for it: 'percent' (value %) or 'fixed' (RM).
+    discountType: discount > 0 ? (d.type || '') : '',
+    discountValue: discount > 0 ? num(d.value) : 0,
     total: lineTotal,
   };
 }
@@ -144,11 +149,11 @@ function buildErpOrder({order: o, erpCurrent = null, docId, zoneId, outlet = {},
     outletRoute: outlet.route || '',
     repId: o.createdBy || '',
     repName: o.createdByName || '',
-    items: Array.isArray(o.items) ? o.items.map(mapItem) : [],
+    items: Array.isArray(o.items) ? o.items.map((it) => mapItem(it, !o.discount || o.discount.status !== 'rejected')) : [],
     // Out-of-stock products the rep asked for (not charged); the ERP adds
     // them to the order if restocked.
     requestedItems: Array.isArray(o.requestedItems) && o.requestedItems.length ?
-      o.requestedItems.map(mapItem) : undefined,
+      o.requestedItems.map((it) => mapItem(it)) : undefined,
     subtotal: num(o.subtotal != null ? o.subtotal : o.total),
     discount: discountAmt,
     discountStatus: o.discount ? (o.discount.status || 'pending') : 'not_required',
@@ -173,7 +178,7 @@ function buildErpOrder({order: o, erpCurrent = null, docId, zoneId, outlet = {},
     deliveryDate: o.deliveryDate || undefined,
     deliveryOutcome: o.deliveryOutcome || '',
     partial: !!o.partial,
-    deliveredItems: Array.isArray(o.deliveredItems) ? o.deliveredItems.map(mapItem) : undefined,
+    deliveredItems: Array.isArray(o.deliveredItems) ? o.deliveredItems.map((it) => mapItem(it, !o.discount || o.discount.status !== 'rejected')) : undefined,
     deliveredTotal: o.deliveredTotal != null ? num(o.deliveredTotal) : undefined,
     receiverName: o.receiverName || '',
     hasProof: !!o.hasProof,

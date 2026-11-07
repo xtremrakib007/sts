@@ -2732,7 +2732,7 @@ window.viewErpOrder = async function(orderId) {
       ${delivered ? `<td style="text-align:right">${_qty(delivered[i] ? delivered[i].qty : 0)}</td>` : ''}
       ${Object.keys(returned).length ? `<td style="text-align:right">${_qty(returned[i] || 0)}</td>` : ''}
       <td style="text-align:right">${fmt(it.price)}</td>
-      <td style="text-align:right">${_n(it.discount) ? fmt(it.discount) : '—'}</td>
+      <td style="text-align:right">${_n(it.discount) ? `<span style="color:var(--red)">− ${fmt(it.discount)}</span><div style="font-size:10px;color:var(--tx3)">${it.discountType === 'percent' && _n(it.discountValue) ? _qty(_n(it.discountValue)) + '% · ' : ''}${_n(it.qty) ? fmt(_n(it.total) / _n(it.qty)) + '/pcs after' : ''}</div>` : '—'}</td>
       <td style="text-align:right"><strong>${fmt(it.total != null ? it.total : _n(it.price) * _n(it.qty))}</strong></td></tr>`).join('');
   const step = (label, at, who) => at ? `<div style="font-size:12px;margin-bottom:4px">✓ <strong>${label}</strong> <span style="color:var(--tx3)">${_esc(String(typeof at === 'string' ? at : _localDate(at)).replace('T', ' ').slice(0, 16))}${who ? ' · ' + _esc(who) : ''}</span></div>` : '';
   const live = !['cancelled'].includes(o.status) && !o.appDeleted;
@@ -2811,7 +2811,8 @@ function _invoiceFromOrder(orderId, o, no) {
     return { name: it.name || '', sku: it.sku || '', unit: it.unit || 'pcs', qty, price: _n(it.price),
       // cartons + pieces print as separate invoice rows (not after a partial delivery)
       ...(!delivered && _n(it.ctnQty) && _n(it.ctnSize) ? { ctnQty: _n(it.ctnQty), pcsQty: _n(it.pcsQty), ctnSize: _n(it.ctnSize), ctnPrice: _n(it.ctnPrice) } : {}),
-      discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, total: Math.round(unit * qty * 100) / 100 };
+      discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, discountType: it.discountType || '', discountValue: _n(it.discountValue),
+      total: Math.round(unit * qty * 100) / 100 };
   }).filter(it => it.qty > 0);
   const total = o.deliveredTotal != null ? _n(o.deliveredTotal) : _n(o.total);
   const subtotal = Math.round(items.reduce((s, it) => s + it.total, 0) * 100) / 100;
@@ -3229,9 +3230,9 @@ async function salesOrders() {
       return `<tr data-st="${_esc(v.status||'pending')}">
         <td style="font-family:'DM Mono',monospace;font-size:11px"><a href="#" onclick="event.preventDefault();viewErpOrder('${d._id}')" style="color:var(--acc)">${_esc(v.orderId||d._id)}</a>${v.invoiceNo?`<div style="font-size:10px;color:var(--tx3)">🧾 ${_esc(v.invoiceNo)}</div>`:''}</td>
         <td><strong>${_esc(v.customer||'—')}</strong>${custInfo}${drv}</td>
-        <td style="font-family:'DM Mono',monospace">${fmt(v.total||0)}</td>
+        <td style="font-family:'DM Mono',monospace">${fmt(v.total||0)}${_soDiscount(v).amount && v.discountStatus !== 'rejected' && _n(v.subtotal) > _n(v.total) ? `<div style="font-size:10px;color:var(--tx3);text-decoration:line-through">${fmt(v.subtotal)}</div>` : ''}</td>
         <td>${badgeStatus(v.status||'pending')}</td>
-        <td>${badgeStatus(v.discountStatus||'not_required')}</td>
+        <td>${_soDiscountCell(v)}</td>
         <td>${badgeStatus(v.deliveryStatus||'pending')}</td>
         <td>${badgeStatus(v.collectionStatus||'not_required')}</td>
         <td style="font-size:11px;color:var(--tx3)">${fmtDate(v.createdAt)}</td>
@@ -3285,6 +3286,27 @@ async function salesOrders() {
     window.__soEmpty = tab === 'customer' ? 'No customer orders yet — orders placed on stfreshmart.my appear here.' : 'No orders yet';
     _soRender();
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+
+// Sales Orders: the salesman's discount — amount and the products it is on.
+function _soDiscount(v) {
+  const lines = (v.items || []).filter(it => _n(it.discount) > 0).map(it => ({
+    name: it.name || it.sku || 'Item', amount: _n(it.discount),
+    label: it.discountType === 'percent' && _n(it.discountValue) ? _qty(_n(it.discountValue)) + '%' : fmt(_n(it.discount)),
+  }));
+  const fromLines = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  return { lines, amount: Math.max(fromLines, _n(v.discount)) };
+}
+function _soDiscountCell(v) {
+  const st = v.discountStatus || 'not_required';
+  const d = _soDiscount(v);
+  if (!d.amount || st === 'not_required') return d.amount ? `<span style="color:var(--red);font-family:'DM Mono',monospace;font-size:12px">− ${fmt(d.amount)}</span>` : badgeStatus(st);
+  const all = d.lines.map(l => `${l.name}: ${l.label === fmt(l.amount) ? '' : l.label + ' = '}− ${fmt(l.amount)}`).join('\n');
+  const shown = d.lines.slice(0, 2).map(l => `${_esc(l.name)} <strong>${_esc(l.label)}</strong>`).join(', ');
+  const more = d.lines.length > 2 ? ` +${d.lines.length - 2} more` : '';
+  return `${badgeStatus(st)}
+    <div style="font-family:'DM Mono',monospace;font-size:12px;color:${st === 'rejected' ? 'var(--tx3)' : 'var(--red)'};margin-top:3px;${st === 'rejected' ? 'text-decoration:line-through' : ''}">− ${fmt(d.amount)}</div>
+    ${d.lines.length ? `<div style="font-size:10px;color:var(--tx3);max-width:190px;white-space:normal" title="${_esc(all)}">🏷️ ${shown}${more}</div>` : ''}`;
 }
 
 // Sales Orders: folders (open / assigned · ready to go / delivered /
