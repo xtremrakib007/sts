@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, setLogLevel } = require('firebase/firestore');
+const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
 
 setLogLevel('silent'); // denied writes are expected; keep the SDK quiet
 
@@ -15,6 +16,7 @@ before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-stfm',
     firestore: { rules: fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8') },
+    storage: { rules: fs.readFileSync(path.join(root, 'storage.rules'), 'utf8'), host: '127.0.0.1', port: 9199 },
   });
 });
 after(() => env.cleanup());
@@ -33,6 +35,7 @@ const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await env.clearStorage();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const d = ctx.firestore();
     for (const [uid, u] of Object.entries(USERS)) await setDoc(doc(d, `users/${uid}`), { name: uid, ...u });
@@ -71,6 +74,8 @@ describe('attendance', () => {
     await assertFails(updateDoc(doc(as('rep2'), 'attendance/a1'), out), 'not someone else\'s');
     await assertFails(updateDoc(doc(as('repZ2'), 'zones/z1/attendance/a1'), out), 'not another zone');
     await assertSucceeds(updateDoc(doc(as('admin'), 'attendance/a1'), { checkInTime: '08:55' }), 'admins correct records');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'attendance/a1'), { checkOutTime: '18:00', checkOutPhoto: 'https://x', checkOutPhotoPath: 'attendance/rep/a.jpg',
+      checkOutTimestamp: 't', checkOutLat: 4.6, checkOutLng: 101.1, checkOutAccuracy: 12 }), 'with the photo link and location');
   });
   test('only admins delete attendance', async () => {
     await assertFails(deleteDoc(doc(as('rep'), 'attendance/a1')));
@@ -141,5 +146,37 @@ describe('ERP and notifications', () => {
     await assertFails(getDoc(doc(anon(), 'config/app')));
     await assertFails(updateDoc(doc(as('admin'), 'config/app'), { vapidKey: 'x' }));
     await assertSucceeds(updateDoc(doc(as('owner'), 'config/app'), { vapidKey: 'x' }));
+  });
+});
+
+describe('storage', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  const jpg = (n = 2000) => new Uint8Array(n);
+  const meta = { contentType: 'image/jpeg' };
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled((ctx) => uploadBytes(ref(ctx.storage(), 'attendance/rep/old_in.jpg'), jpg(), meta));
+  });
+  test('staff upload their own selfie once, as a small image', async () => {
+    await assertSucceeds(uploadBytes(ref(st('rep'), 'attendance/rep/2026-11-08_in_1.jpg'), jpg(), meta));
+    await assertSucceeds(uploadBytes(ref(st('admin'), 'attendance/admin/2026-11-08_in_1.jpg'), jpg(), meta));
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep2/fake.jpg'), jpg(), meta), 'not for someone else');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/old_in.jpg'), jpg(), meta), 'no replacing a photo');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/big.jpg'), jpg(1100 * 1024), meta), 'under 1 MB');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/x.txt'), jpg(), { contentType: 'text/plain' }), 'images only');
+  });
+  test('selfies: the person and admins see them; only admins delete', async () => {
+    await assertSucceeds(getBytes(ref(st('rep'), 'attendance/rep/old_in.jpg')));
+    await assertSucceeds(getBytes(ref(st('sub'), 'attendance/rep/old_in.jpg')));
+    await assertFails(getBytes(ref(st('rep2'), 'attendance/rep/old_in.jpg')));
+    await assertFails(deleteObject(ref(st('rep'), 'attendance/rep/old_in.jpg')));
+    await assertFails(deleteObject(ref(st('sub'), 'attendance/rep/old_in.jpg')));
+    await assertSucceeds(deleteObject(ref(st('admin'), 'attendance/rep/old_in.jpg')));
+  });
+  test('profile photos: own uploads, any staff member sees them; other paths closed', async () => {
+    await assertSucceeds(uploadBytes(ref(st('rep'), 'users/rep/avatar_1'), jpg(), meta));
+    await assertFails(uploadBytes(ref(st('rep'), 'users/rep2/avatar_1'), jpg(), meta));
+    await assertSucceeds(getBytes(ref(st('driver'), 'users/rep/avatar_1')));
+    await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), 'users/rep/avatar_1')));
+    await assertFails(uploadBytes(ref(st('admin'), 'random/file.jpg'), jpg(), meta));
   });
 });

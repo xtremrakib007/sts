@@ -1,0 +1,45 @@
+rules_version = '2';
+// ═══════════════════════════════════════════════════════════════
+// STFM — Cloud Storage security rules (project stfm-sales)
+//
+//   users/{uid}/…       profile and cover photos (Sales App profile page)
+//   attendance/{uid}/…  check-in / check-out selfies
+// Everything else is closed. Server code (Admin SDK) is not bound by these.
+// Tested in emulator-tests/rules.test.js.
+// ═══════════════════════════════════════════════════════════════
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile() {
+      return firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data : {};
+    }
+    function isStaff() { return signedIn() && profile().get('role', '') != ''; }
+    function isAdmin() {
+      return signedIn() && profile().get('role', '') in ['admin', 'sub_admin', 'super_admin'];
+    }
+    function isImage(maxBytes) {
+      return request.resource.size < maxBytes
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Profile photos: any staff member can see them; only the owner uploads.
+    match /users/{uid}/{file} {
+      allow read: if isStaff();
+      allow create, update: if signedIn() && request.auth.uid == uid && isImage(5 * 1024 * 1024);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Attendance selfies: the person uploads their own once (no replacing
+    // or deleting a photo afterwards); they and admins can see it.
+    match /attendance/{uid}/{file} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid && resource == null && isImage(1024 * 1024);
+      allow delete: if isAdmin() && profile().get('role', '') != 'sub_admin';
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

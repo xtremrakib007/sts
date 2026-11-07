@@ -57,6 +57,37 @@ test('staff can check out on their own attendance record only', () => {
   assert.equal(blocks.length, 2, 'zone and root attendance rules');
   for (const b of blocks) {
     assert.match(b, /resource\.data\.userId == request\.auth\.uid\s*&& request\.resource\.data\.userId == resource\.data\.userId/);
-    assert.match(b, /affectedKeys\(\)\s*\.hasOnly\(\['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp'\]\)/);
+    assert.match(b, /affectedKeys\(\)\s*\.hasOnly\(\['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy'\]\)/);
   }
+});
+
+test('selfies go to Storage; a failed upload keeps the photo on the record', async () => {
+  const uploads = [];
+  const sandbox = { document: { addEventListener() {} }, fetch, console: { warn() {} },
+    CU: { uid: 'u1' }, todayStr: () => '2026-11-08', _userLat: null, _userLng: null,
+    window: { __SF: { storage: {}, storageRef: (_, p) => ({ p }), getDownloadURL: async (r) => 'https://files/' + r.p,
+      uploadBytes: async (r, blob, meta) => { uploads.push([r.p, blob.size, meta.contentType]); } } } };
+  vm.createContext(sandbox);
+  vm.runInContext(read('js/attendance.js'), sandbox);
+  const data = 'data:image/jpeg;base64,' + Buffer.from('jpegbytes').toString('base64');
+  const ok = await sandbox._saveSelfie('in', data);
+  assert.match(ok.path, /^attendance\/u1\/2026-11-08_in_\d+\.jpg$/);
+  assert.equal(ok.url, 'https://files/' + ok.path);
+  assert.deepEqual(uploads[0].slice(1), [9, 'image/jpeg']);
+  sandbox.window.__SF.uploadBytes = async () => { throw new Error('offline'); };
+  assert.deepEqual({ ...(await sandbox._saveSelfie('out', data)) }, { url: data, path: '' });
+  assert.deepEqual({ ...(await sandbox._saveSelfie('out', '')) }, { url: '', path: '' });
+});
+
+test('check-in and check-out save the photo link and location; lists show a map pin', () => {
+  const js = read('js/attendance.js');
+  assert.match(js, /checkInPhoto:photo\.url,checkInPhotoPath:photo\.path,/);
+  assert.match(js, /checkInLat:loc\.lat\?\?null,checkInLng:loc\.lng\?\?null,checkInAccuracy:loc\.accuracy\?\?null,/);
+  assert.match(js, /checkOutPhoto:photo\.url,checkOutPhotoPath:photo\.path,checkOutTimestamp:now\.toISOString\(\),\s*checkOutLat:/);
+  assert.match(js, /_attMapLink\(r\.checkInLat,r\.checkInLng\)/);
+  assert.match(read('js/misc.js'), /_attMapLink\(r\.checkOutLat,r\.checkOutLng\)/);
+  assert.doesNotMatch(js + read('js/misc.js'), /viewPhoto\('\$\{src\}'\)/, 'photo links are not pasted into onclick');
+  const fb = JSON.parse(read('firebase.json'));
+  assert.equal(fb.storage.rules, 'storage.rules');
+  assert.match(read('.github/workflows/firebase-backend-deploy.yml'), /--only functions,firestore:rules,firestore:indexes,storage/);
 });

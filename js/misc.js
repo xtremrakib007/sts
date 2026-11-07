@@ -372,15 +372,15 @@ async function loadMonitoring() {
     let att=attDocs.map(d=>d.data()).filter(a=>a.date>=cutStr);
     if(repFilter)att=att.filter(a=>a.userId===repFilter);
     att.sort((a,b)=>b.date.localeCompare(a.date));
-    const photoThumb=(src)=>src?`<img src="${src}" style="width:36px;height:36px;object-fit:cover;border-radius:5px;cursor:pointer" onclick="viewPhoto('${src}')">`:'—';
+    const photoThumb=(src)=>src?`<img src="${escH(src)}" loading="lazy" style="width:36px;height:36px;object-fit:cover;border-radius:5px;cursor:pointer" onclick="viewPhoto(this.src)">`:'—';
     content.innerHTML=`<div class="card"><div class="card-hdr"><div class="card-ttl">⏰ Attendance (${att.length} records)</div></div>
       <div class="twrap"><table><thead><tr><th>Date</th><th>Rep</th><th>Check In</th><th>Photo</th><th>Check Out</th><th>Photo</th><th>Hours</th></tr></thead>
         <tbody>${att.map(r=>`<tr>
           <td style="font-size:12px">${r.date}</td>
           <td style="font-size:12px;font-weight:600">${r.userName||'—'}</td>
-          <td>${r.checkInTime||'—'}</td>
+          <td>${r.checkInTime||'—'} ${_attMapLink(r.checkInLat,r.checkInLng)}</td>
           <td>${photoThumb(r.checkInPhoto)}</td>
-          <td>${r.checkOutTime||'—'}</td>
+          <td>${r.checkOutTime||'—'} ${_attMapLink(r.checkOutLat,r.checkOutLng)}</td>
           <td>${photoThumb(r.checkOutPhoto)}</td>
           <td style="font-size:12px">${r.checkInTime&&r.checkOutTime?calcH(r.checkInTime,r.checkOutTime):'—'}</td>
         </tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--tx3)">No attendance records in this period</td></tr>'}
