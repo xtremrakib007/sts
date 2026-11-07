@@ -385,7 +385,7 @@ async function exportReport() {
   showToast('Preparing report export...', 'info');
   const days = parseInt(document.getElementById('rptPeriod')?.value||30);
   const cutoff = new Date(); cutoff.setDate(cutoff.getDate()-days);
-  const cutStr = cutoff.toISOString().split('T')[0];
+  const cutStr = dayStr(cutoff);
   const zoneLabel = _ownerZoneFilter ? (allZones.find(z=>z.id===_ownerZoneFilter)?.name||_ownerZoneFilter) : 'AllZones';
 
   const [ordDocs, colDocs] = await Promise.all([sfGet('orders'), sfGet('collections')]);
@@ -499,7 +499,7 @@ function initDateDefaults() {
   ['cDate','ordDate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=t;});
   const f=new Date();f.setDate(f.getDate()-30);
   const fd=document.getElementById('colFrom');const tdEl=document.getElementById('colTo');
-  if(fd)fd.value=f.toISOString().split('T')[0];
+  if(fd)fd.value=dayStr(f);
   if(tdEl)tdEl.value=t;
 }
 

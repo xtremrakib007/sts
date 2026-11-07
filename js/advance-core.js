@@ -117,7 +117,7 @@
     const amt = rm(cents(amount));
     if (!(amt > 0)) throw new Error('Enter an amount');
     if (cents(amt) > cents(advanceTotals(a).balance)) throw new Error('More than the balance of RM ' + advanceTotals(a).balance.toFixed(2));
-    const repayments = [...(a.repayments || []), { date: date || new Date().toISOString().slice(0, 10), amount: amt, method, note: note || '', by: by.uid, byName: by.name || '' }];
+    const repayments = [...(a.repayments || []), { date: date || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) /* Malaysian date */, amount: amt, method, note: note || '', by: by.uid, byName: by.name || '' }];
     return _settle(a, a.schedule || [], repayments);
   }
 

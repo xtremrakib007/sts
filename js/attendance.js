@@ -59,14 +59,14 @@ async function checkTodayAttendance() {
 
 function startCheckIn() {
   // Only allow check-in on the current real date
-  if(new Date().toISOString().split('T')[0] !== todayStr()) {
+  if(dayStr() !== todayStr()) {
     showToast('Check-in is only allowed on the current date','error');return;
   }
   selfieMode='checkin'; openSelfieModal('Check In Selfie','Look at the camera clearly');
 }
 function startCheckOut() {
   // Only allow check-out on the current real date
-  if(new Date().toISOString().split('T')[0] !== todayStr()) {
+  if(dayStr() !== todayStr()) {
     showToast('Check-out is only allowed on the current date','error');return;
   }
   selfieMode='checkout'; openSelfieModal('Check Out Selfie','Look at the camera clearly');
@@ -144,10 +144,53 @@ async function confirmSelfie() {
 
 function cancelSelfie() { stopCamera(); closeM('mSelfie'); }
 
+// ── Selfie storage and location ─────────────────────────────────────────────
+// Selfies go to Firebase Storage (attendance/{uid}/…); the record keeps the
+// link and path, so attendance lists stay small and fast. If the upload
+// fails (no signal, Storage down) the photo is kept on the record as before,
+// so checking in never fails because of the photo.
+async function _saveSelfie(kind, dataUrl) {
+  if (!dataUrl) return { url: '', path: '' };
+  try {
+    const { storage, storageRef, uploadBytes, getDownloadURL } = window.__SF;
+    if (!storage || !storageRef || !uploadBytes) throw new Error('Storage not available');
+    const path = `attendance/${CU.uid}/${todayStr()}_${kind}_${Date.now()}.jpg`;
+    const blob = await (await fetch(dataUrl)).blob();
+    const ref = storageRef(storage, path);
+    await uploadBytes(ref, blob, { contentType: 'image/jpeg' });
+    return { url: await getDownloadURL(ref), path };
+  } catch (e) {
+    console.warn('[attendance] selfie upload failed, keeping it on the record:', e.message);
+    return { url: dataUrl, path: '' };
+  }
+}
+
+// Where the person is when they check in or out ({} when GPS is off or slow).
+async function _attLocation() {
+  try {
+    const pos = await Promise.race([
+      _getPositionNative(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('GPS timeout')), 8000)),
+    ]);
+    const c = pos && pos.coords;
+    if (c && typeof c.latitude === 'number') {
+      _userLat = c.latitude; _userLng = c.longitude;
+      return { lat: c.latitude, lng: c.longitude, accuracy: Math.round(c.accuracy || 0) };
+    }
+  } catch (e) { /* fall back to the last known position */ }
+  return typeof _userLat === 'number' && _userLat && typeof _userLng === 'number'
+    ? { lat: _userLat, lng: _userLng, accuracy: null } : {};
+}
+
+function _attMapLink(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return '';
+  return `<a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener" title="Where they were" style="text-decoration:none;font-size:12px">📍</a>`;
+}
+
 async function doCheckIn() {
   const t=todayStr();
   // Hard guard: timestamp must match today's date (prevents backdating if date changes mid-session)
-  const realToday=new Date().toISOString().split('T')[0];
+  const realToday=dayStr();
   if(realToday!==t){showToast('Check-in not allowed — date mismatch. Please refresh the app.','error');return;}
   const {where:wh5}=window.__SF;
   const allAttDocs=await sfGet('attendance',[wh5('userId','==',CU.uid)]);
@@ -155,10 +198,13 @@ async function doCheckIn() {
   const now=new Date();
   const timeStr=now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
   const m=t.slice(0,7);
+  showToast('Saving check-in…','info');
+  const [photo,loc]=await Promise.all([_saveSelfie('in',selfieData),_attLocation()]);
   await sfAdd('attendance',{
     userId:CU.uid,userName:CU.name,date:t,month:m,
-    checkInTime:timeStr,checkInPhoto:selfieData,
+    checkInTime:timeStr,checkInPhoto:photo.url,checkInPhotoPath:photo.path,
     checkInTimestamp:selfieTimestamp.toISOString(),
+    checkInLat:loc.lat??null,checkInLng:loc.lng??null,checkInAccuracy:loc.accuracy??null,
     checkOutTime:'',checkOutPhoto:'',checkOutTimestamp:'',
     status:'Present',createdAt:window.__SF.serverTimestamp()
   });
@@ -175,7 +221,7 @@ async function doCheckIn() {
 
 async function doCheckOut() {
   const t=todayStr();
-  const realToday=new Date().toISOString().split('T')[0];
+  const realToday=dayStr();
   if(realToday!==t){showToast('Check-out not allowed — date mismatch. Please refresh the app.','error');return;}
   const {where:wh6}=window.__SF;
   const allCoDocs=await sfGet('attendance',[wh6('userId','==',CU.uid)]);
@@ -185,8 +231,11 @@ async function doCheckOut() {
   const inTime=todayDocs[0].data().checkInTime;
   const now=new Date();
   const timeStr=now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+  showToast('Saving check-out…','info');
+  const [photo,loc]=await Promise.all([_saveSelfie('out',selfieData),_attLocation()]);
   await sfUpdate('attendance',docId,{
-    checkOutTime:timeStr,checkOutPhoto:selfieData,checkOutTimestamp:now.toISOString()
+    checkOutTime:timeStr,checkOutPhoto:photo.url,checkOutPhotoPath:photo.path,checkOutTimestamp:now.toISOString(),
+    checkOutLat:loc.lat??null,checkOutLng:loc.lng??null,checkOutAccuracy:loc.accuracy??null,
   });
   document.getElementById('aOut').textContent=timeStr;
   document.getElementById('btnCheckOut').style.display='none';
@@ -227,7 +276,7 @@ async function loadAttHistory() {
     filterFn = d => d.date === today;
   } else if (periodVal === 'week') {
     const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 6);
-    const weekStr = weekAgo.toISOString().split('T')[0];
+    const weekStr = dayStr(weekAgo);
     filterFn = d => d.date >= weekStr && d.date <= today;
   } else if (periodVal === 'month') {
     const month = today.slice(0, 7);
@@ -244,14 +293,14 @@ async function loadAttHistory() {
     : await sfGet('attendance', [wh4('userId','==',CU.uid)]);
   const recs = attDocs.map(d=>({id:d.id,...d.data()})).filter(filterFn).sort((a,b)=>b.date.localeCompare(a.date));
   const tbody = document.getElementById('attTbody');
-  const photoThumb = src => src ? `<img src="${src}" class="att-hist-photo" onclick="viewPhoto('${src}')" style="cursor:pointer" title="Click to enlarge">` : '—';
+  const photoThumb = src => src ? `<img src="${escH(src)}" class="att-hist-photo" loading="lazy" onclick="viewPhoto(this.src)" style="cursor:pointer" title="Click to enlarge">` : '—';
   const emptyMsg = periodVal === 'today' ? 'No attendance records for today' : 'No records in this period';
   tbody.innerHTML = recs.map(r => `<tr>
     <td style="font-size:12px">${r.date}</td>
     <td style="font-size:12px;font-weight:600">${r.userName||'—'}</td>
-    <td>${r.checkInTime||'—'}</td>
+    <td>${r.checkInTime||'—'} ${_attMapLink(r.checkInLat,r.checkInLng)}</td>
     <td>${photoThumb(r.checkInPhoto)}</td>
-    <td>${r.checkOutTime||'—'}</td>
+    <td>${r.checkOutTime||'—'} ${_attMapLink(r.checkOutLat,r.checkOutLng)}</td>
     <td>${photoThumb(r.checkOutPhoto)}</td>
     <td style="font-size:12px">${r.checkInTime&&r.checkOutTime?calcH(r.checkInTime,r.checkOutTime):'—'}</td>
     <td><span class="bdg bdg-grn">Present</span></td>

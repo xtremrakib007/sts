@@ -99,3 +99,8 @@ public/ota/
 public/vendor/
 www/vendor/
 www/portal/
+
+# Emulator tests
+emulator-tests/node_modules/
+firestore-debug.log
+ui-debug.log

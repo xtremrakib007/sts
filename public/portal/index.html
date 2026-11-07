@@ -1159,7 +1159,7 @@ function setBadge(id, n) {
 //  MODAL PREP
 // ═══════════════════════════════════════════
 async function prepModal(type) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = _localDate();
   if (type === 'salesOrder') {
     document.getElementById('soCustomer').value = '';
     document.getElementById('soDate').value = today;
@@ -1958,7 +1958,7 @@ const MINP_HEADER = ['Name', 'SKU', 'Unit', 'Price (RM)', 'Min price (RM)'];
 window.exportMinPrices = async function(fmtType) {
   const [list, mins] = await Promise.all([_allProducts(), _loadMinPrices(true)]);
   const rows = list.map(p => [_xlSafe(p.name || ''), _xlSafe(p.sku || ''), p.unit || 'pcs', _n(p.price), mins[p.id] || '']);
-  const name = `minimum-prices-${new Date().toISOString().slice(0, 10)}`;
+  const name = `minimum-prices-${_localDate()}`;
   if (fmtType === 'csv' || typeof window.writeXlsxFile !== 'function') { _downloadCsv(name + '.csv', MINP_HEADER, rows); return; }
   const out = window.writeXlsxFile([MINP_HEADER.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' ? null : v))],
     { fileName: name + '.xlsx', columns: [{ width: 36 }, { width: 16 }, { width: 8 }, { width: 12 }, { width: 16 }] });
@@ -2379,7 +2379,7 @@ window.openStockCount = async function() {
   </tr>`).join('');
   _stockModal('mStockCount', '🔢 Stock Count', `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Enter the physical count only for items you counted. Differences are posted as count adjustments; large ones wait for approval.</div>
-    <div class="fgrp"><label class="flbl">Count reference *</label><input class="finp" id="scRef" value="Stock count ${new Date().toISOString().slice(0,10)}"></div>
+    <div class="fgrp"><label class="flbl">Count reference *</label><input class="finp" id="scRef" value="Stock count ${_localDate()}"></div>
     <div class="twrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Item</th><th style="text-align:right">Book qty</th><th>Counted</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mStockCount')">Cancel</button><button class="btn btn-primary" onclick="saveStockCount()">Post count</button>`, true);
 };
@@ -2418,13 +2418,13 @@ function _downloadCsv(name, header, rows) {
 }
 
 window.exportInventoryCsv = function() {
-  _downloadCsv(`inventory-${new Date().toISOString().slice(0,10)}.csv`,
+  _downloadCsv(`inventory-${_localDate()}.csv`,
     ['Name','SKU','Barcode','Category','Unit','On hand','Reserved','Available','Reorder level','Avg cost','Value'],
     _invCache.map(v => { const c = _n(v.avgCost)||_n(v.costPrice); return [v.name,v.sku,v.barcode,v.category,v.unit,_n(v.qty),_n(v.reservedQty),_n(v.qty)-_n(v.reservedQty),_n(v.minStock),c.toFixed(4),(Math.max(0,_n(v.qty))*c).toFixed(2)]; }));
 };
 
 window.exportLedgerCsv = function() {
-  _downloadCsv(`stock-movements-${new Date().toISOString().slice(0,10)}.csv`,
+  _downloadCsv(`stock-movements-${_localDate()}.csv`,
     ['When','Item','SKU','Movement','Qty','Balance','Unit cost','Value','Reference','Reason','By'],
     (window.__ledgerRows||[]).map(e => [e.at,e.name,e.sku,e.label||e.type,e.qty,e.qtyAfter,e.unitCost,e.value,e.ref,e.reason,e.requestedByName||e.requestedBy]));
 };
@@ -3871,7 +3871,7 @@ async function salesmanOrdersReport() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading orders…</div>';
   try {
-    const today = new Date().toISOString().slice(0,10);
+    const today = _localDate();
     const usersSnap = await getDocs(collection(_db, C('users'))).catch(() => ({forEach:()=>{}}));
     const userNames = {};
     usersSnap.forEach(d => { const u=d.data(); userNames[d.id]=u.name||u.email||d.id; });
@@ -4888,7 +4888,7 @@ window.openAdvPayout = function(id) {
     <div style="font-size:13px;margin-bottom:12px">Pay <strong>${fmt(a.approvedAmount)}</strong> to ${_esc(a.staffName)}. Deductions start ${_esc(_ymLabel(a.startMonth))}.</div>
     <div class="frow">
       <div class="fgrp"><label class="flbl">Paid by</label><select class="finp" id="advPayMethod"><option value="cash">Cash</option><option value="bank">Bank transfer</option></select></div>
-      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="advPayDate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="advPayDate" type="date" value="${_localDate()}"></div>
       <div class="fgrp"><label class="flbl">Reference</label><input class="finp" id="advPayRef" placeholder="voucher / transfer ref"></div>
     </div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mAdv')">Close</button><button class="btn btn-primary" onclick="saveAdvPayout('${_esc(a.id)}')">Confirm paid</button>`, true);
@@ -4911,7 +4911,7 @@ window.openAdvRepay = function(id) {
     <div class="frow">
       <div class="fgrp"><label class="flbl">Amount (RM)</label><input class="finp" id="advRepAmt" type="number" min="0" step="0.01" max="${bal}" value="${bal}"></div>
       <div class="fgrp"><label class="flbl">Method</label><select class="finp" id="advRepMethod"><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="salary">Salary (extra deduction)</option></select></div>
-      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="advRepDate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="advRepDate" type="date" value="${_localDate()}"></div>
     </div>
     <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="advRepNote" placeholder="receipt no. / remarks"></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mAdv')">Close</button><button class="btn btn-primary" onclick="saveAdvRepay('${_esc(a.id)}')">Record</button>`, true);
@@ -5805,7 +5805,7 @@ window.exportProducts = async function(fmtType) {
   const [all, mins] = await Promise.all([_allProducts(), _loadMinPrices(true)]);
   const list = all.map(p => ({ ...p, minPrice: mins[p.id] || '' }));
   const header = PRODUCT_COLS.map(c => c[1]);
-  const name = `products-${new Date().toISOString().slice(0, 10)}`;
+  const name = `products-${_localDate()}`;
   if (fmtType === 'csv') { _downloadCsv(name + '.csv', header, list.map(_productRow)); return; }
   if (typeof window.writeXlsxFile !== 'function') { showToast('Excel library not loaded — use CSV', 'error'); return; }
   const data = [header.map(h => ({ value: h, fontWeight: 'bold' })), ...list.map(p => _productRow(p).map(v => v === '' ? null : v))];
@@ -6122,7 +6122,7 @@ window.openHQOrderModal = async function() {
       <div class="fgrp"><label class="flbl">Order Ref</label><input class="finp" id="hqoRef" value="ORD-${String(count+1).padStart(4,'0')}" readonly style="opacity:.7"></div>
       <div class="fgrp"><label class="flbl">Supplier *</label><input class="finp" id="hqoSupplier" placeholder="Supplier name"></div>
       <div class="frow">
-        <div class="fgrp"><label class="flbl">Expected Delivery</label><input class="finp" id="hqoDelivery" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
+        <div class="fgrp"><label class="flbl">Expected Delivery</label><input class="finp" id="hqoDelivery" type="date" value="${_localDate()}"></div>
         <div class="fgrp"><label class="flbl">Priority</label>
           <select class="finp" id="hqoPriority"><option value="normal">Normal</option><option value="urgent">Urgent</option><option value="low">Low</option></select>
         </div>
@@ -6224,7 +6224,7 @@ window.openTransferModal = function() {
         <div class="fgrp"><label class="flbl">Type</label>
           <select class="finp" id="transType"><option value="send_to_hq">Send to HQ</option><option value="receive_from_hq">Receive from HQ</option><option value="zone_transfer">Zone Transfer</option><option value="return">Return</option></select>
         </div>
-        <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="transDate" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
+        <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="transDate" type="date" value="${_localDate()}"></div>
       </div>
       <div class="fgrp"><label class="flbl">Product *</label><input class="finp" id="transProd" placeholder="Product name"></div>
       <div class="frow">

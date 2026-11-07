@@ -1,0 +1,182 @@
+'use strict';
+// Firestore security rules, run in the Firestore emulator (npm test here).
+const { test, before, beforeEach, after, describe } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, setLogLevel } = require('firebase/firestore');
+const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
+
+setLogLevel('silent'); // denied writes are expected; keep the SDK quiet
+
+const root = path.join(__dirname, '..');
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-stfm',
+    firestore: { rules: fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8') },
+    storage: { rules: fs.readFileSync(path.join(root, 'storage.rules'), 'utf8'), host: '127.0.0.1', port: 9199 },
+  });
+});
+after(() => env.cleanup());
+
+const USERS = {
+  owner: { role: 'admin', isOwner: true },
+  admin: { role: 'admin', zoneId: 'z1' },
+  sub: { role: 'sub_admin', zoneId: 'z1' },
+  rep: { role: 'sales_rep', zoneId: 'z1' },
+  rep2: { role: 'sales_rep', zoneId: 'z1' },
+  repZ2: { role: 'sales_rep', zoneId: 'z2' },
+  driver: { role: 'delivery_man', zoneId: 'z1' },
+};
+const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending', items: [{ pid: 'p', price: 20, qty: 1 }],
+  subtotal: 20, total: 20, invoiceNo: '', erpStatus: '', ...extra });
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.clearStorage();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [uid, u] of Object.entries(USERS)) await setDoc(doc(d, `users/${uid}`), { name: uid, ...u });
+    await setDoc(doc(d, 'attendance/a1'), { userId: 'rep', date: '2026-11-08', checkInTime: '09:00', checkOutTime: '' });
+    await setDoc(doc(d, 'zones/z1/attendance/a1'), { userId: 'rep', date: '2026-11-08', checkInTime: '09:00', checkOutTime: '' });
+    await setDoc(doc(d, 'orders/o1'), order());
+    await setDoc(doc(d, 'zones/z1/orders/o1'), order());
+    await setDoc(doc(d, 'orders/held'), order({ priceHold: { status: 'pending' }, erpHeld: true }));
+    await setDoc(doc(d, 'orders/nullhold'), order({ priceHold: null }));
+    await setDoc(doc(d, 'orders/drv'), order({ status: 'Assigned', deliveryManId: 'driver' }));
+    await setDoc(doc(d, 'stsb_orders/e1'), { repId: 'rep', total: 20 });
+    await setDoc(doc(d, 'stsb_orders/e2'), { repId: 'rep2', total: 20 });
+    await setDoc(doc(d, 'config/app'), { vapidKey: 'public' });
+    await setDoc(doc(d, 'fcmTokens/rep'), { token: 't-rep' });
+    await setDoc(doc(d, 'fcmTokens/rep2'), { token: 't-rep2' });
+  });
+});
+
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+
+describe('attendance', () => {
+  test('everyone checks in for themselves only', async () => {
+    for (const uid of ['rep', 'driver', 'admin', 'sub', 'owner']) {
+      await assertSucceeds(setDoc(doc(as(uid), `attendance/in-${uid}`), { userId: uid, date: '2026-11-08', checkInTime: '08:00' }));
+    }
+    await assertFails(setDoc(doc(as('rep'), 'attendance/fake'), { userId: 'rep2', date: '2026-11-08' }));
+    await assertFails(setDoc(doc(anon(), 'attendance/anon'), { userId: 'x' }));
+  });
+  test('staff check out on their own record, check-out fields only', async () => {
+    const out = { checkOutTime: '18:00', checkOutPhoto: 'p', checkOutTimestamp: '2026-11-08T10:00:00Z' };
+    await assertSucceeds(updateDoc(doc(as('rep'), 'attendance/a1'), out));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'zones/z1/attendance/a1'), out));
+    await assertFails(updateDoc(doc(as('rep'), 'attendance/a1'), { checkInTime: '07:00' }), 'cannot move the check-in');
+    await assertFails(updateDoc(doc(as('rep'), 'attendance/a1'), { userId: 'rep2' }));
+    await assertFails(updateDoc(doc(as('rep2'), 'attendance/a1'), out), 'not someone else\'s');
+    await assertFails(updateDoc(doc(as('repZ2'), 'zones/z1/attendance/a1'), out), 'not another zone');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'attendance/a1'), { checkInTime: '08:55' }), 'admins correct records');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'attendance/a1'), { checkOutTime: '18:00', checkOutPhoto: 'https://x', checkOutPhotoPath: 'attendance/rep/a.jpg',
+      checkOutTimestamp: 't', checkOutLat: 4.6, checkOutLng: 101.1, checkOutAccuracy: 12 }), 'with the photo link and location');
+  });
+  test('only admins delete attendance', async () => {
+    await assertFails(deleteDoc(doc(as('rep'), 'attendance/a1')));
+    await assertFails(deleteDoc(doc(as('sub'), 'attendance/a1')));
+    await assertSucceeds(deleteDoc(doc(as('admin'), 'attendance/a1')));
+  });
+});
+
+describe('orders', () => {
+  test('a rep places orders as themselves', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'orders/new'), order()));
+    await assertFails(setDoc(doc(as('rep'), 'orders/new2'), order({ createdBy: 'rep2' })));
+  });
+  test('a rep edits lines of their own open order, and nothing else', async () => {
+    await assertSucceeds(updateDoc(doc(as('rep'), 'orders/o1'), { items: [{ pid: 'p', price: 20, qty: 2 }], subtotal: 40, total: 40 }));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'zones/z1/orders/o1'), { notes: 'call first' }));
+    await assertFails(updateDoc(doc(as('rep2'), 'orders/o1'), { notes: 'x' }), 'not someone else\'s order');
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { status: 'Confirmed' }), 'cannot approve');
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { erpHeld: false }));
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { discount: { status: 'approved', amount: 5 } }), 'cannot approve a discount');
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { creditHold: { status: 'approved' } }));
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { priceHold: { status: 'approved' } }));
+  });
+  test('a rep cannot edit an order the price check holds, but can cancel it', async () => {
+    await assertFails(updateDoc(doc(as('rep'), 'orders/held'), { items: [{ pid: 'p', price: 1, qty: 1 }], subtotal: 1, total: 1 }));
+    await assertFails(updateDoc(doc(as('rep'), 'orders/held'), { priceHold: { status: 'fixed' }, erpHeld: false }));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'orders/nullhold'), { notes: 'ok' }), 'priceHold: null is not a hold');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'orders/held'), { status: 'Cancelled', cancelledBy: 'rep', cancelledAt: 'now', cancelReason: 'wrong' }));
+  });
+  test('admins decide holds; locked orders stay locked for reps', async () => {
+    await assertSucceeds(updateDoc(doc(as('admin'), 'orders/held'), { priceHold: { status: 'fixed' }, status: 'Confirmed', erpHeld: false }));
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'orders/o1'), { invoiceNo: 'INV-1' }));
+    await assertFails(updateDoc(doc(as('rep'), 'orders/o1'), { notes: 'x' }), 'invoiced');
+  });
+  test('the delivery man only moves his own assigned order along', async () => {
+    await assertSucceeds(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'In Transit' }));
+    await assertFails(updateDoc(doc(as('driver'), 'orders/o1'), { status: 'In Transit' }), 'not assigned to him');
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'orders/drv2'), order({ status: 'Assigned', deliveryManId: 'driver' })));
+    await assertFails(updateDoc(doc(as('driver'), 'orders/drv2'), { status: 'Delivered' }), 'not before it is in transit');
+    await assertSucceeds(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'Delivered', deliveredAt: 'now' }));
+  });
+  test('the delivery man cannot change prices or totals on the way', async () => {
+    await assertFails(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'In Transit', total: 1 }));
+    await assertFails(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'In Transit', items: [] }));
+    await assertFails(updateDoc(doc(as('driver'), 'zones/z1/orders/o1'), { status: 'In Transit' }));
+  });
+});
+
+describe('ERP and notifications', () => {
+  test('reps cannot write ERP orders; they read only their own', async () => {
+    await assertFails(setDoc(doc(as('rep'), 'stsb_orders/x'), { repId: 'rep', total: 1 }));
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_orders/e1'), { total: 1 }));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_orders/e1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_orders/e2')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_orders/x'), { repId: 'rep', total: 1 }), 'ERP admin');
+  });
+  test('nobody queues pushes from the app', async () => {
+    for (const uid of ['rep', 'admin', 'owner']) await assertFails(addDoc(collection(as(uid), 'pushQueue'), { tokens: ['t'], title: 'x' }));
+  });
+  test('push tokens: own only (admins see who has a device)', async () => {
+    await assertSucceeds(getDoc(doc(as('rep'), 'fcmTokens/rep')));
+    await assertFails(getDoc(doc(as('rep'), 'fcmTokens/rep2')));
+    await assertFails(setDoc(doc(as('rep'), 'fcmTokens/rep2'), { token: 'mine' }));
+    await assertSucceeds(getDoc(doc(as('admin'), 'fcmTokens/rep2')));
+  });
+  test('app config: staff read it, only the owner changes it', async () => {
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/app')));
+    await assertFails(getDoc(doc(anon(), 'config/app')));
+    await assertFails(updateDoc(doc(as('admin'), 'config/app'), { vapidKey: 'x' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'config/app'), { vapidKey: 'x' }));
+  });
+});
+
+describe('storage', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  const jpg = (n = 2000) => new Uint8Array(n);
+  const meta = { contentType: 'image/jpeg' };
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled((ctx) => uploadBytes(ref(ctx.storage(), 'attendance/rep/old_in.jpg'), jpg(), meta));
+  });
+  test('staff upload their own selfie once, as a small image', async () => {
+    await assertSucceeds(uploadBytes(ref(st('rep'), 'attendance/rep/2026-11-08_in_1.jpg'), jpg(), meta));
+    await assertSucceeds(uploadBytes(ref(st('admin'), 'attendance/admin/2026-11-08_in_1.jpg'), jpg(), meta));
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep2/fake.jpg'), jpg(), meta), 'not for someone else');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/old_in.jpg'), jpg(), meta), 'no replacing a photo');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/big.jpg'), jpg(1100 * 1024), meta), 'under 1 MB');
+    await assertFails(uploadBytes(ref(st('rep'), 'attendance/rep/x.txt'), jpg(), { contentType: 'text/plain' }), 'images only');
+  });
+  test('selfies: the person and admins see them; only admins delete', async () => {
+    await assertSucceeds(getBytes(ref(st('rep'), 'attendance/rep/old_in.jpg')));
+    await assertSucceeds(getBytes(ref(st('sub'), 'attendance/rep/old_in.jpg')));
+    await assertFails(getBytes(ref(st('rep2'), 'attendance/rep/old_in.jpg')));
+    await assertFails(deleteObject(ref(st('rep'), 'attendance/rep/old_in.jpg')));
+    await assertFails(deleteObject(ref(st('sub'), 'attendance/rep/old_in.jpg')));
+    await assertSucceeds(deleteObject(ref(st('admin'), 'attendance/rep/old_in.jpg')));
+  });
+  test('profile photos: own uploads, any staff member sees them; other paths closed', async () => {
+    await assertSucceeds(uploadBytes(ref(st('rep'), 'users/rep/avatar_1'), jpg(), meta));
+    await assertFails(uploadBytes(ref(st('rep'), 'users/rep2/avatar_1'), jpg(), meta));
+    await assertSucceeds(getBytes(ref(st('driver'), 'users/rep/avatar_1')));
+    await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), 'users/rep/avatar_1')));
+    await assertFails(uploadBytes(ref(st('admin'), 'random/file.jpg'), jpg(), meta));
+  });
+});

@@ -27,6 +27,7 @@ const JS_FILES = [
   'js/tracking.js',
   'js/dashboard.js',
   'js/attendance.js',
+  'js/outlet-account.js',
   'js/orders.js',
   'js/outlet-dupes.js',
   'js/outlets.js',

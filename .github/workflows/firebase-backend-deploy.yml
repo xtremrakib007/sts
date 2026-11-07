@@ -1,4 +1,4 @@
-# Deploys Cloud Functions, Firestore rules and Firestore indexes to the
+# Deploys Cloud Functions, Firestore rules and indexes, and Storage rules to the
 # stfm-sales project whenever they change on main (Hosting is deployed by
 # firebase-hosting-merge.yml). Can also be run by hand from the Actions tab.
 #
@@ -13,8 +13,10 @@ on:
     paths:
       - 'functions/**'
       - 'firestore.rules'
+      - 'storage.rules'
       - 'firestore.indexes.json'
       - 'firebase.json'
+      - 'emulator-tests/**'
       - '.github/workflows/firebase-backend-deploy.yml'
   workflow_dispatch:
 
@@ -45,6 +47,16 @@ jobs:
       - name: Run regression tests
         run: npm test
 
+      # Rules are deployed below; never ship rules that fail their tests.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Security rules tests (Firestore emulator)
+        run: |
+          npm ci --prefix emulator-tests
+          npm test --prefix emulator-tests
+
       - name: Write service account key
         env:
           SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STFM_SALES }}
@@ -58,10 +70,10 @@ jobs:
 
       # No --force: if a deploy would delete a live function it stops
       # instead, so nothing is removed without a person deciding to.
-      - name: Deploy functions, rules and indexes
+      - name: Deploy functions, rules, indexes and Storage rules
         run: |
           npx --yes firebase-tools@13.29.1 deploy \
-            --only functions,firestore:rules,firestore:indexes \
+            --only functions,firestore:rules,firestore:indexes,storage \
             --project stfm-sales --non-interactive \
           || { echo "::error title=Backend deploy failed::If the log shows 'permission denied' or 'missing permissions', give the service account the roles listed in BUILD-GUIDE.md (Automatic backend deploys)."; exit 1; }
 

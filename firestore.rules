@@ -286,7 +286,7 @@ service cloud.firestore {
           || (resource.data.userId == request.auth.uid
               && request.resource.data.userId == resource.data.userId
               && request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp']))
+                   .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
           );
         allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
       }
@@ -538,7 +538,7 @@ service cloud.firestore {
         || (resource.data.userId == request.auth.uid
             && request.resource.data.userId == resource.data.userId
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp']))
+                 .hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
         );
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
