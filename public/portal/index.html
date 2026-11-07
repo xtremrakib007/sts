@@ -627,6 +627,7 @@ body.store-mode .adm-only{display:none!important}
 <script defer src="/vendor/product-import.js"></script>
 <script defer src="/vendor/delivery-report.js"></script>
 <script defer src="/vendor/order-filters.js"></script>
+<script defer src="/vendor/reorder.js"></script>
 <script defer src="/vendor/read-excel-file.js"></script>
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
@@ -928,6 +929,7 @@ function buildSidebar() {
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch & Delivery</div>
       <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
       <div class="sb-item" data-page="returns" onclick="goPage('returns')"><span class="ico">↩️</span> Returns</div>
+      <div class="sb-item" data-page="reorder" onclick="goPage('reorder')"><span class="ico">🧮</span> Reorder Suggestions</div>
       <div class="sb-item" data-page="hqOrders" onclick="goPage('hqOrders')"><span class="ico">🛒</span> HQ Orders</div>
       <div class="sb-item" data-page="transfers" onclick="goPage('transfers')"><span class="ico">↔️</span> Transfers</div>
       <div class="sb-item" data-page="suppliers" onclick="goPage('suppliers')"><span class="ico">🏭</span> Suppliers</div>
@@ -970,6 +972,7 @@ const pageConfig = {
   reports:        {title:'Reports',         icon:'📈', action:null},
   salesmanOrdersReport: {title:'Salesman / Daily Orders', icon:'👨‍💼', action:null},
   priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
+  reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
   hqOrders:       {title:'HQ Orders',         icon:'🛒', action:null},
   transfers:      {title:'HQ Transfers',       icon:'↔️', action:null},
@@ -1013,7 +1016,7 @@ window.goPage = function(page) {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
     deliveryPlanner, returns, deliveryReport,
-    dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory,
+    dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
     salesDashboard, myOrders, myCollections, myDeliveries, products,
     picking, storeRequests, einvoiceRequests, staffAdvances
@@ -6279,6 +6282,7 @@ async function hqOrders() {
         <td>${badgeStatus(v.status||'ordered')}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.expectedDelivery||fmtDate(v.createdAt)}</td>
         <td style="white-space:nowrap">
+          ${v.status==='draft'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="viewHQDraft('${d.id}')">👁 View</button><button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="setStatus('hq_orders','${d.id}','ordered','hqOrders')">✅ Place order</button>`:''}
           ${['ordered','partially_received'].includes(v.status||'ordered')?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="openGRN('${d.id}')">📥 Receive Goods</button>`:''}
           ${v.status==='received'?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px" onclick="setStatus('hq_orders','${d.id}','paid','hqOrders')">💳 Mark Paid</button>`:''}
           <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('hq_orders','${d.id}','hqOrders')">🗑</button>
@@ -6294,6 +6298,98 @@ async function hqOrders() {
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No HQ orders yet</td></tr>'}</tbody></table></div></div>`;
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 }
+
+// ═══════════════════════════════════════════
+//  REORDER SUGGESTIONS — what to buy, from how fast items sell
+//  Logic: /vendor/reorder.js (js/reorder.js). Creates draft HQ orders, one
+//  per supplier, in the stock unit; "Place order" on HQ Orders sends them.
+// ═══════════════════════════════════════════
+window.__ro = window.__ro || { days: 30, leadDays: 7, coverDays: 14 };
+async function reorder() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out what to reorder…</div>';
+  try {
+    if (!window.Reorder) throw new Error('Reorder logic not loaded — reload the page');
+    const st = window.__ro, today = _localDate();
+    const since = new Date(Date.now() - (st.days + 1) * 86400e3).toISOString();
+    const all = c => getDocs(collection(_db, C(c))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []);
+    const [items, ledger, hq] = await Promise.all([
+      all('inventory'),
+      getDocs(query(collection(_db, C('stock_ledger')), where('at', '>=', since))).then(s => s.docs.map(d => d.data())).catch(() => []),
+      all('hq_orders'),
+    ]);
+    const rows = window.Reorder.suggest({ items, ledger, hqOrders: hq, today, ...st });
+    window.__roRows = rows;
+    const tag = { out: ['badge-red', 'Out of stock'], urgent: ['badge-red', 'Urgent'], low: ['badge-yellow', 'Low'], ok: ['badge-gray', 'Top up'] };
+    const groups = {};
+    rows.forEach((r, i) => { (groups[r.supplier] = groups[r.supplier] || []).push([r, i]); });
+    const num = (k, v, lbl, w) => `<label style="font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px">${lbl}<input class="finp" type="number" min="1" value="${v}" style="width:${w}px;padding:6px 8px" onchange="window.__ro.${k}=Math.max(1,parseInt(this.value)||1);reorder()"></label>`;
+    const value = rows.reduce((s, r) => s + r.qty * r.unitCost, 0);
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Reorder Suggestions</div><div class="page-sub">${rows.length} item(s) to buy · about ${fmt(value)} at cost</div></div>
+        <div class="srch-bar" style="flex-wrap:wrap">
+          ${num('days', st.days, 'Sales of the last', 70)}<span style="font-size:12px;color:var(--tx3)">days</span>
+          ${num('leadDays', st.leadDays, 'Delivery takes', 60)}<span style="font-size:12px;color:var(--tx3)">days</span>
+          ${num('coverDays', st.coverDays, '+ buffer', 60)}<span style="font-size:12px;color:var(--tx3)">days</span>
+          <button class="btn btn-primary" onclick="createReorderDrafts()" ${rows.length ? '' : 'disabled'}>🛒 Create draft HQ orders</button>
+        </div></div>
+      <div style="font-size:11px;color:var(--tx3);margin:-4px 0 12px">Sales per day = net sales (deliveries less customer returns) over the period. Suggested = enough for the delivery time plus the buffer at that rate, at least the reorder level and at most the maximum stock, less what is available and what is already on order — rounded up to whole cartons. Change any quantity before creating the orders.</div>
+      ${rows.length ? Object.entries(groups).map(([sup, list]) => `<div class="card" style="margin-bottom:14px"><div style="font-weight:700;padding:12px 14px 8px">🏭 ${_esc(sup || 'No supplier set')} <span style="font-weight:400;color:var(--tx3);font-size:12px">· ${list.length} item(s)</span></div>
+        <div class="twrap"><table><thead><tr><th style="width:28px"><input type="checkbox" checked onchange="this.closest('table').querySelectorAll('.ro-pick').forEach(x=>x.checked=this.checked)"></th><th>Item</th><th></th>
+          <th style="text-align:right">Sold / day</th><th style="text-align:right">Available</th><th style="text-align:right">On order</th><th style="text-align:right">Days left</th><th style="text-align:right">Order (pcs)</th></tr></thead><tbody>
+        ${list.map(([r, i]) => `<tr>
+          <td><input type="checkbox" class="ro-pick" data-i="${i}" checked></td>
+          <td><strong>${_esc(r.name)}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(r.sku)}${r.sold ? ` · sold ${_qty(r.sold)} in ${st.days} days` : ''}</div></td>
+          <td><span class="badge ${tag[r.urgency][0]}">${tag[r.urgency][1]}</span><div style="font-size:10px;color:var(--tx3);max-width:200px;white-space:normal">${_esc(r.reason)}</div></td>
+          <td style="text-align:right;font-family:'DM Mono',monospace">${_qty(r.perDay)}</td>
+          <td style="text-align:right;font-family:'DM Mono',monospace;color:${r.available <= 0 ? 'var(--red)' : 'inherit'}">${_qty(r.available)}</td>
+          <td style="text-align:right;font-family:'DM Mono',monospace">${r.incoming ? _qty(r.incoming) : '—'}</td>
+          <td style="text-align:right;font-family:'DM Mono',monospace">${r.daysLeft == null ? '—' : _qty(r.daysLeft)}</td>
+          <td style="text-align:right"><input class="finp ro-qty" data-i="${i}" type="number" min="0" step="${r.ctnSize > 1 ? r.ctnSize : 1}" value="${r.qty}" style="width:90px;padding:5px 7px;text-align:right">
+            ${r.ctnSize > 1 ? `<div style="font-size:10px;color:var(--tx3)">${_qty(r.cartons)} ctn × ${r.ctnSize}</div>` : ''}</td></tr>`).join('')}
+        </tbody></table></div></div>`).join('')
+      : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">✅ Nothing to reorder — every item has enough stock for the delivery time and buffer at its current sales rate.</div>'}`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+}
+
+window.createReorderDrafts = async function() {
+  const rows = (window.__roRows || []).map((r, i) => {
+    const pick = document.querySelector(`.ro-pick[data-i="${i}"]`), q = document.querySelector(`.ro-qty[data-i="${i}"]`);
+    const qty = Math.max(0, parseFloat(q && q.value) || 0);
+    return pick && pick.checked && qty > 0 ? { ...r, qty, cartons: r.ctnSize > 1 ? Math.round(qty / r.ctnSize * 100) / 100 : null } : null;
+  }).filter(Boolean);
+  if (!rows.length) { showToast('Tick at least one item with a quantity', 'warn'); return; }
+  const drafts = window.Reorder.draftOrders(rows);
+  if (!confirm(`Create ${drafts.length} draft HQ order(s)?\n\n${drafts.map(d => `• ${d.supplier || 'No supplier set'}: ${d.items.length} item(s)`).join('\n')}\n\nThey are drafts: check them on HQ Orders and press "Place order".`)) return;
+  try {
+    let count = (await getDocs(collection(_db, C('hq_orders'))).catch(() => ({ size: 0 }))).size;
+    for (const d of drafts) {
+      count++;
+      await addDoc(collection(_db, C('hq_orders')), {
+        ref: 'ORD-' + String(count).padStart(4, '0'), supplier: d.supplier || '', items: d.items, priority: 'normal', status: 'draft',
+        expectedDelivery: _localDate(new Date(Date.now() + window.__ro.leadDays * 86400e3)),
+        notes: `Drafted from reorder suggestions (${window.__ro.days} days of sales, ${window.__ro.leadDays}+${window.__ro.coverDays} days cover)`,
+        source: 'reorder', createdAt: ts(), createdBy: uid(),
+      });
+    }
+    showToast(`${drafts.length} draft HQ order(s) created ✓`, 'success');
+    goPage('hqOrders');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// A draft HQ order's lines, before placing it.
+window.viewHQDraft = async function(id) {
+  const s = await getDoc(doc(_db, C('hq_orders'), id));
+  if (!s.exists()) return;
+  const v = s.data();
+  _stockModal('mHQDraft', `🛒 Draft ${_esc(v.ref || '')} — ${_esc(v.supplier || 'No supplier set')}`, `
+    <div class="twrap"><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Est. cost</th></tr></thead><tbody>
+    ${(v.items || []).map(it => `<tr><td>${_esc(it.product)}<div style="font-size:10px;color:var(--tx3)">${_esc(it.sku || '')}</div></td>
+      <td style="text-align:right">${_qty(it.qty)} ${_esc(it.unit || '')}${_n(it.cartons) ? `<div style="font-size:10px;color:var(--tx3)">${_qty(it.cartons)} ctn</div>` : ''}</td>
+      <td style="text-align:right">${_n(it.unitCost) ? fmt(_n(it.unitCost) * _n(it.qty)) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:8px">${_esc(v.notes || '')}</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mHQDraft')">Close</button><button class="btn btn-primary" onclick="closeModal('mHQDraft');setStatus('hq_orders','${id}','ordered','hqOrders')">✅ Place order</button>`, true);
+};
 
 window.openHQOrderModal = async function() {
   const count = (await getDocs(collection(_db, C('hq_orders'))).catch(()=>({size:0}))).size;
@@ -6442,10 +6538,10 @@ window.openGRN = async function(hqId) {
   const v = hq.data();
   const items = invSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
   const rows = (v.items||[]).map((it, i) => {
-    const match = _matchInventory(items, it.product);
+    const match = (it.invId && items.find(x => x.id === it.invId)) || _matchInventory(items, it.product);
     const left = Math.max(0, _n(it.qty) - _n(it.receivedQty));
     return `<tr>
-      <td style="font-size:12px">${_esc(it.product)}<div style="font-size:10px;color:var(--tx3)">ordered ${_qty(it.qty)} ${_esc(it.unit||'')}${_n(it.receivedQty)?` · received ${_qty(it.receivedQty)}`:''}</div></td>
+      <td style="font-size:12px">${_esc(it.product)}<div style="font-size:10px;color:var(--tx3)">ordered ${_qty(it.qty)} ${_esc(it.unit||'')}${_n(it.cartons) ? ` (${_qty(it.cartons)} ctn)` : ''}${_n(it.receivedQty)?` · received ${_qty(it.receivedQty)}`:''}</div></td>
       <td><select class="finp grn-item" data-i="${i}" style="padding:6px 8px;min-width:150px"><option value="">— not stocked —</option>${items.map(x=>`<option value="${x.id}"${match&&match.id===x.id?' selected':''}>${_esc(x.name)}${x.sku?' ('+_esc(x.sku)+')':''}</option>`).join('')}</select></td>
       <td><input class="finp grn-qty" data-i="${i}" type="number" min="0" step="any" value="${left}" style="width:90px;padding:6px 8px"></td>
       <td><input class="finp grn-cost" data-i="${i}" type="number" min="0" step="any" value="${match?(_n(match.costPrice)||''):''}" style="width:90px;padding:6px 8px"></td>
