@@ -272,7 +272,7 @@ function _reloadActivePage() {
     products:   ()=>{ loadCachedData(true).then(loadProducts); }, // force fresh + zone overrides
     deliveries: loadDeliveries,
     delivery:   loadMyDeliveries,
-    attendance: ()=>{ loadAttHistory(); },
+    attendance: ()=>{ loadAttHistory(); loadMyAttReport(); },
     zones:      loadZones,
     outletstructure: loadOutletStructure,
     liveLocations: ()=>window.__llReload&&window.__llReload(),

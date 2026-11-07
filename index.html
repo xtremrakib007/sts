@@ -522,10 +522,18 @@
                             </div>
                         </div>
                     </div>
+                    <div class="card" style="margin-bottom:14px">
+                        <div class="card-hdr">
+                            <div class="card-ttl">📊 My Attendance Report</div>
+                            <input type="month" id="myAttMonth" class="finp btn-ghost"
+                                style="width:150px;padding:7px 11px;font-size:12px" onchange="loadMyAttReport()">
+                        </div>
+                        <div id="myAttReport" style="padding:0 4px 4px"><div style="text-align:center;padding:16px;color:var(--tx3);font-size:12px">Loading...</div></div>
+                    </div>
                     <div id="adminAttView" style="display:none;margin-bottom:14px">
                         <div class="fbar"><select class="finp btn-ghost" id="attUserFilter"
                                 style="width:180px;padding:9px 12px;font-size:12px" onchange="loadAttHistory()">
-                                <option value="">All Representatives</option>
+                                <option value="">All Staff</option>
                             </select></div>
                     </div>
                     <div class="card">
@@ -547,7 +555,7 @@
                                 <thead>
                                     <tr>
                                         <th>Date</th>
-                                        <th>Rep</th>
+                                        <th>Staff</th>
                                         <th>Check In</th>
                                         <th>In Photo</th>
                                         <th>Check Out</th>

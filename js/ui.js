@@ -108,7 +108,7 @@ function goPage(pg) {
   document.getElementById('tbTitle').textContent=PAGE_META[pg]?.title||pg;
   document.getElementById('tbSub').textContent=PAGE_META[pg]?.sub||'';
   if(pg==='dashboard')renderDashboard();
-  if(pg==='attendance'){checkTodayAttendance();loadAttHistory();}
+  if(pg==='attendance'){checkTodayAttendance();loadAttHistory();loadMyAttReport();}
   if(pg==='orders')loadOrders();
   if(pg==='outlets')loadOutlets();
   if(pg==='routes')loadRoutes();

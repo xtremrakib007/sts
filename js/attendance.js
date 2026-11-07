@@ -11,20 +11,6 @@ function _checkTodayAttendance(allAttDocs) {
   const cin=document.getElementById('btnCheckIn');
   const cout=document.getElementById('btnCheckOut');
 
-  // Admins don't need to check in — hide the controls and show a badge
-  if(isAdmin()){
-    if(el){el.textContent='● Admin';el.style.cssText='background:rgba(168,85,247,.1);border:1px solid rgba(168,85,247,.25);color:var(--pur);padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700';}
-    if(cin)cin.style.display='none';
-    if(cout)cout.style.display='none';
-    const aDays=document.getElementById('aDays');
-    if(aDays)aDays.textContent='—';
-    const adminAV=document.getElementById('adminAttView');
-    if(adminAV)adminAV.style.display='';
-    const uf=document.getElementById('attUserFilter');
-    if(uf)uf.innerHTML='<option value="">All Representatives</option>'+allUsers.map(u=>`<option value="${u.uid}">${u.name}</option>`).join('');
-    return;
-  }
-
   if(!todayRecs.length){
     el.textContent='● Offline';el.style.cssText='background:var(--s2);border:1px solid var(--bdr);color:var(--tx3);padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700';
     if(cin)cin.style.display='inline-flex';
@@ -49,11 +35,18 @@ function _checkTodayAttendance(allAttDocs) {
   }
   const aDays=document.getElementById('aDays');
   if(aDays)aDays.textContent=monthRecs.length;
-  if(isAdmin()||CU.role==='sub_admin'){
+  // Admins and sub admins check in like everyone else, and can also see the team.
+  if(isAdmin()){
     const adminAV=document.getElementById('adminAttView');
     if(adminAV)adminAV.style.display='';
     const uf=document.getElementById('attUserFilter');
-    if(uf)uf.innerHTML='<option value="">All Representatives</option>'+allUsers.map(u=>`<option value="${u.uid}">${u.name}</option>`).join('');
+    if(uf){
+      const keep=uf.value;
+      uf.innerHTML='<option value="">All Staff</option>'
+        +`<option value="${escH(CU.uid)}">👤 Me (${escH(CU.name||'')})</option>`
+        +allUsers.filter(u=>u.uid!==CU.uid).map(u=>`<option value="${escH(u.uid)}">${escH(u.name||u.uid)}</option>`).join('');
+      if(keep&&[...uf.options].some(o=>o.value===keep))uf.value=keep;
+    }
   }
 }
 
@@ -177,6 +170,7 @@ async function doCheckIn() {
   document.getElementById('attPill').style.cssText='background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.25);color:#22c55e;padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700';
   showToast(`Checked in at ${timeStr} ✅`,'success');
   loadAttHistory();
+  loadMyAttReport();
   // 🔔 Notify admins
   notifyAdmins('⏰ Check-In',`${CU.name} checked in at ${timeStr}`,{tag:'attendance-checkin',screen:'monitoring'});
 }
@@ -204,6 +198,7 @@ async function doCheckOut() {
   checkinTime=null;
   showToast(`Checked out at ${timeStr} — Great work!`,'success');
   loadAttHistory();
+  loadMyAttReport();
   // 🔔 Notify admins
   notifyAdmins('⏰ Check-Out',`${CU.name} checked out at ${timeStr}`,{tag:'attendance-checkout',screen:'monitoring'});
 }
@@ -287,3 +282,86 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closePhotoViewer();}
 function calcH(ci,co){const[ch,cm]=ci.split(':').map(Number);const[oh,om]=co.split(':').map(Number);const m=(oh*60+om)-(ch*60+cm);return`${Math.floor(m/60)}h ${m%60}m`;}
 function calcMins(ci,co){const[ch,cm]=ci.split(':').map(Number);const[oh,om]=co.split(':').map(Number);return(oh*60+om)-(ch*60+cm);}
 
+
+
+// ═══════════════ MY ATTENDANCE REPORT ═══════════════
+// Every role sees their own month: days present, hours, check-in times and a
+// day-by-day list. Admins see the same card for themselves above the team list.
+function _attMonthDays(month) {
+  const [y,mo]=month.split('-').map(Number);
+  return new Date(Date.UTC(y,mo,0)).getUTCDate();
+}
+function _fmtMins(m){m=Math.max(0,Math.round(m||0));return `${Math.floor(m/60)}h ${m%60}m`;}
+
+// Pure summary of one user's records for a month (also used by tests).
+function summarizeMyAttendance(recs, month, today) {
+  const byDate={};
+  recs.forEach(r=>{
+    if(!r||!r.date||!(r.month===month||r.date.startsWith(month)))return;
+    // one record per day: keep the earliest check-in
+    const cur=byDate[r.date];
+    if(!cur||(r.checkInTime||'99:99')<(cur.checkInTime||'99:99'))byDate[r.date]=r;
+  });
+  const days=Object.keys(byDate).sort();
+  let totalMins=0,fullDays=0,missedOut=0,inMinsSum=0,inCount=0;
+  const rows=days.map(date=>{
+    const r=byDate[date];
+    let mins=0,status='Present';
+    if(r.checkInTime&&r.checkOutTime){
+      mins=calcMins(r.checkInTime,r.checkOutTime);
+      if(mins>0){totalMins+=mins;fullDays++;}
+    } else if(date===today){status='Working';}
+    else {status='No check-out';missedOut++;}
+    if(r.checkInTime&&/^\d{1,2}:\d{2}$/.test(r.checkInTime)){
+      const [h,m]=r.checkInTime.split(':').map(Number);inMinsSum+=h*60+m;inCount++;
+    }
+    return {date,checkInTime:r.checkInTime||'',checkOutTime:r.checkOutTime||'',mins:mins>0?mins:0,status,
+      checkInPhoto:r.checkInPhoto||'',checkOutPhoto:r.checkOutPhoto||''};
+  });
+  // days of the month so far (or the whole month if it is in the past)
+  const nDays=_attMonthDays(month);
+  const daysSoFar=month<today.slice(0,7)?nDays:month===today.slice(0,7)?Number(today.slice(8,10)):0;
+  const avgIn=inCount?Math.round(inMinsSum/inCount):null;
+  return {
+    present:days.length,daysSoFar,fullDays,missedOut,totalMins,
+    avgMins:fullDays?Math.round(totalMins/fullDays):0,
+    avgCheckIn:avgIn==null?'—':`${String(Math.floor(avgIn/60)).padStart(2,'0')}:${String(avgIn%60).padStart(2,'0')}`,
+    rows:rows.reverse()
+  };
+}
+
+async function loadMyAttReport() {
+  const box=document.getElementById('myAttReport');
+  if(!box||!CU)return;
+  const monthEl=document.getElementById('myAttMonth');
+  const today=todayStr();
+  if(monthEl&&!monthEl.value)monthEl.value=today.slice(0,7);
+  if(monthEl)monthEl.max=today.slice(0,7);
+  const month=monthEl?.value||today.slice(0,7);
+  const {where}=window.__SF;
+  const docs=await sfGet('attendance',[where('userId','==',CU.uid)]);
+  const recs=docs.map(d=>d.data()).filter(r=>r.userId===CU.uid);
+  const s=summarizeMyAttendance(recs,month,today);
+  const photo=src=>src?`<img src="${src}" class="att-hist-photo" onclick="viewPhoto(this.src)" style="cursor:pointer" alt="">`:'—';
+  const bdg={Present:'bdg-grn',Working:'bdg-blu','No check-out':'bdg-ylw'};
+  const wd=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'});
+  const stat=(v,l)=>`<div class="att-info"><div class="att-iv">${v}</div><div class="att-il">${l}</div></div>`;
+  box.innerHTML=`
+    <div class="att-row" style="margin:4px 0 14px">
+      ${stat(`${s.present}<span style="font-size:12px;color:var(--tx3)">/${s.daysSoFar}</span>`,'Days Present')}
+      ${stat(_fmtMins(s.totalMins),'Total Hours')}
+      ${stat(_fmtMins(s.avgMins),'Avg / Day')}
+      ${stat(s.avgCheckIn,'Avg Check In')}
+      ${stat(s.missedOut,'Missed Check-out')}
+    </div>
+    <div class="twrap"><table>
+      <thead><tr><th>Date</th><th>Check In</th><th>In Photo</th><th>Check Out</th><th>Out Photo</th><th>Hours</th><th>Status</th></tr></thead>
+      <tbody>${s.rows.map(r=>`<tr>
+        <td style="font-size:12px">${escH(r.date)} <span style="color:var(--tx3)">${wd(r.date)}</span></td>
+        <td>${escH(r.checkInTime||'—')}</td><td>${photo(r.checkInPhoto)}</td>
+        <td>${escH(r.checkOutTime||'—')}</td><td>${photo(r.checkOutPhoto)}</td>
+        <td style="font-size:12px">${r.mins?_fmtMins(r.mins):'—'}</td>
+        <td><span class="bdg ${bdg[r.status]||'bdg-grn'}">${r.status}</span></td>
+      </tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--tx3)">No attendance in this month</td></tr>'}</tbody>
+    </table></div>`;
+}
