@@ -933,6 +933,7 @@ function buildSidebar() {
       <div class="sb-item" data-page="suppliers" onclick="goPage('suppliers')"><span class="ico">🏭</span> Suppliers</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
+      <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
     `;
@@ -968,6 +969,7 @@ const pageConfig = {
   suppliers:      {title:'Suppliers',       icon:'🏭', action:'+ Add Supplier',     modal:'mSupplier', prep:'supplier'},
   reports:        {title:'Reports',         icon:'📈', action:null},
   salesmanOrdersReport: {title:'Salesman / Daily Orders', icon:'👨‍💼', action:null},
+  priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
   hqOrders:       {title:'HQ Orders',         icon:'🛒', action:null},
   transfers:      {title:'HQ Transfers',       icon:'↔️', action:null},
@@ -1011,7 +1013,7 @@ window.goPage = function(page) {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
     deliveryPlanner, returns, deliveryReport,
-    dispatch, suppliers, reports, settings, salesmanOrdersReport,
+    dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory,
     hqOrders, transfers,
     salesDashboard, myOrders, myCollections, myDeliveries, products,
     picking, storeRequests, einvoiceRequests, staffAdvances
@@ -3866,6 +3868,67 @@ async function suppliers() {
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 }
 
+
+// ═══════════════════════════════════════════
+//  PRICE & DISCOUNT HISTORY
+//  Written by the Cloud Functions (functions/price-history.js): every change
+//  to a catalog price, a zone price or a minimum price, and every discount
+//  decision, with who did it and when. Admins only.
+// ═══════════════════════════════════════════
+const _PH_SCOPE = { catalog: 'Catalog', zone: 'Zone price', min: 'Minimum price' };
+const _PH_FIELD = { price: 'Price', ctnPrice: 'Carton price', cost: 'Cost', minPrice: 'Minimum' };
+function _phWhen(t) {
+  const d = t && typeof t.toDate === 'function' ? t.toDate() : t ? new Date(t) : null;
+  return d && !isNaN(d) ? _localDate(d) + ' ' + d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
+}
+function _phChanges(c) {
+  return (c || []).map(x => `${_PH_FIELD[x.field] || x.field} ${x.from == null ? '' : `<span style="color:var(--tx3)">${fmt(x.from)}</span> → `}${x.to == null ? '<em>removed</em>' : `<strong style="color:${x.from != null && x.to < x.from ? 'var(--red)' : 'var(--acc)'}">${fmt(x.to)}</strong>`}`).join('<br>');
+}
+async function priceHistory() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  const tab = window.__phTab === 'discounts' ? 'discounts' : 'prices';
+  try {
+    const get = c => getDocs(query(collection(_db, c), orderBy('at', 'desc'), limit(500))).then(x => x.docs.map(d => ({ id: d.id, ...d.data() }))).catch(e => { console.warn('[history]', c, e.message); return []; });
+    const rows = await get(tab === 'prices' ? 'priceHistory' : 'discountLog');
+    let body;
+    if (tab === 'prices') {
+      body = `<table id="phTbl"><thead><tr><th>When</th><th>Product</th><th>What</th><th>Change</th><th>By</th><th>Note</th></tr></thead><tbody>
+        ${rows.map(r => `<tr data-scope="${_esc(r.scope)}">
+          <td style="font-size:11px;white-space:nowrap">${_esc(_phWhen(r.at))}</td>
+          <td><strong>${_esc(r.productName || r.productId)}</strong>${r.sku ? `<div style="font-size:10px;color:var(--tx3)">${_esc(r.sku)}</div>` : ''}</td>
+          <td style="font-size:12px">${_esc(_PH_SCOPE[r.scope] || r.scope)}${r.zoneId ? ` · ${_esc(r.zoneName || r.zoneId)}` : ''}${r.kind !== 'changed' ? `<div style="font-size:10px;color:var(--tx3)">${r.kind === 'created' ? 'new' : 'removed'}</div>` : ''}</td>
+          <td style="font-size:12px;font-family:'DM Mono',monospace">${_phChanges(r.changes)}</td>
+          <td style="font-size:12px">${_esc(r.byName || r.by || 'System')}</td>
+          <td style="font-size:11px;color:var(--tx3)">${_esc(r.note || '')}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No price changes recorded yet — changes from now on appear here.</td></tr>'}
+        </tbody></table>`;
+    } else {
+      body = `<table id="phTbl"><thead><tr><th>When</th><th>Order</th><th>Customer</th><th>Salesman</th><th style="text-align:right">Discount</th><th>Products</th><th>Decision</th><th>By</th></tr></thead><tbody>
+        ${rows.map(r => `<tr data-scope="${_esc(r.status)}">
+          <td style="font-size:11px;white-space:nowrap">${_esc(_phWhen(r.at))}</td>
+          <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(r.orderId || r.orderDocId)}<div style="font-size:10px;color:var(--tx3)">${r.source === 'erp' ? 'ERP' : 'Sales App'}</div></td>
+          <td style="font-size:12px">${_esc(r.customer || '—')}</td>
+          <td style="font-size:12px">${_esc(r.repName || '—')}</td>
+          <td style="text-align:right;font-family:'DM Mono',monospace;color:var(--red)">− ${fmt(r.amount)}${r.orderTotal ? `<div style="font-size:10px;color:var(--tx3)">${Math.round(r.amount / r.orderTotal * 1000) / 10}% of ${fmt(r.orderTotal)}</div>` : ''}</td>
+          <td style="font-size:11px">${(r.lines || []).map(l => `${_esc(l.name)} ${l.type === 'percent' ? _esc(String(l.value)) + '%' : ''} −${fmt(l.amount)}`).join('<br>') || '—'}</td>
+          <td>${badgeStatus(r.status)}${r.comment ? `<div style="font-size:10px;color:var(--tx3)">${_esc(r.comment)}</div>` : ''}</td>
+          <td style="font-size:12px">${_esc(r.byName || r.by || '—')}</td></tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No discount decisions recorded yet — decisions from now on appear here.</td></tr>'}
+        </tbody></table>`;
+    }
+    const filterOpts = tab === 'prices'
+      ? '<option value="">All changes</option><option value="catalog">Catalog</option><option value="zone">Zone prices</option><option value="min">Minimum prices</option>'
+      : '<option value="">All decisions</option><option value="approved">Approved</option><option value="rejected">Rejected</option>';
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Price &amp; Discount History</div><div class="page-sub">Who changed which price, and who decided which discount — latest ${rows.length >= 500 ? '500' : rows.length}</div></div>
+        <div class="srch-bar"><input class="srch-inp" placeholder="Search product, order, person…" oninput="filterTable(this,'phTbl')">
+          <select class="finp" style="width:170px" onchange="document.querySelectorAll('#phTbl tbody tr').forEach(r=>{r.style.display=!this.value||r.dataset.scope===this.value?'':'none'})">${filterOpts}</select></div></div>
+      <div class="rtabs" style="margin-bottom:12px">
+        <div class="rtab ${tab === 'prices' ? 'active' : ''}" onclick="window.__phTab='prices';priceHistory()">🏷️ Price changes</div>
+        <div class="rtab ${tab === 'discounts' ? 'active' : ''}" onclick="window.__phTab='discounts';priceHistory()">✂️ Discount decisions</div>
+      </div>
+      <div class="card"><div class="twrap">${body}</div></div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+}
 
 async function salesmanOrdersReport() {
   const mc = document.getElementById('mainContent');
