@@ -499,6 +499,29 @@ async function _creditHold(order, zid) {
   return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total });
 }
 
+// Prices: a salesman's new order must use the catalog prices (zone
+// override first). Orders placed by admins are trusted, as for credit.
+const pc = require('./price-check');
+async function _priceCheck(order, zid, trustAdmins = true) {
+  if (trustAdmins) {
+    const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
+    const role = creator && creator.exists ? creator.data().role : '';
+    if (role === 'admin' || role === 'sub_admin' || role === 'super_admin') return null;
+  }
+  const ids = [...new Set((order.items || []).map((it) => it.pid || it.productId).filter(Boolean))];
+  const products = {};
+  const overrides = {};
+  await Promise.all(ids.map(async (id) => {
+    const [p, o] = await Promise.all([
+      db().doc(`products/${id}`).get(),
+      zid ? db().doc(`zones/${zid}/productOverrides/${id}`).get() : null,
+    ]);
+    if (p.exists) products[id] = p.data();
+    if (o && o.exists) overrides[id] = o.data();
+  }));
+  return pc.checkOrderPrices(order, products, overrides);
+}
+
 async function _bridgeOrder(change, ctx, zoneId) {
   const docId = ctx.params.orderId;
   const before = change.before.exists ? change.before.data() : null;
@@ -557,15 +580,50 @@ async function _bridgeOrder(change, ctx, zoneId) {
 
   if (before && erp.isErpOriginatedWrite(before, after)) return;
 
-  if (!before && after.status !== 'Cancelled' && !ctl.isCreditHeld(after)) {
-    const hold = await _creditHold(after, zid);
-    if (hold) {
+  // An edit made in the app (by anyone: the editor's name on the order is
+  // not proof of who wrote it) must also keep catalog prices. ERP-side
+  // edits returned above, so special prices set in the ERP are not checked.
+  if (before && !pc.isPriceHeld(after) && pc.itemsChanged(before, after) &&
+      !['Cancelled', 'Delivered'].includes(after.status)) {
+    const price = await _priceCheck(after, zid, false).catch((e) => {
+      console.error(`[price] ${ordId} edit check failed:`, e.message);
+      return null;
+    });
+    if (price && !price.ok) {
       await _updateAppOrder(docId, zid, after, {
+        priceHold: { status: 'pending', issues: price.issues, expectedSubtotal: price.expectedSubtotal,
+          orderTotal: _num(after.total), fixedItems: price.fixedItems, at: nowIso, onEdit: true },
         status: 'Pending', erpHeld: true,
-        creditHold: { ...hold, at: nowIso },
+      });
+      console.log(`[hold] ${ordId} held after an edit: prices`);
+      return;
+    }
+  }
+
+  // New orders: the server rechecks the credit limit and the prices; either
+  // problem holds the order (Pending, not sent to the ERP) for an admin.
+  if (!before && after.status !== 'Cancelled') {
+    const hold = {};
+    if (!ctl.isCreditHeld(after)) {
+      const credit = await _creditHold(after, zid);
+      if (credit) hold.creditHold = { ...credit, at: nowIso };
+    }
+    if (!pc.isPriceHeld(after)) {
+      const price = await _priceCheck(after, zid).catch((e) => {
+        console.error(`[price] ${ordId} check failed:`, e.message);
+        return null;
+      });
+      if (price && !price.ok) {
+        hold.priceHold = { status: 'pending', issues: price.issues, expectedSubtotal: price.expectedSubtotal,
+          orderTotal: _num(after.total), fixedItems: price.fixedItems, at: nowIso };
+      }
+    }
+    if (Object.keys(hold).length) {
+      await _updateAppOrder(docId, zid, after, {
+        ...hold, status: 'Pending', erpHeld: true,
         approvedBy: '', approvedByName: '', approvedAt: '',
       });
-      console.log(`[credit] ${ordId} held: over limit by ${hold.exceededBy}`);
+      console.log(`[hold] ${ordId} held: ${Object.keys(hold).join(', ')}`);
       return;
     }
   }

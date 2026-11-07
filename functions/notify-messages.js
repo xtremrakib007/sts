@@ -45,6 +45,24 @@ function orderUpdated(before, after, id) {
       body: ok ? `Your order ${ref} was approved over the credit limit` : `Your order ${ref} was rejected: credit limit exceeded`,
       data: data('credit')});
   }
+  // The server held the order after it was placed (prices or credit).
+  if (!pending(before.priceHold) && pending(after.priceHold)) {
+    const n = (after.priceHold.issues || []).length;
+    out.push({to: 'admins', title: '⚠️ Order Prices Need Checking',
+      body: `${after.createdByName || 'A rep'} placed ${ref} with ${n} price problem${n === 1 ? '' : 's'} — held until you fix or reject it`,
+      data: {...data('price_hold'), notifId: `order_${id}_price_hold`}});
+  }
+  if (!pending(before.creditHold) && pending(after.creditHold)) {
+    out.push({to: 'admins', title: '💳 Credit Limit Approval Needed',
+      body: `${after.createdByName || 'A rep'} placed ${ref} — ${rm(after.creditHold.exceededBy)} over the credit limit`,
+      data: {...data('credit_hold'), notifId: `order_${id}_credit_hold`}});
+  }
+  if (pending(before.priceHold) && after.priceHold && !pending(after.priceHold)) {
+    const ok = after.priceHold.status === 'fixed';
+    out.push({to: 'rep', title: ok ? '🏷️ Order Prices Corrected' : '❌ Order Rejected',
+      body: ok ? `Your order ${ref} was set to catalog prices (${rm(after.total)})` : `Your order ${ref} was rejected: prices did not match the catalog`,
+      data: data('price')});
+  }
   if (pending(before.discount) && after.discount && !pending(after.discount)) {
     const ok = after.discount.status === 'approved';
     out.push({to: 'rep', title: ok ? '✅ Discount Approved' : '❌ Discount Rejected',

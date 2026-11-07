@@ -131,12 +131,13 @@ async function loadOrders() {
     const discRejected=hasDiscount&&o.discount.status==='rejected';
     const belowMin=isAdmin()&&discPending&&PriceFloor.priceCheck(o.items||[],minPrices,{}).belowMin.length>0;
     const creditPending=!!(o.creditHold&&o.creditHold.status==='pending');
+    const pricePending=!!(o.priceHold&&o.priceHold.status==='pending');
     const discBadge=hasDiscount
       ?`<span class="bdg ${discApproved?'bdg-grn':discRejected?'bdg-red':'bdg-ylw'}" style="font-size:10px;margin-left:4px" title="${escH('Discount '+fmt(o.discount.amount)+': '+(PriceFloor.discountLines(o).lines.map(l=>l.name+' −'+fmt(l.amount)).join(', ')||''))}">🏷️${discPending?'?':discApproved?'✓':'✕'}</span>`:'';
     const erpBadge=o.erpSynced
       ?`<span class="bdg bdg-grn" style="font-size:9px;margin-left:4px" title="Synced to ERP">ERP✓</span>`
       :o.erpHeld
-        ?`<span class="bdg bdg-ylw" style="font-size:9px;margin-left:4px" title="Held — awaiting ${creditPending?'credit':'discount'} approval">ERP⏳</span>`
+        ?`<span class="bdg bdg-ylw" style="font-size:9px;margin-left:4px" title="Held — awaiting ${pricePending?'price check':creditPending?'credit':'discount'} approval">ERP⏳</span>`
         :`<span class="bdg bdg-gry" style="font-size:9px;margin-left:4px" title="Pending ERP sync">ERP?</span>`;
     return`<tr>
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</span>${erpBadge}</td>
@@ -145,11 +146,12 @@ async function loadOrders() {
     <td style="font-size:12px;color:var(--tx2)">${o.items?.length||0} item${(o.items?.length||0)!==1?'s':''}</td>
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</span>${discBadge}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.date||'—'}</td>
-    <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span>${discPending?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:3px">🏷️ Disc?</span>':''}${belowMin?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="An item\'s price after discount is below its minimum price">🔒 Below min</span>':''}${creditPending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="Over credit limit by ${fmt(o.creditHold.exceededBy)}">💳 Credit?</span>`:''}</td>
+    <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span>${pricePending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="${escH((o.priceHold.issues||[]).map(x=>x.name+': '+x.problem).join('\n'))}">⚠️ Prices</span>`:''}${discPending?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:3px">🏷️ Disc?</span>':''}${belowMin?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="An item\'s price after discount is below its minimum price">🔒 Below min</span>':''}${creditPending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="Over credit limit by ${fmt(o.creditHold.exceededBy)}">💳 Credit?</span>`:''}</td>
     <td>${_deliveryCell(o,today)}</td>
     <td>
       <div style="display:flex;gap:5px;flex-wrap:wrap">
         <button class="btn btn-ghost btn-xs" onclick="viewOrder('${o._docId}')">👁</button>
+        ${isAdmin()&&pricePending?`<button class="btn btn-ylw btn-xs" onclick="decidePriceHold('${o._docId}','fix')" title="Set every line to the catalog price and continue">🏷️ Fix prices</button><button class="btn btn-ghost btn-xs" onclick="decidePriceHold('${o._docId}','approve')" title="Keep the prices as placed">✔ As placed</button><button class="btn btn-red btn-xs" onclick="decidePriceHold('${o._docId}','reject')" title="Reject — cancels the order">✕ Prices</button>`:''}
         ${isAdmin()&&creditPending?`<button class="btn btn-ylw btn-xs" onclick="approveCredit('${o._docId}',true)" title="Approve over credit limit">💳 Approve</button><button class="btn btn-red btn-xs" onclick="approveCredit('${o._docId}',false)" title="Reject — cancels the order">✕ Credit</button>`:''}
         ${isAdmin()&&discPending?`<button class="btn btn-ylw btn-xs" onclick="approveDiscount('${o._docId}',true)" title="Approve discount & send to ERP">🏷️ Approve</button><button class="btn btn-red btn-xs" onclick="approveDiscount('${o._docId}',false)" title="Reject discount & send to ERP at full price">✕ Disc</button>`:''}
         ${_appOrderEditable(o)?`<button class="btn btn-ghost btn-xs" title="Edit / add products" onclick="editMyOrder('${o._docId}')">✏️</button>`:''}
@@ -1114,12 +1116,47 @@ async function approveCredit(id, approve=true) {
   if(!approve){
     await sfUpdate('orders',id,{creditHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:'Credit limit exceeded'});
   } else {
-    const discPending=o.discount&&o.discount.status==='pending';
+    const discPending=(o.discount&&o.discount.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');
     await sfUpdate('orders',id,discPending
       ?{creditHold:decided}
       :{creditHold:decided,status:'Confirmed',erpHeld:false,approvedBy:CU.uid,approvedAt:now,approvedByName:CU.name});
   }
   showToast(approve?`Credit approved ✅ · ${o.id||id}${o.discount?.status==='pending'?' — discount still pending':' sent to ERP'}`:`Order ${o.id||id} rejected — over credit limit`,approve?'success':'warn');
+  invalidateDashCache();loadOrders();renderDashboard();updateBadges();
+}
+
+// ── Price check hold (set by the server) ─────────────────────────────────────
+// The server holds an order whose prices, carton sizes, quantities or totals
+// do not match the catalog. Fix sets every line to the catalog price the
+// server worked out; As placed keeps the order; Reject cancels it.
+async function decidePriceHold(id, action) {
+  if(!isAdmin()){showToast('Only admin can decide','error');return;}
+  const snap=await window.__SF.getDoc(docRef('orders',id));
+  const o=snap.exists()?{_docId:snap.id,...snap.data()}:null;
+  const h=o&&o.priceHold;
+  if(!h||h.status!=='pending'){showToast('No pending price check on this order','warn');return;}
+  const list=(h.issues||[]).map(x=>`• ${x.name}: ${x.problem}`).join('\n');
+  const fixed=Array.isArray(h.fixedItems)?h.fixedItems:null;
+  const subtotal=Math.round(Number(h.expectedSubtotal||0)*100)/100;
+  const d=o.discount;
+  const disc=d&&d.status==='approved'?Number(d.amount)||0:0;
+  const total=Math.max(0,Math.round((subtotal-disc)*100)/100);
+  const ask={fix:`Set order ${o.id||id} to catalog prices?\n\n${list}\n\nNew total: ${fmt(total)} (was ${fmt(o.total)})`,
+    approve:`Keep order ${o.id||id} as placed (${fmt(o.total)})?\n\n${list}`,
+    reject:`REJECT order ${o.id||id}? It will be cancelled.\n\n${list}`}[action];
+  if(action==='fix'&&!fixed){showToast('No catalog prices on this hold — edit the order instead','error');return;}
+  if(!ask||!confirm(ask))return;
+  const now=new Date().toISOString();
+  const decided={...h,status:action==='fix'?'fixed':action==='approve'?'approved':'rejected',decidedBy:CU.uid,decidedByName:CU.name,decidedAt:now};
+  delete decided.fixedItems;
+  const otherHold=(o.creditHold&&o.creditHold.status==='pending')||(d&&d.status==='pending');
+  const go=otherHold?{}:{status:'Confirmed',erpHeld:false,approvedBy:CU.uid,approvedAt:now,approvedByName:CU.name};
+  try{
+    if(action==='reject') await sfUpdate('orders',id,{priceHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:'Prices did not match the catalog'});
+    else if(action==='fix') await sfUpdate('orders',id,{priceHold:decided,items:fixed,subtotal,total,...go});
+    else await sfUpdate('orders',id,{priceHold:decided,...go});
+    showToast(action==='reject'?`Order ${o.id||id} rejected`:`Order ${o.id||id} ${action==='fix'?'set to catalog prices':'approved as placed'}${otherHold?' — another approval is still pending':''}`,action==='reject'?'warn':'success');
+  }catch(e){showToast('Could not save: '+e.message,'error');return;}
   invalidateDashCache();loadOrders();renderDashboard();updateBadges();
 }
 
@@ -1181,7 +1218,7 @@ async function approveDiscount(id, approve=true) {
 
   const discStatus=approve?'approved':'rejected';
   const newTotal=approve?(o.subtotal||o.total)-discAmt:(o.subtotal||o.total);
-  const creditPending=o.creditHold&&o.creditHold.status==='pending';
+  const creditPending=(o.creditHold&&o.creditHold.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');
   await sfUpdate('orders',id,{
     status:creditPending?'Pending':'Confirmed',
     total:newTotal,
@@ -1251,6 +1288,7 @@ function _appOrderEditable(o) {
   if(!['Pending','Confirmed'].includes(o.status))return false;
   if(o.invoiceNo)return false;
   if(o.erpStatus&&o.erpStatus!=='pending')return false;
+  if(!isAdmin()&&o.priceHold&&o.priceHold.status==='pending')return false; // the server's price check holds it
   return isAdmin()||o.createdBy===CU.uid;
 }
 let _eoItems=[], _eoOrder=null;
