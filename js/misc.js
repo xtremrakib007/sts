@@ -129,6 +129,7 @@ async function saveNPVisit() {
     await sfAdd('visits',data);
     closeM('mNPVisit');
     showToast('Non-productive visit logged 📝','success');
+    if(typeof refreshRoutePlan==='function')refreshRoutePlan();
   }catch(e){showToast('Error saving visit: '+e.message,'error');}
 }
 

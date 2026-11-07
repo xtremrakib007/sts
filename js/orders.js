@@ -1190,6 +1190,7 @@ async function saveOrder() {
       showToast(`Order ${ordId} confirmed ✅ · Stock reserved · Sent to ERP`,'success');
     }
     loadOrders();renderDashboard();updateBadges();updateSidebarStats();
+    if(typeof refreshRoutePlan==='function')refreshRoutePlan();
 
   } catch(e) {
     showToast('Failed to place order: '+e.message,'error');

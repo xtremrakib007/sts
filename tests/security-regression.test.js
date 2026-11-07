@@ -142,7 +142,7 @@ test('sales reps can only edit route descriptions, not assignments or ownership'
   assert.equal(routeBlocks.length, 2, 'zone and root route rules both exist');
   for (const block of routeBlocks) {
     assert.ok(block.includes("resource.data.repId == request.auth.uid"), 'sales rep ownership is checked');
-    assert.ok(block.includes("hasOnly(['name','description','updatedAt'])"), 'only descriptive fields are editable');
+    assert.ok(block.includes("hasOnly(['name','description','days','updatedAt'])"), 'only descriptive fields and visit days are editable');
   }
   const app = read('js/routes.js');
   assert.ok(app.includes('if(isAdmin()){\n        data.repId=repIdVal;\n        data.delivManId=delivManIdVal;\n      }'), 'assignment fields are admin-only on edit');

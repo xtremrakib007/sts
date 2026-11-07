@@ -3,6 +3,7 @@ const _routeOpen={rep:null, route:null};
 
 async function loadRoutes() {
   await loadCachedData();
+  _renderRoutePlan().catch(e=>console.warn('[route plan]',e.message));
   const srch=(document.getElementById('routeSrch')?.value||'').toLowerCase();
   const tree=document.getElementById('routeTree');
   if(!tree)return;
@@ -210,8 +211,17 @@ function openNewRoute() {
   // Hide rep/delivery dropdowns for sales rep (auto-assigned to themselves)
   const rRepRow=document.getElementById('rRepRow');
   if(rRepRow)rRepRow.style.display=isAdmin()?'':'none';
+  _renderRouteDays([]);
   openM('mRoute');
 }
+
+// Visit-day checkboxes in the route form (1 = Monday … 7 = Sunday).
+function _renderRouteDays(days){
+  const el=document.getElementById('rDays');if(!el)return;
+  el.innerHTML=RoutePlan.DAY_NAMES.map((n,i)=>`<label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid var(--bdr);border-radius:8px;font-size:12px;cursor:pointer">
+    <input type="checkbox" value="${i+1}" ${(days||[]).map(Number).includes(i+1)?'checked':''}> ${n}</label>`).join('');
+}
+const _routeDaysPicked=()=>[...document.querySelectorAll('#rDays input:checked')].map(x=>Number(x.value));
 
 async function editRoute(id) {
   if(isDeliveryMan()){showToast('Access denied','error');return;}
@@ -226,6 +236,7 @@ async function editRoute(id) {
   _populateRouteUserDropdown('rDelivMan','delivery_man',r.delivManId||'');
   const rRepRow=document.getElementById('rRepRow');
   if(rRepRow)rRepRow.style.display=isAdmin()?'':'none';
+  _renderRouteDays(RoutePlan.routeDays(r));
   openM('mRoute');
 }
 
@@ -247,6 +258,7 @@ async function saveRoute() {
   const data={
     name,
     description:document.getElementById('rDesc').value.trim(),
+    days:_routeDaysPicked(),
     updatedAt:new Date().toISOString(),
   };
   try{
@@ -260,6 +272,8 @@ async function saveRoute() {
       showToast('Route updated','success');
     } else {
       data.createdBy=CU.uid;data.createdAt=new Date().toISOString();
+      // The rep who makes a route is its rep (so they can edit it later).
+      data.repId=repIdVal||null;data.delivManId=delivManIdVal||null;
       await sfAdd('routes',data);
       showToast(`Route "${name}" created 🗺️`,'success');
     }
@@ -285,3 +299,85 @@ async function delRoute(id) {
   }
 }
 
+
+// ═══════════════ TODAY'S PLAN (reps) · VISIT COMPLIANCE (admins) ═══════════════
+// Logic: js/route-plan.js. Reps see today's outlets, nearest unvisited first;
+// admins pick a day and see each rep's planned vs visited outlets.
+let _planDate=null, _planOpenRep=null;
+async function _planActivity(date){
+  const {where}=window.__SF;
+  const [o,v,c]=await Promise.all([
+    sfGet('orders',[where('date','==',date)]),
+    sfGet('visits',[where('date','==',date)]),
+    sfGet('collections',[where('date','==',date)]),
+  ]);
+  return {orders:o.map(d=>d.data()),visits:v.map(d=>d.data()),collections:c.map(d=>d.data())};
+}
+
+async function _renderRoutePlan(){
+  const box=document.getElementById('routePlan');
+  if(!box)return;
+  if(isDeliveryMan()){box.innerHTML='';return;}
+  const date=_planDate||todayStr();
+  const anyDays=allRoutes.some(r=>RoutePlan.routeDays(r).length);
+  if(!anyDays){
+    box.innerHTML=isAdmin()?`<div class="card" style="padding:12px;margin-bottom:12px;font-size:12px;color:var(--tx2)">📅 Give routes their <strong>visit days</strong> (✏️ on a route) to plan each rep's day and see visit compliance here.</div>`:'';
+    return;
+  }
+  const data=await _planActivity(date);
+  box.innerHTML=isAdmin()?_complianceHtml(date,data):_todayPlanHtml(date,data);
+}
+
+function _todayPlanHtml(date,data){
+  const p=RoutePlan.planFor({routes:allRoutes,outlets:allOutlets,activity:RoutePlan.dayActivity({...data,date}),date,repId:CU.uid});
+  const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(date)-1];
+  if(!p.routes.length)return`<div class="card" style="padding:12px;margin-bottom:12px;font-size:12px;color:var(--tx3)">📅 No route planned for you today (${day}).</div>`;
+  const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
+  const stops=p.stops.map(s=>({...s,km:dist(s.outlet)}))
+    .sort((a,b)=>(a.state!=='todo')-(b.state!=='todo')||(a.km??1e9)-(b.km??1e9)||String(a.outlet.name).localeCompare(String(b.outlet.name)));
+  const badge={ordered:'<span class="bdg bdg-grn" style="font-size:10px">✅ Ordered</span>',no_order:'<span class="bdg bdg-ylw" style="font-size:10px">📝 No order</span>',
+    collected:'<span class="bdg bdg-blu" style="font-size:10px">💰 Collected</span>',todo:'<span class="bdg bdg-gry" style="font-size:10px">⭕ To visit</span>'};
+  const pct=p.planned?Math.round(p.visited/p.planned*100):0;
+  return`<div class="card" style="padding:12px;margin-bottom:12px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="font-weight:700">📅 Today's plan · ${escH(day)}</div>
+      <div style="font-size:11px;color:var(--tx3)">${p.routes.map(r=>escH(r.name)).join(', ')}</div>
+      <div style="margin-left:auto;font-size:12px;font-weight:700">${p.visited}/${p.planned} visited · ${p.ordered} ordered</div>
+    </div>
+    <div style="height:6px;border-radius:3px;background:var(--s2);margin:8px 0 10px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc)"></div></div>
+    ${stops.map(s=>{const o=s.outlet,a=s.act;return`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);${s.state==='todo'?'':'opacity:.65'}">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(o.name)}</div>
+        <div style="font-size:11px;color:var(--tx3)">${badge[s.state]}${s.km!=null?` · ${s.km<1?Math.round(s.km*1000)+' m':s.km.toFixed(1)+' km'}`:''}${a&&a.ordered?` · ${fmt(a.orderValue)}`:''}${a&&a.noOrder?` · ${escH(a.noOrder)}`:''}</div></div>
+      ${s.state==='todo'?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>
+        <button class="btn btn-ghost btn-xs" onclick="openNPVisit('${o.id}')" title="Visited, no order">📝</button>
+        ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${Number(o.lat)},${Number(o.lng)}&travelmode=driving','_blank')" title="Directions">🧭</button>`:''}`:''}
+    </div>`;}).join('')||'<div style="font-size:12px;color:var(--tx3)">No outlets on today\'s routes.</div>'}
+  </div>`;
+}
+
+function _complianceHtml(date,data){
+  const reps=allUsers.filter(u=>u.role==='sales_rep'&&u.status!=='disabled');
+  const rows=RoutePlan.compliance({routes:allRoutes,outlets:allOutlets,reps,...data,date});
+  const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(date)-1];
+  const col=p=>p==null?'var(--tx3)':p>=80?'var(--grn)':p>=50?'var(--ylw)':'var(--red)';
+  return`<div class="card" style="padding:12px;margin-bottom:12px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="font-weight:700">📅 Visit plan · ${escH(day)}</div>
+      <input type="date" class="finp" value="${escH(date)}" max="${todayStr()}" style="width:150px;padding:6px 10px;font-size:12px" onchange="_planDate=this.value||null;_renderRoutePlan()">
+    </div>
+    ${rows.length?`<div class="twrap"><table><thead><tr><th>Rep</th><th>Routes</th><th style="text-align:right">Planned</th><th style="text-align:right">Visited</th><th style="text-align:right">Orders</th><th style="text-align:right">Off plan</th><th style="text-align:right">Compliance</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr style="cursor:pointer" onclick="_planOpenRep=_planOpenRep==='${r.rep.uid}'?null:'${r.rep.uid}';_renderRoutePlan()">
+        <td style="font-weight:600">${escH(r.rep.name||'')}</td><td style="font-size:11px;color:var(--tx3)">${r.routes.map(x=>escH(x.name)).join(', ')||'—'}</td>
+        <td style="text-align:right">${r.planned}</td><td style="text-align:right">${r.visited}</td><td style="text-align:right">${r.orders}</td><td style="text-align:right">${r.offPlan}</td>
+        <td style="text-align:right;font-weight:700;color:${col(r.pct)}">${r.pct==null?'—':r.pct+'%'}</td></tr>
+        ${_planOpenRep===r.rep.uid?`<tr><td colspan="7" style="font-size:12px;color:var(--tx2)">${r.missed.length?'⭕ Not visited: '+r.missed.map(s=>escH(s.outlet.name)).join(', '):'✅ Every planned outlet was visited.'}</td></tr>`:''}`).join('')}
+    </tbody></table></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Visited = an order, a no-order visit or a collection at the outlet that day. Off plan = outlets visited that were not on the rep's routes for the day. Tap a rep for the outlets they missed.</div>`
+    :'<div style="font-size:12px;color:var(--tx3)">No routes planned and no visits on this day.</div>'}
+  </div>`;
+}
+
+// After an order or a no-order visit, tick the outlet off if the plan is on screen.
+function refreshRoutePlan(){
+  if(document.getElementById('pageRoutes')?.classList.contains('active'))_renderRoutePlan().catch(()=>{});
+}

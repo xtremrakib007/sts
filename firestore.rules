@@ -315,7 +315,7 @@ service cloud.firestore {
             || (_isSalesRep(ud()) && _inZone(ud(), zoneId)
                 && resource.data.repId == request.auth.uid
                 && request.resource.data.diff(resource.data).affectedKeys()
-                     .hasOnly(['name','description','updatedAt']))
+                     .hasOnly(['name','description','days','updatedAt']))
           );
         allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
       }
@@ -563,7 +563,7 @@ service cloud.firestore {
           || (_isSalesRep(ud())
               && resource.data.repId == request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['name','description','updatedAt']))
+                   .hasOnly(['name','description','days','updatedAt']))
         );
       allow delete: if isSignedIn() && _isAdminOrSub(ud());
     }

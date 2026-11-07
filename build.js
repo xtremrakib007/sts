@@ -33,6 +33,7 @@ const JS_FILES = [
   'js/outlets.js',
   'js/products.js',
   'js/collections.js',
+  'js/route-plan.js',
   'js/routes.js',
   'js/deliveries.js',
   'js/reports.js',
