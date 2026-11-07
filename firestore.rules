@@ -54,6 +54,12 @@ service cloud.firestore {
     function _isAdminOrSub(u)  { return u.get('role','') in ['admin', 'sub_admin', 'super_admin']; }
     function _isSalesRep(u)    { return u.get('role','') == 'sales_rep'; }
     function _isDeliveryMan(u) { return u.get('role','') == 'delivery_man'; }
+    // Whoever changes a price stamps updatedBy with their own uid, so the
+    // server's price history (priceHistory) names the right person.
+    function _priceStamped(fields) {
+      return request.resource.data.get('updatedBy', '') == request.auth.uid
+        || (resource != null && !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields));
+    }
     function _isFieldUser(u)   { return u.get('role','') == 'sales_rep' || u.get('role','') == 'delivery_man'; }
 
     // Zone helpers
@@ -270,7 +276,8 @@ service cloud.firestore {
 
       match /productOverrides/{productId} {
         allow read:  if isSignedIn() && _inZone(ud(), zoneId);
-        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+        allow create, update: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && _priceStamped(['price', 'ctnPrice', 'cost']);
+        allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
       }
 
       match /attendance/{recordId} {
@@ -358,7 +365,8 @@ service cloud.firestore {
       match /{subCol}/{docId} {
         // outlets have their own read rule above (no storemen)
         allow read:  if isSignedIn() && _inZone(ud(), zoneId) && subCol != 'outlets';
-        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+        // Zone prices have their own rule (the writer must sign the change).
+        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && subCol != 'productOverrides';
       }
     }
 
@@ -496,7 +504,7 @@ service cloud.firestore {
       // Delivery men see it too (the in-app Catalogue is for every role).
       allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || isPortalUser());
       allow create,
-            update: if isSignedIn() && _isAdminOrSub(ud());
+            update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
 
@@ -525,7 +533,18 @@ service cloud.firestore {
 
     // The ERP's super admin (stsb_users profile) may manage them too.
     match /productMinPrices/{productId} {
-      allow read, write: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow read, delete: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create, update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin()) && _priceStamped(['minPrice']);
+    }
+
+    // Written only by the Cloud Functions; admins read them (costs, minimum prices).
+    match /priceHistory/{id} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
+    match /discountLog/{id} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow write: if false;
     }
 
     match /attendance/{recordId} {

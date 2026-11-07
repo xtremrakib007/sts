@@ -307,7 +307,7 @@ async function executeMergeAll() {
           batch.set(
             window.__SF.doc(db(), `zones/${dup._zoneId}/productOverrides/${canonicalId}`),
             { price: dup.price ?? master.price, cost: dup.cost ?? 0,
-              stockStatus: dup.stockStatus ?? 'in_stock', mergedFrom: dup.id, mergedAt: now },
+              stockStatus: dup.stockStatus ?? 'in_stock', mergedFrom: dup.id, mergedAt: now, updatedAt: now, updatedBy: CU.uid },
             { merge: true }
           );
           batch.delete(window.__SF.doc(db(), `zones/${dup._zoneId}/products/${dup.id}`));

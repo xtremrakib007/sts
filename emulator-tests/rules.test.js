@@ -49,6 +49,10 @@ beforeEach(async () => {
     await setDoc(doc(d, 'stsb_orders/e1'), { repId: 'rep', total: 20 });
     await setDoc(doc(d, 'stsb_orders/e2'), { repId: 'rep2', total: 20 });
     await setDoc(doc(d, 'config/app'), { vapidKey: 'public' });
+    await setDoc(doc(d, 'products/p1'), { name: 'Rice', price: 20, ctnPrice: 220, cost: 15, stockStatus: 'in_stock', updatedBy: 'owner' });
+    await setDoc(doc(d, 'zones/z1/productOverrides/p1'), { price: 19, updatedBy: 'owner' });
+    await setDoc(doc(d, 'productMinPrices/p1'), { minPrice: 17, updatedBy: 'owner' });
+    await setDoc(doc(d, 'priceHistory/h1'), { productId: 'p1', changes: [] });
     await setDoc(doc(d, 'fcmTokens/rep'), { token: 't-rep' });
     await setDoc(doc(d, 'fcmTokens/rep2'), { token: 't-rep2' });
   });
@@ -121,6 +125,34 @@ describe('orders', () => {
     await assertFails(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'In Transit', total: 1 }));
     await assertFails(updateDoc(doc(as('driver'), 'orders/drv'), { status: 'In Transit', items: [] }));
     await assertFails(updateDoc(doc(as('driver'), 'zones/z1/orders/o1'), { status: 'In Transit' }));
+  });
+});
+
+describe('prices', () => {
+  test('a price change names the person saving it', async () => {
+    await assertSucceeds(updateDoc(doc(as('admin'), 'products/p1'), { price: 21, updatedBy: 'admin' }));
+    await assertFails(updateDoc(doc(as('sub'), 'products/p1'), { price: 22 }), 'left the previous editor\'s name');
+    await assertFails(updateDoc(doc(as('admin'), 'products/p1'), { cost: 10, updatedBy: 'owner' }), 'someone else\'s name');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'products/p1'), { stockStatus: 'out_of_stock' }), 'not a price change');
+    await assertSucceeds(setDoc(doc(as('admin'), 'products/p2'), { name: 'Oil', price: 5, updatedBy: 'admin' }));
+    await assertFails(setDoc(doc(as('admin'), 'products/p3'), { name: 'Salt', price: 1 }), 'new product without a name');
+    await assertFails(updateDoc(doc(as('rep'), 'products/p1'), { price: 1, updatedBy: 'rep' }), 'reps never change prices');
+  });
+  test('zone and minimum prices too', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'zones/z1/productOverrides/p1'), { price: 18, updatedBy: 'admin' }, { merge: true }));
+    await assertFails(setDoc(doc(as('sub'), 'zones/z1/productOverrides/p1'), { price: 17 }, { merge: true }), 'left the previous editor\'s name');
+    await assertSucceeds(setDoc(doc(as('admin'), 'zones/z1/productOverrides/p1'), { stockStatus: 'out_of_stock' }, { merge: true }));
+    await assertSucceeds(deleteDoc(doc(as('admin'), 'zones/z1/productOverrides/p1')));
+    await assertSucceeds(setDoc(doc(as('sub'), 'productMinPrices/p1'), { minPrice: 16, updatedBy: 'sub' }, { merge: true }));
+    await assertFails(setDoc(doc(as('admin'), 'productMinPrices/p1'), { minPrice: 15 }, { merge: true }), 'left the previous editor\'s name');
+    await assertFails(getDoc(doc(as('rep'), 'productMinPrices/p1')), 'reps never see minimum prices');
+  });
+  test('history: admins read it, nobody writes it from an app', async () => {
+    await assertSucceeds(getDoc(doc(as('admin'), 'priceHistory/h1')));
+    await assertFails(getDoc(doc(as('rep'), 'priceHistory/h1')));
+    await assertFails(setDoc(doc(as('owner'), 'priceHistory/fake'), { productId: 'p1' }));
+    await assertFails(updateDoc(doc(as('owner'), 'priceHistory/h1'), { by: 'someone' }));
+    await assertFails(setDoc(doc(as('owner'), 'discountLog/fake'), { orderId: 'x' }));
   });
 });
 
