@@ -3545,8 +3545,8 @@
         const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
         const tf = document.getElementById('exportDateFrom');
         const tt = document.getElementById('exportDateTo');
-        if (tf) tf.value = firstDay.toISOString().slice(0,10);
-        if (tt) tt.value = today.toISOString().slice(0,10);
+        if (tf) tf.value = dayStr(firstDay);
+        if (tt) tt.value = dayStr(today);
     };
 
     window.stsbSetExportRange = function(range) {
@@ -3558,8 +3558,8 @@
         if (range === 'quarter') { from = new Date(today.getFullYear(), Math.floor(today.getMonth()/3)*3, 1); }
         const tf = document.getElementById('exportDateFrom');
         const tt = document.getElementById('exportDateTo');
-        if (tf) tf.value = from.toISOString().slice(0,10);
-        if (tt) tt.value = today.toISOString().slice(0,10);
+        if (tf) tf.value = dayStr(from);
+        if (tt) tt.value = dayStr(today);
     };
 
     window.stsbExportData = async function(collection, format) {
@@ -3658,7 +3658,7 @@
     }
 
     function _stsbDateTag() {
-        return new Date().toISOString().slice(0,10).replace(/-/g,'');
+        return dayStr().replace(/-/g,'');
     }
 
     /* ──────────────────────────────────────────────────────────────

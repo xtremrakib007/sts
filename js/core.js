@@ -347,7 +347,17 @@ function escH(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;
 function fmt(n) { return 'RM '+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function fmtD(d) { if(!d) return '—'; const dt=d.toDate?d.toDate():new Date(d); return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); }
 function fmtT(d) { if(!d) return '--:--'; const dt=d.toDate?d.toDate():new Date(d); return dt.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false}); }
-function todayStr() { return new Date().toISOString().split('T')[0]; }
+// Calendar dates are Malaysian (Asia/Kuala_Lumpur, UTC+8) wherever the
+// phone is set: toISOString() gives the UTC date, which before 8 am is
+// still yesterday. dayStr(date) → 'YYYY-MM-DD'; todayStr() is today's.
+const _MY_DATE_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' });
+function dayStr(d) {
+  const dt = d == null ? new Date() : d instanceof Date ? d : new Date(d);
+  if (isNaN(dt)) return '';
+  const p = {}; _MY_DATE_FMT.formatToParts(dt).forEach(x => { p[x.type] = x.value; });
+  return `${p.year}-${p.month}-${p.day}`;
+}
+function todayStr() { return dayStr(); }
 function uid6() { return Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,5).toUpperCase(); }
 function isAdmin() { return CU && (CU.role==='admin'||CU.role==='sub_admin'); }
 function isStrictAdmin() { return CU && CU.role==='admin'; }

@@ -1673,7 +1673,7 @@ function openManualInvoice() {
       allOutlets.map(o=>`<option value="${o.id}">${o.name}${o.route?' ('+o.route+')':''}</option>`).join('');
   }
   const dateEl = document.getElementById('manInvDate');
-  if(dateEl) dateEl.value = todayStr ? todayStr() : new Date().toISOString().slice(0,10);
+  if(dateEl) dateEl.value = todayStr ? todayStr() : dayStr();
   const notesEl = document.getElementById('manInvNotes');
   if(notesEl) notesEl.value = '';
   _manInvRenderProducts('');
@@ -1841,7 +1841,7 @@ async function saveManualInvoice() {
   if(!outletId){showToast('Select an outlet','error');return;}
   if(!_manInvItems.length){showToast('Add at least one product','error');return;}
 
-  const date = document.getElementById('manInvDate')?.value || new Date().toISOString().slice(0,10);
+  const date = document.getElementById('manInvDate')?.value || dayStr();
   const notes = document.getElementById('manInvNotes')?.value||'';
   const total = _manInvItems.reduce((s,x)=>s+x.lineTotal,0);
   const ordId = 'INV-'+uid6();

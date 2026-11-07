@@ -237,7 +237,7 @@ async function loadMonitoring() {
   }
   const repFilter=document.getElementById('monRepFilter')?.value||'';
   const periodVal=document.getElementById('monPeriod')?.value||'today';
-  const todayStr=new Date().toISOString().split('T')[0];
+  const todayStr=dayStr();
   // ★ FIX: days/cutStr/periodLabel hoisted — all tab branches need them
   const days = periodVal==='today' ? 1 : (parseInt(periodVal)||30);
   let cutStr;
@@ -245,7 +245,7 @@ async function loadMonitoring() {
     cutStr=todayStr;
   } else {
     const cutoff=new Date();cutoff.setDate(cutoff.getDate()-days);
-    cutStr=cutoff.toISOString().split('T')[0];
+    cutStr=dayStr(cutoff);
   }
   const periodLabel = periodVal==='today'?'Today':days===7?'Last 7 days':days===30?'Last 30 days':`Last ${days} days`;
 

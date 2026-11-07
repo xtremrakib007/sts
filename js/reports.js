@@ -4,7 +4,7 @@ function switchRpt(t,el){activeRpt=t;document.querySelectorAll('.rtab').forEach(
 
 async function renderReports() {
   const periodVal=document.getElementById('rptPeriod')?.value||'today';
-  const cutStr=periodVal==='today'?todayStr():(()=>{const d=new Date();d.setDate(d.getDate()-(parseInt(periodVal)||30));return d.toISOString().split('T')[0];})();
+  const cutStr=periodVal==='today'?todayStr():(()=>{const d=new Date();d.setDate(d.getDate()-(parseInt(periodVal)||30));return dayStr(d);})();
   const periodLbl=periodVal==='today'?'Today':'Last '+periodVal+' Days';
 
   if(activeRpt==='npvisits'){ await renderNPVisitsRpt(cutStr,periodLbl); return; }
@@ -70,7 +70,7 @@ async function renderNPVisitsRpt(cutStr) {
   document.getElementById('rptContent').innerHTML=`
     <div style="display:flex;justify-content:flex-end;margin-bottom:10px;gap:6px">
       <button class="btn btn-${showingToday?'primary':'ghost'} btn-sm" onclick="renderNPVisitsRpt('${today}')">📅 Today</button>
-      <button class="btn btn-${!showingToday?'primary':'ghost'} btn-sm" onclick="renderNPVisitsRpt(new Date(Date.now()-29*86400000).toISOString().split('T')[0])">📆 Last 30 Days</button>
+      <button class="btn btn-${!showingToday?'primary':'ghost'} btn-sm" onclick="renderNPVisitsRpt(dayStr(new Date(Date.now()-29*86400000)))">📆 Last 30 Days</button>
     </div>
     <div class="sgrid" style="grid-template-columns:repeat(3,1fr)">
       ${statC('📝','Total Visits',visits.length,periodTxt,'#a855f7')+

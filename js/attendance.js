@@ -59,14 +59,14 @@ async function checkTodayAttendance() {
 
 function startCheckIn() {
   // Only allow check-in on the current real date
-  if(new Date().toISOString().split('T')[0] !== todayStr()) {
+  if(dayStr() !== todayStr()) {
     showToast('Check-in is only allowed on the current date','error');return;
   }
   selfieMode='checkin'; openSelfieModal('Check In Selfie','Look at the camera clearly');
 }
 function startCheckOut() {
   // Only allow check-out on the current real date
-  if(new Date().toISOString().split('T')[0] !== todayStr()) {
+  if(dayStr() !== todayStr()) {
     showToast('Check-out is only allowed on the current date','error');return;
   }
   selfieMode='checkout'; openSelfieModal('Check Out Selfie','Look at the camera clearly');
@@ -147,7 +147,7 @@ function cancelSelfie() { stopCamera(); closeM('mSelfie'); }
 async function doCheckIn() {
   const t=todayStr();
   // Hard guard: timestamp must match today's date (prevents backdating if date changes mid-session)
-  const realToday=new Date().toISOString().split('T')[0];
+  const realToday=dayStr();
   if(realToday!==t){showToast('Check-in not allowed — date mismatch. Please refresh the app.','error');return;}
   const {where:wh5}=window.__SF;
   const allAttDocs=await sfGet('attendance',[wh5('userId','==',CU.uid)]);
@@ -175,7 +175,7 @@ async function doCheckIn() {
 
 async function doCheckOut() {
   const t=todayStr();
-  const realToday=new Date().toISOString().split('T')[0];
+  const realToday=dayStr();
   if(realToday!==t){showToast('Check-out not allowed — date mismatch. Please refresh the app.','error');return;}
   const {where:wh6}=window.__SF;
   const allCoDocs=await sfGet('attendance',[wh6('userId','==',CU.uid)]);
@@ -227,7 +227,7 @@ async function loadAttHistory() {
     filterFn = d => d.date === today;
   } else if (periodVal === 'week') {
     const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 6);
-    const weekStr = weekAgo.toISOString().split('T')[0];
+    const weekStr = dayStr(weekAgo);
     filterFn = d => d.date >= weekStr && d.date <= today;
   } else if (periodVal === 'month') {
     const month = today.slice(0, 7);

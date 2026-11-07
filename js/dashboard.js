@@ -42,7 +42,7 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
     statC('⏳','Pending',pendingCount,'Awaiting approval','#f59e0b',"goPage('orders')");
 
   const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  const vals=days.map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const ds2=d.toISOString().split('T')[0];return myOrders.filter(o=>o.date===ds2&&o.status!=='Cancelled').reduce((s,o)=>s+(o.total||0),0);});
+  const vals=days.map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const ds2=dayStr(d);return myOrders.filter(o=>o.date===ds2&&o.status!=='Cancelled').reduce((s,o)=>s+(o.total||0),0);});
   const maxV=Math.max(...vals,1);
   document.getElementById('wkChart').innerHTML=vals.map((v,i)=>`<div class="bcol-w ${i===6?'bactive':''}"><div class="bcol" data-v="${fmt(v)}" style="height:${Math.max(5,(v/maxV)*100)}px"></div><div class="blbl">${days[i]}</div></div>`).join('');
 
