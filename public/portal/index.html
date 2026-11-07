@@ -626,6 +626,7 @@ body.store-mode .adm-only{display:none!important}
 <script defer src="/vendor/advance-core.js"></script>
 <script defer src="/vendor/product-import.js"></script>
 <script defer src="/vendor/delivery-report.js"></script>
+<script defer src="/vendor/order-filters.js"></script>
 <script defer src="/vendor/read-excel-file.js"></script>
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
@@ -2741,6 +2742,7 @@ window.viewErpOrder = async function(orderId) {
     o.invoiceId && o.status !== 'delivered' ? `<button class="btn btn-ghost" onclick="voidInvoice('${_esc(orderId)}')">⊘ Void invoice</button>` : '',
     !o.invoiceId && live ? `<button class="btn btn-primary" onclick="createInvoiceFromOrder('${_esc(orderId)}')">🧾 Create invoice</button>` : '',
     o.invoiceId ? `<button class="btn btn-primary" onclick="printInvoice('${_esc(o.invoiceId)}')">🖨️ Print invoice ${_esc(o.invoiceNo || '')}</button>` : '',
+    o.invoiceId ? `<button class="btn btn-ghost" title="Print on a small thermal receipt printer" onclick="printReceipt('${_esc(o.invoiceId)}')">🧾 Receipt</button>` : '',
     live && o.status !== 'delivered' ? `<button class="btn btn-blue" onclick="closeModal('mErpOrder');window.__plannerDate='${_esc(o.deliveryDate || _localDate())}';goPage('deliveryPlanner')">🗓️ Plan delivery</button>` : '',
     o.status === 'delivered' ? `<button class="btn btn-ghost" onclick="closeModal('mErpOrder');openReturn('${_esc(orderId)}')">↩️ Return</button>` : '',
     o.hasProof && o.appDocId ? `<button class="btn btn-ghost" onclick="viewDeliveryProof('${_esc(o.appDocId)}')">📷 Proof</button>` : '',
@@ -2850,7 +2852,12 @@ window.createInvoiceFromOrder = async function(orderId) {
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
-window.printInvoice = async function(invoiceId) {
+// fmt 'receipt' prints the small thermal receipt (58/80 mm roll, chosen on
+// the Invoices page and remembered on this computer); otherwise A4.
+function _receiptMm() { try { return localStorage.getItem('erp-receipt-mm') === '80' ? 80 : 58; } catch (e) { return 58; } }
+window.setReceiptMm = function(mm) { try { localStorage.setItem('erp-receipt-mm', String(mm)); } catch (e) {} showToast(`Receipt paper: ${mm} mm`, 'info'); };
+window.printReceipt = id => printInvoice(id, 'receipt');
+window.printInvoice = async function(invoiceId, fmt) {
   const [inv, co] = await Promise.all([getDoc(doc(_db, C('invoices'), invoiceId)), getDoc(doc(_db, C('config'), 'company'))]);
   if (!inv.exists()) { showToast('Invoice not found', 'error'); return; }
   const v = inv.data(), c = co.exists() ? co.data() : {};
@@ -2865,6 +2872,13 @@ window.printInvoice = async function(invoiceId) {
   const outlet = v.outletId ? await getDoc(doc(_db, 'outlets', v.outletId)).then(d => d.exists() ? d.data() : {}).catch(() => ({})) : {};
   const w = window.open('', '_blank');
   if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
+  if (fmt === 'receipt') {
+    if (typeof window.renderThermalReceipt !== 'function') { w.close(); showToast('Receipt template not loaded — reload the page.', 'error'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${_esc(v.invoiceNo)}</title></head><body>${window.renderThermalReceipt(_invoiceArgs(v, c, outlet, einvQr, invoiceId), _receiptMm())}
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+    w.document.close();
+    return;
+  }
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${_esc(v.invoiceNo)}</title>
     <style>@page{size:A4;margin:12mm}body{margin:0;background:#fff}</style></head><body>${_salesInvoiceHtml(v, c, outlet, einvQr, invoiceId)}
     <script>window.onload=()=>window.print()<\/script></body></html>`);
@@ -2874,9 +2888,12 @@ window.printInvoice = async function(invoiceId) {
 // ERP invoice → the shared Sales Invoice layout (js/invoice-template.js).
 function _salesInvoiceHtml(v, c, outlet, qrSvg, invoiceId) {
   if (typeof window.renderSalesInvoice !== 'function') return '<p>Invoice template not loaded — reload the page.</p>';
+  return window.renderSalesInvoice(_invoiceArgs(v, c, outlet, qrSvg, invoiceId));
+}
+function _invoiceArgs(v, c, outlet, qrSvg, invoiceId) {
   const created = typeof v.createdAt === 'string' ? new Date(v.createdAt) : v.createdAt?.toDate ? v.createdAt.toDate() : null;
   const time = created && !isNaN(created) ? ' ' + created.toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase() : '';
-  return window.renderSalesInvoice({
+  return {
     company: c, qrSvg, title: v.status === 'void' ? 'Sales Invoice (VOID)' : 'Sales Invoice',
     number: v.invoiceNo || invoiceId, date: (v.date || '') + time, salesBy: v.repName || '',
     orderRef: v.orderId && v.orderId !== v.invoiceNo ? v.orderId : '',
@@ -2884,7 +2901,7 @@ function _salesInvoiceHtml(v, c, outlet, qrSvg, invoiceId) {
       name: v.customer || outlet.name, address: v.customerAddress || outlet.address, mobile: v.customerPhone || outlet.phone },
     items: v.items || [], total: _n(v.total), sst: _n(v.sst), transport: _n(v.transportCost),
     paid: v.amountPaid != null ? _n(v.amountPaid) : v.status === 'paid' ? _n(v.total) : 0, cashReturn: _n(v.cashReturn), notes: v.notes,
-  });
+  };
 }
 
 // ═══════════════════════════════════════════
@@ -3203,14 +3220,15 @@ async function salesOrders() {
     const all = snap.docs || [];
     const nSales = all.filter(d => !isCust(d.data())).length, nCust = all.length - nSales;
     const nCustNew = all.filter(d => isCust(d.data()) && (d.data().status || 'pending') === 'pending').length;
-    let rows='';
-    all.filter(d => (tab === 'customer') === isCust(d.data())).forEach(d=>{
-      const v=d.data();
+    const tabOrders = all.filter(d => (tab === 'customer') === isCust(d.data())).map(d => ({ ...d.data(), _id: d.id }));
+    window.__soList = tabOrders;
+    window.__soRow = d => { const v = d;
       const needsDisc = v.discountStatus==='pending';
-      const custInfo = isCust(v) ? `<div style="font-size:10px;color:var(--tx3)">${v.outletId ? '🏪 Registered customer · ' : ''}${_esc(v.outletPhone||'')}${v.deliveryDate ? ' · 📅 ' + _esc(v.deliveryDate) : ''}</div>${v.outletAddress ? `<div style="font-size:10px;color:var(--tx3);max-width:260px;white-space:normal">📍 ${_esc(v.outletAddress)}</div>` : ''}${v.outletRepName || v.outletRepId ? `<div style="font-size:10.5px;margin-top:2px"><span class="badge badge-blue" title="${v.repMatchedBy === 'phone' ? 'Found by the customer\'s phone number' : 'The registered customer\'s outlet'}">👤 ${_esc(v.outletRepName || 'Salesman')}</span>${v.repMatchedBy === 'phone' && v.matchedOutletName ? ` <span style="color:var(--tx3)">· same phone as ${_esc(v.matchedOutletName)}</span>` : ''}</div>` : ''}` : `<div style="font-size:10px;color:var(--tx3)">${_esc(v.repName||'')}</div>`;
-      rows+=`<tr data-st="${_esc(v.status||'pending')}">
-        <td style="font-family:'DM Mono',monospace;font-size:11px"><a href="#" onclick="event.preventDefault();viewErpOrder('${d.id}')" style="color:var(--acc)">${_esc(v.orderId||d.id)}</a>${v.invoiceNo?`<div style="font-size:10px;color:var(--tx3)">🧾 ${_esc(v.invoiceNo)}</div>`:''}</td>
-        <td><strong>${_esc(v.customer||'—')}</strong>${custInfo}</td>
+      const custInfo = isCust(v) ? `<div style="font-size:10px;color:var(--tx3)">${v.outletId ? '🏪 Registered customer · ' : ''}${_esc(v.outletPhone||'')}${v.deliveryDate ? ' · 📅 ' + _esc(v.deliveryDate) : ''}</div>${v.outletAddress ? `<div style="font-size:10px;color:var(--tx3);max-width:260px;white-space:normal">📍 ${_esc(v.outletAddress)}</div>` : ''}${v.outletRepName || v.outletRepId ? `<div style="font-size:10.5px;margin-top:2px"><span class="badge badge-blue" title="${v.repMatchedBy === 'phone' ? 'Found by the customer\'s phone number' : 'The registered customer\'s outlet'}">👤 ${_esc(v.outletRepName || 'Salesman')}</span>${v.repMatchedBy === 'phone' && v.matchedOutletName ? ` <span style="color:var(--tx3)">· same phone as ${_esc(v.matchedOutletName)}</span>` : ''}</div>` : ''}` : `<div style="font-size:10px;color:var(--tx3)">${_esc(v.repName||'')}${v.outletRoute ? ' · 🗺️ ' + _esc(v.outletRoute) : ''}</div>`;
+      const drv = v.deliveryManId ? `<div style="font-size:10px;color:var(--blu)">🚚 ${_esc(v.deliveryManName||'Driver')}${v.deliveryDate ? ' · 📅 ' + _esc(v.deliveryDate) : ''}</div>` : '';
+      return `<tr data-st="${_esc(v.status||'pending')}">
+        <td style="font-family:'DM Mono',monospace;font-size:11px"><a href="#" onclick="event.preventDefault();viewErpOrder('${d._id}')" style="color:var(--acc)">${_esc(v.orderId||d._id)}</a>${v.invoiceNo?`<div style="font-size:10px;color:var(--tx3)">🧾 ${_esc(v.invoiceNo)}</div>`:''}</td>
+        <td><strong>${_esc(v.customer||'—')}</strong>${custInfo}${drv}</td>
         <td style="font-family:'DM Mono',monospace">${fmt(v.total||0)}</td>
         <td>${badgeStatus(v.status||'pending')}</td>
         <td>${badgeStatus(v.discountStatus||'not_required')}</td>
@@ -3218,33 +3236,91 @@ async function salesOrders() {
         <td>${badgeStatus(v.collectionStatus||'not_required')}</td>
         <td style="font-size:11px;color:var(--tx3)">${fmtDate(v.createdAt)}</td>
         <td style="white-space:nowrap">
-          <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="View full order" onclick="viewErpOrder('${d.id}')">👁 View</button>
-          ${!_orderEditBlock(v)&&!needsDisc?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Edit / add products" onclick="editErpOrder('${d.id}')">✏️</button>`:''}
-          ${v.status==='pending'&&!needsDisc?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="erpAcceptOrder('${d.id}')">✅ Accept</button>`:''}
-          ${!v.invoiceId&&v.status!=='cancelled'&&!needsDisc?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="createInvoiceFromOrder('${d.id}')">🧾 Invoice</button>`:''}
-          ${v.invoiceId?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print invoice" onclick="printInvoice('${v.invoiceId}')">🖨️</button>`:''}
-          ${needsDisc?`<button class="btn btn-yellow" style="padding:4px 9px;font-size:11px" onclick="openDiscountApproval('${d.id}')">🏷️ Approve</button>`:''}
-          ${v.status==='processing'||v.status==='approved'?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="openDeliveryConfirm('${d.id}')">🚚 Delivery</button>`:''}
+          <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="View full order" onclick="viewErpOrder('${d._id}')">👁 View</button>
+          ${!_orderEditBlock(v)&&!needsDisc?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Edit / add products" onclick="editErpOrder('${d._id}')">✏️</button>`:''}
+          ${v.status==='pending'&&!needsDisc?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="erpAcceptOrder('${d._id}')">✅ Accept</button>`:''}
+          ${!v.invoiceId&&v.status!=='cancelled'&&!needsDisc?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="createInvoiceFromOrder('${d._id}')">🧾 Invoice</button>`:''}
+          ${v.invoiceId?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print invoice (A4)" onclick="printInvoice('${v.invoiceId}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${v.invoiceId}')">🧾</button>`:''}
+          ${needsDisc?`<button class="btn btn-yellow" style="padding:4px 9px;font-size:11px" onclick="openDiscountApproval('${d._id}')">🏷️ Approve</button>`:''}
+          ${v.status==='processing'||v.status==='approved'?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="openDeliveryConfirm('${d._id}')">🚚 Delivery</button>`:''}
           ${v.hasProof&&v.appDocId?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Proof of delivery" onclick="viewDeliveryProof('${v.appDocId}')">📷</button>`:''}
-          ${v.status==='delivered'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Return goods" onclick="openReturn('${d.id}')">↩️</button>`:''}
+          ${v.status==='delivered'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Return goods" onclick="openReturn('${d._id}')">↩️</button>`:''}
         </td>
       </tr>`;
-    });
+    };
+    const OF = window.OrderFilters;
+    const opts = OF ? OF.filterOptions(tabOrders) : { reps: [], routes: [] };
+    const f = window.__soF || (window.__soF = { folder: 'open', dateBy: 'order' });
+    if (f.rep && !opts.reps.some(r => r.id === f.rep)) f.rep = '';
+    if (f.route && f.route !== '_none' && !opts.routes.includes(f.route)) f.route = '';
+    const sel = (cur, val) => cur === val ? ' selected' : '';
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">Sales Orders</div><div class="page-sub">${tab === 'customer' ? nCust + ' customer orders from the online shop (stfreshmart.my)' : nSales + ' orders from salesmen (Sales App)'} · <span id="backfillStatus"></span></div></div>
-      <div class="srch-bar"><input class="srch-inp" placeholder="Search…" oninput="filterTable(this,'soTbl')"><select class="finp" style="width:150px" onchange="document.querySelectorAll('#soTbl tbody tr').forEach(r=>{r.style.display=!this.value||r.dataset.st===this.value?'':'none'})"><option value="">All statuses</option><option value="pending">New (pending)</option><option value="processing">Accepted</option><option value="dispatched">Out for delivery</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select>
+      <div class="srch-bar"><input class="srch-inp" id="soSearch" placeholder="Search…" oninput="filterTable(this,'soTbl')">
       <button class="btn btn-ghost" title="Copy orders and collections made before the ERP sync into the ERP" onclick="startBackfill()">⬇️ Import past data</button>
       <button class="btn btn-primary" onclick="newErpOrder()">+ New Order</button></div></div>
       <div class="rtabs" style="margin-bottom:12px">
         <div class="rtab ${tab === 'sales' ? 'active' : ''}" onclick="window.__soTab='sales';goPage('salesOrders')">🧑‍💼 Sales orders <span class="badge badge-gray">${nSales}</span></div>
         <div class="rtab ${tab === 'customer' ? 'active' : ''}" onclick="window.__soTab='customer';goPage('salesOrders')">🛒 Customer orders <span class="badge ${nCustNew ? 'badge-red' : 'badge-gray'}">${nCustNew ? nCustNew + ' new' : nCust}</span></div>
       </div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <select class="finp" id="soRep" style="width:170px" onchange="soFilter()" title="Salesman"><option value="">👤 All salesmen</option>${opts.reps.map(r => `<option value="${_esc(r.id)}"${sel(f.rep, r.id)}>${_esc(r.name)}</option>`).join('')}</select>
+          <select class="finp" id="soRoute" style="width:160px" onchange="soFilter()" title="Route"><option value="">🗺️ All routes</option>${opts.routes.map(r => `<option value="${_esc(r)}"${sel(f.route, r)}>${_esc(r)}</option>`).join('')}<option value="_none"${sel(f.route, '_none')}>No route</option></select>
+          <select class="finp" id="soDateBy" style="width:130px" onchange="soFilter()" title="Which date to filter on"><option value="order"${sel(f.dateBy, 'order')}>📅 Order date</option><option value="delivery"${sel(f.dateBy, 'delivery')}>🚚 Delivery date</option></select>
+          <input type="date" class="finp" id="soFrom" style="width:140px" value="${_esc(f.from || '')}" onchange="soFilter()" title="From">
+          <span style="color:var(--tx3);font-size:12px">to</span>
+          <input type="date" class="finp" id="soTo" style="width:140px" value="${_esc(f.to || '')}" onchange="soFilter()" title="To">
+          <select class="finp" id="soStatus" style="width:150px" onchange="soFilter()"><option value="">All statuses</option><option value="pending"${sel(f.status, 'pending')}>New (pending)</option><option value="processing"${sel(f.status, 'processing')}>Accepted</option><option value="dispatched"${sel(f.status, 'dispatched')}>Out for delivery</option><option value="delivered"${sel(f.status, 'delivered')}>Delivered</option><option value="cancelled"${sel(f.status, 'cancelled')}>Cancelled</option></select>
+          <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="soQuickDate('today')">Today</button>
+          <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="soQuickDate('tomorrow')">Tomorrow</button>
+          <button class="btn btn-ghost" style="padding:6px 10px;font-size:12px" onclick="soClearFilters()">✕ Clear</button>
+        </div>
+      </div>
+      <div class="rtabs" id="soFolders" style="margin-bottom:12px"></div>
       <div class="card"><div class="twrap"><table id="soTbl">
         <thead><tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th><th>Discount</th><th>Delivery</th><th>Collection</th><th>Date</th><th>Actions</th></tr></thead>
-        <tbody>${rows||`<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">${tab === 'customer' ? 'No customer orders yet — orders placed on stfreshmart.my appear here.' : 'No orders yet'}</td></tr>`}</tbody>
+        <tbody></tbody>
       </table></div></div>`;
+    window.__soEmpty = tab === 'customer' ? 'No customer orders yet — orders placed on stfreshmart.my appear here.' : 'No orders yet';
+    _soRender();
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 }
+
+// Sales Orders: folders (open / assigned · ready to go / delivered /
+// cancelled) and salesman, route and date filters. Logic: /vendor/order-filters.js.
+function _soRender() {
+  const OF = window.OrderFilters, f = window.__soF || {}, list = window.__soList || [];
+  const res = OF ? OF.filterOrders(list, f) : { rows: list, counts: {} };
+  const fd = document.getElementById('soFolders');
+  if (fd && OF) fd.innerHTML = OF.FOLDERS.map(x => `<div class="rtab ${(f.folder || 'all') === x.key ? 'active' : ''}" onclick="soFolder('${x.key}')">${x.icon} ${x.label} <span class="badge ${x.key === 'ready' && res.counts.ready ? 'badge-blue' : 'badge-gray'}">${res.counts[x.key] || 0}</span></div>`).join('');
+  const tb = document.querySelector('#soTbl tbody');
+  if (!tb) return;
+  const filtered = ['rep', 'route', 'from', 'to', 'status'].some(k => f[k]);
+  tb.innerHTML = res.rows.map(o => window.__soRow(o)).join('')
+    || `<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">${list.length ? (filtered ? 'No orders match these filters' : 'No orders in this folder') : window.__soEmpty}</td></tr>`;
+  const q = document.getElementById('soSearch');
+  if (q && q.value) filterTable(q, 'soTbl');
+}
+window.soFilter = function() {
+  const f = window.__soF || (window.__soF = { folder: 'open' }), v = id => document.getElementById(id)?.value || '';
+  Object.assign(f, { rep: v('soRep'), route: v('soRoute'), dateBy: v('soDateBy') || 'order', from: v('soFrom'), to: v('soTo'), status: v('soStatus') });
+  if (f.from && f.to && f.from > f.to) { f.to = f.from; document.getElementById('soTo').value = f.to; }
+  _soRender();
+};
+window.soFolder = function(k) { (window.__soF || (window.__soF = {})).folder = k; _soRender(); };
+window.soQuickDate = function(which) {
+  const d = new Date(); if (which === 'tomorrow') d.setDate(d.getDate() + 1);
+  const day = _localDate(d);
+  document.getElementById('soFrom').value = day; document.getElementById('soTo').value = day;
+  if (which === 'tomorrow') document.getElementById('soDateBy').value = 'delivery';
+  soFilter();
+};
+window.soClearFilters = function() {
+  ['soRep', 'soRoute', 'soFrom', 'soTo', 'soStatus'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const db = document.getElementById('soDateBy'); if (db) db.value = 'order';
+  soFilter();
+};
 
 async function discounts() {
   const mc = document.getElementById('mainContent');
@@ -3292,7 +3368,7 @@ async function invoices() {
         <td>${badgeStatus(v.status||'issued')}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
-        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print" onclick="printInvoice('${d.id}')">🖨️</button>
+        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${d.id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${d.id}')">🧾</button>
             ${(v.orderId||v.linkedOrderId)?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Open order" onclick="viewErpOrder('${_esc(v.orderId||v.linkedOrderId)}')">📋</button>`:''}
             ${!['paid','void'].includes(v.status)?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="markInvoicePaid('${d.id}')">✅ Mark Paid</button>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}
             <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('invoices','${d.id}','invoices')">🗑</button></td>
@@ -3300,7 +3376,7 @@ async function invoices() {
     });
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">Invoices</div><div class="page-sub">Total: ${fmt(total)} · Paid: ${fmt(paid)} · Outstanding: ${fmt(total-paid)}</div></div>
-      <div class="srch-bar"><input class="srch-inp" placeholder="Search…" oninput="filterTable(this,'invTbl2')"><button class="btn btn-primary" onclick="prepModal('invoice');openModal('mInvoice')">+ New Invoice</button></div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Search…" oninput="filterTable(this,'invTbl2')"><select class="finp" style="width:150px" title="Paper width of the thermal receipt printer (🧾 buttons)" onchange="setReceiptMm(this.value)"><option value="58"${_receiptMm() === 58 ? ' selected' : ''}>🧾 Receipt 58 mm</option><option value="80"${_receiptMm() === 80 ? ' selected' : ''}>🧾 Receipt 80 mm</option></select><button class="btn btn-primary" onclick="prepModal('invoice');openModal('mInvoice')">+ New Invoice</button></div></div>
       <div class="card"><div class="twrap"><table id="invTbl2"><thead><tr><th>Invoice No.</th><th>Customer</th><th>Amount</th><th>Status</th><th>Date</th><th>Due</th><th></th></tr></thead>
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No invoices yet</td></tr>'}</tbody></table></div></div>`;
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
