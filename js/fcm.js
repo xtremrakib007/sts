@@ -30,7 +30,6 @@
 // ══    _getNotifTokens() then collapses them to a single send.
 // ═══════════════════════════════════════════════════════════════
 let _fcmToken     = null;
-let _fcmServerKey = null;
 
 // ─────────────────────────────────────────────────────────────
 // FIX 2: DEDUP GUARDS — prevents "open app 10x = 10 banners"
@@ -63,18 +62,6 @@ function _isTooOld(createdAt) {
   return ms < (_appOpenedAt - 5000); // older than page load → skip
 }
 
-// ── Load server key from Firestore ───────────────────────────
-async function _loadFcmServerKey() {
-  if (_fcmServerKey) return _fcmServerKey;
-  try {
-    const snap = await window.__SF.getDoc(
-      window.__SF.doc(window.__SF.db, 'config', 'app')
-    );
-    if (snap.exists()) _fcmServerKey = snap.data().fcmServerKey || null;
-  } catch(e) { console.warn('[FCM] Could not load server key:', e.message); }
-  return _fcmServerKey;
-}
-
 function _getMessagingInstance() {
   return window.__SF && window.__SF.messaging ? window.__SF.messaging : null;
 }
@@ -97,7 +84,7 @@ async function _saveTokenToFirestore(token) {
   try {
     const batch = window.__SF.writeBatch(window.__SF.db);
 
-    // Primary store — read by sendPushToUsers() and Cloud Function
+    // Primary store — read by the Cloud Functions that send pushes
     batch.set(
       window.__SF.doc(window.__SF.db, 'fcmTokens', CU.uid),
       {
@@ -306,7 +293,6 @@ async function initFCM() {
       const cfgSnap = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'app'));
       if (cfgSnap.exists()) {
         vapidKey = cfgSnap.data().vapidKey || cfgSnap.data().fcmVapidKey || null;
-        if (!_fcmServerKey) _fcmServerKey = cfgSnap.data().fcmServerKey || null;
       }
     } catch(e) { console.warn('[FCM] Could not load config:', e.message); }
 
@@ -404,78 +390,7 @@ function _showInAppNotif(title, body, data={}) {
 }
 
 // ── Fetch tokens for given UIDs ──────────────────────────────
-async function _getTokensForUids(uids) {
-  const tokens = [];
-  await Promise.all(uids.map(async uid => {
-    try {
-      const snap = await window.__SF.getDoc(
-        window.__SF.doc(window.__SF.db, 'fcmTokens', uid)
-      );
-      if (snap.exists() && snap.data().token) tokens.push(snap.data().token);
-    } catch(e) {}
-  }));
-  return tokens;
-}
-
-// ── Admin UIDs helper ─────────────────────────────────────────
-function _adminUids() {
-  return allUsers
-    .filter(u => (u.role==='admin'||u.role==='sub_admin') && u.uid !== CU.uid)
-    .map(u => u.uid);
-}
-
-// ── Core send — writes to Firestore pushQueue ─────────────────
-async function sendPushToUsers(uids, title, body, data={}) {
-  if (!uids || !uids.length) return;
-  const tokens = await _getTokensForUids(uids.filter(id => id !== CU.uid));
-  if (!tokens.length) { console.log('[FCM] No tokens found for recipients'); return; }
-  try {
-    await window.__SF.addDoc(
-      window.__SF.collection(window.__SF.db, 'pushQueue'),
-      {
-        tokens,
-        uids:       uids.filter(id => id !== CU.uid),
-        title:      title || 'STSB',
-        body:       body || '',
-        data:       data || {},
-        icon:       '/icon-192.png',
-        priority:   'high',
-        sentBy:     CU.uid,
-        sentByName: CU.name,
-        status:     'pending',
-        createdAt:  window.__SF.serverTimestamp(),
-      }
-    );
-    console.log('[FCM] Push queued for', tokens.length, 'device(s) ✅');
-  } catch(e) {
-    console.warn('[FCM] pushQueue write failed:', e.message);
-  }
-}
-
-// ── Convenience wrappers ──────────────────────────────────────
-async function notifyAdmins(title, body, data={}) {
-  await sendPushToUsers(_adminUids(), title, body, data);
-}
-async function notifyUser(uid, title, body, data={}) {
-  await sendPushToUsers([uid], title, body, data);
-}
-async function notifyRep(repUid, title, body, data={}) {
-  if (repUid && repUid !== CU.uid) await sendPushToUsers([repUid], title, body, data);
-}
-
-// ─────────────────────────────────────────────────────────────
-// HOW TO USE _isTooOld() IN YOUR OTHER onSnapshot LISTENERS
-// ─────────────────────────────────────────────────────────────
-// If you have onSnapshot listeners elsewhere (broadcasts, visits,
-// etc.) that call _showInAppNotif, wrap them like this:
-//
-//   onSnapshot(query, (snap) => {
-//     snap.docChanges().forEach(change => {
-//       if (change.type !== 'added') return;
-//       const d = change.doc.data();
-//       if (_isTooOld(d.createdAt))       return; // existed before app opened
-//       if (_isDuplicate(change.doc.id))  return; // already shown
-//       _showInAppNotif(d.title, d.message, d);
-//     });
-//   });
-// ─────────────────────────────────────────────────────────────
+// Push notifications are sent only by the Cloud Functions (functions/index.js):
+// they react to orders, collections, attendance, outlets, visits, advances
+// and approvals, look up the recipients' tokens and send through the Admin
+// SDK. The app never holds an FCM key or other users' tokens.

@@ -153,66 +153,46 @@ exports.onPushQueueCreated = functions.firestore
 // ─────────────────────────────────────────────────────────────
 // 2. ORDERS CREATED
 // ─────────────────────────────────────────────────────────────
+const nm = require('./notify-messages');
+
+// Sends one message from notify-messages.js to its recipients.
+async function _deliver(msg, zoneId, repUid) {
+  if (!msg) return;
+  const tokens = msg.to === 'rep' ? (repUid ? await _getTokenForUid(repUid, zoneId) : []) : await _getAdminTokens(zoneId);
+  await _sendPush(tokens, msg.title, msg.body, msg.data);
+}
+
+async function _onOrderCreated(snap, zoneId) {
+  const d = snap.data();
+  await _queueWhatsApp(snap.id, null, d, zoneId);
+  await _deliver(nm.orderCreated(d, snap.id), zoneId);
+}
+async function _onOrderUpdated(change, zoneId) {
+  const before = change.before.data();
+  const after = change.after.data();
+  if (before.status !== after.status) await _queueWhatsApp(change.after.id, before, after, zoneId);
+  const rep = after.createdBy || after.repUid;
+  for (const m of nm.orderUpdated(before, after, change.after.id)) await _deliver(m, zoneId, rep);
+}
+
 exports.onOrderCreatedRoot = functions.firestore
   .document('orders/{orderId}')
-  .onCreate(async (snap) => {
-    const d = snap.data();
-    await _queueWhatsApp(snap.id, null, d, d.zoneId);
-    const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
-  });
+  .onCreate((snap) => _onOrderCreated(snap, snap.data().zoneId));
 
 exports.onOrderCreatedZone = functions.firestore
   .document('zones/{zoneId}/orders/{orderId}')
-  .onCreate(async (snap, ctx) => {
-    const d = snap.data();
-    await _queueWhatsApp(snap.id, null, d, ctx.params.zoneId);
-    const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '📦 New Order', `${d.repName || 'A rep'} placed order — ${d.outletName || ''}`, { screen: 'orders', type: 'new_order', orderId: snap.id, notifId: `order_new_${snap.id}` });
-  });
+  .onCreate((snap, ctx) => _onOrderCreated(snap, ctx.params.zoneId));
 
 // ─────────────────────────────────────────────────────────────
-// 3. ORDERS UPDATED
+// 3. ORDERS UPDATED — status changes and credit / discount decisions
 // ─────────────────────────────────────────────────────────────
 exports.onOrderUpdatedRoot = functions.firestore
   .document('orders/{orderId}')
-  .onUpdate(async (change) => {
-    const before = change.before.data();
-    const after  = change.after.data();
-    if (before.status === after.status) return;
-    await _queueWhatsApp(change.after.id, before, after, after.zoneId);
-    const repUid = after.createdBy || after.repUid;
-    if (!repUid) return;
-    const tokens = await _getTokenForUid(repUid, after.zoneId);
-    const msgs = {
-      'Confirmed': ['✅ Order Confirmed', `Your order ${after.id || ''} has been confirmed`],
-      'Cancelled': ['❌ Order Cancelled', `Your order ${after.id || ''} was cancelled`],
-      'Delivered': ['📬 Order Delivered', `Your order ${after.id || ''} has been delivered`],
-      'Failed':    ['⚠️ Delivery Failed',  `Delivery failed for order ${after.id || ''}`],
-    };
-    const m = msgs[after.status];
-    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update', orderId: change.after.id, notifId: `order_${change.after.id}_${after.status}` });
-  });
+  .onUpdate((change) => _onOrderUpdated(change, change.after.data().zoneId));
 
 exports.onOrderUpdatedZone = functions.firestore
   .document('zones/{zoneId}/orders/{orderId}')
-  .onUpdate(async (change, ctx) => {
-    const before = change.before.data();
-    const after  = change.after.data();
-    if (before.status === after.status) return;
-    await _queueWhatsApp(change.after.id, before, after, ctx.params.zoneId);
-    const repUid = after.createdBy || after.repUid;
-    if (!repUid) return;
-    const tokens = await _getTokenForUid(repUid, ctx.params.zoneId);
-    const msgs = {
-      'Confirmed': ['✅ Order Confirmed', `Your order ${after.id || ''} has been confirmed`],
-      'Cancelled': ['❌ Order Cancelled', `Your order ${after.id || ''} was cancelled`],
-      'Delivered': ['📬 Order Delivered', `Your order ${after.id || ''} has been delivered`],
-      'Failed':    ['⚠️ Delivery Failed',  `Delivery failed for order ${after.id || ''}`],
-    };
-    const m = msgs[after.status];
-    if (m) await _sendPush(tokens, m[0], m[1], { screen: 'orders', type: 'order_update', orderId: change.after.id, notifId: `order_${change.after.id}_${after.status}` });
-  });
+  .onUpdate((change, ctx) => _onOrderUpdated(change, ctx.params.zoneId));
 
 // ─────────────────────────────────────────────────────────────
 // 4. COLLECTIONS
@@ -238,21 +218,30 @@ exports.onCollectionCreatedZone = functions.firestore
 // ─────────────────────────────────────────────────────────────
 exports.onAttendanceCreatedRoot = functions.firestore
   .document('attendance/{docId}')
-  .onCreate(async (snap) => {
-    const d = snap.data();
-    const tokens = await _getAdminTokens(d.zoneId);
-    const isOut = !!d.checkOut;
-    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance', notifId: `att_${snap.id}` });
-  });
+  .onCreate((snap) => _deliver(nm.attendance(snap.data(), snap.id, 'in'), snap.data().zoneId));
 
 exports.onAttendanceCreatedZone = functions.firestore
   .document('zones/{zoneId}/attendance/{docId}')
-  .onCreate(async (snap, ctx) => {
-    const d = snap.data();
-    const tokens = await _getAdminTokens(ctx.params.zoneId);
-    const isOut = !!d.checkOut;
-    await _sendPush(tokens, isOut ? '🏁 Check-Out' : '🟢 Check-In', `${d.name || 'A rep'} ${isOut ? 'checked out' : 'checked in'}`, { screen: 'monitoring', type: 'attendance', notifId: `att_${snap.id}` });
-  });
+  .onCreate((snap, ctx) => _deliver(nm.attendance(snap.data(), snap.id, 'in'), ctx.params.zoneId));
+
+// Check-out is saved as an update to the day's record.
+exports.onAttendanceUpdatedRoot = functions.firestore
+  .document('attendance/{docId}')
+  .onUpdate((change) => nm.checkedOut(change.before.data(), change.after.data())
+    ? _deliver(nm.attendance(change.after.data(), change.after.id, 'out'), change.after.data().zoneId) : null);
+
+exports.onAttendanceUpdatedZone = functions.firestore
+  .document('zones/{zoneId}/attendance/{docId}')
+  .onUpdate((change, ctx) => nm.checkedOut(change.before.data(), change.after.data())
+    ? _deliver(nm.attendance(change.after.data(), change.after.id, 'out'), ctx.params.zoneId) : null);
+
+// ─────────────────────────────────────────────────────────────
+// 5b. STAFF ADVANCE REQUESTS
+// ─────────────────────────────────────────────────────────────
+exports.onAdvanceRequested = functions.firestore
+  .document(`${require('./erp-sync').erpCol('staff_advances')}/{advId}`)
+  .onCreate((snap) => snap.data().status === 'pending'
+    ? _deliver(nm.advanceRequested(snap.data(), snap.id), snap.data().zoneId || null) : null);
 
 // ─────────────────────────────────────────────────────────────
 // 6. BROADCASTS
@@ -280,19 +269,11 @@ exports.onBroadcastZone = functions.firestore
 // ─────────────────────────────────────────────────────────────
 exports.onOutletCreatedRoot = functions.firestore
   .document('outlets/{docId}')
-  .onCreate(async (snap) => {
-    const d = snap.data();
-    const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet', outletId: snap.id, notifId: `outlet_${snap.id}` });
-  });
+  .onCreate((snap) => _deliver(nm.outletCreated(snap.data(), snap.id), snap.data().zoneId));
 
 exports.onOutletCreatedZone = functions.firestore
   .document('zones/{zoneId}/outlets/{docId}')
-  .onCreate(async (snap, ctx) => {
-    const d = snap.data();
-    const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '🏪 New Outlet', `${d.name || 'New outlet'} added by ${d.createdByName || 'a rep'}`, { screen: 'outlets', type: 'outlet', outletId: snap.id, notifId: `outlet_${snap.id}` });
-  });
+  .onCreate((snap, ctx) => _deliver(nm.outletCreated(snap.data(), snap.id), ctx.params.zoneId));
 
 // ─────────────────────────────────────────────────────────────
 // 8. NP VISITS

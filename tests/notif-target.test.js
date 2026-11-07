@@ -40,13 +40,13 @@ test('every tap path uses openNotifTarget; taps during start-up wait for boot', 
 });
 
 test('server pushes carry the record and collapse root + zone copies', () => {
-  const idx = read('functions/index.js');
-  assert.match(idx, /\{ screen: 'orders', type: 'new_order', orderId: snap\.id, notifId: `order_new_\$\{snap\.id\}` \}/);
-  assert.match(idx, /orderId: change\.after\.id, notifId: `order_\$\{change\.after\.id\}_\$\{after\.status\}`/);
-  assert.match(idx, /outletId: snap\.id, notifId: `outlet_\$\{snap\.id\}`/);
-  assert.match(idx, /tag: payload\.notifId\.slice\(0, 120\)/);
-  const orders = read('js/orders.js');
-  assert.match(orders, /\{tag:'discount-decision',screen:'orders',orderId:id\}/);
-  assert.match(orders, /\{tag:'order-cancelled',screen:'orders',orderId:docId\}/);
-  assert.match(orders, /orderId:_newOrdRef&&_newOrdRef\.id/);
+  const N = require('../functions/notify-messages.js');
+  // Root and zone copies share the doc id, so the same notifId (Android tag)
+  // collapses the two pushes into one.
+  assert.deepEqual({ ...N.orderCreated({}, 'd1').data }, { screen: 'orders', type: 'new_order', orderId: 'd1', notifId: 'order_new_d1' });
+  const u = N.orderUpdated({ status: 'Pending' }, { status: 'Delivered' }, 'd1')[0].data;
+  assert.equal(u.orderId, 'd1');
+  assert.equal(u.notifId, 'order_d1_Delivered');
+  assert.deepEqual({ ...N.outletCreated({}, 'o1').data }, { screen: 'outlets', type: 'outlet', outletId: 'o1', notifId: 'outlet_o1' });
+  assert.match(read('functions/index.js'), /tag: payload\.notifId\.slice\(0, 120\)/);
 });

@@ -764,9 +764,9 @@ service cloud.firestore {
     match /stsb_orders/{orderId} {
       allow read: if isStsbStaff()
         || (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && resource.data.repId == request.auth.uid);
-      allow create: if isSignedIn()
-        && stsbProfile().get('role', '') == 'sales_rep'
-        && request.resource.data.repId == request.auth.uid;
+      // Sales App orders reach the ERP only through the server (erpBridge
+      // Cloud Functions, which recheck credit and stock); reps cannot write here.
+      allow create: if isStsbERPAdmin();
       allow update: if isStsbERPAdmin()
         || (isStsbStoreman()
             && request.resource.data.diff(resource.data).affectedKeys()

@@ -99,7 +99,6 @@ async function saveAdvanceRequest() {
     });
     closeM('mAdvance');
     showToast('Advance request sent ✅', 'success');
-    notifyAdmins('💵 Advance request', `${CU.name} asked for ${fmt(amount)} (${ADVANCE_TYPES[type]})`, { tag: 'staff-advance', screen: 'dashboard' }).catch?.(() => {});
     loadMyAdvances();
   } catch (e) {
     showToast('Could not send: ' + e.message, 'error');

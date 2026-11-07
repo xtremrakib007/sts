@@ -1055,13 +1055,10 @@ async function saveOrder() {
 
     if(creditHold){
       showToast(`Order ${ordId} placed ✅\n⏳ Over credit limit by ${fmt(creditHold.exceededBy)} — waiting for admin approval`,'warn');
-      notifyAdmins('💳 Credit Limit Approval Needed',`${CU.name} placed ${ordId} for ${outletName(outletId)} — ${fmt(creditHold.exceededBy)} over credit limit`,{tag:'credit-pending',ordId,screen:'orders',orderId:_newOrdRef&&_newOrdRef.id});
     } else if(hasDiscount){
       showToast(`Order ${ordId} placed ✅\n⏳ Discount ${fmt(totalDiscountAmt)} pending admin approval — will appear in ERP after approval`,'warn');
-      notifyAdmins('🏷️ Discount Approval Needed',`${CU.name} placed ${ordId} with discount ${fmt(totalDiscountAmt)} — approval required`,{tag:'discount-pending',ordId,screen:'orders',orderId:_newOrdRef&&_newOrdRef.id});
     } else {
       showToast(`Order ${ordId} confirmed ✅ · Stock reserved · Sent to ERP`,'success');
-      notifyAdmins('📦 New Order (Auto-Confirmed)',`${CU.name} placed ${ordId} — no discount, auto-confirmed and sent to ERP`,{tag:'order-new',ordId,screen:'orders',orderId:_newOrdRef&&_newOrdRef.id});
     }
     loadOrders();renderDashboard();updateBadges();updateSidebarStats();
 
@@ -1124,7 +1121,6 @@ async function approveCredit(id, approve=true) {
   }
   showToast(approve?`Credit approved ✅ · ${o.id||id}${o.discount?.status==='pending'?' — discount still pending':' sent to ERP'}`:`Order ${o.id||id} rejected — over credit limit`,approve?'success':'warn');
   invalidateDashCache();loadOrders();renderDashboard();updateBadges();
-  try{notifyRep(o.createdBy,approve?'✅ Credit Approved':'❌ Order Rejected',approve?`Your order ${o.id||id} was approved over the credit limit`:`Your order ${o.id||id} was rejected: credit limit exceeded`,{tag:'credit-decision',screen:'orders',orderId:id});}catch(e){}
 }
 
 // ── ERP order sync ───────────────────────────────────────────────────────────
@@ -1200,7 +1196,6 @@ async function approveDiscount(id, approve=true) {
 
   showToast(`Discount ${discStatus} ✅ · Order ${o.id||id} confirmed and sent to ERP`,'success');
   invalidateDashCache();loadOrders();renderDashboard();updateBadges();
-  try{notifyRep(o.createdBy,`${approve?'✅ Discount Approved':'❌ Discount Rejected'}`,`Your discount request for order ${o.id||id} was ${discStatus}. Order is now confirmed.`,{tag:'discount-decision',screen:'orders',orderId:id});}catch(e){}
 }
 
 async function approveOrder(id) {
@@ -1230,7 +1225,6 @@ async function approveOrder(id) {
   await sfUpdate('orders',id,{status:'Confirmed',approvedBy:CU.uid,approvedAt:new Date().toISOString(),approvedByName:CU.name,erpHeld:false});
   showToast('Order confirmed ✅','success');
   invalidateDashCache();loadOrders();renderDashboard();updateBadges();
-  try{notifyRep(o.createdBy,'✅ Order Confirmed',`Your order ${o.id||id} has been confirmed`,{tag:'order-confirmed',screen:'orders',orderId:id});}catch(e){}
 }
 
 // ★ Delivery is now managed by ERP — this function just syncs status back from ERP
@@ -1245,8 +1239,6 @@ async function deliverOrder(id) {
 
   showToast('Order marked as delivered — stock will be deducted ✅','success');
   invalidateDashCache();loadOrders();renderDashboard();
-  try{const _dODoc=await window.__SF.getDoc(window.__SF.doc(window.__SF.db,_zonePath('orders'),id));if(_dODoc.exists()){const _dOD=_dODoc.data();notifyRep(_dOD.createdBy,'🚚 Order Delivered',`Order ${_dOD.id||id} has been delivered`,{tag:'order-delivered',screen:'orders',orderId:id});}}
-  catch(e){}
 }
 
 // ═══════════════ EDIT / CANCEL OWN ORDER ═══════════════
@@ -1352,7 +1344,6 @@ async function cancelMyOrder(docId) {
     await sfUpdate('orders',docId,{status:'Cancelled',cancelledAt:new Date().toISOString(),cancelledBy:CU.uid,cancelReason:why,updatedAt:new Date().toISOString()});
     showToast('Order cancelled — reserved stock released','warn');
     loadOrders();
-    try{notifyAdmins('❌ Order Cancelled',`${CU.name} cancelled ${o.id||docId}: ${why}`,{tag:'order-cancelled',screen:'orders',orderId:docId});}catch(e){}
   } catch(e){ showToast('Could not cancel: '+e.message,'error'); }
 }
 
@@ -1367,8 +1358,6 @@ async function cancelOrder(id) {
     // Reserved stock is released server-side when the status becomes Cancelled
     showToast('Order cancelled — stock reservation released','warn');
     invalidateDashCache();loadOrders();renderDashboard();updateBadges();
-    try{const _cODoc=await window.__SF.getDoc(window.__SF.doc(window.__SF.db,_zonePath('orders'),id));if(_cODoc.exists()){const _cOD=_cODoc.data();notifyRep(_cOD.createdBy,'❌ Order Cancelled',`Order ${_cOD.id||id} was cancelled`,{tag:'order-cancelled',screen:'orders',orderId:id});}}
-    catch(e){}
   } else {
     await requestDeleteApproval('order',id,label);
   }
