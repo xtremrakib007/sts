@@ -71,6 +71,7 @@ const VENDOR_FILES = {
   'js/product-import.js': 'vendor/product-import.js',
   'js/delivery-report.js': 'vendor/delivery-report.js',
   'js/order-filters.js': 'vendor/order-filters.js',
+  'js/reorder.js': 'vendor/reorder.js',
   'node_modules/html2canvas/dist/html2canvas.min.js': 'vendor/html2canvas.js', // invoice PDF (loaded on use)
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',

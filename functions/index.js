@@ -170,6 +170,9 @@ async function _onOrderCreated(snap, zoneId) {
 async function _onOrderUpdated(change, zoneId) {
   const before = change.before.data();
   const after = change.after.data();
+  const disc = ph.appDiscountDecision(before, after);
+  // Root and zone copies both fire: one record per decision (same doc id).
+  if (disc) await _logDiscount(`app_${change.after.id}_${String(disc.decidedAt || '').replace(/[^0-9]/g, '')}`, { ...disc, orderDocId: change.after.id, zoneId: zoneId || null });
   if (before.status !== after.status) await _queueWhatsApp(change.after.id, before, after, zoneId);
   const rep = after.createdBy || after.repUid;
   for (const m of nm.orderUpdated(before, after, change.after.id)) await _deliver(m, zoneId, rep);
@@ -1544,3 +1547,61 @@ exports.stockLevelsRebuild = functions.pubsub.schedule('every 6 hours').timeZone
   await _rebuildStockLevels();
   return null;
 });
+
+
+// ─────────────────────────────────────────────────────────────
+// PRICE AND DISCOUNT HISTORY (functions/price-history.js)
+// One priceHistory record per catalog, zone or minimum-price change and one
+// discountLog record per discount decision. The event id is the record id,
+// so a retried event writes the same record again rather than a second one.
+// Only admins can read them (they include costs and minimum prices).
+// ─────────────────────────────────────────────────────────────
+const ph = require('./price-history');
+const _nameCache = new Map();
+async function _userName(uid) {
+  if (!uid) return '';
+  if (_nameCache.has(uid)) return _nameCache.get(uid);
+  const [u, s] = await Promise.all([db().doc(`users/${uid}`).get().catch(() => null), db().doc(`${erp.erpCol('users')}/${uid}`).get().catch(() => null)]);
+  const name = (u && u.exists && u.data().name) || (s && s.exists && (s.data().name || s.data().email)) || '';
+  _nameCache.set(uid, name);
+  return name;
+}
+
+async function _logPrice(eventId, scope, productId, zoneId, change) {
+  const before = change.before.exists ? change.before.data() : null;
+  const after = change.after.exists ? change.after.data() : null;
+  const c = ph.priceChange(before, after, scope);
+  if (!c) return;
+  const rec = ph.priceRecord({ scope, productId, zoneId, before, after, change: c });
+  if (!rec.productName) {
+    const p = await db().doc(`products/${productId}`).get().catch(() => null);
+    if (p && p.exists) { rec.productName = p.data().name || ''; rec.sku = p.data().sku || ''; }
+  }
+  rec.byName = await _userName(rec.by);
+  if (zoneId) {
+    const z = await db().doc(`zones/${zoneId}`).get().catch(() => null);
+    rec.zoneName = (z && z.exists && z.data().name) || zoneId;
+  }
+  await db().doc(`priceHistory/${eventId}`).set({ ...rec, at: FieldValue.serverTimestamp() });
+}
+
+async function _logDiscount(id, rec) {
+  const byName = await _userName(rec.by);
+  if (!rec.customer && rec.outletId) rec = { ...rec, customer: (await _loadOutlet(rec.outletId, rec.zoneId)).name || '' };
+  await db().doc(`discountLog/${id}`).set({ ...rec, byName, at: FieldValue.serverTimestamp() });
+}
+
+exports.priceHistoryCatalog = functions.firestore.document('products/{productId}')
+  .onWrite((change, ctx) => _logPrice(ctx.eventId, 'catalog', ctx.params.productId, null, change));
+
+exports.priceHistoryZone = functions.firestore.document('zones/{zoneId}/productOverrides/{productId}')
+  .onWrite((change, ctx) => _logPrice(ctx.eventId, 'zone', ctx.params.productId, ctx.params.zoneId, change));
+
+exports.priceHistoryMin = functions.firestore.document('productMinPrices/{productId}')
+  .onWrite((change, ctx) => _logPrice(ctx.eventId, 'min', ctx.params.productId, null, change));
+
+exports.discountLogErp = functions.firestore.document(`${require('./erp-sync').erpCol('orders')}/{orderId}`)
+  .onUpdate((change, ctx) => {
+    const d = ph.erpDiscountDecision(change.before.data(), change.after.data());
+    return d ? _logDiscount(`erp_${ctx.params.orderId}_${ctx.eventId}`, { ...d, orderDocId: ctx.params.orderId }) : null;
+  });

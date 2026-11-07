@@ -186,5 +186,5 @@ test('ERP product form: photo and minimum price; min price sheet import/export',
   assert.match(portal, /window\.ProductImport\.buildMinPricePlan\(rows, prods, mins\)/);
   assert.match(portal, /\['minPrice', 'Min price \(RM\)'\]/, 'in the product export / template');
   const rules = read('firestore.rules');
-  assert.match(rules, /match \/productMinPrices\/\{productId\} \{\s*allow read, write: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);/);
+  assert.match(rules, /match \/productMinPrices\/\{productId\} \{\s*allow read, delete: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);\s*allow create, update: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\) && _priceStamped\(\['minPrice'\]\);/);
 });

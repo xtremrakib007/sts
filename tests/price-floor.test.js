@@ -59,7 +59,8 @@ test('minimum prices are readable and writable only by admins, sub-admins and th
   const rules = read('firestore.rules');
   const m = rules.match(/match \/productMinPrices\/\{productId\} \{([\s\S]*?)\n    \}/);
   assert.ok(m, 'productMinPrices rule exists');
-  assert.match(m[1], /allow read, write: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);/);
+  assert.match(m[1], /allow read, delete: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);/);
+  assert.match(m[1], /allow create, update: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\) && _priceStamped\(\['minPrice'\]\);/);
   assert.doesNotMatch(m[1], /_isSalesRep|_isFieldUser|isPortalUser/);
   // Not stored on the product, which salesmen and the shop can read.
   assert.doesNotMatch(read('js/products.js'), /data\s*=\s*\{[^}]*minPrice/);
