@@ -46,12 +46,9 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
   const maxV=Math.max(...vals,1);
   document.getElementById('wkChart').innerHTML=vals.map((v,i)=>`<div class="bcol-w ${i===6?'bactive':''}"><div class="bcol" data-v="${fmt(v)}" style="height:${Math.max(5,(v/maxV)*100)}px"></div><div class="blbl">${days[i]}</div></div>`).join('');
 
-  const pct=Math.min(100,Math.round(totalSales/Math.max(MONTHLY_TARGET_DYNAMIC,1)*100));
-  const offset=289-(pct/100)*289;
-  const rd=document.getElementById('ringDash');if(rd)rd.setAttribute('stroke-dashoffset',offset);
-  const rp=document.getElementById('ringPct');if(rp)rp.textContent=pct+'%';
-  const rt=document.getElementById('rTarget');if(rt)rt.textContent=fmt(MONTHLY_TARGET_DYNAMIC);
-  const ra=document.getElementById('rAchieved');if(ra)ra.textContent=fmt(totalSales);
+  // Monthly target card (js/misc.js): this month's sales against the target.
+  _targetOrders=ordDocs.map(d=>d.data());
+  _renderTargetCard();
 
   const da=document.getElementById('dashActivity');
   if(da){
