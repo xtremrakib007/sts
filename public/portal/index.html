@@ -5410,7 +5410,7 @@ window.loadShopSync = async function() {
     </div>
     <div style="font-size:12px;color:var(--tx3);margin:-6px 0 14px" id="shopEx"></div>
     <div class="fgrp"><label class="flbl">Shop Firebase project</label><input class="finp" id="shopProject" value="${_esc(c.projectId || 'stfreshperak')}" style="max-width:280px"></div>
-    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:10px"><input type="checkbox" id="shopRegister" ${c.registerCustomers ? 'checked' : ''} style="margin-top:2px"> <span>Give every outlet with a mobile number a shop login (username: the mobile number, first password <strong>ST1234</strong> — the shop asks them to change it at first login). Their shop orders go on their outlet's account.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:10px"><input type="checkbox" id="shopRegister" ${c.registerCustomers ? 'checked' : ''} style="margin-top:2px"> <span>Give every outlet with a mobile number a shop login (username: the mobile number; the customer sets their own password with a login code the shop sends to that number on WhatsApp — the WhatsApp sender must be running). Their shop orders go on their outlet's account.</span></label>
     <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:16px"><input type="checkbox" id="shopOrders" ${c.ordersEnabled !== false ? 'checked' : ''}> Bring shop orders into the ERP</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" onclick="saveShopSync()">Save</button>

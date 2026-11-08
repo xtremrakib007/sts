@@ -33,3 +33,9 @@ export function reconnectDelayMs(failures) {
   const n = Math.max(0, Number(failures) || 0);
   return Math.min(120000, 5000 * Math.pow(2, Math.max(0, n - 1)));
 }
+
+/** Messages someone is waiting for right now: sent first, day or night. */
+export const isUrgent = (m) => !!m && (m.event === 'test' || m.event === 'login_code');
+
+/** A login code is useless after 10 minutes; other messages after maxAgeHours. */
+export const maxAgeHoursFor = (m, maxAgeHours = 24) => (m && m.event === 'login_code' ? 10 / 60 : maxAgeHours);

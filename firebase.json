@@ -30,6 +30,10 @@
         "function": "shopSso"
       },
       {
+        "source": "/api/shop-login-code",
+        "function": "shopLoginCode"
+      },
+      {
         "source": "/portal",
         "destination": "/portal/index.html"
       },

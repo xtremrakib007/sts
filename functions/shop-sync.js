@@ -102,9 +102,9 @@ const memberPrice = (p, cfg) => shopPrice(p.price, cfg.memberMarkupPct);
 
 // ── Customer accounts ──────────────────────────────────────────
 // Every Sales App outlet with a mobile number gets a shop login: the number
-// is the username (an internal e-mail is built from it), the first
-// password is DEFAULT_PASSWORD and the shop asks for a new one at first login.
-const DEFAULT_PASSWORD = 'ST1234';
+// is the username (an internal e-mail is built from it). Nobody knows its
+// first password: the customer sets one with a WhatsApp login code
+// (shop-login.js). mustChangePassword = not set up by the customer yet.
 const CUSTOMER_EMAIL_DOMAIN = 'customer.stfreshmart.my';
 
 /**
@@ -345,7 +345,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 }
 
 module.exports = {
-  DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, DEFAULT_PASSWORD, CUSTOMER_EMAIL_DOMAIN,
+  DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
   pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,
