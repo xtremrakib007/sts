@@ -586,7 +586,9 @@ async function _bridgeOrder(change, ctx, zoneId) {
   // An edit made in the app (by anyone: the editor's name on the order is
   // not proof of who wrote it) must also keep catalog prices. ERP-side
   // edits returned above, so special prices set in the ERP are not checked.
-  if (before && !pc.isPriceHeld(after) && pc.itemsChanged(before, after) &&
+  // Shop orders were priced by the shop's own server (createOrder) at its
+  // retail or member prices, so they are not checked against the catalog.
+  if (before && after.source !== 'shop' && !pc.isPriceHeld(after) && pc.itemsChanged(before, after) &&
       !['Cancelled', 'Delivered'].includes(after.status)) {
     const price = await _priceCheck(after, zid, false).catch((e) => {
       console.error(`[price] ${ordId} edit check failed:`, e.message);
@@ -611,7 +613,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
       const credit = await _creditHold(after, zid);
       if (credit) hold.creditHold = { ...credit, at: nowIso };
     }
-    if (!pc.isPriceHeld(after)) {
+    if (after.source !== 'shop' && !pc.isPriceHeld(after)) {
       const price = await _priceCheck(after, zid).catch((e) => {
         console.error(`[price] ${ordId} check failed:`, e.message);
         return null;
@@ -1339,6 +1341,7 @@ exports.shopSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB
       await _fullShopSync(cfg, before.runNowAt !== after.runNowAt ? 'manual' : 'settings');
       if (cfg.ordersEnabled !== false) await _importShopOrders(cfg);
       if (cfg.registerCustomers) await _registerAllShopCustomers(cfg);
+      await _removeSharedPasswords(cfg);
     } catch (e) {
       console.error('[ERP→shop]', e.message);
       await _shopStatus({ ok: false, error: e.message });
@@ -1346,8 +1349,8 @@ exports.shopSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB
     return null;
   });
 
-// Sales App outlet → shop customer account (login: mobile number,
-// first password ST1234, changed at first login). Staff and admin
+// Sales App outlet → shop customer account (login: mobile number; the
+// customer sets a password with a WhatsApp login code, see shopLoginCode). Staff and admin
 // accounts in the shop are never touched; an existing password is kept.
 async function _registerShopCustomer(cfg, outlet, nowIso) {
   const digits = shop.normalizePhone(outlet.phone);
@@ -1364,7 +1367,9 @@ async function _registerShopCustomer(cfg, outlet, nowIso) {
   } catch (e) {
     if (e.code !== 'auth/user-not-found') throw e;
     try {
-      await app.auth().createUser({ uid, email: shop.customerEmail(digits), password: shop.DEFAULT_PASSWORD, displayName: String(outlet.name || '').slice(0, 120) });
+      // Nobody knows this password: the customer sets their own with a
+      // WhatsApp login code on the shop (shopLoginCode below).
+      await app.auth().createUser({ uid, email: shop.customerEmail(digits), password: shopLogin.randomPassword(), displayName: String(outlet.name || '').slice(0, 120) });
       created = true;
     } catch (e2) {
       if (e2.code === 'auth/email-already-exists' || e2.code === 'auth/uid-already-exists') return 'skipped';
@@ -1394,6 +1399,26 @@ async function _outletAnywhere(id) {
     if (zs.exists) return { id: zs.id, ...zs.data() };
   }
   return null;
+}
+
+// Customer accounts made before login codes started on the shared first
+// password (ST1234). Every one not yet used is given a password nobody
+// knows; the customer sets their own with a WhatsApp login code.
+async function _removeSharedPasswords(cfg) {
+  const app = _shopApp(cfg.projectId);
+  const snap = await app.firestore().collection('users').where('mustChangePassword', '==', true).get();
+  let n = 0;
+  for (const d of snap.docs) {
+    const u = d.data();
+    if (u.role !== 'customer' || u.sharedPasswordRemovedAt) continue;
+    try {
+      await app.auth().updateUser(d.id, { password: shopLogin.randomPassword() });
+      await d.ref.set({ sharedPasswordRemovedAt: new Date().toISOString() }, { merge: true });
+      n++;
+    } catch (e) { if (e.code !== 'auth/user-not-found') console.error('[shop customers] password', d.id, e.message); }
+  }
+  if (n) console.log(`[shop customers] shared first password removed from ${n} account(s)`);
+  return n;
 }
 
 async function _registerAllShopCustomers(cfg) {
@@ -1510,6 +1535,66 @@ exports.shopSso = functions.https.onRequest(async (req, res) => {
   } catch (e) {
     console.error('[shopSso]', e);
     res.status(500).json({ error: 'Could not log in to the shop: ' + (e.message || 'unknown error') });
+  }
+});
+
+// ── Shop login codes by WhatsApp (functions/shop-login.js) ──
+// The shop's login page posts {phone} here. For a number with a shop
+// customer account a 6-digit code goes out on WhatsApp; its salted hash
+// waits in the shop's loginCodes/{digits} for the shop's verifyLoginCode.
+// The answer is the same whether or not the number has an account.
+const shopLogin = require('./shop-login');
+const SHOP_ORIGIN = (o) => /^https:\/\/([a-z0-9-]+\.)*stfreshmart\.my$/i.test(o) || /^https:\/\/[a-z0-9-]+\.(web\.app|firebaseapp\.com)$/i.test(o);
+const LOGIN_CODES_PER_DAY = 300; // all numbers together, against abuse
+exports.shopLoginCode = functions.https.onRequest(async (req, res) => {
+  const origin = req.get('Origin') || '';
+  if (origin && SHOP_ORIGIN(origin)) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Headers', 'Content-Type');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  }
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  if (origin && !SHOP_ORIGIN(origin)) { res.status(403).json({ error: 'Not allowed' }); return; }
+  const generic = { ok: true, message: 'If this number has a shop account, a login code is on its way on WhatsApp. It can take a minute.' };
+  try {
+    const digits = shop.normalizePhone((req.body && req.body.phone) || '');
+    if (!digits) { res.status(400).json({ error: 'Enter a Malaysian mobile number, e.g. 012-345 6789.' }); return; }
+    const [cfg, wa] = await Promise.all([_shopCfg(), db().doc(`${erp.erpCol('config')}/whatsapp`).get()]);
+    if (!cfg.enabled || !cfg.projectId || !(wa.exists && wa.data().enabled)) {
+      res.status(503).json({ error: 'Login codes are not available right now. Please call or WhatsApp the shop.' }); return;
+    }
+    const sdb = _shopDb(cfg.projectId);
+    const u = await sdb.doc(`users/${shop.customerUid(digits)}`).get();
+    if (!u.exists || u.data().role !== 'customer' || u.data().active !== true) { res.json(generic); return; }
+    const now = Date.now(), code = shopLogin.newCode();
+    // Limits: one code a minute and five a day per number, 300 a day overall.
+    const sent = await sdb.runTransaction(async (tx) => {
+      const ref = sdb.doc(`loginCodes/${digits}`);
+      const cur = await tx.get(ref);
+      const chk = shopLogin.canSend(cur.exists ? cur.data() : null, now);
+      if (!chk.ok) return false;
+      tx.set(ref, shopLogin.codeDoc({ digits, code, salt: shopLogin.newSalt(), now, sent: chk.sent }));
+      return true;
+    });
+    if (!sent) { res.json(generic); return; }
+    const day = new Date(now + 8 * 3600e3).toISOString().slice(0, 10);
+    const capRef = db().doc('config/shopLoginCodes');
+    const under = await db().runTransaction(async (tx) => {
+      const c = await tx.get(capRef);
+      const n = c.exists && c.data().day === day ? (c.data().count || 0) : 0;
+      if (n >= LOGIN_CODES_PER_DAY) return false;
+      tx.set(capRef, { day, count: n + 1 });
+      return true;
+    });
+    if (!under) { console.error('[shop login] daily limit reached'); res.status(503).json({ error: 'Too many login codes today. Please call or WhatsApp the shop.' }); return; }
+    await db().doc(`waOutbox/login_${digits}_${now}`).create(shopLogin.outboxDoc(digits, code, new Date(now).toISOString()));
+    res.json(generic);
+  } catch (e) {
+    console.error('[shop login]', e);
+    res.status(500).json({ error: 'Could not send a login code. Please try again.' });
   }
 });
 

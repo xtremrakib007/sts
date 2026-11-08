@@ -234,27 +234,88 @@ async function _withZoneOnlyDocs(colName, rootDocs, getter, constraints = []) {
   return out;
 }
 
-// addDoc with mirror: returns the zone doc ref (primary)
+// ── Working offline ──────────────────────────────────────────────────────────
+// Firestore keeps a copy of the data on the phone (persistentLocalCache), so
+// a write made with no signal is stored there at once and sent by itself
+// when the connection is back — even if the app is closed in between. A
+// write only "finishes" when the server confirms it, so instead of waiting
+// for that (forever, offline) we wait a few seconds and then carry on: the
+// order, visit or collection is already safe on the phone. If the server
+// later refuses a queued write, the person is told.
+const _SERVER_WAIT_MS = 4000;
+let _queuedWrites = 0;
+const _isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+async function _settleWrite(promise, what) {
+  let queued = false;
+  const watched = promise.then(
+    () => { if (queued) { _queuedWrites = Math.max(0, _queuedWrites - 1); _renderNetBanner(true); } },
+    e => {
+      if (!queued) throw e;
+      _queuedWrites = Math.max(0, _queuedWrites - 1); _renderNetBanner();
+      showToast(`⚠️ ${what} saved offline was refused by the server: ${e.message}`, 'error');
+      console.warn('[offline] queued write refused:', what, e);
+    });
+  const timer = new Promise(res => setTimeout(() => res('queued'), _isOffline() ? 0 : _SERVER_WAIT_MS));
+  const r = await Promise.race([watched.then(() => 'done'), timer]);
+  if (r === 'queued') { queued = true; _queuedWrites++; _renderNetBanner(); }
+  return r;
+}
+const _what = col => ({ orders: 'An order', collections: 'A collection', visits: 'A visit', attendance: 'An attendance record', outlets: 'An outlet' }[col] || 'A change');
+
+// Offline banner: "saved on this phone, sent when back online", how many
+// changes are waiting, and a short "all sent" once they have gone.
+let _netSentTimer = null;
+function _renderNetBanner(justSent) {
+  if (typeof document === 'undefined' || !document.body) return;
+  let el = document.getElementById('netBanner');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'netBanner';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);z-index:9998;max-width:92vw;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none';
+    document.body.appendChild(el);
+  }
+  const off = _isOffline();
+  if (off || _queuedWrites > 0) {
+    clearTimeout(_netSentTimer);
+    el.style.display = ''; el.style.background = off ? '#7c2d12' : '#1e3a8a'; el.style.color = '#fff';
+    el.textContent = off
+      ? `📴 Offline — work is saved on this phone${_queuedWrites ? ` (${_queuedWrites} waiting)` : ''} and sent when you're back online`
+      : `⏳ Sending ${_queuedWrites} saved change${_queuedWrites === 1 ? '' : 's'}…`;
+  } else if (justSent) {
+    el.style.display = ''; el.style.background = '#14532d'; el.style.color = '#fff';
+    el.textContent = '✅ All saved work has been sent';
+    clearTimeout(_netSentTimer); _netSentTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+  } else el.style.display = 'none';
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => _renderNetBanner());
+  window.addEventListener('offline', () => _renderNetBanner());
+  window.addEventListener('load', () => _renderNetBanner());
+}
+
+// addDoc with mirror: returns the zone doc ref (primary). The zone copy and
+// the root mirror are both started before waiting, so offline both are queued.
 async function sfAdd(colName, data) {
+  const SF = window.__SF;
   const oz = _ownerWriteZone(colName);
   if(oz){
     const zData = {...data, zoneId: data.zoneId || oz};
-    const added = await window.__SF.addDoc(window.__SF.collection(db(), `zones/${oz}/${colName}`), zData);
-    try {
-      await window.__SF.setDoc(rootDocRef(colName, added.id), {...zData, _zoneId: oz, _zoneName: _zoneName(oz)});
-    } catch(e){ console.warn('[mirror] owner addDoc root failed:', e.message); }
+    const ref = SF.doc(SF.collection(db(), `zones/${oz}/${colName}`));
+    const main = SF.setDoc(ref, zData);
+    SF.setDoc(rootDocRef(colName, ref.id), {...zData, _zoneId: oz, _zoneName: _zoneName(oz)})
+      .catch(e => console.warn('[mirror] owner addDoc root failed:', e.message));
+    await _settleWrite(main, _what(colName));
     invalidateCache();
-    return added;
+    return ref;
   }
-  const zoneRef = col(colName);
-  const docAdded = await window.__SF.addDoc(zoneRef, data);
+  const ref = SF.doc(col(colName));
+  const main = SF.setDoc(ref, data);
   if(CU && CU.zoneId && !isOwner() && MIRROR_COLS.has(colName)){
-    try {
-      await window.__SF.setDoc(rootDocRef(colName, docAdded.id), {...data, _zoneId: CU.zoneId, _zoneName: _zoneName(CU.zoneId)});
-    } catch(e){ console.warn('[mirror] addDoc root failed:', e.message); }
+    SF.setDoc(rootDocRef(colName, ref.id), {...data, _zoneId: CU.zoneId, _zoneName: _zoneName(CU.zoneId)})
+      .catch(e => console.warn('[mirror] addDoc root failed:', e.message));
   }
+  await _settleWrite(main, _what(colName));
   invalidateCache();
-  return docAdded;
+  return ref;
 }
 
 // Owner edits and deletes reach both copies: root, and the zone the doc
@@ -285,16 +346,14 @@ async function sfUpdate(colName, docId, data) {
       return;
     }
   }
-  await window.__SF.updateDoc(docRef(colName, docId), data);
+  const main = window.__SF.updateDoc(docRef(colName, docId), data);
   if(CU && CU.zoneId && !isOwner() && MIRROR_COLS.has(colName)){
-    try {
-      await window.__SF.updateDoc(rootDocRef(colName, docId), data);
-    } catch(e){
-      try {
-        await window.__SF.setDoc(rootDocRef(colName, docId), {...data, _zoneId: CU.zoneId}, {merge: true});
-      } catch(e2){ console.warn('[mirror] updateDoc root failed:', e2.message); }
-    }
+    // Started now (queued offline); not waited for.
+    window.__SF.updateDoc(rootDocRef(colName, docId), data).catch(() =>
+      window.__SF.setDoc(rootDocRef(colName, docId), {...data, _zoneId: CU.zoneId}, {merge: true})
+        .catch(e2 => console.warn('[mirror] updateDoc root failed:', e2.message)));
   }
+  await _settleWrite(main, _what(colName));
   invalidateCache();
 }
 
@@ -328,7 +387,10 @@ async function sfGet(colName, constraints=[]) {
     if (hit && Date.now() - hit.t < _SF_MEMO_MS) return hit.docs;
     const ref = colR(colName); // colR respects _ownerZoneFilter for reads
     const q = constraints.length ? query(ref, ...constraints) : ref;
-    const snap = await getDocs(q);
+    // Offline: read the phone's copy now instead of waiting for the network.
+    const snap = _isOffline() && window.__SF.getDocsFromCache
+      ? await window.__SF.getDocsFromCache(q).catch(() => getDocs(q))
+      : await getDocs(q);
     const docs = await _withZoneOnlyDocs(colName, snap.docs, getDocs, constraints);
     if (key) _sfMemo.set(key, { t: Date.now(), docs });
     return docs;

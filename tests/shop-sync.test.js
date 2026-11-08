@@ -155,7 +155,7 @@ test('outlet mobile numbers become shop logins', () => {
   assert.equal(S.normalizePhone(''), '');
   assert.equal(S.customerEmail('60123456789'), '60123456789@customer.stfreshmart.my');
   assert.equal(S.customerUid('60123456789'), 'm60123456789');
-  assert.equal(S.DEFAULT_PASSWORD, 'ST1234');
+  assert.equal(S.DEFAULT_PASSWORD, undefined, 'no shared first password any more');
   const fresh = S.customerUserDoc({id: 'o1', name: 'Kedai A', phone: '0123456789'}, null, 't');
   assert.deepEqual(fresh, {role: 'customer', active: true, name: 'Kedai A', phone: '60123456789', erpOutletId: 'o1', erpOutletIds: ['o1'],
     erpManaged: true, updatedAt: 't', createdAt: 't', mustChangePassword: true});

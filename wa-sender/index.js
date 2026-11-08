@@ -18,7 +18,7 @@ import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchL
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
-import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs } from './lib.js';
+import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor } from './lib.js';
 
 const CFG_FILE = new URL('./config.json', import.meta.url);
 if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
@@ -127,7 +127,7 @@ setInterval(() => heartbeat(), 60 * 1000);
 async function sendOne(id, m) {
   const ref = doc(db, 'waOutbox', id);
   queue.delete(id);
-  if (isStale(m.createdAt, new Date(), cfg.maxAgeHours)) { await updateDoc(ref, { status: 'expired' }); log('Skipped (too old):', id); return false; }
+  if (isStale(m.createdAt, new Date(), maxAgeHoursFor(m, cfg.maxAgeHours))) { await updateDoc(ref, { status: 'expired' }); log('Skipped (too old):', id); return false; }
   await updateDoc(ref, { status: 'sending', lockedAt: new Date().toISOString() });
   try {
     const jid = jidFor(m.to);
@@ -152,15 +152,17 @@ async function worker() {
     try {
       if (today() !== sentDay) { sentDay = today(); sentToday = 0; }
       if (!waReady || !queue.size) { await sleep(5000); continue; }
-      // Test messages from ERP go first and ignore night hours and the daily limit.
+      // Shop login codes and ERP test messages go first and ignore night
+      // hours and the daily limit (a customer is waiting for them).
       const quiet = isQuiet(new Date(), cfg.quietStart, cfg.quietEnd), capped = sentToday >= cfg.dailyLimit;
-      const entries = [...queue.entries()], tests = entries.filter(([, x]) => x.event === 'test');
+      const entries = [...queue.entries()], tests = entries.filter(([, x]) => isUrgent(x));
       const pool = tests.length ? tests : (quiet || capped ? [] : entries);
       if (!pool.length) { await sleep(quiet || capped ? 15000 : 5000); continue; }
       const [id, m] = pool.sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
       const sent = await sendOne(id, m);
       await heartbeat();
-      await sleep(sent ? gapMs(cfg.minGapSeconds, cfg.maxGapSeconds) : 2000);
+      // A short pause after a login code, so the next waiting code is not held up.
+      await sleep(sent ? (m.event === 'login_code' ? 2000 : gapMs(cfg.minGapSeconds, cfg.maxGapSeconds)) : 2000);
     } catch (e) { log('worker', e.message); await sleep(10000); }
   }
 }

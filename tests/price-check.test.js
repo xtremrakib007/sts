@@ -88,6 +88,8 @@ test('held orders stay out of the ERP and admins / the rep are told', () => {
 test('wiring: server checks new orders and app edits; reps cannot edit a held order', () => {
   const idx = read('functions/index.js');
   assert.match(idx, /const price = await _priceCheck\(after, zid\)/, 'new orders');
+  assert.match(idx, /if \(after\.source !== 'shop' && !pc\.isPriceHeld\(after\)\) \{\s*const price = await _priceCheck\(after, zid\)/, 'shop orders are priced by the shop');
+  assert.match(idx, /if \(before && after\.source !== 'shop' && !pc\.isPriceHeld\(after\) && pc\.itemsChanged/);
   assert.match(idx, /pc\.itemsChanged\(before, after\)[\s\S]{0,200}_priceCheck\(after, zid, false\)/, 'app edits, any role');
   const edit = idx.indexOf('_priceCheck(after, zid, false)');
   assert.ok(idx.lastIndexOf('erp.isErpOriginatedWrite(before, after)) return;', edit) > idx.indexOf('async function _bridgeOrder'), 'ERP edits are skipped first');
