@@ -145,7 +145,17 @@ function customerUserDoc(outlet, cur, nowIso) {
     doc.createdAt = nowIso;
     doc.mustChangePassword = true;
   }
+  // The account's own outlet: the link to its customer portal (orders,
+  // deliveries, invoices, balance), shown to the customer when logged in.
+  const url = portalUrl(outlet.portalToken);
+  if (url && doc.erpOutletId === String(outlet.id)) doc.portalUrl = url;
   return doc;
+}
+
+const PORTAL_BASE = 'https://sales.stfreshmart.my/customer?t=';
+/** The customer portal link for an outlet's token ('' when it has none). */
+function portalUrl(token) {
+  return /^[a-f0-9]{32}$/.test(String(token || '')) ? PORTAL_BASE + token : '';
 }
 
 // ── Which salesman looks after a shop customer ─────────────────
@@ -345,7 +355,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 }
 
 module.exports = {
-  DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN,
+  DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
   pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,

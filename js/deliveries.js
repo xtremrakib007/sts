@@ -37,8 +37,9 @@ async function loadDeliveries() {
       : o.status==='Delivered'
         ? `<span class="bdg bdg-ylw" style="font-size:10px">⏳ Pending</span>`
         : `<span style="font-size:11px;color:var(--tx3)">—</span>`;
-    return`<tr>
-      <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</span>
+    // Tap a delivery to open its invoice (print, PDF, share).
+    return`<tr onclick="viewOrder('${o._docId}')" style="cursor:pointer" title="Open invoice">
+      <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px;color:var(--acc);text-decoration:underline">${o.id||o._docId}</span>
           ${o.erpSynced?'<span class="bdg bdg-grn" style="font-size:9px;margin-left:3px">ERP✓</span>':''}</td>
       <td style="font-size:12px">${outletName(o.outletId)}</td>
       <td style="font-size:11px;color:var(--tx2)">${outlet.route?`<span class="bdg bdg-pur" style="font-size:10px">🗺️ ${outlet.route}</span>`:'—'}</td>

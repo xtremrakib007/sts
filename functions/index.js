@@ -1376,6 +1376,16 @@ async function _registerShopCustomer(cfg, outlet, nowIso) {
       throw e2;
     }
   }
+  // The shop shows a logged-in customer their portal: make the outlet's
+  // portal link if it has none yet (same token on every copy of the outlet).
+  if (!portal.isValidToken(outlet.portalToken)) {
+    const token = require('crypto').randomBytes(16).toString('hex');
+    const stamp = { portalToken: token, portalCreatedAt: nowIso, portalCreatedBy: 'shop' };
+    const zid = outlet.zoneId || outlet._zoneId;
+    const refs = [db().doc(`outlets/${outlet.id}`), ...(zid ? [db().doc(`zones/${zid}/outlets/${outlet.id}`)] : [])];
+    const done = await Promise.all(refs.map((r) => r.update(stamp).then(() => true).catch(() => false)));
+    if (done.some(Boolean)) outlet = { ...outlet, portalToken: token };
+  }
   await ref.set(shop.customerUserDoc(outlet, cur.exists ? cur.data() : null, nowIso), { merge: true });
   return created ? 'created' : 'updated';
 }
@@ -1426,7 +1436,8 @@ async function _registerAllShopCustomers(cfg) {
   const nowIso = new Date().toISOString();
   const count = { created: 0, updated: 0, no_mobile: 0, skipped: 0, failed: 0 };
   for (const d of snap.docs) {
-    try { count[await _registerShopCustomer(cfg, { id: d.id, ...d.data() }, nowIso)]++; }
+    const zoneOf = d.ref.parent.parent ? d.ref.parent.parent.id : '';
+    try { count[await _registerShopCustomer(cfg, { id: d.id, ...d.data(), _zoneId: d.data()._zoneId || zoneOf }, nowIso)]++; }
     catch (e) { count.failed++; console.error('[shop customers]', d.id, e.message); if (count.failed === 1) await _shopStatus({ ok: false, error: `Customer accounts: ${e.message}` }); }
   }
   await SHOP_CFG().set({ customers: { at: nowIso, ...count } }, { merge: true });
@@ -1437,10 +1448,10 @@ async function _shopRegisterOnWrite(change, ctx) {
   if (!change.after.exists) return null;
   const b = change.before.exists ? change.before.data() : {};
   const a = change.after.data();
-  if (change.before.exists && b.phone === a.phone && b.name === a.name) return null;
+  if (change.before.exists && b.phone === a.phone && b.name === a.name && b.portalToken === a.portalToken) return null;
   const cfg = await _shopCfg();
   if (!cfg.enabled || !cfg.registerCustomers) return null;
-  try { await _registerShopCustomer(cfg, { id: ctx.params.outletId, ...a }, new Date().toISOString()); }
+  try { await _registerShopCustomer(cfg, { id: ctx.params.outletId, ...a, _zoneId: a._zoneId || ctx.params.zoneId || '' }, new Date().toISOString()); }
   catch (e) { console.error('[shop customers]', ctx.params.outletId, e.message); await _shopStatus({ ok: false, error: `Customer account: ${e.message}` }); }
   return null;
 }
