@@ -196,3 +196,15 @@ test('which salesman looks after a shop customer', () => {
   const e = erp.buildErpOrder({order: a, docId: 'shop_s1', zoneId: null, outlet: {}, nowIso: 'n'});
   assert.equal(e.outletRepName, 'Hafiz'); assert.equal(e.matchedOutletName, 'Kedai A'); assert.equal(e.repId, '');
 });
+
+test('the customer account carries the link to its own outlet portal', () => {
+  const tok = 'a'.repeat(32);
+  assert.equal(S.portalUrl(tok), 'https://sales.stfreshmart.my/customer?t=' + tok);
+  assert.equal(S.portalUrl('nope'), '');
+  const fresh = S.customerUserDoc({id: 'o1', name: 'Kedai A', phone: '0123456789', portalToken: tok}, null, 't');
+  assert.equal(fresh.portalUrl, S.PORTAL_BASE + tok);
+  // a second outlet on the same number does not replace the account's portal
+  const again = S.customerUserDoc({id: 'o2', name: 'Kedai B', phone: '0123456789', portalToken: 'b'.repeat(32)}, fresh, 'u');
+  assert.equal(again.portalUrl, undefined, 'merge keeps the first outlet\'s link');
+  assert.equal(S.customerUserDoc({id: 'o1', phone: '0123456789'}, null, 't').portalUrl, undefined);
+});

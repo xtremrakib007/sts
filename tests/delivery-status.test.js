@@ -36,3 +36,10 @@ test('orders list and order details show it; loaded in the app bundle', () => {
   assert.match(read('index.html'), /<script src="js\/delivery-status\.js"><\/script>/);
   assert.match(read('build.js'), /'js\/delivery-status\.js',/);
 });
+
+test('Delivery Management: every delivery opens its invoice (print, PDF, share)', () => {
+  assert.match(read('js/deliveries.js'), /return`<tr onclick="viewOrder\('\$\{o\._docId\}'\)" style="cursor:pointer"/);
+  const html = read('index.html');
+  const modal = html.slice(html.indexOf('id="mOrderDetail"'), html.indexOf('id="mOrdDetBody"'));
+  for (const fn of ['printInvoice()', 'downloadInvoicePDF()', 'shareInvoice()']) assert.ok(modal.includes(fn), fn);
+});
