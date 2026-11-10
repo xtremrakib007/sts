@@ -70,12 +70,23 @@ jobs:
 
       # No --force: if a deploy would delete a live function it stops
       # instead, so nothing is removed without a person deciding to.
-      - name: Deploy functions, rules, indexes and Storage rules
+      - name: Deploy functions, rules and indexes
         run: |
           npx --yes firebase-tools@13.29.1 deploy \
-            --only functions,firestore:rules,firestore:indexes,storage \
+            --only functions,firestore:rules,firestore:indexes \
             --project stfm-sales --non-interactive \
           || { echo "::error title=Backend deploy failed::If the log shows 'permission denied' or 'missing permissions', give the service account the roles listed in BUILD-GUIDE.md (Automatic backend deploys)."; exit 1; }
+
+      # Storage rules (profile photos, attendance selfies) deploy on their
+      # own, so a Storage problem never holds back functions and Firestore
+      # rules. A failure shows as a warning; the app keeps selfies on the
+      # attendance record until Storage accepts them.
+      - name: Deploy Storage rules
+        continue-on-error: true
+        run: |
+          npx --yes firebase-tools@13.29.1 deploy --only storage \
+            --project stfm-sales --non-interactive \
+          || { echo "::warning title=Storage rules not deployed::See the log above. Functions and Firestore rules were deployed."; exit 1; }
 
       - name: Remove service account key
         if: always()
