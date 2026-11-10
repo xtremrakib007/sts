@@ -89,5 +89,7 @@ test('check-in and check-out save the photo link and location; lists show a map 
   assert.doesNotMatch(js + read('js/misc.js'), /viewPhoto\('\$\{src\}'\)/, 'photo links are not pasted into onclick');
   const fb = JSON.parse(read('firebase.json'));
   assert.equal(fb.storage.rules, 'storage.rules');
-  assert.match(read('.github/workflows/firebase-backend-deploy.yml'), /--only functions,firestore:rules,firestore:indexes,storage/);
+  const wf = read('.github/workflows/firebase-backend-deploy.yml');
+  assert.match(wf, /--only functions,firestore:rules,firestore:indexes \\/, 'functions and Firestore rules deploy without Storage');
+  assert.match(wf, /name: Deploy Storage rules\s+continue-on-error: true\s+run: \|\s+npx --yes firebase-tools@13\.29\.1 deploy --only storage/, 'Storage rules deploy separately and cannot block');
 });

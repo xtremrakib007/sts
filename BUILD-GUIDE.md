@@ -309,6 +309,7 @@ service account was created for Hosting only, so give it these roles once:
    - Firebase Rules Admin
    - Cloud Datastore Index Admin
    - Service Usage Consumer
+   - Cloud Storage for Firebase Admin (Storage rules)
 3. Save, then re-run the workflow from the Actions tab.
 
 If a deploy would delete a function that is live but no longer in the code,
