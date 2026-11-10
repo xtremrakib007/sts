@@ -188,3 +188,15 @@ test('ERP product form: photo and minimum price; min price sheet import/export',
   const rules = read('firestore.rules');
   assert.match(rules, /match \/productMinPrices\/\{productId\} \{\s*allow read, delete: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);\s*allow create, update: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)\) && _priceStamped\(\['minPrice'\]\);/);
 });
+
+test('website price columns: blank keeps, number sets, 0 clears', () => {
+  assert.equal(P.productField('Website price (RM)'), 'shopPrice');
+  assert.equal(P.productField('Member price (RM)'), 'shopMemberPrice');
+  assert.equal(P.productField('Retail price'), 'price', 'retail price is still the Sales App price');
+  const existing = [{id: 'p1', name: 'Rice', sku: 'R1', price: 10, shopPrice: 12, shopMemberPrice: 11}];
+  const rows = [['Name', 'SKU', 'Price', 'Website price', 'Member price'], ['Rice', 'R1', '10', '', '0'], ['Oil', 'O1', '5', '6.5', '6']];
+  const {plan} = P.buildImportPlan(rows, existing, null);
+  const rice = plan.find((p) => p.data.sku === 'R1').data, oil = plan.find((p) => p.data.sku === 'O1').data;
+  assert.deepEqual([rice.shopPrice, rice.shopMemberPrice], [12, 0]);
+  assert.deepEqual([oil.shopPrice, oil.shopMemberPrice], [6.5, 6]);
+});

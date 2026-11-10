@@ -72,7 +72,7 @@ function availableStock(p, invIndex, invById) {
  * @return {object}
  */
 function shopProduct(p, stock, cfg, nowIso) {
-  const price = shopPrice(p.price, cfg.markupPct);
+  const price = guestPrice(p, cfg);
   return {
     sku: shopSku(p),
     name: String(p.name || '').slice(0, 200),
@@ -98,7 +98,19 @@ function shopProduct(p, stock, cfg, nowIso) {
  * @param {object} cfg
  * @return {number}
  */
-const memberPrice = (p, cfg) => shopPrice(p.price, cfg.memberMarkupPct);
+const memberPrice = (p, cfg) => (n(p.shopMemberPrice) > 0 ? r2(n(p.shopMemberPrice)) : shopPrice(p.price, cfg.memberMarkupPct));
+
+/**
+ * Website price for visitors who are not logged in: the product's own
+ * online price when the ERP sets one, otherwise the Sales App price plus
+ * the guest markup.
+ * @param {object} p
+ * @param {object} cfg
+ * @return {number}
+ */
+function guestPrice(p, cfg) {
+  return n(p.shopPrice) > 0 ? r2(n(p.shopPrice)) : shopPrice(p.price, cfg.markupPct);
+}
 
 // ── Customer accounts ──────────────────────────────────────────
 // Every Sales App outlet with a mobile number gets a shop login: the number
@@ -355,6 +367,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 }
 
 module.exports = {
+  guestPrice,
   DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
