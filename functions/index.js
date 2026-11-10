@@ -1610,6 +1610,48 @@ exports.shopLoginCode = functions.https.onRequest(async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════
+// INSTANT SHOP ORDERS — POST /api/shop-order-ping (hosting rewrite)
+// The shop calls this right after a checkout so the order reaches the ERP
+// in seconds instead of on the next 2-minute pull. It takes no input: it
+// only asks for an import, which reads the shop's own orders and is safe to
+// run twice. At most PING_PER_MIN imports a minute come from pings (the
+// scheduled pull still catches anything skipped).
+// ═══════════════════════════════════════════════════════════════
+const PING_PER_MIN = 30;
+const SHOP_PING = () => db().doc(`${erp.erpCol('config')}/shopOrderPing`);
+exports.shopOrderPing = functions.https.onRequest(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  try {
+    const now = Date.now(), minute = Math.floor(now / 60000);
+    const ok = await db().runTransaction(async (tx) => {
+      const cur = await tx.get(SHOP_PING());
+      const c = cur.exists ? cur.data() : {};
+      const count = c.minute === minute ? (c.count || 0) : 0;
+      if (count >= PING_PER_MIN) return false;
+      tx.set(SHOP_PING(), { minute, count: count + 1, requestedAt: now });
+      return true;
+    });
+    res.status(ok ? 200 : 429).json({ ok });
+  } catch (e) {
+    console.error('[shop ping]', e.message);
+    res.status(500).json({ ok: false });
+  }
+});
+
+// Each accepted ping runs one import (the scheduled pull is the fallback).
+exports.shopOrderPingRun = functions.firestore.document(`${erp.erpCol('config')}/shopOrderPing`).onWrite(async (change) => {
+  const before = change.before.exists ? change.before.data() : {};
+  const after = change.after.exists ? change.after.data() : null;
+  if (!after || after.requestedAt === before.requestedAt) return null;
+  const cfg = await _shopCfg();
+  if (!cfg.enabled || cfg.ordersEnabled === false) return null;
+  try { await _importShopOrders(cfg); }
+  catch (e) { console.error('[shop→ERP] ping', e.message); await _shopStatus({ ok: false, error: e.message }); }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
 // STOCK LEVELS for every staff role (stock only, no costs): stockLevels.
 // Kept in step on every ERP stock change, and rebuilt every 6 hours (also
 // fills it the first time after deploy). Logic: stock-levels.js.

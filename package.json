@@ -43,7 +43,7 @@
     "test:price-history": "node --test tests/price-history.test.js",
     "test:reorder": "node --test tests/reorder.test.js",
     "test:offline": "node --test tests/offline.test.js",
-    "test:shop-login": "node --test tests/shop-login.test.js"
+    "test:shop-login": "node --test tests/shop-login.test.js && node --test tests/shop-order-ping.test.js"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "1.2.26",
