@@ -409,6 +409,11 @@ body.store-mode .adm-only{display:none!important}
         <div class="fgrp"><label class="flbl">Max Discount Allowed (%)</label><input class="finp" id="productMaxDiscount" type="number" placeholder="0" min="0" max="100"></div>
       </div>
       <div class="frow">
+        <div class="fgrp"><label class="flbl">🌐 Website price, not logged in (RM)</label><input class="finp" id="productShopPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
+        <div class="fgrp"><label class="flbl">🌐 Website price, logged-in customers (RM)</label><input class="finp" id="productShopMemberPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
+      </div>
+      <div style="font-size:10px;color:var(--tx3);margin:-6px 0 10px">Online shop only. Blank uses the markup in Settings → Online shop. Customers always pay the lower of the two when logged in.</div>
+      <div class="frow">
         <div class="fgrp"><label class="flbl">In Sales App</label><select class="finp" id="productStatus"><option value="in_stock">Available to order</option><option value="out_of_stock">Hidden — out of stock / discontinued</option></select></div>
       </div>
       <div class="fgrp"><label class="flbl">Notes</label><textarea class="finp" id="productNotes" rows="2" placeholder="Description, specs..."></textarea></div>
@@ -1827,6 +1832,8 @@ window.saveProduct = async function() {
     ctnSize, ctnPrice,
     stockStatus: document.getElementById('productStatus').value,
     maxDiscount: parseFloat(document.getElementById('productMaxDiscount').value)||0,
+    shopPrice: Math.max(0, Math.round((parseFloat(document.getElementById('productShopPrice').value)||0)*100)/100),
+    shopMemberPrice: Math.max(0, Math.round((parseFloat(document.getElementById('productShopMemberPrice').value)||0)*100)/100),
     notes: document.getElementById('productNotes').value.trim(),
     updatedAt: ts(), updatedBy: uid()
   };
@@ -1852,6 +1859,7 @@ window.saveProduct = async function() {
       // Sales App catalogue (root products collection, read by every zone).
       await setDoc(doc(_db, 'products', id), { name, sku: data.sku, category: data.category, unit: data.unit, price, cost: data.cost,
         ctnSize, ctnPrice, stockStatus: data.stockStatus, description: data.notes, maxDiscount: data.maxDiscount,
+        shopPrice: data.shopPrice, shopMemberPrice: data.shopMemberPrice,
         ...(photoPatch.photo !== undefined ? { photo: photoPatch.photo, photoUpdatedAt: new Date().toISOString() } : {}),
         updatedAt: new Date().toISOString(), updatedBy: uid(), source: 'erp', ...(isNew ? { createdAt: new Date().toISOString() } : {}) }, { merge: true });
     } catch (e) { appOk = false; console.warn('[products] Sales App catalogue', e.message); }
@@ -1886,6 +1894,8 @@ window.editProduct = async function(id) {
   document.getElementById('productCtnPrice').value = v.ctnPrice||'';
   document.getElementById('productStatus').value = v.stockStatus==='out_of_stock' ? 'out_of_stock' : 'in_stock';
   document.getElementById('productMaxDiscount').value = v.maxDiscount||0;
+  document.getElementById('productShopPrice').value = v.shopPrice||'';
+  document.getElementById('productShopMemberPrice').value = v.shopMemberPrice||'';
   document.getElementById('productNotes').value = v.notes||v.description||'';
   document.getElementById('productMinPrice').value = (await _loadMinPrices(true))[id] || '';
   window.__prodPhoto = { data: v.photo || '', changed: false };
@@ -1895,7 +1905,7 @@ window.editProduct = async function(id) {
 };
 
 window.newProduct = function() {
-  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice'].forEach(i => { document.getElementById(i).value = ''; });
+  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice','productShopPrice','productShopMemberPrice'].forEach(i => { document.getElementById(i).value = ''; });
   window.__prodPhoto = { data: '', changed: false };
   _productPhotoShow();
   document.getElementById('productMaxDiscount').value = '0';
@@ -5987,12 +5997,12 @@ async function _oneProduct(id) {
 // ── Product import / export (Excel .xlsx or CSV) ──
 const PRODUCT_COLS = [
   ['name', 'Name'], ['sku', 'SKU'], ['category', 'Category'], ['unit', 'Unit'], ['price', 'Price (RM)'], ['cost', 'Cost (RM)'],
-  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
+  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['shopPrice', 'Website price (RM)'], ['shopMemberPrice', 'Member price (RM)'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
 ];
 const _xlSafe = v => (typeof v === 'string' && /^[=+@\t\r]/.test(v)) ? "'" + v : v; // no formula injection
 function _productRow(p) {
   return PRODUCT_COLS.map(([k]) => k === 'stockStatus' ? (p.stockStatus === 'out_of_stock' ? 'no' : 'yes')
-    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
+    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice', 'shopPrice', 'shopMemberPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
 }
 
 window.exportProducts = async function(fmtType) {
@@ -6118,7 +6128,8 @@ window.runProductImport = async function() {
         const isNew = !p.id, id = p.id || p.newId || (p.newId = doc(collection(_db, C('products'))).id), d = p.data;
         batch.set(doc(_db, C('products'), id), { ...d, updatedAt: ts(), updatedBy: uid(), ...(isNew ? { createdAt: ts(), source: 'import' } : {}) }, { merge: true });
         batch.set(doc(_db, 'products', id), { name: d.name, sku: d.sku, barcode: d.barcode || '', category: d.category, unit: d.unit, price: d.price, cost: d.cost, ctnSize: d.ctnSize,
-          ctnPrice: d.ctnPrice, ctnCost: d.ctnCost || 0, stockStatus: d.stockStatus, description: d.notes, maxDiscount: d.maxDiscount, updatedAt: now, updatedBy: uid(),
+          ctnPrice: d.ctnPrice, ctnCost: d.ctnCost || 0, stockStatus: d.stockStatus, description: d.notes, maxDiscount: d.maxDiscount,
+          shopPrice: d.shopPrice || 0, shopMemberPrice: d.shopMemberPrice || 0, updatedAt: now, updatedBy: uid(),
           ...(isNew ? { createdAt: now, source: 'import' } : {}) }, { merge: true });
         const inv = { name: d.name, sku: d.sku, barcode: d.barcode || '', unit: d.unit, category: d.category, ctnSize: d.ctnSize, ctnPrice: d.ctnPrice, costPrice: d.cost, sellingPrice: d.price, updatedAt: ts() };
         if (invIds.has(id)) batch.update(doc(_db, C('inventory'), id), inv); else batch.set(doc(_db, C('inventory'), id), { ...inv, minStock: 0, createdAt: ts() });

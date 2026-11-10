@@ -26,6 +26,8 @@
     if (/^(cartonprice|cartonpricerm|ctnprice|ctnpricerm)$/.test(k)) return 'ctnPrice';
     if (/^(maxdiscount%?|maxdiscount|discountlimit|maxdisc%?)$/.test(k)) return 'maxDiscount';
     if (/^(minprice|minpricerm|minpricepc|minpricepcrm|minimumprice|minimumpricerm|minsellingprice|minsellingpricerm|minimumsellingprice|minimumsellingpricerm|floorprice|floorpricerm|lowestprice)$/.test(k)) return 'minPrice';
+    if (/^(websiteprice|websitepricerm|onlineprice|onlinepricerm|shopprice|shoppricerm|guestprice|guestpricerm)$/.test(k)) return 'shopPrice';
+    if (/^(memberprice|memberpricerm|websitememberprice|websitememberpricerm|onlinememberprice|onlinememberpricerm|loggedinprice|loggedinpricerm)$/.test(k)) return 'shopMemberPrice';
     if (/^(instockyesno|instock|stock|status)$/.test(k)) return 'stockStatus';
     if (/^(onhandbulk|onhand|onhandqty|qtyonhand|stockqty|quantity|qty|openingstock)$/.test(k)) return 'onHand';
     if (/^(notes|note|remarks|description)$/.test(k)) return 'notes';
@@ -166,6 +168,16 @@
       try { minPrice = minPriceCell(s && b && minPriceCell(sv.minPrice) !== undefined ? sv.minPrice : v.minPrice); }
       catch (e) { errors.push(`Row ${head.line} (${name}): minimum price ${e.message} — left unchanged`); minPrice = undefined; }
 
+      // Website prices (online shop only): blank = unchanged, 0 = clear
+      // (the shop then uses the markup in Settings).
+      const webPrice = (key, label) => {
+        try {
+          const c = minPriceCell(v[key]);
+          return c === undefined ? r2(num(match && match[key])) : (c || 0);
+        } catch (e) { errors.push(`Row ${head.line} (${name}): ${label} ${e.message} — left unchanged`); return r2(num(match && match[key])); }
+      };
+      const shopPrice = webPrice('shopPrice', 'website price'), shopMemberPrice = webPrice('shopMemberPrice', 'member price');
+
       plan.push({
         id: match ? match.id : null, before: match || null, line: head.line, paired: !!(b && s), fromMargin: !!useRule, onHand, minPrice,
         data: {
@@ -174,6 +186,7 @@
           ...(singleSku ? { singleSku } : {}), ...(singleBarcode ? { singleBarcode } : {}),
           maxDiscount: v.maxDiscount != null && v.maxDiscount !== '' ? num(v.maxDiscount) : num(match?.maxDiscount),
           stockStatus: stockOf(b ? v : sv, match),
+          shopPrice, shopMemberPrice,
           notes: String(v.notes ?? (match?.notes || match?.description || '')).trim(),
         },
       });

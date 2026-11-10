@@ -208,3 +208,18 @@ test('the customer account carries the link to its own outlet portal', () => {
   assert.equal(again.portalUrl, undefined, 'merge keeps the first outlet\'s link');
   assert.equal(S.customerUserDoc({id: 'o1', phone: '0123456789'}, null, 't').portalUrl, undefined);
 });
+
+test('per-product website prices override the markups', () => {
+  const cfg = {markupPct: 20, memberMarkupPct: 5};
+  assert.equal(S.guestPrice({price: 10}, cfg), 12, 'no website price: markup');
+  assert.equal(S.guestPrice({price: 10, shopPrice: 13.499}, cfg), 13.5);
+  assert.equal(S.guestPrice({price: 10, shopPrice: 0}, cfg), 12, '0 = use the markup');
+  assert.equal(S.memberPrice({price: 10, shopMemberPrice: 9.5}, cfg), 9.5);
+  assert.equal(S.memberPrice({price: 10, shopMemberPrice: 0}, cfg), 10.5);
+  const sp = S.shopProduct({id: 'a', sku: 'X1', name: 'X', price: 10, shopPrice: 14}, 5, cfg, 'now');
+  assert.equal(sp.retailPrice, 14);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public/portal/index.html'), 'utf8');
+  assert.match(html, /id="productShopPrice"/);
+  assert.match(html, /id="productShopMemberPrice"/);
+  assert.match(html, /shopPrice: data\.shopPrice, shopMemberPrice: data\.shopMemberPrice/, 'saved on the Sales App product the shop sync reads');
+});
