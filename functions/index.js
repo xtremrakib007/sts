@@ -1200,13 +1200,15 @@ async function _pushShopProducts(cfg, products, removedIds = [], inv = null) {
   products.forEach((p, i) => {
     const sku = shop.shopSku(p);
     const stock = Math.max(0, shop.availableStock(p, inv.index, inv.byId) - (held[sku] || 0));
-    const next = shop.shopProduct(p, stock, cfg, nowIso);
     // A product the shop added itself under the same SKU is taken over.
     const c = cur[i].exists ? cur[i].data() : null;
+    // Prices set on the website (its Excel import) stay; see keepShopPrice.
+    const next = shop.keepShopPrice(shop.shopProduct(p, stock, cfg, nowIso), c);
     if (!shop.sameShopProduct(c, next)) writes.push([refs[i], next]);
     // Registered customers' price, readable only by logged-in customers.
+    const cm = curMember[i].exists ? curMember[i].data() : null;
     const mp = shop.memberPrice(p, cfg);
-    if (!curMember[i].exists || curMember[i].data().price !== mp) writes.push([memberRefs[i], { price: mp, erpSyncedAt: nowIso }]);
+    if (!(cm && cm.setInShop === true) && (!cm || cm.price !== mp)) writes.push([memberRefs[i], { price: mp, erpSyncedAt: nowIso }]);
   });
   if (removedIds.length) {
     const gone = await sdb.collection('products').where('erpProductId', 'in', removedIds.slice(0, 30)).get();
