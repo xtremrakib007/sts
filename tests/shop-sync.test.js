@@ -223,3 +223,15 @@ test('per-product website prices override the markups', () => {
   assert.match(html, /id="productShopMemberPrice"/);
   assert.match(html, /shopPrice: data\.shopPrice, shopMemberPrice: data\.shopMemberPrice/, 'saved on the Sales App product the shop sync reads');
 });
+
+test('prices set in the website import are kept by the sync', () => {
+  const next = S.shopProduct({id: 'a', sku: 'X1', name: 'X', price: 10}, 5, {markupPct: 0}, 'now');
+  assert.equal(S.keepShopPrice(next, null).retailPrice, 10);
+  assert.equal(S.keepShopPrice(next, {retailPrice: 12}).retailPrice, 10, 'not marked: ERP price');
+  assert.equal(S.keepShopPrice(next, {retailPrice: 12, retailPriceSetInShop: true}).retailPrice, 12);
+  assert.equal(S.keepShopPrice(next, {retailPrice: 12, retailPriceSetInShop: false}).retailPrice, 10, 'released: ERP price again');
+  assert.equal(S.keepShopPrice(next, {retailPrice: 12, retailPriceSetInShop: true}).stock, 5, 'stock still from the ERP');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'functions/index.js'), 'utf8');
+  assert.match(src, /shop\.keepShopPrice\(shop\.shopProduct\(/);
+  assert.match(src, /!\(cm && cm\.setInShop === true\)/, 'member prices set on the website are not overwritten');
+});

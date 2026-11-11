@@ -211,6 +211,19 @@ function matchOutletByPhone(idx, phone) {
   return {outlet: list[0], salesmanId: [...reps][0], others: list.length - 1};
 }
 
+/**
+ * The website's Excel import can set a visitor price that differs from the
+ * ERP's (retailPriceSetInShop). The sync then keeps that price instead of
+ * overwriting it; everything else still follows the ERP.
+ * @param {object} next From shopProduct.
+ * @param {object|null} cur Current shop product.
+ * @return {object}
+ */
+function keepShopPrice(next, cur) {
+  if (!cur || cur.retailPriceSetInShop !== true || !(n(cur.retailPrice) > 0)) return next;
+  return {...next, retailPrice: r2(n(cur.retailPrice)), status: 'active'};
+}
+
 /** What a shop product the ERP no longer has becomes (kept for old orders). */
 const removedShopProduct = (nowIso) => ({status: 'hidden', stock: 0, erpSyncedAt: nowIso});
 
@@ -368,6 +381,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 
 module.exports = {
   guestPrice,
+  keepShopPrice,
   DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
