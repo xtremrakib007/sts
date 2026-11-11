@@ -148,3 +148,20 @@ test('server records why an order update was or was not queued (shown in ERP)', 
   assert.match(idx, /await _waTrace\(orderId, after, event, 'queued', plan\.doc\.to\);/);
   assert.match(read('public/portal/index.html'), /Server — last order checks/);
 });
+
+test('website guest orders: updates go to the checkout mobile number', () => {
+  const W2 = require('../functions/whatsapp.js');
+  const cfg = { enabled: true };
+  const order = { id: 'SO-1', source: 'shop', outletId: '', total: 25, status: 'Confirmed', customer: { name: 'Aminah', phone: '012-345 6789' } };
+  const plan = W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'shop_x', order, outlet: null, company: 'ST' });
+  assert.equal(plan.reason, 'queued');
+  assert.equal(plan.doc.to, '60123456789');
+  assert.match(plan.doc.text, /Hi Aminah/);
+  assert.doesNotMatch(plan.doc.text, /portal|balance/i, 'guests have no portal link');
+  const c = W2.outboxPlan({ cfg, event: 'cancelled', orderId: 'shop_x', order: { ...order, status: 'Cancelled' }, outlet: null });
+  assert.match(c.doc.text, /contact us/);
+  // Not a website order, or no number: still nothing.
+  assert.equal(W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'o', order: { ...order, source: 'app' }, outlet: null }).reason, 'no_outlet');
+  assert.equal(W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'o', order: { ...order, customer: {} }, outlet: null }).reason, 'no_outlet');
+  assert.equal(W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'o', order: { ...order, customer: { phone: '1234' } }, outlet: null }).reason, 'no_mobile');
+});
