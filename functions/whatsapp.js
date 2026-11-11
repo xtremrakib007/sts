@@ -86,9 +86,21 @@ function buildMessage(event, o, ctx) {
   if (event === 'cancelled') {
     const failed = o.status === 'Failed';
     const why = o.failureReason || o.cancelReason || '';
-    return `${hi}\n\n${failed ? '⚠️ We could not deliver' : '❌ We have cancelled'} your order *${id}*${why ? `.\nReason: ${why}` : '.'}\n\nPlease contact your salesman if you have any questions.${link}${sign}`;
+    return `${hi}\n\n${failed ? '⚠️ We could not deliver' : '❌ We have cancelled'} your order *${id}*${why ? `.\nReason: ${why}` : '.'}\n\nPlease contact ${c.guest ? 'us' : 'your salesman'} if you have any questions.${link}${sign}`;
   }
   return '';
+}
+
+/**
+ * Who to message about a website guest order (no outlet): the name and
+ * mobile number from checkout, or null.
+ * @param {object} order
+ * @return {object|null}
+ */
+function guestContact(order) {
+  const c = (order && order.customer) || {};
+  if (!order || order.source !== 'shop' || order.outletId || !c.phone) return null;
+  return { name: String(c.name || '').trim(), phone: String(c.phone), guest: true };
 }
 
 /** Outbox doc id: one message per order and event, however often it triggers. */
@@ -110,16 +122,19 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   const conf = { ...DEFAULT_CONFIG, ...(cfg || {}), events: { ...DEFAULT_CONFIG.events, ...((cfg || {}).events || {}) } };
   if (!conf.enabled) return { doc: null, reason: 'off' };
   if (!event || !conf.events[event]) return { doc: null, reason: 'event_off' };
+  // A website order placed without logging in has no outlet: the updates
+  // go to the mobile number the customer gave at checkout.
+  if (!outlet) outlet = guestContact(order);
   if (!outlet) return { doc: null, reason: 'no_outlet' };
   if (outlet.whatsappOptOut) return { doc: null, reason: 'opted_out' };
   const to = normPhone(outlet.whatsapp || outlet.phone);
   if (!to) return { doc: null, reason: 'no_mobile', phone: String(outlet.whatsapp || outlet.phone || '') };
   const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
   const name = String(conf.senderName || '').trim() || company || DEFAULT_CONFIG.senderName;
-  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl });
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, guest: !!outlet.guest });
   if (!text) return { doc: null, reason: 'no_text' };
   return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };
 }
 
-module.exports = { EVENTS, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan };
+module.exports = { EVENTS, guestContact, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan };
