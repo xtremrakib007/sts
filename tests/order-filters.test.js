@@ -89,11 +89,11 @@ test('a salesman\'s discount shows on its product row', () => {
     'carton + pcs line: the discount sits on its last row');
   const html = T.renderSalesInvoice({ number: 'ORD-1', items, total: 118, discountStatus: 'approved' });
   assert.match(html, />Discount<\/th>/);
-  assert.match(html, /-6\.00<div style="font-size:10px">10%<\/div>/);
+  assert.match(html, /-6\.00<div style="font-size:9px">10%<\/div>/);
   assert.match(html, />54\.00<\/td><\/tr>/, 'row total after discount');
   // waiting for approval: shown as requested, not taken off
   const pend = T.renderSalesInvoice({ items, total: 129, discountStatus: 'pending' });
-  assert.match(pend, /-6\.00<div style="font-size:10px">10% · requested<\/div><\/td><td[^>]*>60\.00/);
+  assert.match(pend, /-6\.00<div style="font-size:9px">10% · requested<\/div><\/td><td[^>]*>60\.00/);
   // rejected or no discount: no column
   assert.doesNotMatch(T.renderSalesInvoice({ items, total: 129, discountStatus: 'rejected' }), />Discount<\/th>/);
   assert.doesNotMatch(T.renderSalesInvoice({ items: [items[2]], total: 4 }), />Discount<\/th>/);
