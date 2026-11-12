@@ -2896,8 +2896,8 @@ window.printInvoice = async function(invoiceId, fmt) {
     return;
   }
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${_esc(v.invoiceNo)}</title>
-    <style>@page{size:A4;margin:12mm}body{margin:0;background:#fff}</style></head><body>${_salesInvoiceHtml(v, c, outlet, einvQr, invoiceId)}
-    <script>window.onload=()=>window.print()<\/script></body></html>`);
+    <style>@page{size:A4;margin:17.5mm 10mm 12mm}body{margin:0;background:#fff}</style></head><body>${_salesInvoiceHtml(v, c, outlet, einvQr, invoiceId)}
+    <script>window.onload=()=>(document.fonts ? document.fonts.ready : Promise.resolve()).then(()=>window.print())<\/script></body></html>`);
   w.document.close();
 };
 

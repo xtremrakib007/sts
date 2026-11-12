@@ -1658,7 +1658,7 @@ function _invFileName() {
 }
 function _invDocHtml() {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${escH(_invFileName().replace(/\.pdf$/, ''))}</title><style>@page{size:A4;margin:10mm}body{margin:0;background:#fff}</style></head>
+    <title>${escH(_invFileName().replace(/\.pdf$/, ''))}</title><style>@page{size:A4;margin:17.5mm 10mm 12mm}body{margin:0;background:#fff}</style></head>
     <body>${window.__currentInvoiceSheet || ''}</body></html>`;
 }
 function _invNeedsUpdate(what) {
@@ -1683,16 +1683,19 @@ async function _invBuildPdf() {
   host.innerHTML = window.__currentInvoiceSheet || '';
   document.body.appendChild(host);
   try {
+    if (document.fonts) await document.fonts.ready.catch(() => {});
     const canvas = await window.html2canvas(host, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
-    const pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight(), margin = 18;
-    const imgW = pageW - margin * 2, imgH = canvas.height * imgW / canvas.width;
+    // The sheet is 516pt wide and centred in the 794px (= A4 width) host,
+    // so it goes on the page at 1:1 with its own side margins.
+    const pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight(), margin = 46;
+    const imgW = pageW, imgH = canvas.height * imgW / canvas.width;
     const img = canvas.toDataURL('image/jpeg', 0.92);
     let shown = 0;
     while (shown < imgH) { // long invoices continue on further pages
       if (shown) pdf.addPage();
-      pdf.addImage(img, 'JPEG', margin, margin - shown, imgW, imgH);
+      pdf.addImage(img, 'JPEG', 0, margin - shown, imgW, imgH);
       shown += pageH - margin * 2;
     }
     return pdf;
