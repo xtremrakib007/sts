@@ -71,6 +71,16 @@ The card also shows whether the sender is online and how many messages went out 
 ## Troubleshooting
 - **`disconnected (515)` once right after linking**: normal, WhatsApp asks the
   new device to reconnect.
+- **`disconnected (408)` / `(428)` every minute or two, with Firestore `ETIMEDOUT`
+  errors**: the phone is cutting Termux's network while it sleeps. Check:
+  - Termux's notification says **wake lock held** (pull down the notification
+    bar; if not, tap *Acquire wakelock* in it).
+  - Settings → Apps → Termux → Battery → **Unrestricted**; also turn off
+    *Pause app activity if unused* and any "smart / adaptive battery" for it.
+  - Settings → Wi-Fi → (advanced) **Keep Wi-Fi on during sleep: Always**, and turn
+    off *Wi-Fi assistant / Intelligent network switching* and *Data saver*.
+  - In the recent-apps screen, **lock** Termux so it is not cleared.
+  - Keep the phone charging. Messages wait in the queue while it reconnects.
 - **`disconnected (408)` again and again**: the connection timed out. Update
   (`git pull`, then restart `bash start.sh`): the sender skips chat history
   and waits longer between retries. Also check the phone is not saving battery

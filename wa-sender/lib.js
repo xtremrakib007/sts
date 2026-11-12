@@ -30,8 +30,10 @@ export const jidFor = (to) => `${String(to).replace(/\D/g, '')}@s.whatsapp.net`;
 
 /** Wait before reconnecting: 5 s, then longer while it keeps failing (max 2 min). */
 export function reconnectDelayMs(failures) {
+  // Capped at 30 s: on a phone most drops are short network blips (408/428),
+  // and a long wait kept the sender offline longer than it was online.
   const n = Math.max(0, Number(failures) || 0);
-  return Math.min(120000, 5000 * Math.pow(2, Math.max(0, n - 1)));
+  return Math.min(30000, 5000 * Math.pow(2, Math.max(0, n - 1)));
 }
 
 /** Messages someone is waiting for right now: sent first, day or night. */

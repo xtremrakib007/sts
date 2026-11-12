@@ -102,7 +102,7 @@ test('every update carries the customer portal link; the server makes one when t
 
 test('sender keeps a steady connection: no history sync, backoff, one copy only', async () => {
   const L = await import('../wa-sender/lib.js');
-  assert.deepEqual([0, 1, 2, 3, 4, 10].map(L.reconnectDelayMs), [5000, 5000, 10000, 20000, 40000, 120000]);
+  assert.deepEqual([0, 1, 2, 3, 4, 10].map(L.reconnectDelayMs), [5000, 5000, 10000, 20000, 30000, 30000]);
   const js = read('wa-sender/index.js');
   assert.match(js, /shouldSyncHistoryMessage: \(\) => false/);
   assert.match(js, /fetchLatestWaWebVersion\(\)/);
