@@ -108,58 +108,63 @@
     var discount = Math.max(0, Math.round((subtotal + sst + transport - total) * 100) / 100);
     var paid = num(inv.paid), cashReturn = num(inv.cashReturn);
     var due = Math.max(0, Math.round((total - paid) * 100) / 100);
-    var cell = 'border:1px solid #111;padding:3px 5px;';
-    var info = function (label, value) { return '<div style="margin:1px 0"><strong>' + label + ':</strong> ' + esc(value || '—') + '</div>'; };
+    // Sizes are in print points, measured from the approved A4 sample
+    // (Roboto; text 8.2pt, table 7.5pt, sheet 516pt wide = 40pt side margins
+    // on A4), so the PC, the phone and the PDF all print the same size.
+    var cell = 'border:0.75pt solid #111;padding:3.4pt 4.7pt;';
+    var info = function (label, value) { return '<div style="margin:2.5pt 0"><strong>' + label + ':</strong> ' + esc(value || '—') + '</div>'; };
     var sumRow = function (label, value, bold) {
-      return '<tr><td style="padding:2px 0;font-weight:' + (bold ? 800 : 700) + '">' + label + '</td><td style="padding:2px 0;text-align:right;' + (bold ? 'font-weight:800' : '') + '">' + money(value) + '</td></tr>';
+      return '<tr><td style="font-weight:700">' + label + '</td><td style="text-align:right;' + (bold ? 'font-weight:700' : '') + '">' + money(value) + '</td></tr>';
     };
     var terms = [];
     if (c.chequePayee || c.bankAcc) {
       terms.push('All cheques should be crossed and made payable to, <strong>' + esc(c.chequePayee || c.name) + '</strong>' +
-        (c.bankAcc ? '<div style="margin:3px 0 0 14px;font-weight:700">' + esc(c.bankAcc) + '</div>' : '') +
-        (c.bankName ? '<div style="margin:3px 0 0 14px;font-weight:700">' + esc(c.bankName) + '</div>' : ''));
+        (c.bankAcc ? '<div style="margin:2pt 0 0 9pt;font-weight:700">' + esc(c.bankAcc) + '</div>' : '') +
+        (c.bankName ? '<div style="margin:2pt 0 0 9pt;font-weight:700">' + esc(c.bankName) + '</div>' : ''));
     }
     String(c.terms || '').split(/\n+/).filter(function (t) { return t.trim(); }).forEach(function (t) { terms.push(esc(t.trim())); });
 
+    var font = "Roboto,Arial,Helvetica,sans-serif";
     // Scoped reset: the app's and portal's own table styles must not leak in.
-    var reset = '<style>.sales-invoice,.sales-invoice *{box-sizing:border-box}' +
+    var reset = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap">' +
+      '<style>.sales-invoice,.sales-invoice *{box-sizing:border-box}' +
       '.sales-invoice table{border-collapse:collapse!important;background:none!important;margin-left:0;margin-right:0}' +
       '.sales-invoice th,.sales-invoice td{color:#111!important;background:#fff!important;text-transform:none!important;letter-spacing:normal!important;' +
-      'font-family:Arial,Helvetica,sans-serif!important;font-size:10.5px!important;line-height:1.3!important;white-space:normal!important;vertical-align:middle}' +
+      'font-family:' + font + '!important;font-size:7.5pt!important;line-height:1.35!important;white-space:normal!important;vertical-align:middle}' +
       '.sales-invoice th{font-weight:700!important}.sales-invoice tr{background:#fff!important}' +
-      '.sales-invoice .si-sum td{border:0!important;padding:1px 0!important}</style>';
-    return reset + '<div class="sales-invoice" style="background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif;font-size:10.5px;line-height:1.3;padding:10px 12px;max-width:800px;margin:0 auto">' +
-      '<div style="display:flex;align-items:flex-start;gap:12px">' +
-        '<div style="width:80px;flex-shrink:0">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="" style="max-width:80px;max-height:64px">' : '') + '</div>' +
+      '.sales-invoice .si-sum td{border:0!important;padding:0.9pt 0!important;font-size:8.2pt!important}</style>';
+    return reset + '<div class="sales-invoice" style="background:#fff;color:#111;font-family:' + font + ';font-size:8.2pt;line-height:1.35;width:516pt;max-width:100%;margin:0 auto;padding:0">' +
+      '<div style="display:flex;align-items:flex-start;gap:6pt">' +
+        '<div style="width:65pt;flex-shrink:0;padding-top:5pt">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="" style="max-width:55pt;max-height:40pt">' : '') + '</div>' +
         '<div style="flex:1;text-align:center">' +
-          '<div style="font-size:14px;font-weight:800">' + esc(c.name) + '</div>' +
-          (c.branchName ? '<div style="font-size:11.5px;font-weight:700;margin-top:2px">' + esc(c.branchName) + '</div>' : '') +
-          '<div style="margin-top:2px">' + esc(c.address) + '</div>' +
+          '<div style="font-size:11.2pt;font-weight:700">' + esc(c.name) + '</div>' +
+          (c.branchName ? '<div style="font-size:9pt;font-weight:700;margin-top:2pt">' + esc(c.branchName) + '</div>' : '') +
+          '<div style="margin-top:3pt">' + esc(c.address) + '</div>' +
           (c.phone ? '<div>Phone ' + esc(c.phone) + '</div>' : '') +
           (c.email ? '<div>Email ' + esc(c.email) + '</div>' : '') +
-          (c.regNo || c.tin || c.sstNo ? '<div style="font-size:9.5px;margin-top:1px">' + [c.regNo ? 'Reg. No. ' + esc(c.regNo) : '', c.tin ? 'TIN ' + esc(c.tin) : '', c.sstNo ? 'SST ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+          (c.regNo || c.tin || c.sstNo ? '<div style="font-size:7.5pt;margin-top:1.5pt">' + [c.regNo ? 'Reg. No. ' + esc(c.regNo) : '', c.tin ? 'TIN ' + esc(c.tin) : '', c.sstNo ? 'SST ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
         '</div>' +
-        '<div style="width:80px;flex-shrink:0;text-align:center">' + (inv.qrSvg ? '<div style="width:76px;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:8px;margin-top:1px">Scan for E-Invoice</div>' : '') + '</div>' +
+        '<div style="width:65pt;flex-shrink:0;text-align:center">' + (inv.qrSvg ? '<div style="width:60pt;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:6pt;margin-top:1pt">Scan for E-Invoice</div>' : '') + '</div>' +
       '</div>' +
-      '<div style="border-top:3px double #111;margin-top:8px"></div>' +
-      '<div style="text-align:center;font-size:13px;font-weight:800;padding:4px 0">' + esc(inv.title || 'Sales Invoice') + '</div>' +
-      '<div style="border-top:1.5px solid #111;margin-bottom:6px"></div>' +
-      '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap">' +
+      '<div style="border-top:2.2pt double #111;margin-top:5pt"></div>' +
+      '<div style="text-align:center;font-size:9.7pt;font-weight:700;padding:5.4pt 0">' + esc(inv.title || 'Sales Invoice') + '</div>' +
+      '<div style="border-top:1pt solid #111;margin-bottom:9pt"></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:11pt;flex-wrap:wrap">' +
         '<div>' + info('Customer Id', inv.customer && inv.customer.id) + info('Customer Name', inv.customer && inv.customer.name) +
           info('Customer Address', inv.customer && inv.customer.address) + info('Customer Mobile', inv.customer && inv.customer.mobile) + '</div>' +
-        '<div style="min-width:45%">' + info('Sales by', inv.salesBy) + info(inv.title === 'Sales Order' ? 'Order No.' : 'Invoice No.', inv.number) +
+        '<div style="width:45%">' + info('Sales by', inv.salesBy) + info(inv.title === 'Sales Order' ? 'Order No.' : 'Invoice No.', inv.number) +
           info('Sales Date', inv.date) + (inv.orderRef ? info('Order Ref.', inv.orderRef) : '') + '</div>' +
       '</div>' +
-      '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:10.5px"><thead><tr>' +
-        '<th style="' + cell + 'width:34px;text-align:left">Sl.</th><th style="' + cell + 'text-align:left">Description</th>' +
-        '<th style="' + cell + 'width:56px;text-align:right">Qnty</th><th style="' + cell + 'width:50px;text-align:center">Unit</th>' +
-        '<th style="' + cell + 'width:78px;text-align:right">Unit Price</th>' +
-        (hasDisc ? '<th style="' + cell + 'width:84px;text-align:right">Discount</th>' : '') +
-        '<th style="' + cell + 'width:82px;text-align:right">Total</th></tr></thead><tbody>' +
+      '<table style="width:100%;border-collapse:collapse;margin-top:10pt"><thead><tr>' +
+        '<th style="' + cell + 'width:25pt;text-align:left">Sl.</th><th style="' + cell + 'text-align:left">Description</th>' +
+        '<th style="' + cell + 'width:36pt;text-align:right">Qnty</th><th style="' + cell + 'width:42pt;text-align:center">Unit</th>' +
+        '<th style="' + cell + 'width:48pt;text-align:right">Unit Price</th>' +
+        (hasDisc ? '<th style="' + cell + 'width:56pt;text-align:right">Discount</th>' : '') +
+        '<th style="' + cell + 'width:48pt;text-align:right">Total</th></tr></thead><tbody>' +
         rows.map(function (r, i) {
           var d = r.disc;
           var discCell = !hasDisc ? '' : '<td style="' + cell + 'text-align:right">' + (d
-            ? '-' + money(d.amount) + (d.label || d.pending ? '<div style="font-size:9px">' + [d.label, d.pending ? 'requested' : ''].filter(Boolean).join(' · ') + '</div>' : '')
+            ? '-' + money(d.amount) + (d.label || d.pending ? '<div style="font-size:6pt">' + [d.label, d.pending ? 'requested' : ''].filter(Boolean).join(' · ') + '</div>' : '')
             : '') + '</td>';
           return '<tr><td style="' + cell + 'text-align:center">' + (i + 1) + '</td><td style="' + cell + '">' + esc(r.desc) + '</td>' +
             '<td style="' + cell + 'text-align:right">' + qty(r.qty) + '</td><td style="' + cell + 'text-align:center">' + esc(r.unit) + '</td>' +
@@ -167,17 +172,17 @@
             '<td style="' + cell + 'text-align:right">' + money(r.net != null ? r.net : r.total) + '</td></tr>';
         }).join('') +
       '</tbody></table>' +
-      '<div style="display:flex;justify-content:flex-end;margin-top:6px"><table class="si-sum" style="width:240px;border-collapse:collapse;font-size:10.5px">' +
+      '<div style="display:flex;justify-content:flex-end;margin-top:7pt"><table class="si-sum" style="width:168pt;border-collapse:collapse">' +
         sumRow('Sub Total', subtotal) + sumRow('SST', sst) + sumRow('Discount', discount) + sumRow('Transport Cost', transport) +
-        '<tr><td colspan="2" style="border-top:1.5px solid #111!important;padding:0!important;height:2px"></td></tr>' +
+        '<tr><td colspan="2" style="border-top:1pt solid #111!important;padding:0!important;height:1.5pt"></td></tr>' +
         sumRow('Total', total, true) + sumRow('Paid', paid) + sumRow('Due', due, true) + sumRow('Cash Return', cashReturn) +
       '</table></div>' +
-      '<div style="margin-top:8px"><strong>In Word:</strong> ' + esc(amountInWords(total)) + '</div>' +
-      (inv.notes ? '<div style="margin-top:5px"><strong>Notes:</strong> ' + esc(inv.notes) + '</div>' : '') +
-      (terms.length ? '<ol style="margin:8px 0 0;padding-left:14px;font-size:9.5px">' + terms.map(function (t) { return '<li style="margin-bottom:3px">' + t + '</li>'; }).join('') + '</ol>' : '') +
-      '<div style="display:flex;justify-content:space-between;margin-top:40px">' +
-        '<div style="width:190px;border-top:1.5px solid #111;text-align:center;padding-top:4px">Received by</div>' +
-        '<div style="width:190px;border-top:1.5px solid #111;text-align:center;padding-top:4px">Authorized by</div>' +
+      '<div style="margin-top:9pt"><strong>In Word:</strong> ' + esc(amountInWords(total)) + '</div>' +
+      (inv.notes ? '<div style="margin-top:5pt"><strong>Notes:</strong> ' + esc(inv.notes) + '</div>' : '') +
+      (terms.length ? '<ol style="margin:13pt 0 0;padding:0;list-style-position:inside;font-size:7.5pt">' + terms.map(function (t) { return '<li style="margin-bottom:8pt">' + t + '</li>'; }).join('') + '</ol>' : '') +
+      '<div style="display:flex;justify-content:space-between;margin-top:57pt">' +
+        '<div style="width:121pt;border-top:1pt solid #111;text-align:center;padding-top:3pt">Received by</div>' +
+        '<div style="width:121pt;border-top:1pt solid #111;text-align:center;padding-top:3pt">Authorized by</div>' +
       '</div>' +
     '</div>';
   }
