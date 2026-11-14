@@ -162,8 +162,28 @@ async function _deliver(msg, zoneId, repUid) {
   await _sendPush(tokens, msg.title, msg.body, msg.data);
 }
 
+// New website order: WhatsApp the staff numbers in ERP → Settings → WhatsApp.
+// One message per order and number (create() fails on the second copy).
+async function _queueStaffAlerts(orderId, order) {
+  if (!order || order.source !== 'shop') return;
+  try {
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const plan = wa.staffAlertPlan({ cfg: cfgSnap.exists ? cfgSnap.data() : {}, orderId, order });
+    if (!plan.length) return; // alerts off or no valid number
+    const results = await Promise.all(plan.map(({ id, doc }) => db().doc(`waOutbox/${id}`).create(doc).then(() => 'queued', (e) => {
+      if (e.code === 6 || /already exists/i.test(e.message || '')) return 'duplicate'; // the other copy queued it
+      throw e;
+    })));
+    if (results.includes('queued')) await _waTrace(orderId, order, wa.STAFF_EVENT, 'queued', plan.map((p) => p.doc.to).join(', '));
+  } catch (e) {
+    console.error('[whatsapp] staff alert', orderId, e.message);
+    await _waTrace(orderId, order, wa.STAFF_EVENT, 'error: ' + String(e.message || e).slice(0, 200));
+  }
+}
+
 async function _onOrderCreated(snap, zoneId) {
   const d = snap.data();
+  await _queueStaffAlerts(snap.id, d);
   await _queueWhatsApp(snap.id, null, d, zoneId);
   await _deliver(nm.orderCreated(d, snap.id), zoneId);
 }

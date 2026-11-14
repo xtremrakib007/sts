@@ -5283,6 +5283,8 @@ window.runDuesReminderNow = async function() {
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
 const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
+// Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
+const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
   no_outlet: 'Skipped: outlet not found', opted_out: 'Skipped: outlet opted out', no_mobile: 'Skipped: outlet has no mobile number', no_text: 'Skipped' };
 const WA_STATE = { online: ['🟢', 'Online — sending'], night: ['🌙', 'Online — night hours, messages wait until morning'], connecting: ['🟡', 'Connecting to WhatsApp'], offline: ['🔴', 'Stopped'], logged_out: ['🔴', 'Logged out by WhatsApp — link it again'] };
@@ -5302,6 +5304,7 @@ window.loadWhatsApp = async function() {
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
   const ev = { confirmed: true, outForDelivery: true, delivered: true, cancelled: true, ...(c.events || {}) };
+  const sa = c.staffAlerts || {};
   const seen = st && st.at ? Date.now() - Date.parse(st.at) : Infinity;
   const [ico, txt] = !st ? ['⚪', 'Never connected — set up the sender (see below)'] : seen > 3 * 60 * 1000 && st.state !== 'logged_out' ? ['🔴', `Not running (last seen ${new Date(st.at).toLocaleString()})`] : (WA_STATE[st.state] || ['⚪', st.state]);
   const badge = s => ({ sent: 'badge-green', pending: 'badge-yellow', sending: 'badge-blue', failed: 'badge-red', invalid_number: 'badge-red', expired: 'badge-gray' }[s] || 'badge-gray');
@@ -5313,6 +5316,12 @@ window.loadWhatsApp = async function() {
     <div class="fgrp" style="max-width:360px"><label class="flbl">Name in messages</label><input class="finp" id="waName" maxlength="80" value="${_esc(c.senderName || 'SAIRAH TRADING SDN BHD')}"><div style="font-size:11px;color:var(--tx3);margin-top:3px">Messages end with “— ${_esc(c.senderName || 'SAIRAH TRADING SDN BHD')}”</div></div>
     <div style="font-size:12px;font-weight:700;margin-bottom:6px">Which updates</div>
     ${WA_EVENTS.map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waEv_${k}" ${ev[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+    <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px">🛒 New website order alerts to staff</div>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">When an order from the online shop arrives in the ERP, these numbers get a WhatsApp message with the customer, items and total. Works whether or not customer updates above are on; like other messages, it waits during the sender's night hours.</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waStaffOn" ${sa.enabled ? 'checked' : ''}> Send new website order alerts</label>
+      <div class="fgrp" style="max-width:360px"><label class="flbl">Staff mobile numbers (up to 5, one per line)</label><textarea class="finp" id="waStaffTo" rows="3" placeholder="0123456789">${_esc((Array.isArray(sa.to) ? sa.to : []).join('\n'))}</textarea></div>
+    </div>
     <div style="margin:14px 0"><button class="btn btn-primary" onclick="saveWhatsApp()">Save</button> <button class="btn btn-ghost" onclick="loadWhatsApp()">🔄 Refresh</button></div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 Send a test message</div>
@@ -5333,15 +5342,15 @@ window.loadWhatsApp = async function() {
       <div style="font-weight:700;margin-bottom:6px">Server — last order checks</div>
       ${srv && (srv.last || []).length ? `<div class="twrap"><table><thead><tr><th>When</th><th>Order</th><th>Update</th><th>Result</th></tr></thead><tbody>${srv.last.map(x => `<tr>
         <td style="font-size:11px">${_esc(String(x.at || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:11px">${_esc(x.orderNo || x.orderId)}</td>
-        <td style="font-size:11px">${_esc((WA_EVENTS.find(e => e[0] === x.event) || [, x.event])[1])}</td>
-        <td style="font-size:11px;color:${x.result === 'queued' ? 'var(--acc)' : 'var(--red)'}">${_esc(WA_RESULT[x.result] || x.result)}${x.phone && x.result === 'no_mobile' ? ` (${_esc(x.phone)})` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td style="font-size:11px">${_esc(WA_LABEL[x.event] || x.event)}</td>
+        <td style="font-size:11px;color:${x.result === 'queued' ? 'var(--acc)' : 'var(--red)'}">${_esc(WA_RESULT[x.result] || x.result)}${x.phone && (x.result === 'no_mobile' || x.event === 'new_shop_order') ? ` (${_esc(x.phone)})` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : `<div style="color:var(--tx3)">No order checked yet. If an order was confirmed after you switched WhatsApp on, the server part is not deployed: on the phone in <code>~/sts</code> run <code>git pull</code> and <code>firebase deploy --only functions</code>.</div>`}
     </div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">Recent messages</div>
       <div class="twrap"><table><thead><tr><th>When</th><th>Customer</th><th>Order</th><th>Update</th><th>Status</th></tr></thead><tbody>
       ${recent.map(m => `<tr><td style="font-size:11px">${_esc(String(m.createdAt || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:12px">${_esc(m.outletName || '')}<div style="font-size:10px;color:var(--tx3)">${_esc(m.to || '')}</div></td>
-        <td style="font-size:11px">${_esc(m.orderNo || '')}</td><td style="font-size:11px">${_esc(m.event === 'test' ? '🧪 Test message' : (WA_EVENTS.find(e => e[0] === m.event) || [, m.event])[1])}</td>
+        <td style="font-size:11px">${_esc(m.orderNo || '')}</td><td style="font-size:11px">${_esc(WA_LABEL[m.event] || m.event)}</td>
         <td><span class="badge ${badge(m.status)}">${_esc(String(m.status || '').replace('_', ' '))}</span>${m.error ? `<div style="font-size:10px;color:var(--tx3)">${_esc(m.error)}</div>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:16px">No messages yet</td></tr>'}
       </tbody></table></div></div>`;
@@ -5397,7 +5406,14 @@ window.saveWhatsApp = async function() {
   const events = Object.fromEntries(WA_EVENTS.map(([k]) => [k, !!document.getElementById('waEv_' + k)?.checked]));
   try {
     const senderName = (document.getElementById('waName')?.value || '').trim() || 'SAIRAH TRADING SDN BHD';
-    await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
+    const staffRaw = (document.getElementById('waStaffTo')?.value || '').split(/[\s,;]+/).filter(Boolean);
+    const staffTo = [...new Set(staffRaw.map(_waPhone).filter(Boolean))];
+    const staffOn = !!document.getElementById('waStaffOn')?.checked;
+    if (staffRaw.length !== staffRaw.map(_waPhone).filter(Boolean).length) { showToast('Staff numbers must be Malaysian mobile numbers, e.g. 0123456789', 'error'); return; }
+    if (staffTo.length > 5) { showToast('Up to 5 staff numbers', 'error'); return; }
+    if (staffOn && !staffTo.length) { showToast('Add at least one staff number for website order alerts', 'error'); return; }
+    await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName,
+      staffAlerts: { enabled: staffOn, to: staffTo }, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
     showToast('WhatsApp settings saved ✓', 'success');
     loadWhatsApp();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }

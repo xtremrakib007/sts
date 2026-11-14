@@ -3,6 +3,10 @@
 Sends order updates to customers on WhatsApp automatically:
 ✅ order confirmed · 🚚 out for delivery · 📦 delivered · ❌ cancelled / ⚠️ delivery failed.
 
+It can also alert staff to each new website order (ERP → Settings → WhatsApp →
+“New website order alerts to staff”). These go ahead of customer updates that
+are waiting, but are held at night like them.
+
 The STSB server puts each message in a queue (Firestore `waOutbox`). This
 program runs on an **always-on phone or computer**, is logged in to WhatsApp
 as a *linked device*, and sends the queued messages.

@@ -165,3 +165,48 @@ test('website guest orders: updates go to the checkout mobile number', () => {
   assert.equal(W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'o', order: { ...order, customer: {} }, outlet: null }).reason, 'no_outlet');
   assert.equal(W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'o', order: { ...order, customer: { phone: '1234' } }, outlet: null }).reason, 'no_mobile');
 });
+
+test('new website order alerts to staff: only shop orders, only when on, valid numbers once each', () => {
+  const order = { id: 'WEB-ABC123', source: 'shop', outletId: '', outletName: '🛒 Ali', status: 'Confirmed',
+    customer: { name: 'Ali', phone: '012-345 6789', company: 'Kedai Ali' }, deliveryMethod: 'DELIVERY', deliveryDate: '2026-11-15',
+    items: [{}, {}, {}], total: 123.4 };
+  const on = { staffAlerts: { enabled: true, to: ['0123456789', '012-345 6789', '05-2541234', '0198765432'] } };
+  const plan = W.staffAlertPlan({ cfg: on, orderId: 'shop_x', order, now: '2026-11-14T10:00:00Z' });
+  assert.deepEqual(plan.map((p) => p.doc.to), ['60123456789', '60198765432'], 'landline dropped, repeat dropped');
+  assert.deepEqual(plan.map((p) => p.id), ['shop_x_staff_60123456789', 'shop_x_staff_60198765432'], 'one per order and number');
+  const d = plan[0].doc;
+  assert.equal(d.event, 'new_shop_order'); assert.equal(d.status, 'pending'); assert.equal(d.attempts, 0);
+  assert.match(d.text, /New website order \*WEB-ABC123\*/);
+  assert.match(d.text, /Ali · Kedai Ali \(012-345 6789\)/);
+  assert.match(d.text, /guest order/);
+  assert.match(d.text, /Items: 3 · Total: \*RM 123\.40\*/);
+  assert.match(W.buildStaffAlert({ ...order, outletId: 'o1', outletName: 'RESTORAN AL SAKIN', outletRepName: 'Hafiz' }), /Outlet: RESTORAN AL SAKIN\nSalesman: Hafiz/);
+  // Off, no numbers, not a website order, or deleted: nothing.
+  assert.deepEqual(W.staffAlertPlan({ cfg: {}, orderId: 'shop_x', order }), []);
+  assert.deepEqual(W.staffAlertPlan({ cfg: { staffAlerts: { enabled: false, to: ['0123456789'] } }, orderId: 'shop_x', order }), []);
+  assert.deepEqual(W.staffAlertPlan({ cfg: { staffAlerts: { enabled: true, to: [] } }, orderId: 'shop_x', order }), []);
+  assert.deepEqual(W.staffAlertPlan({ cfg: on, orderId: 'o', order: { ...order, source: 'app' } }), []);
+  assert.deepEqual(W.staffAlertPlan({ cfg: on, orderId: 'o', order: { ...order, appDeleted: true } }), []);
+  assert.equal(W.staffAlertNumbers({ staffAlerts: { enabled: true, to: Array(8).fill(0).map((_, i) => '01234567' + (10 + i)) } }).length, 5, 'at most 5');
+  // Independent of the customer updates switch.
+  assert.equal(W.staffAlertPlan({ cfg: { ...on, enabled: false }, orderId: 'shop_x', order }).length, 2);
+});
+
+test('staff alerts are queued when an order is created and shown in ERP settings', () => {
+  const idx = read('functions/index.js');
+  assert.match(idx, /async function _onOrderCreated\(snap, zoneId\) \{\s*const d = snap\.data\(\);\s*await _queueStaffAlerts\(snap\.id, d\);/);
+  assert.match(idx, /db\(\)\.doc\(`waOutbox\/\$\{id\}`\)\.create\(doc\)/, 'create(): root and zone copies queue once');
+  const portal = read('public/portal/index.html');
+  assert.match(portal, /id="waStaffOn"/);
+  assert.match(portal, /staffAlerts: \{ enabled: staffOn, to: staffTo \}/);
+  assert.match(portal, /\['new_shop_order', '🛒 New website order \(staff alert\)'\]/);
+});
+
+test('sender: urgent first, then staff alerts, then customer updates', async () => {
+  const L = await import('../wa-sender/lib.js');
+  assert.equal(L.sendRank({ event: 'login_code' }), 0);
+  assert.equal(L.sendRank({ event: 'new_shop_order' }), 1);
+  assert.equal(L.sendRank({ event: 'confirmed' }), 2);
+  assert.equal(L.isUrgent({ event: 'new_shop_order' }), false, 'held at night like other messages');
+  assert.match(read('wa-sender/index.js'), /sendRank\(a\[1\]\) - sendRank\(b\[1\]\)/);
+});

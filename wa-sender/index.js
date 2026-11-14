@@ -18,7 +18,7 @@ import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchL
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
-import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor } from './lib.js';
+import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor, sendRank } from './lib.js';
 
 const CFG_FILE = new URL('./config.json', import.meta.url);
 if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
@@ -158,7 +158,7 @@ async function worker() {
       const entries = [...queue.entries()], tests = entries.filter(([, x]) => isUrgent(x));
       const pool = tests.length ? tests : (quiet || capped ? [] : entries);
       if (!pool.length) { await sleep(quiet || capped ? 15000 : 5000); continue; }
-      const [id, m] = pool.sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
+      const [id, m] = pool.sort((a, b) => sendRank(a[1]) - sendRank(b[1]) || String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
       const sent = await sendOne(id, m);
       await heartbeat();
       // A short pause after a login code, so the next waiting code is not held up.
