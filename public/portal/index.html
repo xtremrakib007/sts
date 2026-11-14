@@ -419,6 +419,13 @@ body.store-mode .adm-only{display:none!important}
         <div class="fgrp"><label class="flbl">Logged-in / carton (RM)</label><input class="finp" id="productShopMemberCtnPrice" type="number" step="0.01" min="0" placeholder="blank = carton price + markup"></div>
         <div class="fgrp"><label class="flbl">Wholesale / carton (RM)</label><input class="finp" id="productShopWholesaleCtnPrice" type="number" step="0.01" min="0" placeholder="blank = carton price + markup"></div>
       </div>
+      <div class="fgrp" style="max-width:360px"><label class="flbl">Website sells this product</label>
+        <select class="finp" id="productShopSellBy">
+          <option value="">As Settings → Online shop says</option>
+          <option value="carton">By the carton only (no single pieces)</option>
+          <option value="both">By the piece and by the carton</option>
+        </select>
+      </div>
       <div style="font-size:10px;color:var(--tx3);margin:-6px 0 10px">Blank uses the markups in Settings → Online shop. Cartons are sold online when Pcs per Carton is 2 or more. Wholesale customers are outlets in the 📦 Wholesale category. A customer always pays the lowest price they qualify for (wholesale customers also get logged-in prices).</div>
       <div class="fgrp">
         <label class="flbl">Website price slabs (quantity discounts)</label>
@@ -1891,6 +1898,8 @@ window.saveProduct = async function() {
   const slabRead = _slabsRead(ctnSize);
   if (slabRead.error) { showToast(slabRead.error, 'error'); return; }
   data.shopSlabs = slabRead.slabs;
+  data.shopSellBy = document.getElementById('productShopSellBy').value;
+  if (data.shopSellBy === 'carton' && !(ctnSize >= 2)) { showToast('Carton only needs Pcs per Carton of 2 or more', 'error'); return; }
   let minPrice;
   try { minPrice = _parseMin(document.getElementById('productMinPrice').value); } catch (e) { showToast(e.message, 'error'); return; }
   if (minPrice && minPrice > price && !confirm(`The minimum price ${fmt(minPrice)} is above the selling price ${fmt(price)}.\n\nSave anyway?`)) return;
@@ -1915,7 +1924,7 @@ window.saveProduct = async function() {
         ctnSize, ctnPrice, stockStatus: data.stockStatus, description: data.notes, maxDiscount: data.maxDiscount,
         shopPrice: data.shopPrice, shopMemberPrice: data.shopMemberPrice, shopWholesalePrice: data.shopWholesalePrice,
         shopCtnPrice: data.shopCtnPrice, shopMemberCtnPrice: data.shopMemberCtnPrice, shopWholesaleCtnPrice: data.shopWholesaleCtnPrice,
-        shopSlabs: data.shopSlabs,
+        shopSlabs: data.shopSlabs, shopSellBy: data.shopSellBy,
         ...(photoPatch.photo !== undefined ? { photo: photoPatch.photo, photoUpdatedAt: new Date().toISOString() } : {}),
         updatedAt: new Date().toISOString(), updatedBy: uid(), source: 'erp', ...(isNew ? { createdAt: new Date().toISOString() } : {}) }, { merge: true });
     } catch (e) { appOk = false; console.warn('[products] Sales App catalogue', e.message); }
@@ -1957,6 +1966,7 @@ window.editProduct = async function(id) {
   document.getElementById('productShopMemberCtnPrice').value = v.shopMemberCtnPrice||'';
   document.getElementById('productShopWholesaleCtnPrice').value = v.shopWholesaleCtnPrice||'';
   window.__prodSlabs = (Array.isArray(v.shopSlabs) ? v.shopSlabs : []).map(x => ({ ...x }));
+  document.getElementById('productShopSellBy').value = ['carton', 'both'].includes(v.shopSellBy) ? v.shopSellBy : '';
   _slabsRender();
   document.getElementById('productNotes').value = v.notes||v.description||'';
   document.getElementById('productMinPrice').value = (await _loadMinPrices(true))[id] || '';
@@ -1970,6 +1980,7 @@ window.newProduct = function() {
   ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice','productShopPrice','productShopMemberPrice','productShopWholesalePrice','productShopCtnPrice','productShopMemberCtnPrice','productShopWholesaleCtnPrice'].forEach(i => { document.getElementById(i).value = ''; });
   window.__prodSlabs = [];
   _slabsRender();
+  document.getElementById('productShopSellBy').value = '';
   window.__prodPhoto = { data: '', changed: false };
   _productPhotoShow();
   document.getElementById('productMaxDiscount').value = '0';
@@ -5501,6 +5512,7 @@ window.loadShopSync = async function() {
     </div>
     <div style="font-size:12px;color:var(--tx3);margin:-6px 0 14px" id="shopEx"></div>
     <div class="fgrp"><label class="flbl">Shop Firebase project</label><input class="finp" id="shopProject" value="${_esc(c.projectId || 'stfreshperak')}" style="max-width:280px"></div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:10px"><input type="checkbox" id="shopCartonOnly" ${c.cartonOnly ? 'checked' : ''} style="margin-top:2px"> <span>Sell by the carton only on the website (no single pieces, for anyone). Applies to products with Pcs per Carton of 2 or more; a product can choose otherwise in its Online shop prices.</span></label>
     <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:10px"><input type="checkbox" id="shopRegister" ${c.registerCustomers ? 'checked' : ''} style="margin-top:2px"> <span>Give every outlet with a mobile number a shop login (username: the mobile number; the customer sets their own password with a login code the shop sends to that number on WhatsApp — the WhatsApp sender must be running). Their shop orders go on their outlet's account.</span></label>
     <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:16px"><input type="checkbox" id="shopOrders" ${c.ordersEnabled !== false ? 'checked' : ''}> Bring shop orders into the ERP</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -5533,6 +5545,7 @@ window.saveShopSync = async function(silent) {
     markupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopMarkup').value) || 0)),
     memberMarkupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopMemberMarkup').value) || 0)),
     wholesaleMarkupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopWholesaleMarkup').value) || 0)),
+    cartonOnly: !!document.getElementById('shopCartonOnly')?.checked,
     registerCustomers: document.getElementById('shopRegister').checked,
     projectId: document.getElementById('shopProject').value.trim() || 'stfreshperak',
     ordersEnabled: document.getElementById('shopOrders').checked,
@@ -6081,13 +6094,14 @@ const PRODUCT_COLS = [
   ['name', 'Name'], ['sku', 'SKU'], ['category', 'Category'], ['unit', 'Unit'], ['price', 'Price (RM)'], ['cost', 'Cost (RM)'],
   ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['shopPrice', 'Website price (RM)'], ['shopMemberPrice', 'Member price (RM)'],
   ['shopWholesalePrice', 'Wholesale price (RM)'], ['shopCtnPrice', 'Website carton price (RM)'], ['shopMemberCtnPrice', 'Member carton price (RM)'], ['shopWholesaleCtnPrice', 'Wholesale carton price (RM)'],
-  ['visitorSlabs', 'Visitor slabs'], ['memberSlabs', 'Member slabs'], ['wholesaleSlabs', 'Wholesale slabs'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
+  ['visitorSlabs', 'Visitor slabs'], ['memberSlabs', 'Member slabs'], ['wholesaleSlabs', 'Wholesale slabs'], ['shopSellBy', 'Website sells by'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
 ];
 const _SLAB_COLS = { visitorSlabs: 'visitor', memberSlabs: 'member', wholesaleSlabs: 'wholesale' };
 const _xlSafe = v => (typeof v === 'string' && /^[=+@\t\r]/.test(v)) ? "'" + v : v; // no formula injection
 function _productRow(p) {
   return PRODUCT_COLS.map(([k]) => k === 'stockStatus' ? (p.stockStatus === 'out_of_stock' ? 'no' : 'yes')
     : _SLAB_COLS[k] ? window.ProductImport.slabText(p.shopSlabs, _SLAB_COLS[k])
+    : k === 'shopSellBy' ? (p.shopSellBy === 'carton' ? 'carton' : p.shopSellBy === 'both' ? 'both' : 'follow')
     : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice', 'shopPrice', 'shopMemberPrice', 'shopWholesalePrice', 'shopCtnPrice', 'shopMemberCtnPrice', 'shopWholesaleCtnPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
 }
 
@@ -6217,7 +6231,7 @@ window.runProductImport = async function() {
           ctnPrice: d.ctnPrice, ctnCost: d.ctnCost || 0, stockStatus: d.stockStatus, description: d.notes, maxDiscount: d.maxDiscount,
           shopPrice: d.shopPrice || 0, shopMemberPrice: d.shopMemberPrice || 0, shopWholesalePrice: d.shopWholesalePrice || 0,
           shopCtnPrice: d.shopCtnPrice || 0, shopMemberCtnPrice: d.shopMemberCtnPrice || 0, shopWholesaleCtnPrice: d.shopWholesaleCtnPrice || 0,
-          shopSlabs: d.shopSlabs || [], updatedAt: now, updatedBy: uid(),
+          shopSlabs: d.shopSlabs || [], shopSellBy: d.shopSellBy || '', updatedAt: now, updatedBy: uid(),
           ...(isNew ? { createdAt: now, source: 'import' } : {}) }, { merge: true });
         const inv = { name: d.name, sku: d.sku, barcode: d.barcode || '', unit: d.unit, category: d.category, ctnSize: d.ctnSize, ctnPrice: d.ctnPrice, costPrice: d.cost, sellingPrice: d.price, updatedAt: ts() };
         if (invIds.has(id)) batch.update(doc(_db, C('inventory'), id), inv); else batch.set(doc(_db, C('inventory'), id), { ...inv, minStock: 0, createdAt: ts() });

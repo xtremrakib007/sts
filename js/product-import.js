@@ -35,6 +35,7 @@
     if (/^(visitorslabs|websiteslabs|guestslabs)$/.test(k)) return 'visitorSlabs';
     if (/^(memberslabs|loggedinslabs)$/.test(k)) return 'memberSlabs';
     if (/^(wholesaleslabs)$/.test(k)) return 'wholesaleSlabs';
+    if (/^(websitesellsby|websitesellby|sellby|sellsby|onlinesellby)$/.test(k)) return 'shopSellBy';
     if (/^(instockyesno|instock|stock|status)$/.test(k)) return 'stockStatus';
     if (/^(onhandbulk|onhand|onhandqty|qtyonhand|stockqty|quantity|qty|openingstock)$/.test(k)) return 'onHand';
     if (/^(notes|note|remarks|description)$/.test(k)) return 'notes';
@@ -190,6 +191,15 @@
         shopMemberCtnPrice: webPrice('shopMemberCtnPrice', 'member carton price'),
         shopWholesaleCtnPrice: webPrice('shopWholesaleCtnPrice', 'wholesale carton price'),
       };
+      // Website: sold by carton only, by piece and carton, or as Settings
+      // says ("follow"). Blank keeps the product's current choice.
+      let shopSellBy = (match && match.shopSellBy) || '';
+      const sellCell = String(v.shopSellBy ?? '').trim().toLowerCase();
+      if (sellCell) {
+        const sellBy = sellByCell(sellCell);
+        if (sellBy === null) errors.push(`Row ${head.line} (${name}): website sells by "${v.shopSellBy}": write carton, both or follow — left unchanged`);
+        else shopSellBy = sellBy;
+      }
       // Website slabs per customer type: a blank cell keeps that type's
       // slabs, "none" clears them, otherwise "10 PCS @ 6.50; 5 CTN @ 190".
       let shopSlabs = Array.isArray(match && match.shopSlabs) ? match.shopSlabs : [];
@@ -211,7 +221,7 @@
           ...(singleSku ? { singleSku } : {}), ...(singleBarcode ? { singleBarcode } : {}),
           maxDiscount: v.maxDiscount != null && v.maxDiscount !== '' ? num(v.maxDiscount) : num(match?.maxDiscount),
           stockStatus: stockOf(b ? v : sv, match),
-          shopPrice, shopMemberPrice, ...webPrices, shopSlabs,
+          shopPrice, shopMemberPrice, ...webPrices, shopSlabs, shopSellBy,
           notes: String(v.notes ?? (match?.notes || match?.description || '')).trim(),
         },
       });
@@ -313,6 +323,16 @@
     });
   }
 
+  // "Website sells by" cell → shopSellBy: 'carton', 'both', '' (follow
+  // Settings), or null when it cannot be read.
+  function sellByCell(text) {
+    const t = String(text || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+    if (/^(carton|cartons|cartononly|ctn|ctnonly)$/.test(t)) return 'carton';
+    if (/^(both|piecesandcartons|pcsandctn|pcsctn|piece|pieces|pcs)$/.test(t)) return 'both';
+    if (/^(follow|followsetting|followsettings|setting|settings|default)$/.test(t)) return '';
+    return null;
+  }
+
   // Website slabs as typed in a spreadsheet cell: "10 PCS @ 6.50; 5 CTN @ 190"
   // (functions/shop-sync.js cleanSlabs applies the same limits when syncing).
   function parseSlabText(text, tier) {
@@ -336,7 +356,7 @@
       .map((x) => `${x.minQty} ${x.unit} @ ${Number(x.price).toFixed(2)}`).join('; ');
   }
 
-  const api = { parseSlabText, slabText, productField, packSize, priceFromCost, minPriceCell, buildImportPlan, buildMinPricePlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
+  const api = { parseSlabText, slabText, sellByCell, productField, packSize, priceFromCost, minPriceCell, buildImportPlan, buildMinPricePlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ProductImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

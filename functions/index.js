@@ -1363,7 +1363,7 @@ exports.shopSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB
     const before = change.before.exists ? change.before.data() : {};
     const after = change.after.exists ? change.after.data() : null;
     if (!after) return null;
-    const keys = ['enabled', 'markupPct', 'memberMarkupPct', 'wholesaleMarkupPct', 'projectId', 'runNowAt', 'registerCustomers'];
+    const keys = ['enabled', 'markupPct', 'memberMarkupPct', 'wholesaleMarkupPct', 'cartonOnly', 'projectId', 'runNowAt', 'registerCustomers'];
     if (keys.every(k => JSON.stringify(before[k]) === JSON.stringify(after[k]))) return null;
     const cfg = { ...shop.DEFAULT_CONFIG, ...after };
     if (!cfg.enabled) return null;

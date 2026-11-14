@@ -39,7 +39,7 @@ test('shop product: ERP fields only, hidden without a price, unchanged → no wr
   const doc = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-30T00:00:00Z');
   assert.deepEqual({...doc, erpSyncedAt: 0}, {
     sku: 'TEA-01', name: 'Tea', description: 'Nice', category: 'Drinks', unit: 'PCS', imageUrl: 'data:image/jpeg;base64,xx',
-    retailPrice: 12, ctnSize: 0, ctnPrice: 0, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
+    retailPrice: 12, ctnSize: 0, ctnPrice: 0, cartonOnly: false, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
   });
   for (const k of ['promoPrice', 'priceSlabs', 'staffPrice', 'purchasePrice']) assert.ok(!(k in doc), `${k} stays the shop's own`);
   assert.equal(S.shopProduct({...p, price: 0}, 5, {markupPct: 0}, '').status, 'hidden');
@@ -314,4 +314,18 @@ test('website carton lines become one ERP line with the pieces', () => {
   assert.equal(a.total, 134.5);
   // Shop stock still held by orders not yet imported counts carton pieces.
   assert.deepEqual(S.pendingShopReservations([{status: 'Pending', stockReserved: true, items: o.items}]), {SODA: 53, TEA: 12, KOPI: 3});
+});
+
+test('carton only on the website: Settings default, product override, never without cartons', () => {
+  const p = {id: 'p1', sku: 'SODA', name: 'Soda', price: 2, ctnSize: 24, ctnPrice: 45};
+  const on = {...S.DEFAULT_CONFIG, cartonOnly: true}, off = S.DEFAULT_CONFIG;
+  assert.equal(S.DEFAULT_CONFIG.cartonOnly, false, 'off unless switched on');
+  assert.equal(S.cartonOnlyFor(p, off), false);
+  assert.equal(S.cartonOnlyFor(p, on), true, 'follows Settings');
+  assert.equal(S.cartonOnlyFor({...p, shopSellBy: 'carton'}, off), true, 'product: carton only');
+  assert.equal(S.cartonOnlyFor({...p, shopSellBy: 'both'}, on), false, 'product: pieces too');
+  assert.equal(S.cartonOnlyFor({...p, ctnSize: 1, shopSellBy: 'carton'}, on), false, 'no carton size: pieces stay buyable');
+  assert.equal(S.shopProduct({...p, shopSellBy: 'carton'}, 10, off, 't').cartonOnly, true);
+  const idx = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'functions/index.js'), 'utf8');
+  assert.match(idx, /'wholesaleMarkupPct', 'cartonOnly', 'projectId'/, 'changing the setting re-syncs the shop');
 });

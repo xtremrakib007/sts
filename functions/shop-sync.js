@@ -22,6 +22,9 @@ const key = (v) => String(v || '').trim().toLowerCase();
 // Wholesale category); 0 = the sales rep price.
 const DEFAULT_CONFIG = {
   enabled: false, projectId: 'stfreshperak', markupPct: 0, memberMarkupPct: 0, wholesaleMarkupPct: 0,
+  // Products with a carton size are sold by the carton only on the website
+  // (a product's shopSellBy 'carton' / 'both' overrides this).
+  cartonOnly: false,
   ordersEnabled: true, registerCustomers: false,
 };
 
@@ -85,6 +88,7 @@ function shopProduct(p, stock, cfg, nowIso) {
     // Cartons on the website (0 = sold by the piece only).
     ctnSize: cartonSize(p),
     ctnPrice: cartonSize(p) ? guestCtnPrice(p, cfg) : 0,
+    cartonOnly: cartonOnlyFor(p, cfg),
     stock: Math.max(0, Math.floor(n(stock))),
     // Products without a price cannot be sold online.
     status: price > 0 ? 'active' : 'hidden',
@@ -114,6 +118,18 @@ const memberPrice = (p, cfg) => (n(p.shopMemberPrice) > 0 ? r2(n(p.shopMemberPri
 // qualify for (visitor ⊂ member ⊂ wholesale).
 const TIERS = ['visitor', 'member', 'wholesale'];
 const UNITS = ['PCS', 'CTN'];
+
+/**
+ * Sold by the carton only on the website: the product's own choice
+ * (shopSellBy 'carton' or 'both'), else Settings → Online shop. Never for a
+ * product without a carton size, which could then not be bought at all.
+ */
+function cartonOnlyFor(p, cfg) {
+  if (!cartonSize(p)) return false;
+  if (p.shopSellBy === 'carton') return true;
+  if (p.shopSellBy === 'both') return false;
+  return !!(cfg && cfg.cartonOnly === true);
+}
 
 /** Pieces per carton, or 0 when the product has no carton size. */
 function cartonSize(p) {
@@ -517,6 +533,6 @@ module.exports = {
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
   pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,
-  TIERS, cartonSize, appCtnPrice, guestCtnPrice, memberCtnPrice, wholesalePrice, wholesaleCtnPrice,
+  TIERS, cartonSize, cartonOnlyFor, appCtnPrice, guestCtnPrice, memberCtnPrice, wholesalePrice, wholesaleCtnPrice,
   cleanSlabs, tierSlabs, priceListDocs, withVisitorSlabs, priceListUpdate, priceTierFor,
 };
