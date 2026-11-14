@@ -200,3 +200,44 @@ test('website price columns: blank keeps, number sets, 0 clears', () => {
   assert.deepEqual([rice.shopPrice, rice.shopMemberPrice], [12, 0]);
   assert.deepEqual([oil.shopPrice, oil.shopMemberPrice], [6.5, 6]);
 });
+
+test('website wholesale and carton prices and slabs from a spreadsheet', () => {
+  const P2 = require('../js/product-import.js');
+  assert.equal(P2.productField('Wholesale price (RM)'), 'shopWholesalePrice');
+  assert.equal(P2.productField('Website carton price (RM)'), 'shopCtnPrice');
+  assert.equal(P2.productField('Member carton price (RM)'), 'shopMemberCtnPrice');
+  assert.equal(P2.productField('Wholesale carton price (RM)'), 'shopWholesaleCtnPrice');
+  assert.equal(P2.productField('Visitor slabs'), 'visitorSlabs');
+  assert.equal(P2.productField('Wholesale slabs'), 'wholesaleSlabs');
+  const r = P2.parseSlabText('10 PCS @ 6.50; 5 ctn @ RM190', 'wholesale');
+  assert.deepEqual(r, {slabs: [{tier: 'wholesale', unit: 'PCS', minQty: 10, price: 6.5}, {tier: 'wholesale', unit: 'CTN', minQty: 5, price: 190}], errors: []});
+  assert.equal(P2.parseSlabText('1 PCS @ 2', 'visitor').errors.length, 1, 'piece slabs start at 2');
+  assert.equal(P2.parseSlabText('10 PCS @ 2; 10 pcs @ 3', 'visitor').errors.length, 1, 'repeat');
+  assert.equal(P2.parseSlabText('ten @ 2', 'visitor').errors.length, 1);
+  assert.equal(P2.slabText(r.slabs, 'wholesale'), '10 PCS @ 6.50; 5 CTN @ 190.00');
+  // Import: blank keeps, "none" clears, text replaces that type's slabs only.
+  const existing = [{id: 'p1', name: 'Soda', sku: 'S1', price: 2, ctnSize: 24, shopSlabs: [
+    {tier: 'visitor', unit: 'PCS', minQty: 10, price: 1.9}, {tier: 'member', unit: 'PCS', minQty: 10, price: 1.8}]}];
+  const rows = [['Name', 'SKU', 'Price (RM)', 'Pcs per carton', 'Wholesale price (RM)', 'Visitor slabs', 'Member slabs', 'Wholesale slabs'],
+    ['Soda', 'S1', 2, 24, 1.6, '', 'none', '5 CTN @ 40']];
+  const plan = P2.buildImportPlan(rows, existing).plan[0].data;
+  assert.equal(plan.shopWholesalePrice, 1.6);
+  assert.deepEqual(plan.shopSlabs, [{tier: 'visitor', unit: 'PCS', minQty: 10, price: 1.9}, {tier: 'wholesale', unit: 'CTN', minQty: 5, price: 40}]);
+  const bad = P2.buildImportPlan([['Name', 'Price (RM)', 'Wholesale slabs'], ['Tea', 3, '2 CTN @ 50']], []);
+  assert.match(bad.errors[0], /carton slabs need Pcs per carton/);
+});
+
+test('website sells by: carton, both or follow; blank keeps', () => {
+  const P3 = require('../js/product-import.js');
+  assert.equal(P3.productField('Website sells by'), 'shopSellBy');
+  assert.deepEqual(['carton', 'Carton only', 'CTN', 'both', 'pieces and cartons', 'follow', 'Follow setting', 'maybe'].map(P3.sellByCell),
+    ['carton', 'carton', 'carton', 'both', 'both', '', '', null]);
+  const existing = [{id: 'p1', name: 'Soda', sku: 'S1', price: 2, ctnSize: 24, shopSellBy: 'carton'}];
+  const plan = (cell) => P3.buildImportPlan([['Name', 'SKU', 'Price (RM)', 'Pcs per carton', 'Website sells by'], ['Soda', 'S1', 2, 24, cell]], existing);
+  assert.equal(plan('').plan[0].data.shopSellBy, 'carton', 'blank keeps');
+  assert.equal(plan('both').plan[0].data.shopSellBy, 'both');
+  assert.equal(plan('follow').plan[0].data.shopSellBy, '');
+  const bad = plan('sometimes');
+  assert.equal(bad.plan[0].data.shopSellBy, 'carton');
+  assert.match(bad.errors[0], /website sells by/);
+});

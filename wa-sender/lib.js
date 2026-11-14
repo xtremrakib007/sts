@@ -39,5 +39,12 @@ export function reconnectDelayMs(failures) {
 /** Messages someone is waiting for right now: sent first, day or night. */
 export const isUrgent = (m) => !!m && (m.event === 'test' || m.event === 'login_code');
 
+/**
+ * Send order among waiting messages: urgent ones, then staff alerts about a
+ * new website order (so staff hear of it before customer updates queued
+ * ahead of it), then the rest; oldest first within each.
+ */
+export const sendRank = (m) => (isUrgent(m) ? 0 : m && m.event === 'new_shop_order' ? 1 : 2);
+
 /** A login code is useless after 10 minutes; other messages after maxAgeHours. */
 export const maxAgeHoursFor = (m, maxAgeHours = 24) => (m && m.event === 'login_code' ? 10 / 60 : maxAgeHours);

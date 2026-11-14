@@ -137,4 +137,59 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };
 }
 
-module.exports = { EVENTS, guestContact, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan };
+// ── New website order alerts to staff ──
+// Settings: staffAlerts {enabled, to: [mobile numbers]} in the same
+// stsb_config/whatsapp doc, separate from the customer updates switch.
+const STAFF_EVENT = 'new_shop_order';
+const MAX_STAFF_NUMBERS = 5;
+
+/**
+ * The staff numbers to alert, in 60… form, without repeats (at most 5).
+ * @param {object} cfg stsb_config/whatsapp
+ * @return {string[]}
+ */
+function staffAlertNumbers(cfg) {
+  const sa = (cfg && cfg.staffAlerts) || {};
+  if (!sa.enabled) return [];
+  const raw = Array.isArray(sa.to) ? sa.to : String(sa.to || '').split(/[\s,;]+/);
+  return [...new Set(raw.map(normPhone).filter(Boolean))].slice(0, MAX_STAFF_NUMBERS);
+}
+
+/**
+ * The alert text for a website order just brought into the ERP.
+ * @param {object} o Sales App order made by shop-sync (source 'shop')
+ * @return {string}
+ */
+function buildStaffAlert(o) {
+  const c = o.customer || {};
+  const guest = !o.outletId;
+  const lines = [
+    `🛒 New website order *${o.id || ''}*`,
+    `Customer: ${[c.name, c.company].filter(Boolean).join(' · ') || 'not given'}${c.phone ? ` (${c.phone})` : ''}`,
+    guest ? 'Outlet: none (guest order)' : `Outlet: ${o.outletName || o.outletId}`,
+    o.outletRepName ? `Salesman: ${o.outletRepName}` : '',
+    `${o.deliveryMethod || 'Delivery'}${o.deliveryDate ? ` · ${o.deliveryDate}` : ''}`,
+    `Items: ${(o.items || []).length} · Total: *${money(o.total)}*`,
+  ];
+  return lines.filter(Boolean).join('\n') + '\n\nOpen the ERP → Orders to handle it.';
+}
+
+/**
+ * Outbox messages alerting staff to a new website order, one per number.
+ * Empty unless the order came from the shop and alerts are on.
+ * @return {{id: string, doc: object}[]}
+ */
+function staffAlertPlan({ cfg, orderId, order, now }) {
+  if (!order || order.source !== 'shop' || order.appDeleted) return [];
+  const numbers = staffAlertNumbers(cfg);
+  if (!numbers.length) return [];
+  const text = buildStaffAlert(order);
+  return numbers.map((to) => ({
+    id: outboxId(orderId, `staff_${to}`),
+    doc: { to, text, event: STAFF_EVENT, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '',
+      outletName: 'Staff alert', status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() },
+  }));
+}
+
+module.exports = { EVENTS, guestContact, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan,
+  STAFF_EVENT, staffAlertNumbers, buildStaffAlert, staffAlertPlan };

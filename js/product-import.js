@@ -28,6 +28,14 @@
     if (/^(minprice|minpricerm|minpricepc|minpricepcrm|minimumprice|minimumpricerm|minsellingprice|minsellingpricerm|minimumsellingprice|minimumsellingpricerm|floorprice|floorpricerm|lowestprice)$/.test(k)) return 'minPrice';
     if (/^(websiteprice|websitepricerm|onlineprice|onlinepricerm|shopprice|shoppricerm|guestprice|guestpricerm)$/.test(k)) return 'shopPrice';
     if (/^(memberprice|memberpricerm|websitememberprice|websitememberpricerm|onlinememberprice|onlinememberpricerm|loggedinprice|loggedinpricerm)$/.test(k)) return 'shopMemberPrice';
+    if (/^(wholesaleprice|wholesalepricerm|websitewholesaleprice|websitewholesalepricerm)$/.test(k)) return 'shopWholesalePrice';
+    if (/^(websitecartonprice|websitecartonpricerm|guestcartonprice|guestcartonpricerm|onlinecartonprice|onlinecartonpricerm)$/.test(k)) return 'shopCtnPrice';
+    if (/^(membercartonprice|membercartonpricerm)$/.test(k)) return 'shopMemberCtnPrice';
+    if (/^(wholesalecartonprice|wholesalecartonpricerm)$/.test(k)) return 'shopWholesaleCtnPrice';
+    if (/^(visitorslabs|websiteslabs|guestslabs)$/.test(k)) return 'visitorSlabs';
+    if (/^(memberslabs|loggedinslabs)$/.test(k)) return 'memberSlabs';
+    if (/^(wholesaleslabs)$/.test(k)) return 'wholesaleSlabs';
+    if (/^(websitesellsby|websitesellby|sellby|sellsby|onlinesellby)$/.test(k)) return 'shopSellBy';
     if (/^(instockyesno|instock|stock|status)$/.test(k)) return 'stockStatus';
     if (/^(onhandbulk|onhand|onhandqty|qtyonhand|stockqty|quantity|qty|openingstock)$/.test(k)) return 'onHand';
     if (/^(notes|note|remarks|description)$/.test(k)) return 'notes';
@@ -177,6 +185,33 @@
         } catch (e) { errors.push(`Row ${head.line} (${name}): ${label} ${e.message} — left unchanged`); return r2(num(match && match[key])); }
       };
       const shopPrice = webPrice('shopPrice', 'website price'), shopMemberPrice = webPrice('shopMemberPrice', 'member price');
+      const webPrices = {
+        shopWholesalePrice: webPrice('shopWholesalePrice', 'wholesale price'),
+        shopCtnPrice: webPrice('shopCtnPrice', 'website carton price'),
+        shopMemberCtnPrice: webPrice('shopMemberCtnPrice', 'member carton price'),
+        shopWholesaleCtnPrice: webPrice('shopWholesaleCtnPrice', 'wholesale carton price'),
+      };
+      // Website: sold by carton only, by piece and carton, or as Settings
+      // says ("follow"). Blank keeps the product's current choice.
+      let shopSellBy = (match && match.shopSellBy) || '';
+      const sellCell = String(v.shopSellBy ?? '').trim().toLowerCase();
+      if (sellCell) {
+        const sellBy = sellByCell(sellCell);
+        if (sellBy === null) errors.push(`Row ${head.line} (${name}): website sells by "${v.shopSellBy}": write carton, both or follow — left unchanged`);
+        else shopSellBy = sellBy;
+      }
+      // Website slabs per customer type: a blank cell keeps that type's
+      // slabs, "none" clears them, otherwise "10 PCS @ 6.50; 5 CTN @ 190".
+      let shopSlabs = Array.isArray(match && match.shopSlabs) ? match.shopSlabs : [];
+      for (const [key, tier] of [['visitorSlabs', 'visitor'], ['memberSlabs', 'member'], ['wholesaleSlabs', 'wholesale']]) {
+        const cell = String(v[key] ?? '').trim();
+        if (!cell) continue;
+        if (/^(none|-|0|clear)$/i.test(cell)) { shopSlabs = shopSlabs.filter((x) => x.tier !== tier); continue; }
+        const res = parseSlabText(cell, tier);
+        const bad = res.errors.concat(res.slabs.filter((x) => x.unit === 'CTN' && !(ctnSize >= 2)).map(() => 'carton slabs need Pcs per carton of 2 or more'));
+        if (bad.length) { errors.push(`Row ${head.line} (${name}): ${tier} slabs ${bad[0]} — left unchanged`); continue; }
+        shopSlabs = shopSlabs.filter((x) => x.tier !== tier).concat(res.slabs);
+      }
 
       plan.push({
         id: match ? match.id : null, before: match || null, line: head.line, paired: !!(b && s), fromMargin: !!useRule, onHand, minPrice,
@@ -186,7 +221,7 @@
           ...(singleSku ? { singleSku } : {}), ...(singleBarcode ? { singleBarcode } : {}),
           maxDiscount: v.maxDiscount != null && v.maxDiscount !== '' ? num(v.maxDiscount) : num(match?.maxDiscount),
           stockStatus: stockOf(b ? v : sv, match),
-          shopPrice, shopMemberPrice,
+          shopPrice, shopMemberPrice, ...webPrices, shopSlabs, shopSellBy,
           notes: String(v.notes ?? (match?.notes || match?.description || '')).trim(),
         },
       });
@@ -288,7 +323,40 @@
     });
   }
 
-  const api = { productField, packSize, priceFromCost, minPriceCell, buildImportPlan, buildMinPricePlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
+  // "Website sells by" cell → shopSellBy: 'carton', 'both', '' (follow
+  // Settings), or null when it cannot be read.
+  function sellByCell(text) {
+    const t = String(text || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+    if (/^(carton|cartons|cartononly|ctn|ctnonly)$/.test(t)) return 'carton';
+    if (/^(both|piecesandcartons|pcsandctn|pcsctn|piece|pieces|pcs)$/.test(t)) return 'both';
+    if (/^(follow|followsetting|followsettings|setting|settings|default)$/.test(t)) return '';
+    return null;
+  }
+
+  // Website slabs as typed in a spreadsheet cell: "10 PCS @ 6.50; 5 CTN @ 190"
+  // (functions/shop-sync.js cleanSlabs applies the same limits when syncing).
+  function parseSlabText(text, tier) {
+    const slabs = [], errors = [], seen = new Set();
+    for (const part of String(text || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+      const m = part.match(/^(\d+)\s*\+?\s*(pcs|ctn)\s*@\s*(?:rm\s*)?(\d+(?:\.\d+)?)$/i);
+      if (!m) { errors.push(`"${part}": write it as 10 PCS @ 6.50`); continue; }
+      const unit = m[2].toUpperCase(), minQty = Number(m[1]), price = Math.round(Number(m[3]) * 100) / 100;
+      if (minQty < (unit === 'PCS' ? 2 : 1) || minQty > 100000) { errors.push(`"${part}": ${unit} slabs start at ${unit === 'PCS' ? 2 : 1}`); continue; }
+      if (!(price > 0)) { errors.push(`"${part}": the price must be above 0`); continue; }
+      if (seen.has(unit + minQty)) { errors.push(`"${part}" is there twice`); continue; }
+      seen.add(unit + minQty);
+      slabs.push({ tier, unit, minQty, price });
+    }
+    return { slabs, errors };
+  }
+  /** One customer type's slabs as cell text (the export). */
+  function slabText(slabs, tier) {
+    return (Array.isArray(slabs) ? slabs : []).filter((x) => x && x.tier === tier)
+      .sort((a, b) => (a.unit === b.unit ? a.minQty - b.minQty : a.unit === 'PCS' ? -1 : 1))
+      .map((x) => `${x.minQty} ${x.unit} @ ${Number(x.price).toFixed(2)}`).join('; ');
+  }
+
+  const api = { parseSlabText, slabText, sellByCell, productField, packSize, priceFromCost, minPriceCell, buildImportPlan, buildMinPricePlan, repriceByMargin, stockMovesFor, photoKey, matchPhotoFiles };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ProductImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

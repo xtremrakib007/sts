@@ -162,8 +162,28 @@ async function _deliver(msg, zoneId, repUid) {
   await _sendPush(tokens, msg.title, msg.body, msg.data);
 }
 
+// New website order: WhatsApp the staff numbers in ERP → Settings → WhatsApp.
+// One message per order and number (create() fails on the second copy).
+async function _queueStaffAlerts(orderId, order) {
+  if (!order || order.source !== 'shop') return;
+  try {
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const plan = wa.staffAlertPlan({ cfg: cfgSnap.exists ? cfgSnap.data() : {}, orderId, order });
+    if (!plan.length) return; // alerts off or no valid number
+    const results = await Promise.all(plan.map(({ id, doc }) => db().doc(`waOutbox/${id}`).create(doc).then(() => 'queued', (e) => {
+      if (e.code === 6 || /already exists/i.test(e.message || '')) return 'duplicate'; // the other copy queued it
+      throw e;
+    })));
+    if (results.includes('queued')) await _waTrace(orderId, order, wa.STAFF_EVENT, 'queued', plan.map((p) => p.doc.to).join(', '));
+  } catch (e) {
+    console.error('[whatsapp] staff alert', orderId, e.message);
+    await _waTrace(orderId, order, wa.STAFF_EVENT, 'error: ' + String(e.message || e).slice(0, 200));
+  }
+}
+
 async function _onOrderCreated(snap, zoneId) {
   const d = snap.data();
+  await _queueStaffAlerts(snap.id, d);
   await _queueWhatsApp(snap.id, null, d, zoneId);
   await _deliver(nm.orderCreated(d, snap.id), zoneId);
 }
@@ -1196,19 +1216,27 @@ async function _pushShopProducts(cfg, products, removedIds = [], inv = null) {
   const writes = [];
   const refs = products.map(p => sdb.doc(`products/${shop.shopSku(p)}`));
   const memberRefs = products.map(p => sdb.doc(`memberPrices/${shop.shopSku(p)}`));
-  const [cur, curMember] = refs.length ? await Promise.all([sdb.getAll(...refs), sdb.getAll(...memberRefs)]) : [[], []];
+  const wholesaleRefs = products.map(p => sdb.doc(`wholesalePrices/${shop.shopSku(p)}`));
+  const [cur, curMember, curWholesale] = refs.length
+    ? await Promise.all([sdb.getAll(...refs), sdb.getAll(...memberRefs), sdb.getAll(...wholesaleRefs)]) : [[], [], []];
   products.forEach((p, i) => {
     const sku = shop.shopSku(p);
     const stock = Math.max(0, shop.availableStock(p, inv.index, inv.byId) - (held[sku] || 0));
     // A product the shop added itself under the same SKU is taken over.
     const c = cur[i].exists ? cur[i].data() : null;
     // Prices set on the website (its Excel import) stay; see keepShopPrice.
-    const next = shop.keepShopPrice(shop.shopProduct(p, stock, cfg, nowIso), c);
+    // Visitor slabs set in the ERP replace the website's own (withVisitorSlabs).
+    const next = shop.withVisitorSlabs(shop.keepShopPrice(shop.shopProduct(p, stock, cfg, nowIso), c), c, p);
     if (!shop.sameShopProduct(c, next)) writes.push([refs[i], next]);
-    // Registered customers' price, readable only by logged-in customers.
+    // Registered and wholesale customers' price lists (piece, carton, slabs),
+    // readable only by those customers. A piece price set on the website stays.
+    const lists = shop.priceListDocs(p, cfg);
     const cm = curMember[i].exists ? curMember[i].data() : null;
-    const mp = shop.memberPrice(p, cfg);
-    if (!(cm && cm.setInShop === true) && (!cm || cm.price !== mp)) writes.push([memberRefs[i], { price: mp, erpSyncedAt: nowIso }]);
+    const mUpd = shop.priceListUpdate(cm, lists.member, nowIso);
+    if (mUpd) writes.push([memberRefs[i], mUpd]);
+    const cw = curWholesale[i].exists ? curWholesale[i].data() : null;
+    const wUpd = shop.priceListUpdate(cw, lists.wholesale, nowIso);
+    if (wUpd) writes.push([wholesaleRefs[i], wUpd]);
   });
   if (removedIds.length) {
     const gone = await sdb.collection('products').where('erpProductId', 'in', removedIds.slice(0, 30)).get();
@@ -1335,7 +1363,7 @@ exports.shopSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB
     const before = change.before.exists ? change.before.data() : {};
     const after = change.after.exists ? change.after.data() : null;
     if (!after) return null;
-    const keys = ['enabled', 'markupPct', 'memberMarkupPct', 'projectId', 'runNowAt', 'registerCustomers'];
+    const keys = ['enabled', 'markupPct', 'memberMarkupPct', 'wholesaleMarkupPct', 'cartonOnly', 'projectId', 'runNowAt', 'registerCustomers'];
     if (keys.every(k => JSON.stringify(before[k]) === JSON.stringify(after[k]))) return null;
     const cfg = { ...shop.DEFAULT_CONFIG, ...after };
     if (!cfg.enabled) return null;
@@ -1450,7 +1478,9 @@ async function _shopRegisterOnWrite(change, ctx) {
   if (!change.after.exists) return null;
   const b = change.before.exists ? change.before.data() : {};
   const a = change.after.data();
-  if (change.before.exists && b.phone === a.phone && b.name === a.name && b.portalToken === a.portalToken) return null;
+  // Category too: an outlet moved in or out of Wholesale changes its website prices.
+  if (change.before.exists && b.phone === a.phone && b.name === a.name && b.portalToken === a.portalToken
+    && b.category === a.category && b.type === a.type) return null;
   const cfg = await _shopCfg();
   if (!cfg.enabled || !cfg.registerCustomers) return null;
   try { await _registerShopCustomer(cfg, { id: ctx.params.outletId, ...a, _zoneId: a._zoneId || ctx.params.zoneId || '' }, new Date().toISOString()); }
