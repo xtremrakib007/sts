@@ -39,7 +39,7 @@ test('shop product: ERP fields only, hidden without a price, unchanged → no wr
   const doc = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-30T00:00:00Z');
   assert.deepEqual({...doc, erpSyncedAt: 0}, {
     sku: 'TEA-01', name: 'Tea', description: 'Nice', category: 'Drinks', unit: 'PCS', imageUrl: 'data:image/jpeg;base64,xx',
-    retailPrice: 12, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
+    retailPrice: 12, ctnSize: 0, ctnPrice: 0, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
   });
   for (const k of ['promoPrice', 'priceSlabs', 'staffPrice', 'purchasePrice']) assert.ok(!(k in doc), `${k} stays the shop's own`);
   assert.equal(S.shopProduct({...p, price: 0}, 5, {markupPct: 0}, '').status, 'hidden');
@@ -158,7 +158,7 @@ test('outlet mobile numbers become shop logins', () => {
   assert.equal(S.DEFAULT_PASSWORD, undefined, 'no shared first password any more');
   const fresh = S.customerUserDoc({id: 'o1', name: 'Kedai A', phone: '0123456789'}, null, 't');
   assert.deepEqual(fresh, {role: 'customer', active: true, name: 'Kedai A', phone: '60123456789', erpOutletId: 'o1', erpOutletIds: ['o1'],
-    erpManaged: true, updatedAt: 't', createdAt: 't', mustChangePassword: true});
+    erpManaged: true, priceTier: 'member', updatedAt: 't', createdAt: 't', mustChangePassword: true});
   const again = S.customerUserDoc({id: 'o2', name: 'Kedai A2', phone: '0123456789'}, {...fresh, mustChangePassword: false, active: false}, 'u');
   assert.equal(again.erpOutletId, 'o1', 'first outlet stays the ordering account');
   assert.deepEqual(again.erpOutletIds, ['o1', 'o2']);
@@ -233,5 +233,85 @@ test('prices set in the website import are kept by the sync', () => {
   assert.equal(S.keepShopPrice(next, {retailPrice: 12, retailPriceSetInShop: true}).stock, 5, 'stock still from the ERP');
   const src = fs.readFileSync(path.join(__dirname, '..', 'functions/index.js'), 'utf8');
   assert.match(src, /shop\.keepShopPrice\(shop\.shopProduct\(/);
-  assert.match(src, /!\(cm && cm\.setInShop === true\)/, 'member prices set on the website are not overwritten');
+  // Member prices set on the website are not overwritten (priceListUpdate, tested below).
+  assert.match(src, /const mUpd = shop\.priceListUpdate\(cm, lists\.member, nowIso\);/);
+  assert.match(src, /const wUpd = shop\.priceListUpdate\(cw, lists\.wholesale, nowIso\);/);
+});
+
+test('website cartons, wholesale prices and slabs per customer type', () => {
+  const cfg = {...S.DEFAULT_CONFIG, markupPct: 20, memberMarkupPct: 10, wholesaleMarkupPct: 0};
+  const p = {id: 'p1', sku: 'SODA', name: 'Soda', price: 2, ctnSize: 24, ctnPrice: 45};
+  const doc = S.shopProduct(p, 100, cfg, 't');
+  assert.deepEqual([doc.retailPrice, doc.ctnSize, doc.ctnPrice], [2.4, 24, 54], 'carton = Sales App carton price + guest markup');
+  assert.deepEqual([S.shopProduct({...p, ctnSize: 1}, 1, cfg, 't').ctnSize, S.shopProduct({...p, ctnSize: 1}, 1, cfg, 't').ctnPrice], [0, 0], 'no cartons');
+  assert.equal(S.appCtnPrice({price: 2, ctnSize: 24}), 48, 'no carton price: price × size');
+  // Own website prices win over markups.
+  const own = {...p, shopCtnPrice: 50, shopWholesalePrice: 1.7, shopWholesaleCtnPrice: 40};
+  const lists = S.priceListDocs({...own, shopSlabs: [
+    {tier: 'wholesale', unit: 'CTN', minQty: 5, price: 38},
+    {tier: 'member', unit: 'PCS', minQty: 10, price: 2.1},
+    {tier: 'visitor', unit: 'PCS', minQty: 10, price: 2.2},
+    {tier: 'wholesale', unit: 'CTN', minQty: 5, price: 37}, // repeat: first kept
+    {tier: 'boss', unit: 'PCS', minQty: 10, price: 1},
+    {tier: 'member', unit: 'PCS', minQty: 1, price: 1}, // pieces start at 2
+    {tier: 'member', unit: 'BOX', minQty: 2, price: 1},
+  ]}, cfg);
+  assert.deepEqual(lists.member, {price: 2.2, ctnPrice: 49.5, slabs: [{unit: 'PCS', minQty: 10, price: 2.1}]});
+  assert.deepEqual(lists.wholesale, {price: 1.7, ctnPrice: 40, slabs: [{unit: 'CTN', minQty: 5, price: 38}]});
+  assert.equal(S.shopProduct(own, 1, cfg, 't').ctnPrice, 50);
+  assert.deepEqual(S.tierSlabs({ctnSize: 1, shopSlabs: [{tier: 'visitor', unit: 'CTN', minQty: 2, price: 5}]}, 'visitor'), [], 'carton slabs need cartons');
+});
+
+test('visitor slabs: the ERP\'s replace the website\'s; the website\'s stay when the ERP has none', () => {
+  const p = {shopSlabs: [{tier: 'visitor', unit: 'PCS', minQty: 10, price: 9}]};
+  const next = {retailPrice: 10};
+  assert.deepEqual(S.withVisitorSlabs(next, {priceSlabs: [{minQty: 5, price: 8}]}, p),
+    {retailPrice: 10, priceSlabs: [{unit: 'PCS', minQty: 10, price: 9}], priceSlabsFrom: 'erp'});
+  assert.deepEqual(S.withVisitorSlabs(next, {priceSlabs: [{minQty: 5, price: 8}]}, {}), next, 'website slabs left alone');
+  assert.deepEqual(S.withVisitorSlabs(next, {priceSlabs: [{minQty: 10, price: 9}], priceSlabsFrom: 'erp'}, {}),
+    {retailPrice: 10, priceSlabs: [], priceSlabsFrom: ''}, 'removed in the ERP: cleared');
+});
+
+test('member and wholesale price lists: website piece price kept, no needless writes', () => {
+  const next = {price: 5, ctnPrice: 100, slabs: []};
+  assert.deepEqual(S.priceListUpdate(null, next, 't'), {...next, erpSyncedAt: 't', setInShop: false});
+  assert.equal(S.priceListUpdate({...next, erpSyncedAt: 'old', setInShop: false}, next, 't'), null);
+  assert.deepEqual(S.priceListUpdate({price: 4, setInShop: true}, next, 't'), {price: 4, ctnPrice: 100, slabs: [], erpSyncedAt: 't'},
+    'price set on the website stays; carton and slabs follow the ERP');
+  assert.equal(S.priceListUpdate({price: 4, ctnPrice: 100, slabs: [], setInShop: true}, next, 't'), null);
+  assert.deepEqual(S.priceListUpdate({price: 9, erpSyncedAt: 'x'}, next, 't'), {...next, erpSyncedAt: 't', setInShop: false}, 'old synced doc');
+});
+
+test('wholesale customers: accounts whose own outlet is in the Wholesale category', () => {
+  assert.equal(S.priceTierFor({category: 'wholesale'}), 'wholesale');
+  assert.equal(S.priceTierFor({category: 'Wholesale'}), 'wholesale');
+  assert.equal(S.priceTierFor({type: 'wholesale'}), 'wholesale', 'older outlets: type');
+  assert.equal(S.priceTierFor({category: 'restaurant'}), 'member');
+  assert.equal(S.priceTierFor({}), 'member');
+  const w = S.customerUserDoc({id: 'o1', name: 'Borong', phone: '0123456789', category: 'wholesale'}, null, 't');
+  assert.equal(w.priceTier, 'wholesale');
+  // Shared number: only the account's own outlet decides.
+  const other = S.customerUserDoc({id: 'o2', name: 'Kedai', phone: '0123456789', category: 'restaurant'}, w, 't');
+  assert.ok(!('priceTier' in other));
+  const idx = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'functions/index.js'), 'utf8');
+  assert.match(idx, /b\.category === a\.category && b\.type === a\.type\) return null;/, 'category change re-syncs the account');
+});
+
+test('website carton lines become one ERP line with the pieces', () => {
+  const o = {customer: {name: 'A', phone: '0123456789'}, total: 0, items: [
+    {sku: 'SODA', name: 'Soda', unit: 'BTL', qty: 5, price: 2},
+    {sku: 'SODA', name: 'Soda', unit: 'CTN', qty: 2, price: 45, byCarton: true, ctnSize: 24, pieces: 48},
+    {sku: 'TEA', name: 'Tea', unit: 'CTN', qty: 1, price: 30, byCarton: true, ctnSize: 12, pieces: 12},
+    {sku: 'KOPI', name: 'Kopi', unit: 'PCS', qty: 3, price: 1.5},
+  ]};
+  const shopProducts = {SODA: {erpProductId: 'e1', erpSku: 'S1', name: 'Soda', unit: 'BTL'}};
+  const a = S.appOrderFromShop({shopOrderId: 'x', order: o, shopProducts, nowMs: 0});
+  const [soda, tea, kopi] = a.items;
+  assert.deepEqual([soda.pid, soda.qty, soda.ctnQty, soda.pcsQty, soda.ctnSize, soda.price, soda.ctnPrice, soda._lineTotal, soda.qtyDisplay],
+    ['e1', 53, 2, 5, 24, 2, 45, 100, '2ctn+5pcs']);
+  assert.deepEqual([tea.qty, tea.ctnQty, tea.pcsQty, tea.price, tea.ctnPrice, tea._lineTotal, tea.qtyDisplay], [12, 1, 0, 2.5, 30, 30, '1ctn']);
+  assert.deepEqual([kopi.qty, kopi.pcsQty, kopi.ctnQty, kopi.ctnSize, kopi._lineTotal], [3, 3, 0, 1, 4.5]);
+  assert.equal(a.total, 134.5);
+  // Shop stock still held by orders not yet imported counts carton pieces.
+  assert.deepEqual(S.pendingShopReservations([{status: 'Pending', stockReserved: true, items: o.items}]), {SODA: 53, TEA: 12, KOPI: 3});
 });

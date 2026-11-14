@@ -408,11 +408,24 @@ body.store-mode .adm-only{display:none!important}
         <div class="fgrp"><label class="flbl">🔒 Minimum Selling Price / pc (RM)</label><input class="finp" id="productMinPrice" type="number" step="0.01" min="0" placeholder="blank = no minimum"><div style="font-size:10px;color:var(--tx3);margin-top:3px">Admins only — salesmen never see it. Discounts below it are flagged.</div></div>
         <div class="fgrp"><label class="flbl">Max Discount Allowed (%)</label><input class="finp" id="productMaxDiscount" type="number" placeholder="0" min="0" max="100"></div>
       </div>
-      <div class="frow">
-        <div class="fgrp"><label class="flbl">🌐 Website price, not logged in (RM)</label><input class="finp" id="productShopPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
-        <div class="fgrp"><label class="flbl">🌐 Website price, logged-in customers (RM)</label><input class="finp" id="productShopMemberPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
+      <div style="font-size:12px;font-weight:700;margin:4px 0 8px">🌐 Online shop prices</div>
+      <div class="frow3">
+        <div class="fgrp"><label class="flbl">Visitors / pc (RM)</label><input class="finp" id="productShopPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
+        <div class="fgrp"><label class="flbl">Logged-in customers / pc (RM)</label><input class="finp" id="productShopMemberPrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
+        <div class="fgrp"><label class="flbl">Wholesale customers / pc (RM)</label><input class="finp" id="productShopWholesalePrice" type="number" step="0.01" min="0" placeholder="blank = Settings markup"></div>
       </div>
-      <div style="font-size:10px;color:var(--tx3);margin:-6px 0 10px">Online shop only. Blank uses the markup in Settings → Online shop. Customers always pay the lower of the two when logged in.</div>
+      <div class="frow3">
+        <div class="fgrp"><label class="flbl">Visitors / carton (RM)</label><input class="finp" id="productShopCtnPrice" type="number" step="0.01" min="0" placeholder="blank = carton price + markup"></div>
+        <div class="fgrp"><label class="flbl">Logged-in / carton (RM)</label><input class="finp" id="productShopMemberCtnPrice" type="number" step="0.01" min="0" placeholder="blank = carton price + markup"></div>
+        <div class="fgrp"><label class="flbl">Wholesale / carton (RM)</label><input class="finp" id="productShopWholesaleCtnPrice" type="number" step="0.01" min="0" placeholder="blank = carton price + markup"></div>
+      </div>
+      <div style="font-size:10px;color:var(--tx3);margin:-6px 0 10px">Blank uses the markups in Settings → Online shop. Cartons are sold online when Pcs per Carton is 2 or more. Wholesale customers are outlets in the 📦 Wholesale category. A customer always pays the lowest price they qualify for (wholesale customers also get logged-in prices).</div>
+      <div class="fgrp">
+        <label class="flbl">Website price slabs (quantity discounts)</label>
+        <div id="productSlabs"></div>
+        <button type="button" class="btn btn-ghost" style="margin-top:6px" onclick="addProductSlab()">+ Add slab</button>
+        <div style="font-size:10px;color:var(--tx3);margin-top:3px">E.g. Wholesale · CTN · 5 · 190 = wholesale customers buying 5 cartons or more pay RM 190 a carton. Piece slabs start at 2.</div>
+      </div>
       <div class="frow">
         <div class="fgrp"><label class="flbl">In Sales App</label><select class="finp" id="productStatus"><option value="in_stock">Available to order</option><option value="out_of_stock">Hidden — out of stock / discontinued</option></select></div>
       </div>
@@ -1817,6 +1830,41 @@ window.saveInventory = async function() {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
+// ── Website price slabs in the product form (functions/shop-sync.js cleanSlabs) ──
+const SLAB_TIERS = [['visitor', 'Visitors'], ['member', 'Logged-in'], ['wholesale', 'Wholesale']];
+window.__prodSlabs = [];
+function _slabsRender() {
+  const box = document.getElementById('productSlabs'); if (!box) return;
+  const opt = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+  box.innerHTML = window.__prodSlabs.length ? window.__prodSlabs.map((sl, i) => `
+    <div style="display:grid;grid-template-columns:1.2fr .8fr .8fr 1fr auto;gap:6px;margin-bottom:6px;align-items:center">
+      <select class="finp" aria-label="Customer type" onchange="__prodSlabs[${i}].tier=this.value">${opt(SLAB_TIERS, sl.tier)}</select>
+      <select class="finp" aria-label="Unit" onchange="__prodSlabs[${i}].unit=this.value">${opt([['PCS', 'PCS'], ['CTN', 'CTN']], sl.unit)}</select>
+      <input class="finp" aria-label="Minimum quantity" type="number" min="1" step="1" placeholder="Min qty" value="${_esc(sl.minQty ?? '')}" oninput="__prodSlabs[${i}].minQty=this.value">
+      <input class="finp" aria-label="Price" type="number" min="0" step="0.01" placeholder="RM each" value="${_esc(sl.price ?? '')}" oninput="__prodSlabs[${i}].price=this.value">
+      <button type="button" class="btn btn-ghost" aria-label="Remove slab" onclick="removeProductSlab(${i})">✕</button>
+    </div>`).join('') : '<div style="font-size:12px;color:var(--tx3)">No slabs.</div>';
+}
+window.addProductSlab = function() { window.__prodSlabs.push({ tier: 'visitor', unit: 'PCS', minQty: '', price: '' }); _slabsRender(); };
+window.removeProductSlab = function(i) { window.__prodSlabs.splice(i, 1); _slabsRender(); };
+// The slabs to save, or an error message (the same rules the sync applies).
+function _slabsRead(ctnSize) {
+  const out = [], seen = new Set();
+  for (const sl of window.__prodSlabs) {
+    if (String(sl.minQty).trim() === '' && String(sl.price).trim() === '') continue; // empty row
+    const minQty = Number(sl.minQty), price = Math.round((parseFloat(sl.price) || 0) * 100) / 100;
+    const label = `${(SLAB_TIERS.find(t => t[0] === sl.tier) || [, sl.tier])[1]} ${sl.unit} ${sl.minQty}`;
+    if (!Number.isSafeInteger(minQty) || minQty < (sl.unit === 'PCS' ? 2 : 1)) return { error: `Slab ${label}: minimum quantity must be a whole number, ${sl.unit === 'PCS' ? '2' : '1'} or more` };
+    if (!(price > 0)) return { error: `Slab ${label}: enter a price` };
+    if (sl.unit === 'CTN' && !(ctnSize >= 2)) return { error: 'Carton slabs need Pcs per Carton of 2 or more' };
+    const key = `${sl.tier}|${sl.unit}|${minQty}`;
+    if (seen.has(key)) return { error: `Slab ${label} is entered twice` };
+    seen.add(key);
+    out.push({ tier: sl.tier, unit: sl.unit, minQty, price });
+  }
+  return { slabs: out };
+}
+
 window.saveProduct = async function() {
   const name = document.getElementById('productName').value.trim();
   if (!name) { showToast('Product name required','error'); return; }
@@ -1834,9 +1882,15 @@ window.saveProduct = async function() {
     maxDiscount: parseFloat(document.getElementById('productMaxDiscount').value)||0,
     shopPrice: Math.max(0, Math.round((parseFloat(document.getElementById('productShopPrice').value)||0)*100)/100),
     shopMemberPrice: Math.max(0, Math.round((parseFloat(document.getElementById('productShopMemberPrice').value)||0)*100)/100),
+    ...Object.fromEntries([['shopWholesalePrice', 'productShopWholesalePrice'], ['shopCtnPrice', 'productShopCtnPrice'],
+      ['shopMemberCtnPrice', 'productShopMemberCtnPrice'], ['shopWholesaleCtnPrice', 'productShopWholesaleCtnPrice']]
+      .map(([k, id]) => [k, Math.max(0, Math.round((parseFloat(document.getElementById(id).value)||0)*100)/100)])),
     notes: document.getElementById('productNotes').value.trim(),
     updatedAt: ts(), updatedBy: uid()
   };
+  const slabRead = _slabsRead(ctnSize);
+  if (slabRead.error) { showToast(slabRead.error, 'error'); return; }
+  data.shopSlabs = slabRead.slabs;
   let minPrice;
   try { minPrice = _parseMin(document.getElementById('productMinPrice').value); } catch (e) { showToast(e.message, 'error'); return; }
   if (minPrice && minPrice > price && !confirm(`The minimum price ${fmt(minPrice)} is above the selling price ${fmt(price)}.\n\nSave anyway?`)) return;
@@ -1859,7 +1913,9 @@ window.saveProduct = async function() {
       // Sales App catalogue (root products collection, read by every zone).
       await setDoc(doc(_db, 'products', id), { name, sku: data.sku, category: data.category, unit: data.unit, price, cost: data.cost,
         ctnSize, ctnPrice, stockStatus: data.stockStatus, description: data.notes, maxDiscount: data.maxDiscount,
-        shopPrice: data.shopPrice, shopMemberPrice: data.shopMemberPrice,
+        shopPrice: data.shopPrice, shopMemberPrice: data.shopMemberPrice, shopWholesalePrice: data.shopWholesalePrice,
+        shopCtnPrice: data.shopCtnPrice, shopMemberCtnPrice: data.shopMemberCtnPrice, shopWholesaleCtnPrice: data.shopWholesaleCtnPrice,
+        shopSlabs: data.shopSlabs,
         ...(photoPatch.photo !== undefined ? { photo: photoPatch.photo, photoUpdatedAt: new Date().toISOString() } : {}),
         updatedAt: new Date().toISOString(), updatedBy: uid(), source: 'erp', ...(isNew ? { createdAt: new Date().toISOString() } : {}) }, { merge: true });
     } catch (e) { appOk = false; console.warn('[products] Sales App catalogue', e.message); }
@@ -1896,6 +1952,12 @@ window.editProduct = async function(id) {
   document.getElementById('productMaxDiscount').value = v.maxDiscount||0;
   document.getElementById('productShopPrice').value = v.shopPrice||'';
   document.getElementById('productShopMemberPrice').value = v.shopMemberPrice||'';
+  document.getElementById('productShopWholesalePrice').value = v.shopWholesalePrice||'';
+  document.getElementById('productShopCtnPrice').value = v.shopCtnPrice||'';
+  document.getElementById('productShopMemberCtnPrice').value = v.shopMemberCtnPrice||'';
+  document.getElementById('productShopWholesaleCtnPrice').value = v.shopWholesaleCtnPrice||'';
+  window.__prodSlabs = (Array.isArray(v.shopSlabs) ? v.shopSlabs : []).map(x => ({ ...x }));
+  _slabsRender();
   document.getElementById('productNotes').value = v.notes||v.description||'';
   document.getElementById('productMinPrice').value = (await _loadMinPrices(true))[id] || '';
   window.__prodPhoto = { data: v.photo || '', changed: false };
@@ -1905,7 +1967,9 @@ window.editProduct = async function(id) {
 };
 
 window.newProduct = function() {
-  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice','productShopPrice','productShopMemberPrice'].forEach(i => { document.getElementById(i).value = ''; });
+  ['productDocId','productName','productSku','productPrice','productCost','productCtnSize','productCtnPrice','productNotes','productMinPrice','productShopPrice','productShopMemberPrice','productShopWholesalePrice','productShopCtnPrice','productShopMemberCtnPrice','productShopWholesaleCtnPrice'].forEach(i => { document.getElementById(i).value = ''; });
+  window.__prodSlabs = [];
+  _slabsRender();
   window.__prodPhoto = { data: '', changed: false };
   _productPhotoShow();
   document.getElementById('productMaxDiscount').value = '0';
@@ -5430,9 +5494,10 @@ window.loadShopSync = async function() {
     <div style="font-size:14px;font-weight:700;margin-bottom:4px">🛒 Online shop (stfreshmart.my)</div>
     <div style="font-size:12px;color:var(--tx3);margin-bottom:16px">The shop shows your products, photos and the stock you can still sell. Guests see the guest price; logged-in customers see the registered price (the sales rep price, plus a markup if you set one). Shop orders arrive here as Sales Orders (numbers start with WEB-) and are reserved, invoiced and delivered like any other order. The customer sees the progress on the shop.</div>
     <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:14px"><input type="checkbox" id="shopOn" ${c.enabled ? 'checked' : ''}> Link the shop to this ERP</label>
-    <div class="frow">
+    <div class="frow3">
       <div class="fgrp"><label class="flbl">Guest price: markup on Sales App price (%)</label><input class="finp" id="shopMarkup" type="number" min="0" max="500" step="0.5" value="${n_(c.markupPct, 0)}" oninput="shopEx()"></div>
       <div class="fgrp"><label class="flbl">Registered customer price: markup (%)</label><input class="finp" id="shopMemberMarkup" type="number" min="0" max="500" step="0.5" value="${n_(c.memberMarkupPct, 0)}" oninput="shopEx()"></div>
+      <div class="fgrp"><label class="flbl">Wholesale customer price: markup (%)</label><input class="finp" id="shopWholesaleMarkup" type="number" min="0" max="500" step="0.5" value="${n_(c.wholesaleMarkupPct, 0)}" oninput="shopEx()"></div>
     </div>
     <div style="font-size:12px;color:var(--tx3);margin:-6px 0 14px" id="shopEx"></div>
     <div class="fgrp"><label class="flbl">Shop Firebase project</label><input class="finp" id="shopProject" value="${_esc(c.projectId || 'stfreshperak')}" style="max-width:280px"></div>
@@ -5457,7 +5522,7 @@ window.loadShopSync = async function() {
 window.shopEx = function() {
   const p = (id) => (Math.round(10 * (1 + (Number(document.getElementById(id)?.value) || 0) / 100) * 100) / 100).toFixed(2);
   const el = document.getElementById('shopEx');
-  if (el) el.textContent = `Sales App RM 10.00 → guests RM ${p('shopMarkup')} · registered customers RM ${p('shopMemberMarkup')}`;
+  if (el) el.textContent = `Sales App RM 10.00 → guests RM ${p('shopMarkup')} · registered customers RM ${p('shopMemberMarkup')} · wholesale customers RM ${p('shopWholesaleMarkup')}. Cartons: the Sales App carton price plus the same markups. Wholesale customers are outlets in the 📦 Wholesale category; press Run now after changing an outlet's category in bulk.`;
 };
 window.saveShopSync = async function(silent) {
   let prev = {};
@@ -5467,6 +5532,7 @@ window.saveShopSync = async function(silent) {
     enabled,
     markupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopMarkup').value) || 0)),
     memberMarkupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopMemberMarkup').value) || 0)),
+    wholesaleMarkupPct: Math.min(500, Math.max(0, Number(document.getElementById('shopWholesaleMarkup').value) || 0)),
     registerCustomers: document.getElementById('shopRegister').checked,
     projectId: document.getElementById('shopProject').value.trim() || 'stfreshperak',
     ordersEnabled: document.getElementById('shopOrders').checked,
@@ -6013,12 +6079,16 @@ async function _oneProduct(id) {
 // ── Product import / export (Excel .xlsx or CSV) ──
 const PRODUCT_COLS = [
   ['name', 'Name'], ['sku', 'SKU'], ['category', 'Category'], ['unit', 'Unit'], ['price', 'Price (RM)'], ['cost', 'Cost (RM)'],
-  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['shopPrice', 'Website price (RM)'], ['shopMemberPrice', 'Member price (RM)'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
+  ['ctnSize', 'Pcs per carton'], ['ctnPrice', 'Carton price (RM)'], ['maxDiscount', 'Max discount %'], ['minPrice', 'Min price (RM)'], ['shopPrice', 'Website price (RM)'], ['shopMemberPrice', 'Member price (RM)'],
+  ['shopWholesalePrice', 'Wholesale price (RM)'], ['shopCtnPrice', 'Website carton price (RM)'], ['shopMemberCtnPrice', 'Member carton price (RM)'], ['shopWholesaleCtnPrice', 'Wholesale carton price (RM)'],
+  ['visitorSlabs', 'Visitor slabs'], ['memberSlabs', 'Member slabs'], ['wholesaleSlabs', 'Wholesale slabs'], ['stockStatus', 'In stock (yes/no)'], ['notes', 'Notes'],
 ];
+const _SLAB_COLS = { visitorSlabs: 'visitor', memberSlabs: 'member', wholesaleSlabs: 'wholesale' };
 const _xlSafe = v => (typeof v === 'string' && /^[=+@\t\r]/.test(v)) ? "'" + v : v; // no formula injection
 function _productRow(p) {
   return PRODUCT_COLS.map(([k]) => k === 'stockStatus' ? (p.stockStatus === 'out_of_stock' ? 'no' : 'yes')
-    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice', 'shopPrice', 'shopMemberPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
+    : _SLAB_COLS[k] ? window.ProductImport.slabText(p.shopSlabs, _SLAB_COLS[k])
+    : ['price', 'cost', 'ctnSize', 'ctnPrice', 'maxDiscount', 'minPrice', 'shopPrice', 'shopMemberPrice', 'shopWholesalePrice', 'shopCtnPrice', 'shopMemberCtnPrice', 'shopWholesaleCtnPrice'].includes(k) ? (_n(p[k]) || (k === 'price' ? 0 : '')) : _xlSafe(p[k] ?? (k === 'notes' ? p.description : '') ?? ''));
 }
 
 window.exportProducts = async function(fmtType) {
@@ -6145,7 +6215,9 @@ window.runProductImport = async function() {
         batch.set(doc(_db, C('products'), id), { ...d, updatedAt: ts(), updatedBy: uid(), ...(isNew ? { createdAt: ts(), source: 'import' } : {}) }, { merge: true });
         batch.set(doc(_db, 'products', id), { name: d.name, sku: d.sku, barcode: d.barcode || '', category: d.category, unit: d.unit, price: d.price, cost: d.cost, ctnSize: d.ctnSize,
           ctnPrice: d.ctnPrice, ctnCost: d.ctnCost || 0, stockStatus: d.stockStatus, description: d.notes, maxDiscount: d.maxDiscount,
-          shopPrice: d.shopPrice || 0, shopMemberPrice: d.shopMemberPrice || 0, updatedAt: now, updatedBy: uid(),
+          shopPrice: d.shopPrice || 0, shopMemberPrice: d.shopMemberPrice || 0, shopWholesalePrice: d.shopWholesalePrice || 0,
+          shopCtnPrice: d.shopCtnPrice || 0, shopMemberCtnPrice: d.shopMemberCtnPrice || 0, shopWholesaleCtnPrice: d.shopWholesaleCtnPrice || 0,
+          shopSlabs: d.shopSlabs || [], updatedAt: now, updatedBy: uid(),
           ...(isNew ? { createdAt: now, source: 'import' } : {}) }, { merge: true });
         const inv = { name: d.name, sku: d.sku, barcode: d.barcode || '', unit: d.unit, category: d.category, ctnSize: d.ctnSize, ctnPrice: d.ctnPrice, costPrice: d.cost, sellingPrice: d.price, updatedAt: ts() };
         if (invIds.has(id)) batch.update(doc(_db, C('inventory'), id), inv); else batch.set(doc(_db, C('inventory'), id), { ...inv, minStock: 0, createdAt: ts() });

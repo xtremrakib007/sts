@@ -18,9 +18,10 @@ const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !=
 const key = (v) => String(v || '').trim().toLowerCase();
 
 // markupPct is the guest price markup; memberMarkupPct is for registered
-// customers (0 = the sales rep price).
+// customers and wholesaleMarkupPct for wholesale customers (outlets in the
+// Wholesale category); 0 = the sales rep price.
 const DEFAULT_CONFIG = {
-  enabled: false, projectId: 'stfreshperak', markupPct: 0, memberMarkupPct: 0,
+  enabled: false, projectId: 'stfreshperak', markupPct: 0, memberMarkupPct: 0, wholesaleMarkupPct: 0,
   ordersEnabled: true, registerCustomers: false,
 };
 
@@ -81,6 +82,9 @@ function shopProduct(p, stock, cfg, nowIso) {
     unit: String(p.unit || 'PCS').toUpperCase().slice(0, 30),
     imageUrl: typeof p.photo === 'string' ? p.photo : '',
     retailPrice: price,
+    // Cartons on the website (0 = sold by the piece only).
+    ctnSize: cartonSize(p),
+    ctnPrice: cartonSize(p) ? guestCtnPrice(p, cfg) : 0,
     stock: Math.max(0, Math.floor(n(stock))),
     // Products without a price cannot be sold online.
     status: price > 0 ? 'active' : 'hidden',
@@ -99,6 +103,104 @@ function shopProduct(p, stock, cfg, nowIso) {
  * @return {number}
  */
 const memberPrice = (p, cfg) => (n(p.shopMemberPrice) > 0 ? r2(n(p.shopMemberPrice)) : shopPrice(p.price, cfg.memberMarkupPct));
+
+// ── Cartons, wholesale prices and website slabs ─────────────────
+// The website sells a product by the carton when it has a carton size of
+// 2+ (the Sales App ctnSize). Each customer type's carton price is the one
+// set for the website, else the Sales App carton price plus that type's
+// markup. Slabs (ERP product shopSlabs) are per customer type and unit.
+// The website's rule for using them is in the shop repository,
+// functions/pricing.js: a customer pays the lowest of the lists they
+// qualify for (visitor ⊂ member ⊂ wholesale).
+const TIERS = ['visitor', 'member', 'wholesale'];
+const UNITS = ['PCS', 'CTN'];
+
+/** Pieces per carton, or 0 when the product has no carton size. */
+function cartonSize(p) {
+  const size = Math.floor(n(p && p.ctnSize));
+  return size >= 2 ? size : 0;
+}
+/** The Sales App carton price: ctnPrice, else price × carton size. */
+function appCtnPrice(p) {
+  return n(p.ctnPrice) > 0 ? n(p.ctnPrice) : r2(Math.max(0, n(p.price)) * cartonSize(p));
+}
+const ownOr = (own, base, markupPct) => (n(own) > 0 ? r2(n(own)) : shopPrice(base, markupPct));
+const guestCtnPrice = (p, cfg) => (cartonSize(p) ? ownOr(p.shopCtnPrice, appCtnPrice(p), cfg.markupPct) : 0);
+const memberCtnPrice = (p, cfg) => (cartonSize(p) ? ownOr(p.shopMemberCtnPrice, appCtnPrice(p), cfg.memberMarkupPct) : 0);
+/** Wholesale customers' piece price: set for the website, else Sales App price + wholesale markup. */
+const wholesalePrice = (p, cfg) => ownOr(p.shopWholesalePrice, p.price, cfg.wholesaleMarkupPct);
+const wholesaleCtnPrice = (p, cfg) => (cartonSize(p) ? ownOr(p.shopWholesaleCtnPrice, appCtnPrice(p), cfg.wholesaleMarkupPct) : 0);
+
+/**
+ * Valid website slabs: known customer type and unit, whole minimum
+ * quantity (2+ for pieces, 1+ for cartons), price above 0, no repeats.
+ * Carton slabs are dropped when the product has no carton size.
+ * @param {*} slabs
+ * @param {object} [p] product, for its carton size
+ * @return {{tier: string, unit: string, minQty: number, price: number}[]}
+ */
+function cleanSlabs(slabs, p) {
+  if (!Array.isArray(slabs)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const s of slabs) {
+    if (!s) continue;
+    const tier = TIERS.includes(s.tier) ? s.tier : '';
+    const unit = UNITS.includes(String(s.unit || '').toUpperCase()) ? String(s.unit).toUpperCase() : '';
+    const minQty = Number(s.minQty), price = r2(n(s.price));
+    if (!tier || !unit || !Number.isSafeInteger(minQty) || minQty < (unit === 'PCS' ? 2 : 1) || minQty > 100000 || !(price > 0)) continue;
+    if (unit === 'CTN' && p && !cartonSize(p)) continue;
+    const key = `${tier}|${unit}|${minQty}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({tier, unit, minQty, price});
+  }
+  return out.sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || UNITS.indexOf(a.unit) - UNITS.indexOf(b.unit) || a.minQty - b.minQty);
+}
+
+/** One customer type's slabs as the website stores them: [{unit, minQty, price}]. */
+function tierSlabs(p, tier) {
+  return cleanSlabs(p && p.shopSlabs, p).filter((s) => s.tier === tier).map(({unit, minQty, price}) => ({unit, minQty, price}));
+}
+
+/**
+ * The website's member and wholesale price list docs for a product.
+ * @return {{member: object, wholesale: object}}
+ */
+function priceListDocs(p, cfg) {
+  return {
+    member: {price: memberPrice(p, cfg), ctnPrice: memberCtnPrice(p, cfg), slabs: tierSlabs(p, 'member')},
+    wholesale: {price: wholesalePrice(p, cfg), ctnPrice: wholesaleCtnPrice(p, cfg), slabs: tierSlabs(p, 'wholesale')},
+  };
+}
+
+/**
+ * Visitor slabs: the ERP's when it has some (marked priceSlabsFrom 'erp');
+ * when it has none, slabs set on the website stay, and slabs the ERP put
+ * there before are cleared.
+ * @param {object} next From shopProduct.
+ * @param {object|null} cur Current shop product.
+ * @param {object} p ERP product.
+ * @return {object}
+ */
+function withVisitorSlabs(next, cur, p) {
+  const erp = tierSlabs(p, 'visitor');
+  if (erp.length) return {...next, priceSlabs: erp, priceSlabsFrom: 'erp'};
+  if (cur && cur.priceSlabsFrom === 'erp') return {...next, priceSlabs: [], priceSlabsFrom: ''};
+  return next;
+}
+
+/**
+ * A price list doc to write, or null when nothing changes. A piece price
+ * set on the website (setInShop) stays; the carton price and slabs follow
+ * the ERP.
+ */
+function priceListUpdate(cur, next, nowIso) {
+  const keepPrice = cur && cur.setInShop === true;
+  const doc = {...next, ...(keepPrice ? {price: cur.price} : {})};
+  if (cur && ['price', 'ctnPrice', 'slabs'].every((k) => JSON.stringify(cur[k]) === JSON.stringify(doc[k]))) return null;
+  return {...doc, erpSyncedAt: nowIso, ...(keepPrice ? {} : {setInShop: false})};
+}
 
 /**
  * Website price for visitors who are not logged in: the product's own
@@ -153,6 +255,8 @@ function customerUserDoc(outlet, cur, nowIso) {
     erpManaged: true,
     updatedAt: nowIso,
   };
+  // Wholesale prices for an account whose own outlet is in the Wholesale category.
+  if (doc.erpOutletId === String(outlet.id)) doc.priceTier = priceTierFor(outlet);
   if (!cur) {
     doc.createdAt = nowIso;
     doc.mustChangePassword = true;
@@ -162,6 +266,11 @@ function customerUserDoc(outlet, cur, nowIso) {
   const url = portalUrl(outlet.portalToken);
   if (url && doc.erpOutletId === String(outlet.id)) doc.portalUrl = url;
   return doc;
+}
+
+/** The website price list an outlet's account uses: 'wholesale' or 'member'. */
+function priceTierFor(outlet) {
+  return String((outlet && (outlet.category || outlet.type)) || '').toLowerCase() === 'wholesale' ? 'wholesale' : 'member';
 }
 
 const PORTAL_BASE = 'https://sales.stfreshmart.my/customer?t=';
@@ -252,7 +361,8 @@ function pendingShopReservations(shopOrders) {
     if (o.stockReserved !== true && o.stockDeducted !== true) continue;
     for (const it of (Array.isArray(o.items) ? o.items : [])) {
       const sku = String(it.sku || '').trim().toUpperCase();
-      if (sku) out[sku] = (out[sku] || 0) + Math.max(0, n(it.qty));
+      // Carton lines record the pieces they hold.
+      if (sku) out[sku] = (out[sku] || 0) + Math.max(0, n(it.byCarton === true ? it.pieces : it.qty));
     }
   }
   return out;
@@ -303,18 +413,39 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
   const d = o.delivery || {};
   const pickup = o.method === 'SELF PICKUP';
   const address = pickup ? 'Self pickup' : [d.address, d.city, d.postcode, d.state].filter(Boolean).join(', ');
-  const items = (o.items || []).map((it) => {
+  // A product bought by the piece and by the carton is one ERP line
+  // (ctnQty + pcsQty), as the Sales App makes them.
+  const bySku = new Map();
+  for (const it of (o.items || [])) {
     const sku = String(it.sku || '').trim().toUpperCase();
+    if (!bySku.has(sku)) bySku.set(sku, {pcs: null, ctn: null});
+    const g = bySku.get(sku);
+    const key = it.byCarton === true ? 'ctn' : 'pcs';
+    // Two lines of one kind (older orders could repeat a SKU): add them up.
+    g[key] = g[key] ? {...g[key], qty: n(g[key].qty) + n(it.qty)} : it;
+  }
+  const items = [...bySku.entries()].map(([sku, g]) => {
     const sp = shopProducts[sku] || {};
-    const qty = Math.max(0, n(it.qty));
-    const price = n(it.price);
-    return {
+    const first = g.pcs || g.ctn;
+    const base = {
       // The ERP's own SKU and name, so its stock record is found.
-      pid: sp.erpProductId || '', name: String(sp.name || it.name || sku),
+      pid: sp.erpProductId || '', name: String(sp.name || first.name || sku),
       sku: sp.erpSku != null ? sp.erpSku : (sku.startsWith('ERP-') ? '' : sku),
-      qty, pcsQty: qty, ctnQty: 0, ctnSize: 1, unit: String(it.unit || 'pcs').toLowerCase(),
-      price, _lineTotal: r2(qty * price),
     };
+    const pcsQty = g.pcs ? Math.max(0, n(g.pcs.qty)) : 0;
+    if (!g.ctn) {
+      const price = n(g.pcs.price);
+      return {...base, qty: pcsQty, pcsQty, ctnQty: 0, ctnSize: 1, unit: String(g.pcs.unit || 'pcs').toLowerCase(),
+        price, _lineTotal: r2(pcsQty * price)};
+    }
+    const ctnQty = Math.max(0, n(g.ctn.qty));
+    const ctnSize = Math.max(1, Math.floor(n(g.ctn.ctnSize)) || 1);
+    const ctnPrice = n(g.ctn.price);
+    const price = g.pcs ? n(g.pcs.price) : r2(ctnPrice / ctnSize);
+    const unit = String((g.pcs && g.pcs.unit) || sp.unit || 'pcs').toLowerCase();
+    return {...base, qty: ctnQty * ctnSize + pcsQty, pcsQty, ctnQty, ctnSize, unit, price, ctnPrice,
+      qtyDisplay: pcsQty ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`,
+      _ctnTotal: r2(ctnQty * ctnPrice), _pcsTotal: r2(pcsQty * price), _lineTotal: r2(ctnQty * ctnPrice + pcsQty * price)};
   });
   const total = r2(n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
   const when = [d.date, d.time].filter(Boolean).join(' ');
@@ -386,4 +517,6 @@ module.exports = {
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
   pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,
+  TIERS, cartonSize, appCtnPrice, guestCtnPrice, memberCtnPrice, wholesalePrice, wholesaleCtnPrice,
+  cleanSlabs, tierSlabs, priceListDocs, withVisitorSlabs, priceListUpdate, priceTierFor,
 };
