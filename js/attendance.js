@@ -267,6 +267,16 @@ function calcAndShowHours(ci,co) {
   if(m>0&&document.getElementById('aHrs'))document.getElementById('aHrs').textContent=`${Math.floor(m/60)}h ${m%60}m`;
 }
 
+let _attExport = { label: '', rows: [] };
+
+// 📊 Export: the attendance history on screen (period and staff as picked) as a CSV.
+function exportAttendance() {
+  if (!_attExport.rows.length) { showToast('No attendance in this period to export', 'warn'); return; }
+  const csv = Payslip.attendanceCsv(_attExport.rows);
+  const name = `attendance-${String(_attExport.label).replace(/[^\w-]/g, '')}.csv`;
+  _stsbTriggerDownload(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }), name);
+}
+
 async function loadAttHistory() {
   const periodEl = document.getElementById('attPeriod');
   const periodVal = periodEl?.value || 'today';
@@ -296,19 +306,28 @@ async function loadAttHistory() {
     : isAdmin() ? await sfGet('attendance')
     : await sfGet('attendance', [wh4('userId','==',CU.uid)]);
   const recs = attDocs.map(d=>({id:d.id,...d.data()})).filter(filterFn).sort((a,b)=>b.date.localeCompare(a.date));
+  // A day without a check-out is still running today, missed on earlier days.
+  const statusOf = r => r.checkOutTime ? 'Present' : r.date === today ? 'Working' : 'No check-out';
+  const statusBdg = { Present: 'bdg-grn', Working: 'bdg-blu', 'No check-out': 'bdg-ylw' };
+  // Kept for 📊 Export (exportAttendance): exactly the rows on screen.
+  _attExport = {
+    label: periodVal === 'custom' ? (monthEl?.value || today.slice(0, 7)) : periodVal === 'month' ? today.slice(0, 7) : periodVal === 'week' ? 'last-7-days' : today,
+    rows: recs.map(r => ({ date: r.date, name: r.userName || '', checkInTime: r.checkInTime || '', checkOutTime: r.checkOutTime || '',
+      hours: r.checkInTime && r.checkOutTime ? calcH(r.checkInTime, r.checkOutTime) : '', status: statusOf(r) })),
+  };
   const tbody = document.getElementById('attTbody');
   const photoThumb = src => src ? `<img src="${escH(src)}" class="att-hist-photo" loading="lazy" onclick="viewPhoto(this.src)" style="cursor:pointer" title="Click to enlarge">` : '—';
   const emptyMsg = periodVal === 'today' ? 'No attendance records for today' : 'No records in this period';
   tbody.innerHTML = recs.map(r => `<tr>
     <td style="font-size:12px">${r.date}</td>
-    <td style="font-size:12px;font-weight:600">${r.userName||'—'}</td>
+    <td style="font-size:12px;font-weight:600">${escH(r.userName||'—')}</td>
     <td>${r.checkInTime||'—'} ${_attMapLink(r.checkInLat,r.checkInLng)}</td>
     <td>${photoThumb(r.checkInPhoto)}</td>
     <td>${r.checkOutTime||'—'} ${_attMapLink(r.checkOutLat,r.checkOutLng)}</td>
     <td>${photoThumb(r.checkOutPhoto)}</td>
     <td style="font-size:12px">${r.checkInTime&&r.checkOutTime?calcH(r.checkInTime,r.checkOutTime):'—'}</td>
-    <td><span class="bdg bdg-grn">Present</span></td>
-    ${isStrictAdmin()?`<td><button class="btn btn-red btn-xs" onclick="deleteAttendanceRecord('${r.id}','${r.userName||r.date}')" title="Delete record">🗑</button></td>`:'<td></td>'}
+    <td><span class="bdg ${statusBdg[statusOf(r)]}">${statusOf(r)}</span></td>
+    ${isStrictAdmin()?`<td><button class="btn btn-red btn-xs" onclick="deleteAttendanceRecord('${escH(r.id)}','${escH(String(r.userName||r.date).replace(/['\\]/g,''))}')" title="Delete record">🗑</button></td>`:'<td></td>'}
   </tr>`).join('') || `<tr><td colspan="${isStrictAdmin()?9:8}" style="text-align:center;padding:24px;color:var(--tx3)">${emptyMsg}</td></tr>`;
 }
 
@@ -414,3 +433,100 @@ async function loadMyAttReport() {
       </tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--tx3)">No attendance in this month</td></tr>'}</tbody>
     </table></div>`;
 }
+
+
+// ═══════════════ PAYSLIP ═══════════════
+// Logic: js/payslip.js. Everyone sees their own; admins pick a staff member.
+// Pay comes from users/{uid}.pay (Users → 💰 Pay). Advance instalments due
+// that month are deducted when this account may read them (the person
+// themself, or an ERP admin).
+const _PAYSLIP_ROLES = ['sales_rep', 'delivery_man', 'sub_admin', 'admin', 'storeman'];
+async function loadPayslip() {
+  const box = document.getElementById('payslipBox');
+  if (!box || !CU) return;
+  const today = todayStr();
+  const monthEl = document.getElementById('payslipMonth');
+  if (monthEl && !monthEl.value) monthEl.value = today.slice(0, 7);
+  if (monthEl) monthEl.max = today.slice(0, 7);
+  const month = monthEl?.value || today.slice(0, 7);
+  const sel = document.getElementById('payslipUser');
+  if (sel && isAdmin()) {
+    const keep = sel.value || CU.uid;
+    const staff = _scopeUsers(allUsers, true).filter(u => _PAYSLIP_ROLES.includes(u.role))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    if (!staff.some(u => u.uid === CU.uid)) staff.unshift(CU);
+    sel.innerHTML = staff.map(u => `<option value="${escH(u.uid)}"${u.uid === keep ? ' selected' : ''}>${escH(u.uid === CU.uid ? (u.name || 'Me') + ' (me)' : u.name || u.email || u.uid)}</option>`).join('');
+    sel.style.display = '';
+  }
+  const uid = (isAdmin() && sel?.value) || CU.uid;
+  const person = uid === CU.uid ? { ...(allUsers.find(u => u.uid === uid) || {}), ...CU } : (allUsers.find(u => u.uid === uid) || { uid });
+  box.innerHTML = '<div style="text-align:center;padding:16px;color:var(--tx3);font-size:12px">Loading...</div>';
+  const { where, collection, query, getDocs } = window.__SF;
+  let recs = [];
+  try {
+    recs = (await sfGet('attendance', [where('userId', '==', uid)])).map(d => d.data()).filter(r => r.userId === uid);
+  } catch (e) { box.innerHTML = `<div style="padding:16px;color:var(--red);font-size:12px">Could not load attendance: ${escH(e.message)}</div>`; return; }
+  const att = summarizeMyAttendance(recs, month, today);
+  let deductions = [], advNote = '';
+  try {
+    const snap = await getDocs(query(collection(db(), ADV_COL), where('uid', '==', uid)));
+    deductions = Payslip.advanceDeductions(deductionsForMonth(snap.docs.map(d => ({ id: d.id, ...d.data() })), month));
+  } catch (e) {
+    advNote = 'Advance repayments could not be read with this account (ERP admins can); none are deducted here.';
+  }
+  const slip = Payslip.build({ month, attendance: att, profile: Payslip.payProfile(person), deductions });
+  _lastPayslip = { slip, person };
+  const line = (l, v, strong) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;${strong ? 'font-weight:800' : ''}"><span>${escH(l)}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`;
+  const roleLabel = { admin: 'Admin', sub_admin: 'Sub Admin', sales_rep: 'Sales Rep', delivery_man: 'Delivery Man', storeman: 'Storeman' };
+  box.innerHTML = `
+    <div id="payslipPaper" style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r2);padding:14px;font-size:13px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);padding-bottom:10px;margin-bottom:10px">
+        <div><div style="font-family:Syne,sans-serif;font-weight:800">SAIRAH TRADING SDN BHD</div><div style="font-size:11px;color:var(--tx3)">Payslip · ${escH(_monthLabel(month))}</div></div>
+        <div style="text-align:right"><div style="font-weight:700">${escH(person.name || '—')}</div><div style="font-size:11px;color:var(--tx3)">${escH(roleLabel[person.role] || person.role || '')}${person.phone ? ' · ' + escH(person.phone) : ''}</div></div>
+      </div>
+      <div class="att-row" style="margin:0 0 10px">
+        <div class="att-info"><div class="att-iv">${att.present}<span style="font-size:12px;color:var(--tx3)">/${att.daysSoFar}</span></div><div class="att-il">Days present</div></div>
+        <div class="att-info"><div class="att-iv">${_fmtMins(att.totalMins)}</div><div class="att-il">Hours</div></div>
+        <div class="att-info"><div class="att-iv">${att.missedOut}</div><div class="att-il">Missed check-out</div></div>
+      </div>
+      <div style="font-size:11px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.4px">Earnings</div>
+      ${slip.earnings.map(e => line(e.label, e.amount)).join('') || `<div style="font-size:12px;color:var(--ylw);padding:5px 0">${escH(slip.note)}</div>`}
+      ${line('Gross pay', slip.gross, true)}
+      <div style="font-size:11px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.4px;margin-top:8px">Deductions</div>
+      ${slip.deductions.map(d => line(d.label, d.amount)).join('') || '<div style="font-size:12px;color:var(--tx3);padding:5px 0">None</div>'}
+      ${advNote ? `<div style="font-size:11px;color:var(--ylw)">${escH(advNote)}</div>` : ''}
+      <div style="border-top:2px solid var(--bdr);margin-top:8px;padding-top:6px;font-size:15px">${line('Net pay', slip.net, true)}</div>
+      ${month === today.slice(0, 7) ? `<div style="font-size:11px;color:var(--blu);margin-top:6px">📅 This month is still running: the figures cover attendance up to today.</div>` : ''}
+      <div style="font-size:10px;color:var(--tx3);margin-top:6px">Worked out from attendance in the Sales App. The office confirms the final pay.</div>
+    </div>
+    <div style="display:flex;gap:7px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">
+      ${isAdmin() && uid !== CU.uid ? `<button class="btn btn-ghost btn-sm" onclick="openPaySettings('${escH(uid)}')">⚙️ Pay settings</button>` : ''}
+      <button class="btn btn-ghost btn-sm" onclick="sharePayslip()">💬 Share</button>
+      <button class="btn btn-ghost btn-sm" onclick="printPayslip()">🖨 Print / PDF</button>
+    </div>`;
+}
+let _lastPayslip = null;
+
+// Plain-text payslip for WhatsApp (works on the phone, where printing may not).
+function sharePayslip() {
+  if (!_lastPayslip) return;
+  const { slip, person } = _lastPayslip;
+  const m = n => 'RM ' + Number(n || 0).toFixed(2);
+  const text = [`*Payslip — ${_monthLabel(slip.month)}*`, `${person.name || ''}`, '',
+    `Days present: ${slip.attendance.present}/${slip.attendance.daysSoFar}`, `Hours: ${_fmtMins(slip.attendance.totalMins)}`, '',
+    ...slip.earnings.map(e => `${e.label}: ${m(e.amount)}`), `*Gross: ${m(slip.gross)}*`,
+    ...slip.deductions.map(d => `- ${d.label}: ${m(d.amount)}`), `*Net pay: ${m(slip.net)}*`, '', '— SAIRAH TRADING SDN BHD'].join('\n');
+  const phone = String(person.phone || '').replace(/\D/g, '').replace(/^0/, '60');
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+}
+
+// Print only the payslip (Save as PDF from the print dialog).
+function printPayslip() {
+  if (!document.getElementById('payslipPaper')) return;
+  document.body.classList.add('printing-payslip');
+  const done = () => { document.body.classList.remove('printing-payslip'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(done, 1500);
+}
+

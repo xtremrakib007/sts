@@ -381,3 +381,65 @@ function _complianceHtml(date,data){
 function refreshRoutePlan(){
   if(document.getElementById('pageRoutes')?.classList.contains('active'))_renderRoutePlan().catch(()=>{});
 }
+
+
+// ═══════════════ 📊 ROUTE PERFORMANCE · 🕘 VISIT HISTORY ═══════════════
+// Logic: js/route-plan.js (routePerformance, complianceHistory). Admins see
+// every route and rep; a rep sees their own routes.
+let _routeTab='list', _routeDays=14;
+function switchRouteTab(tab,el){
+  _routeTab=tab;_activateTab(el);
+  const main=document.getElementById('routesMain'),stats=document.getElementById('routesStats');
+  if(main)main.style.display=tab==='list'?'':'none';
+  if(stats)stats.style.display=tab==='list'?'none':'';
+  if(tab==='list')loadRoutes();else _renderRouteStats().catch(e=>{if(stats)stats.innerHTML=`<div style="padding:20px;color:var(--red)">${escH(e.message)}</div>`;});
+}
+
+async function _renderRouteStats(){
+  const box=document.getElementById('routesStats');if(!box)return;
+  box.innerHTML='<div style="text-align:center;padding:40px;color:var(--tx3)">⏳ Loading...</div>';
+  const to=todayStr(),from=dayStr(new Date(Date.now()-(_routeDays-1)*86400000));
+  const {where}=window.__SF;
+  const [o,v,c]=await Promise.all([sfGet('orders',[where('date','>=',from)]),sfGet('visits',[where('date','>=',from)]),sfGet('collections',[where('date','>=',from)])]);
+  const data={orders:o.map(d=>d.data()),visits:v.map(d=>d.data()),collections:c.map(d=>d.data())};
+  const routes=isAdmin()?allRoutes:allRoutes.filter(r=>r.repId===CU.uid);
+  const reps=isAdmin()?_scopeUsers(allUsers,false).filter(u=>u.role==='sales_rep'&&u.status!=='disabled'):[CU];
+  const col=p=>p==null?'var(--tx3)':p>=80?'var(--grn)':p>=50?'var(--ylw)':'var(--red)';
+  const pctTxt=p=>p==null?'—':p+'%';
+  const picker=`<div style="display:flex;gap:6px;justify-content:flex-end;margin-bottom:10px">${[7,14,30].map(n=>`<button class="btn btn-${_routeDays===n?'primary':'ghost'} btn-sm" onclick="_routeDays=${n};_renderRouteStats()">${n} days</button>`).join('')}</div>`;
+  const repName=id=>(allUsers.find(u=>u.uid===id)||{}).name||'—';
+  if(!routes.some(r=>RoutePlan.routeDays(r).length)){
+    box.innerHTML=picker+`<div class="card" style="padding:14px;font-size:12px;color:var(--tx2)">📅 Give routes their <strong>visit days</strong> (✏️ on a route) to measure performance and history.</div>`;
+    return;
+  }
+  if(_routeTab==='perf'){
+    const rows=RoutePlan.routePerformance({routes,outlets:allOutlets,...data,from,to});
+    const tot=rows.reduce((s,r)=>({planned:s.planned+r.planned,visited:s.visited+r.visited,sales:s.sales+r.sales}),{planned:0,visited:0,sales:0});
+    box.innerHTML=picker+`
+      <div class="sgrid" style="grid-template-columns:repeat(3,1fr)">${statC('🗺️','Compliance',tot.planned?Math.round(tot.visited/tot.planned*100)+'%':'—',`${tot.visited}/${tot.planned} planned visits`,'#22c55e')+statC('💵','Route sales',fmt(tot.sales),`Last ${_routeDays} days`,'#3b82f6')+statC('📋','Routes',rows.length,`${rows.filter(r=>r.planDays).length} planned`,'#a855f7')}</div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">📊 Route Performance</div><span style="font-size:11px;color:var(--tx3)">${escH(from)} → ${escH(to)}</span></div>
+        <div class="twrap"><table><thead><tr><th>Route</th><th>Rep</th><th style="text-align:right">Outlets</th><th style="text-align:right">Plan days</th><th style="text-align:right">Visited</th><th style="text-align:right">Orders</th><th style="text-align:right">Sales</th><th style="text-align:right">Compliance</th></tr></thead>
+        <tbody>${rows.map(r=>`<tr>
+          <td style="font-weight:600">${escH(r.route.name||'—')}<div style="font-size:10px;color:var(--tx3)">${RoutePlan.routeDays(r.route).map(d=>RoutePlan.DAY_NAMES[d-1]).join(', ')||'No visit days'}</div></td>
+          <td style="font-size:12px">${escH(repName(r.route.repId))}</td>
+          <td style="text-align:right">${r.outlets}</td><td style="text-align:right">${r.planDays}</td>
+          <td style="text-align:right">${r.visited}/${r.planned}</td><td style="text-align:right">${r.orders}</td>
+          <td style="text-align:right;font-weight:700;color:var(--acc)">${fmt(r.sales)}</td>
+          <td style="text-align:right;font-weight:700;color:${col(r.pct)}">${pctTxt(r.pct)}</td></tr>`).join('')}</tbody></table></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">Planned visits = outlets on the route × the days it was due. Visited = an order, a no-order visit or a collection that day. Orders and sales count every day in the period.</div>
+      </div>`;
+  } else {
+    const hist=RoutePlan.complianceHistory({routes,outlets:allOutlets,reps,...data,from,to});
+    const shownReps=reps.filter(u=>hist.some(d=>d.byRep[u.uid]));
+    const wd=d=>RoutePlan.DAY_NAMES[RoutePlan.weekday(d)-1];
+    box.innerHTML=picker+`
+      <div class="card"><div class="card-hdr"><div class="card-ttl">🕘 Visit History</div><span style="font-size:11px;color:var(--tx3)">Compliance per day</span></div>
+        ${shownReps.length?`<div class="twrap"><table><thead><tr><th>Day</th>${shownReps.map(u=>`<th style="text-align:center">${escH(u.name||'—')}</th>`).join('')}</tr></thead>
+        <tbody>${hist.map(d=>`<tr><td style="font-size:12px;white-space:nowrap">${escH(d.date)} <span style="color:var(--tx3)">${wd(d.date)}</span></td>
+          ${shownReps.map(u=>{const x=d.byRep[u.uid];return`<td style="text-align:center;font-size:12px">${x?`<span style="font-weight:700;color:${col(x.pct)}">${pctTxt(x.pct)}</span><div style="font-size:10px;color:var(--tx3)">${x.visited}/${x.planned}${x.orders?` · ${x.orders} ord`:''}</div>`:'<span style="color:var(--tx3)">—</span>'}</td>`;}).join('')}</tr>`).join('')}</tbody></table></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">Each cell: compliance (visited ÷ planned outlets) and orders that day. — = nothing planned and no visits. Open 📋 Routes → Visit plan for one day's missed outlets.</div>`
+        :'<div style="font-size:12px;color:var(--tx3);padding:10px">No planned routes or visits in this period.</div>'}
+      </div>`;
+  }
+}
+

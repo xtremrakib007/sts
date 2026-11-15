@@ -68,3 +68,32 @@ test('wiring: visit days on routes, plan on the Routes page', () => {
   assert.match(js, /isAdmin\(\)\?_complianceHtml\(date,data\):_todayPlanHtml\(date,data\)/);
   assert.equal((read('firestore.rules').match(/hasOnly\(\['name','description','days','updatedAt'\]\)/g) || []).length, 2);
 });
+
+test('route performance over a period: planned outlet visits, visited, orders, compliance', () => {
+  // 2026-11-16 is a Monday, 2026-11-18 a Wednesday.
+  const routes = [{ id: 'r1', name: 'Mon route', repId: 'a', days: [1] }, { id: 'r2', name: 'Wed route', repId: 'a', days: [3] }, { id: 'r3', name: 'No days', repId: 'b' }];
+  const outlets = [{ id: 'o1', routeId: 'r1' }, { id: 'o2', routeId: 'r1' }, { id: 'o3', routeId: 'r2' }, { id: 'o4', routeId: 'r1', status: 'inactive' }];
+  const orders = [
+    { outletId: 'o1', date: '2026-11-16', total: 100, status: 'Delivered', createdBy: 'a' },
+    { outletId: 'o1', date: '2026-11-17', total: 40, status: 'Pending', createdBy: 'a' }, // not a planned day: sales count, visit does not
+    { outletId: 'o2', date: '2026-11-16', total: 999, status: 'Cancelled', createdBy: 'a' },
+  ];
+  const visits = [{ outletId: 'o3', date: '2026-11-18', reason: 'Closed', createdBy: 'a' }];
+  const rows = P.routePerformance({ routes, outlets, orders, visits, from: '2026-11-16', to: '2026-11-22' });
+  const by = Object.fromEntries(rows.map((r) => [r.route.id, r]));
+  assert.deepEqual([by.r1.outlets, by.r1.planDays, by.r1.planned, by.r1.visited, by.r1.orders, by.r1.sales, by.r1.pct], [2, 1, 2, 1, 2, 140, 50]);
+  assert.deepEqual([by.r2.planned, by.r2.visited, by.r2.pct], [1, 1, 100]);
+  assert.equal(by.r3.pct, null);
+  assert.deepEqual(rows.map((r) => r.route.id), ['r1', 'r2', 'r3'], 'weakest first, never planned last');
+});
+
+test('compliance history: one row per day, newest first, per rep', () => {
+  const routes = [{ id: 'r1', repId: 'a', days: [1] }];
+  const outlets = [{ id: 'o1', routeId: 'r1' }, { id: 'o2', routeId: 'r1' }];
+  const orders = [{ outletId: 'o1', date: '2026-11-16', total: 1, createdBy: 'a' }];
+  const h = P.complianceHistory({ routes, outlets, reps: [{ uid: 'a' }], orders, from: '2026-11-16', to: '2026-11-17' });
+  assert.deepEqual(h.map((d) => d.date), ['2026-11-17', '2026-11-16']);
+  assert.deepEqual(h[1].byRep.a, { planned: 2, visited: 1, orders: 1, pct: 50 });
+  assert.equal(h[0].byRep.a, undefined, 'no plan and no activity on Tuesday');
+  assert.deepEqual(P.eachDay('2026-12-30', '2027-01-02'), ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+});

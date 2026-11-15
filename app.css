@@ -248,3 +248,48 @@
 .cat-price{font-family:Syne,sans-serif;font-weight:800;font-size:15px;color:var(--acc)}.cat-price span{font-size:11px;font-weight:600;color:var(--tx3);margin-left:2px}.cat-sub{font-size:10.5px;color:var(--tx3)}
 .cat-stock{display:inline-block;align-self:flex-start;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;margin-top:2px}.cat-stock.ok{background:rgba(34,197,94,.12);color:var(--grn)}.cat-stock.low{background:rgba(245,158,11,.14);color:var(--ylw)}.cat-stock.out{background:rgba(239,68,68,.12);color:var(--red)}
 .cat-empty{grid-column:1/-1;text-align:center;color:var(--tx3);padding:30px;font-size:13px}.cat-big{background:#fff;border-radius:var(--r);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:60px;overflow:hidden}.cat-big img{width:100%;height:100%;object-fit:contain}
+
+/* Tab bars that scroll sideways: a faded edge shows more tabs that way
+   (js/ui.js _tabScrollHints). */
+.rtabs{scroll-behavior:smooth;scrollbar-width:none}
+.rtabs::-webkit-scrollbar{display:none}
+.rtabs.rt-more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
+.rtabs.rt-more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 36px),transparent)}
+.rtabs.rt-more-l.rt-more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 36px),transparent)}
+
+/* Page headers on a phone: the title keeps the first line beside Back;
+   every button or menu after it (a div, a lone button, a select) moves to
+   the next line instead of squeezing the title. */
+@media (max-width:600px){
+  .page-hdr-info{flex:1 1 calc(100% - 110px);min-width:0}
+  .page-hdr>.page-hdr-info~*{margin-left:auto}
+  .page-hdr>.page-hdr-info~div{display:flex;gap:7px}
+}
+
+/* Print only the payslip (js/attendance.js printPayslip). */
+@media print{
+  body.printing-payslip *{visibility:hidden}
+  body.printing-payslip #payslipPaper,body.printing-payslip #payslipPaper *{visibility:visible}
+  body.printing-payslip #payslipPaper{position:absolute;left:0;top:0;width:100%;border:0;background:#fff;color:#000}
+}
+
+
+/* Users page cards (js/users.js renderUserCards). */
+.ucards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.ucard{background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);overflow:hidden}
+.ucard.uc-off{opacity:.65}
+.uc-top{display:flex;gap:12px;align-items:center;padding:14px}
+.uc-ava{position:relative;width:52px;height:52px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-family:Syne,sans-serif;font-weight:800;font-size:18px;color:var(--acc);background:rgba(34,197,94,.1);border:2px solid rgba(34,197,94,.35)}
+.uc-ava.on::after{content:'';position:absolute;right:0;bottom:2px;width:12px;height:12px;border-radius:50%;background:var(--grn);border:2px solid var(--s1)}
+.uc-name{font-family:Syne,sans-serif;font-weight:800;font-size:15px;line-height:1.25}
+.uc-sub{font-size:12px;color:var(--tx3);margin-top:2px;word-break:break-word}
+.uc-mid{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--bdr);flex-wrap:wrap}
+.uc-grid{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--bdr)}
+.uc-cell{padding:9px 6px;text-align:center;border-right:1px solid var(--bdr);min-width:0}
+.uc-cell:last-child{border-right:0}
+.uc-l{font-size:10px;letter-spacing:.4px;text-transform:uppercase;color:var(--tx3)}
+.uc-v{font-size:12px;font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uc-dev{display:flex;gap:6px;align-items:center;padding:9px 14px;border-top:1px solid var(--bdr);font-size:12px;color:var(--tx2)}
+.uc-act{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 14px;border-top:1px solid var(--bdr)}
+.uc-act .uc-del{grid-column:1/-1;border-color:var(--red);color:var(--red)}
+@media (max-width:600px){.ucards{grid-template-columns:1fr}}

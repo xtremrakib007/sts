@@ -61,11 +61,14 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
         <div style="font-size:12px;font-weight:700;color:var(--ylw);margin-bottom:4px">⏰ Not Checked In Yet</div>
         <div style="font-size:11px;color:var(--tx2)">Remember to check in today!</div>
       </div>`;
-    const recentOrders=myOrders.slice(-4).reverse().map(o=>`
+    const recentOrders=_recentOrders(myOrders,5).map(o=>`
       <div style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid rgba(30,45,69,.4);cursor:pointer" onclick="goPage('orders')">
-        <div style="width:7px;height:7px;border-radius:50%;background:${o.status==='Delivered'?'var(--grn)':o.status==='Confirmed'?'var(--blu)':o.status==='Pending'?'var(--ylw)':'var(--red)'};flex-shrink:0"></div>
-        <div style="flex:1;font-size:12px;color:var(--tx2)">${o.id} · ${outletName(o.outletId)}</div>
-        <div style="font-size:11px;font-weight:700;color:var(--acc)">${fmt(o.total||0)}</div>
+        <div title="${escH(o.status||'')}" style="width:7px;height:7px;border-radius:50%;background:${_statusDot(o.status)};flex-shrink:0"></div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(_orderOutlet(o))}</div>
+          <div style="font-size:10px;color:var(--tx3)">${escH(o._no)}${isAdmin()&&o._rep?' · '+escH(o._rep):''} · ${escH(o.status||'—')}${o._when?' · '+escH(o._when):''}</div>
+        </div>
+        <div style="font-size:11px;font-weight:700;color:var(--acc)">${fmt(_orderTotal(o))}</div>
       </div>`).join('');
     da.innerHTML=attHtml+(recentOrders||'<div style="color:var(--tx3);font-size:12px">No recent orders</div>');
   }
@@ -82,6 +85,44 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
 
   // ★ Owner cross-zone summary panel
   _renderOwnerZoneSummary();
+}
+
+// ── Recent Activity helpers ──
+// An order's time: createdAt (ISO, Firestore Timestamp or millis), else its date.
+function _orderMs(o) {
+  const c = o.createdAt;
+  const ms = c && c.toMillis ? c.toMillis() : c && c.seconds ? c.seconds * 1000 : Date.parse(c || '') || Date.parse(o.date || '') || 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+// The newest orders first, with the number customers see (not the
+// database id), the rep and a short time.
+function _recentOrders(orders, n) {
+  return [...orders].sort((a, b) => _orderMs(b) - _orderMs(a)).slice(0, n).map(o => {
+    const ms = _orderMs(o);
+    const d = ms ? new Date(ms) : null;
+    return {
+      ...o,
+      _no: o.invoiceNo || o.orderNo || o.id || '—',
+      _rep: o.createdByName || o.repName || '',
+      // Malaysian time, like the rest of the app.
+      _when: d ? (dayStr(d) === todayStr() ? d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' })) : '',
+    };
+  });
+}
+// The outlet's name: from the outlet list, else the name saved on the order
+// (website orders and outlets this account cannot see).
+function _orderOutlet(o) {
+  const known = o.outletId && allOutlets.find(x => x.id === o.outletId);
+  if (known) return known.name;
+  return o.outletName || (o.customer && o.customer.name) || (o.outletId ? 'Outlet not in your list' : 'Walk-in / online shop');
+}
+// What the order is worth: its total, else its lines added up.
+function _orderTotal(o) {
+  if (Number(o.total) > 0) return Number(o.total);
+  return (o.items || []).reduce((s, it) => s + (Number(it._lineTotal) || (Number(it.price) || 0) * (Number(it.qty) || 0)), 0);
+}
+function _statusDot(st) {
+  return st === 'Delivered' ? 'var(--grn)' : st === 'Confirmed' || st === 'Assigned' || st === 'In Transit' ? 'var(--blu)' : st === 'Pending' ? 'var(--ylw)' : 'var(--red)';
 }
 
 // ── Delivery man: today's run, outcomes and money collected ──
