@@ -47,7 +47,7 @@
     "test:payslip": "node --test tests/payslip.test.js",
     "test:rep-reports": "node --test tests/rep-reports.test.js",
     "test:user-import": "node --test tests/user-import.test.js",
-    "test:hr": "node --test tests/hr-statutory.test.js tests/hr-payroll.test.js tests/hr-leave.test.js"
+    "test:hr": "node --test tests/hr-statutory.test.js tests/hr-payroll.test.js tests/hr-leave.test.js tests/roles.test.js"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "1.2.26",

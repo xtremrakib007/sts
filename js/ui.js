@@ -83,6 +83,7 @@ const PAGE_META={
   outletstructure:{title:'Outlet Structure',sub:'Sales rep → route → outlets hierarchy'},
   advances:{title:'My Advances',sub:'Salary / cash advances and staff loans'},
   myhr:{title:'My HR',sub:'Leave, claims, overtime and payslips'},
+  mytrips:{title:'My Trips',sub:'Deliveries you drive'},
   catalogue:{title:'Catalogue',sub:'Products, prices and photos'},
   liveLocations:{title:'Live Locations',sub:'Where field staff are now'},
   auditLog:{title:'Audit Log',sub:'Who did what, and when'},
@@ -91,7 +92,8 @@ const PAGE_META={
 };
 function goPage(pg) {
   if((pg==='users'||pg==='products')&&!isAdmin()){showToast('Access denied','error');return;}
-  if(pg==='deliveries'&&!isAdmin()){showToast('Access denied','error');return;}
+  if(pg==='deliveries'&&!seesZone()){showToast('Access denied','error');return;}
+  if(pg==='mytrips'&&!isDriver()&&!isAdmin()){showToast('Access denied','error');return;}
   if(pg==='delivery'&&CU.role!=='delivery_man'&&!isAdmin()){showToast('Access denied','error');return;}
   // Zone guard: non-owner without zone can only access zones page + dashboard
   if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'&&pg!=='catalogue'){
@@ -124,6 +126,7 @@ function goPage(pg) {
   if(pg==='zones')loadZones();
   if(pg==='advances')loadMyAdvances();
   if(pg==='myhr')loadMyHr();
+  if(pg==='mytrips')loadMyTrips();
   if(pg==='catalogue')loadCatalogue();
   // Update zone bar visibility for owner
   _updateOwnerZoneBar(pg);

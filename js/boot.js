@@ -166,15 +166,14 @@ function setupNavForRole() {
   }
 
   const ownerLabel = isOwner() ? ' 👑' : '';
-  const roleMap = {admin:`🔑 Admin Dashboard${ownerLabel}`,sub_admin:'🛡️ Sub-Admin Dashboard',sales_rep:'👤 Sales Rep Dashboard',delivery_man:'🚚 Delivery Dashboard'};
+  const roleMap = {admin:`🔑 Admin Dashboard${ownerLabel}`};
+  if(!roleMap[role]) roleMap[role] = `${StaffRoles.icon(role)} ${StaffRoles.label(role)}`;
   const tbSub = document.getElementById('tbSub');
   if(tbSub) tbSub.textContent = roleMap[role] || 'Dashboard';
   const roleEl = document.getElementById('sbRole');
   if(roleEl) {
-    const roleLabels = {admin:isOwner()?'Owner / Super Admin':'Administrator',sub_admin:'Sub Admin',sales_rep:'Sales Rep',delivery_man:'Delivery Man'};
-    roleEl.textContent = roleLabels[role] || role;
-    const roleColors = {admin:'var(--acc)',sub_admin:'var(--pur)',sales_rep:'var(--blu)',delivery_man:'var(--grn)'};
-    roleEl.style.color = roleColors[role] || 'var(--tx2)';
+    roleEl.textContent = StaffRoles.label(role, { owner: isOwner(), withShort: true });
+    roleEl.style.color = StaffRoles.color(role);
   }
   // Show zone badge in sidebar
   const zoneBadgeEl = document.getElementById('sbZoneBadge');

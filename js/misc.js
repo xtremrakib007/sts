@@ -917,8 +917,7 @@ function openUserProfile() {
   document.getElementById('upPhone').value = CU.phone || '';
   document.getElementById('upEmail').value = CU.email || '';
   document.getElementById('upNameDisplay').textContent = CU.name || '—';
-  const roleLabels = {admin:isOwner()?'Owner / Super Admin':'Administrator',sub_admin:'Sub Admin',sales_rep:'Sales Rep',delivery_man:'Delivery Man'};
-  document.getElementById('upRoleDisplay').textContent = roleLabels[CU.role] || CU.role || '—';
+  document.getElementById('upRoleDisplay').textContent = CU.role ? StaffRoles.label(CU.role, { owner: isOwner(), withShort: true }) : '—';
   const ava = document.getElementById('upAva');
   if(ava){
     if(CU.photoURL){ ava.innerHTML=`<img src="${CU.photoURL}" style="width:100%;height:100%;object-fit:cover">`; }

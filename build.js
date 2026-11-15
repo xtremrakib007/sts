@@ -19,6 +19,7 @@ const pkg = require('./package.json');
 const JS_FILES = [
   'node_modules/qrcode-generator/qrcode.js', // global qrcode() for invoice QR codes
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
+  'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
@@ -84,6 +85,7 @@ const VENDOR_FILES = {
   'js/hr-leave.js': 'vendor/hr-leave.js',
   'js/rep-reports.js': 'vendor/rep-reports.js',
   'js/hr-portal.js': 'vendor/hr-portal.js',
+  'js/roles.js': 'vendor/roles.js',
   'node_modules/html2canvas/dist/html2canvas.min.js': 'vendor/html2canvas.js', // invoice PDF (loaded on use)
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
@@ -134,7 +136,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-payroll|hr-leave|my-hr)\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-payroll|hr-leave|my-hr|roles)\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

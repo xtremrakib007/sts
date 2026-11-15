@@ -133,7 +133,7 @@ function _applyProductOverrides(prDocs, overrideMap) {
 // or created by them when no one is assigned); a delivery man only the
 // outlets on orders assigned to him. Storemen don't use the Sales App.
 function _scopeOutlets(list, orders) {
-  if (!CU || isAdmin()) return list;
+  if (!CU || seesZone()) return list;
   const me = CU.uid;
   if (CU.role === 'sales_rep') {
     return list.filter(o => o.assignedRepId ? o.assignedRepId === me : (o.createdBy === me || o.repId === me || o.assignedTo === me));
@@ -424,6 +424,10 @@ function uid6() { return Date.now().toString(36).toUpperCase()+Math.random().toS
 function isAdmin() { return CU && (CU.role==='admin'||CU.role==='sub_admin'); }
 function isStrictAdmin() { return CU && CU.role==='admin'; }
 function isDeliveryMan() { return CU && CU.role==='delivery_man'; }
+// Distribution In-charge and Cashier see their whole zone's outlets, orders
+// and collections (read), without admin powers.
+function seesZone() { return isAdmin() || (CU && ['dic','cashier'].includes(CU.role)); }
+function isDriver() { return CU && CU.role==='driver'; }
 function isOwner() { return CU && CU.role==='admin' && CU.isOwner===true; }
 
 

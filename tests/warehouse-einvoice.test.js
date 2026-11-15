@@ -47,8 +47,11 @@ test('rules: storeman reads orders and stock, packs orders, cannot approve or se
 
 test('portal: storeman gets the warehouse menu and cost columns are hidden', () => {
   const p = read('public/portal/index.html');
-  assert.match(p, /const STORE_PAGES = \['picking', 'inventory', 'storeRequests', 'stockLedger'\]/);
-  assert.match(p, /if \(_appRole === 'store' && !STORE_PAGES\.includes\(page\)\) page = 'picking';/);
+  assert.match(p, /store: \['picking', 'inventory', 'storeRequests', 'stockLedger'\]/);
+  assert.match(p, /if \(_limited\(\) && !MODE_PAGES\[_appRole\]\.includes\(page\)\) page = MODE_HOME\[_appRole\];/);
+  assert.match(p, /const MODE_HOME = \{ store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' \};/);
+  // DIC and Cashier don't see costs either
+  assert.match(p, /body\.limited-mode \.adm-only/);
   assert.match(p, /body\.store-mode \.adm-only\{display:none!important\}/);
   assert.match(p, /<th class="adm-only" style="text-align:right">Avg cost<\/th>/);
   assert.match(p, /\.\.\.\(_appRole === 'store' \? \{ requestedByRole: 'storeman' \} : \{\}\)/);
