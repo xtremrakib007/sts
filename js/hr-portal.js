@@ -107,7 +107,7 @@
       const active = emps.filter((e) => e.status !== 'left');
       const shown = tab === 'left' ? emps.filter((e) => e.status === 'left') : tab === 'missing' ? [] : active;
       const gaps = (e) => [!e.ic && 'IC', !num((e.pay || {}).rate) && 'pay', e.payMethod !== 'cash' && !(e.bank || {}).account && 'bank', !e.joinDate && 'join date', !e.dob && 'birth date'].filter(Boolean);
-      const monthly = active.reduce((s, e) => s + ((e.pay || {}).type === 'daily' ? num(e.pay.rate) * 26 : num((e.pay || {}).rate)) + ((e.pay || {}).allowances || []).reduce((t, a) => t + num(a.amount), 0), 0);
+      const monthly = active.reduce((s, e) => s + ((e.pay || {}).type === 'daily' ? num(e.pay.rate) * 26 : num((e.pay || {}).rate)) + ((e.pay || {}).allowances || []).reduce((t, a) => t + num(a.amount) * (a.per === 'day' ? 26 : 1), 0), 0);
       let body;
       if (tab === 'missing') {
         body = `<table id="hrEmpTbl"><thead><tr><th>Staff account</th><th>Role</th><th>Email</th><th>Pay in Sales App</th><th></th></tr></thead><tbody>${
@@ -132,7 +132,7 @@
           <div class="srch-bar"><input class="srch-inp" placeholder="Search name, staff no…" oninput="filterTable(this,'hrEmpTbl')"></div></div>
         <div class="kpi-grid">
           <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-ico">👥</div><div class="kpi-val">${active.length}</div><div class="kpi-lbl">Active employees</div></div>
-          <div class="kpi" style="--kpi-color:var(--grn)"><div class="kpi-ico">💰</div><div class="kpi-val">${fmt(monthly)}</div><div class="kpi-lbl">Basic + allowances a month</div></div>
+          <div class="kpi" style="--kpi-color:var(--grn)"><div class="kpi-ico">💰</div><div class="kpi-val">${fmt(monthly)}</div><div class="kpi-lbl">Basic + allowances a month (about)</div></div>
           <div class="kpi" style="--kpi-color:var(--ylw)" onclick="hrEmpTab('missing')"><div class="kpi-ico">🧩</div><div class="kpi-val">${missing.length}</div><div class="kpi-lbl">Staff accounts not set up</div></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -182,12 +182,28 @@
   };
 
   // Employee editor
-  const alwRow = (a = {}) => `<div class="hr-alw" style="display:grid;grid-template-columns:1.4fr .8fr auto auto auto auto;gap:6px;align-items:center;margin-bottom:6px">
-    <input class="finp" placeholder="Allowance name" value="${esc(a.label || '')}"><input class="finp" type="number" step="0.01" min="0" placeholder="RM" value="${esc(a.amount || '')}">
+  // Common allowances: name → suggested treatment. Travel / fuel for work is
+  // not EPF or SOCSO wages and is tax-exempt up to RM6,000 a year; meals and
+  // housing are normally taxable wages. Untick if your case differs.
+  const ALW_PRESETS = {
+    'Food allowance': { per: 'day', amount: 10, epf: true, socso: true, pcb: true },
+    'Motor fuel allowance': { per: 'day', epf: false, socso: false, pcb: false },
+    'House rent allowance': { per: 'month', epf: true, socso: true, pcb: true },
+  };
+  const alwRow = (a = {}) => `<div class="hr-alw" style="display:grid;grid-template-columns:1.4fr .7fr .9fr auto auto auto auto;gap:6px;align-items:center;margin-bottom:6px">
+    <input class="finp" placeholder="Allowance name" list="hrAlwNames" value="${esc(a.label || '')}" onchange="hrAlwPreset(this)"><input class="finp" type="number" step="0.01" min="0" placeholder="RM" value="${esc(a.amount || '')}">
+    <select class="finp">${sel(a.per === 'day' ? 'day' : 'month', [['month', 'a month'], ['day', 'a day worked']])}</select>
     <label style="font-size:11px"><input type="checkbox" ${a.epf !== false ? 'checked' : ''}> EPF</label>
     <label style="font-size:11px"><input type="checkbox" ${a.socso !== false ? 'checked' : ''}> SOCSO</label>
     <label style="font-size:11px"><input type="checkbox" ${a.pcb !== false ? 'checked' : ''}> Tax</label>
     <button class="btn btn-ghost" style="padding:2px 8px" onclick="this.parentElement.remove()">✕</button></div>`;
+  window.hrAlwPreset = (inputEl) => {
+    const p = ALW_PRESETS[inputEl.value.trim()]; if (!p) return;
+    const row = inputEl.parentElement, i = row.querySelectorAll('input');
+    if (p.amount && !i[1].value) i[1].value = p.amount;
+    row.querySelector('select').value = p.per;
+    i[2].checked = p.epf; i[3].checked = p.socso; i[4].checked = p.pcb;
+  };
   window.hrAddAlw = () => document.getElementById('hrAlwList').insertAdjacentHTML('beforeend', alwRow({}));
   window.hrEmpSec = (k) => {
     document.querySelectorAll('#mHrEmp .hr-sec').forEach((s) => { s.style.display = s.dataset.sec === k ? '' : 'none'; });
@@ -224,10 +240,11 @@
       <div class="hr-sec" data-sec="pay" style="display:none">
         <div class="frow">${field('Paid', `<select class="finp" id="hrEPayType">${sel(p.type || 'monthly', [['monthly', 'Monthly salary'], ['daily', 'Daily rate']])}</select>`)}${field('Rate (RM)', inp('hrERate', p.rate || '', 'number', 'step="0.01" min="0"'), 'Basic salary a month, or pay a day.')}</div>
         ${field('Normal working hours a day', inp('hrEHours', p.normalHours || 8, 'number', 'step="0.5" min="1" max="12"'), 'For overtime: hourly rate = (monthly ÷ 26) ÷ these hours.')}
-        <div class="flbl" style="margin:10px 0 6px">Fixed allowances (every month)</div>
+        <div class="flbl" style="margin:10px 0 6px">Allowances</div>
+        <datalist id="hrAlwNames">${Object.keys(ALW_PRESETS).map((k) => `<option value="${esc(k)}">`).join('')}</datalist>
         <div id="hrAlwList">${(p.allowances || []).map(alwRow).join('')}</div>
         <button class="btn btn-ghost" ${small} onclick="hrAddAlw()">+ Allowance</button>
-        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Untick EPF / SOCSO / Tax for allowances that are exempt (e.g. travel for work duties).</div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">“A day worked” pays the rate × days with attendance that month (e.g. food RM10 a day). Untick EPF / SOCSO / Tax for allowances that are exempt (e.g. fuel or travel for work duties).</div>
         <div class="flbl" style="margin:14px 0 6px">Sales commission</div>
         <div class="frow">${field('Based on', `<select class="finp" id="hrECmBasis">${sel(cm.basis || '', [['', 'No commission'], ['sales', 'Sales (orders taken)'], ['delivered', 'Delivered sales'], ['collected', 'Payments collected']])}</select>`)}${field('Rate %', inp('hrECmPct', cm.pct || '', 'number', 'step="0.01" min="0"'))}</div>
         ${field('Higher rates (optional)', inp('hrECmSlabs', (cm.slabs || []).map((s) => `${s.from}=${s.pct}`).join(', '), 'text', 'placeholder="20000=1.5, 50000=2"'), 'From this monthly amount = this %. The highest one reached applies to the whole amount.')}
@@ -278,7 +295,7 @@
     if (!id) id = 'emp_' + Math.random().toString(36).slice(2, 10);
     const old = (window.__hrEmps || []).find((x) => x.uid === id) || {};
     const slabs = val('hrECmSlabs').split(/[,;]/).map((s) => s.split('=').map((x) => x.trim())).filter((x) => x.length === 2 && num(x[0]) > 0 && num(x[1]) >= 0).map(([f, p]) => ({ from: num(f), pct: num(p) }));
-    const alw = [...document.querySelectorAll('#hrAlwList .hr-alw')].map((r) => { const i = r.querySelectorAll('input'); return { label: i[0].value.trim() || 'Allowance', amount: num(i[1].value), epf: i[2].checked, socso: i[3].checked, pcb: i[4].checked }; }).filter((a) => a.amount > 0);
+    const alw = [...document.querySelectorAll('#hrAlwList .hr-alw')].map((r) => { const i = r.querySelectorAll('input'); return { label: i[0].value.trim() || 'Allowance', amount: num(i[1].value), per: r.querySelector('select').value === 'day' ? 'day' : 'month', epf: i[2].checked, socso: i[3].checked, pcb: i[4].checked }; }).filter((a) => a.amount > 0);
     const yr = Number(today().slice(0, 4));
     const carry = { ...(old.carryForward || {}) };
     if (val('hrECarry') === '') delete carry[yr]; else carry[yr] = num(val('hrECarry'));
@@ -572,7 +589,7 @@
       <span style="flex:1">${esc(x.label || (P().OT_DAY[x.dayType] + ' ' + x.date + ' · ' + x.hours + ' h'))}</span>${x.amount != null ? `<span>${fmt(x.amount)}</span>` : ''}</label>`;
     const items = [...(i.overtime || []).map((x, k) => listRow('overtime', x, k)), ...(i.claims || []).map((x, k) => listRow('claims', x, k)), ...(i.advances || []).map((x, k) => listRow('advances', x, k))].join('');
     X().modal('mHrSlip', `✏️ ${esc(s.name)} — ${esc(P().monthLabel(s.month))}`, `
-      <div class="frow">${field('Days worked (attendance)', n('hsPresent', i.present, '0.5'), 'Used for daily-paid staff.')}${field('Unpaid leave days', n('hsUnpaid', (i.leave || {}).unpaid, '0.5'))}${field('Absent without leave', n('hsAbsent', i.absentDays, '0.5'))}</div>
+      <div class="frow">${field('Days worked (attendance)', n('hsPresent', i.present, '0.5'), 'Used for daily pay and per-day allowances.')}${field('Unpaid leave days', n('hsUnpaid', (i.leave || {}).unpaid, '0.5'))}${field('Absent without leave', n('hsAbsent', i.absentDays, '0.5'))}</div>
       <div class="frow">${field('Commission (RM)', n('hsComm', i.commission), i.commissionBase ? `${fmt(i.commissionBase)} × ${i.commissionPct}%` : '')}${field('Bonus / incentive (RM)', n('hsBonus', i.bonus), 'Taxed as additional pay; no SOCSO.')}${field('Zakat (RM)', n('hsZakat', i.zakat))}</div>
       <div class="frow">${field('Other earning', inp('hsXEL', ((i.extraEarnings || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Arrears"'))}${field('RM', n('hsXEA', ((i.extraEarnings || [])[0] || {}).amount || ''))}</div>
       <div class="frow">${field('Other deduction', inp('hsXDL', ((i.extraDeductions || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Uniform"'))}${field('RM', n('hsXDA', ((i.extraDeductions || [])[0] || {}).amount || ''))}</div>

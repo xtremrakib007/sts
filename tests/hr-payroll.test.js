@@ -100,3 +100,23 @@ test('files: bank list, register, statutory', () => {
   assert.match(P.statutoryCsv('epf', [s1], [emp]), /900510-10-1234/);
   assert.match(P.statutoryCsv('socso', [s1], [emp]).split('\r\n')[0], /Category/);
 });
+
+test('per-day allowances: rate × days worked; fuel not in EPF / SOCSO / tax', () => {
+  const e = { ...emp, pay: { type: 'monthly', rate: 2000, allowances: [
+    { label: 'Food allowance', amount: 10, per: 'day' },
+    { label: 'Motor fuel allowance', amount: 8, per: 'day', epf: false, socso: false, pcb: false },
+    { label: 'House rent allowance', amount: 300 },
+  ] } };
+  const s = P.build({ month: '2026-11', emp: e, present: 22 });
+  assert.deepEqual(s.earnings.map((x) => [x.label, x.amount]), [
+    ['Basic salary', 2000],
+    ['Food allowance (22 days × 10.00)', 220],
+    ['Motor fuel allowance (22 days × 8.00)', 176],
+    ['House rent allowance', 300],
+  ]);
+  assert.equal(s.gross, 2696);
+  assert.equal(s.wages.epf, 2520, 'fuel not EPF wages');
+  assert.equal(s.wages.socso, 2520);
+  assert.equal(s.wages.pcbNormal, 2520);
+  assert.equal(P.build({ month: '2026-11', emp: e, present: 0 }).earnings.length, 2, 'no days worked: no per-day allowance');
+});
