@@ -106,12 +106,19 @@
     .export-btn-card .ebc-sub{font-size:10px;color:var(--tx3);margin-top:2px}
 
     /* ─── New Feature: Low-stock alert banner ───────────────────── */
+    /* A pop-up card above the bottom edge; ✕ hides it for the day
+       unless more products run low (stsbCheckLowStock). */
     #stsbLowStockBanner{
-        display:none;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);
-        border-radius:var(--r2);padding:10px 14px;margin-bottom:14px;
-        font-size:12px;color:var(--ylw);cursor:pointer;
+        display:none;position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));
+        z-index:8500;max-width:460px;margin:0 auto;background:var(--s1);
+        border:1px solid rgba(245,158,11,.45);border-left:4px solid var(--ylw);border-radius:var(--r);
+        box-shadow:0 10px 30px rgba(0,0,0,.18);padding:12px 12px 12px 14px;font-size:13px;color:var(--tx);
+        animation:slideUp .25s ease;
     }
+    #stsbLowStockBanner.show{display:flex;gap:10px;align-items:flex-start}
     #stsbLowStockBanner strong{font-weight:700}
+    #stsbLowStockBanner .ls-names{font-size:11px;color:var(--tx3);margin-top:3px;word-break:break-word}
+    #stsbLowStockBanner .ls-x{background:none;border:0;color:var(--tx3);font-size:18px;line-height:1;cursor:pointer;padding:2px 4px}
 
     /* ─── New Feature: 2FA prompt modal ─────────────────────────── */
     #m2FAPrompt .modal{max-width:400px}
@@ -2941,8 +2948,14 @@
     </div>
 
     <!-- ─── NEW FEATURE: Low-stock alert banner ──────────────────────── -->
-    <div id="stsbLowStockBanner" onclick="goPage && goPage('products')">
-        ⚠️ <strong id="stsbLowStockCount">0</strong> product(s) are running low on stock — tap to review.
+    <div id="stsbLowStockBanner" role="alert">
+        <div style="font-size:20px;line-height:1">⚠️</div>
+        <div style="flex:1;min-width:0">
+            <div><strong id="stsbLowStockCount">0</strong> product(s) running low on stock</div>
+            <div class="ls-names" id="stsbLowStockNames"></div>
+            <button class="btn btn-ghost btn-xs" style="margin-top:8px" onclick="stsbLowStockReview()">Review products →</button>
+        </div>
+        <button class="ls-x" onclick="stsbLowStockDismiss()" aria-label="Close" title="Hide until more products run low (or tomorrow)">✕</button>
     </div>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -3713,18 +3726,42 @@
             const banner  = document.getElementById('stsbLowStockBanner');
             const counter = document.getElementById('stsbLowStockCount');
             if (!banner) return;
-            if (low.length > 0) {
-                banner.style.display = 'block';
+            const names = low.map(d => String(d.data().name || d.id)).sort();
+            const sig = low.map(d => d.id).sort().join('|');
+            const today = typeof dayStr === 'function' ? dayStr() : new Date().toDateString();
+            let seen = {};
+            try { seen = JSON.parse(localStorage.getItem('stsbLowStockSeen') || '{}'); } catch (e) {}
+            _lowStockNow = { sig, today };
+            // Closed with ✕: stay hidden today unless another product runs low.
+            const dismissed = seen.day === today && sig.split('|').every(id => (seen.sig || '').split('|').includes(id));
+            if (low.length > 0 && !dismissed) {
                 if (counter) counter.textContent = low.length;
-                // Write a notification to Firestore for push delivery
-                stsbAuditLog('low_stock_alert', { count: low.length,
-                    products: low.map(d => d.data().name).slice(0,5) });
+                const nm = document.getElementById('stsbLowStockNames');
+                if (nm) nm.textContent = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+                banner.classList.add('show');
             } else {
-                banner.style.display = 'none';
+                banner.classList.remove('show');
+            }
+            // Audit log only when the list of low products changes (not every check).
+            if (low.length > 0 && seen.logged !== sig) {
+                stsbAuditLog('low_stock_alert', { count: low.length, products: names.slice(0, 5) });
+                try { localStorage.setItem('stsbLowStockSeen', JSON.stringify({ ...seen, logged: sig })); } catch (e) {}
             }
         } catch(e) {
             console.warn('[STSB Low Stock]', e.message);
         }
+    };
+
+    let _lowStockNow = { sig: '', today: '' };
+    window.stsbLowStockDismiss = function() {
+        document.getElementById('stsbLowStockBanner')?.classList.remove('show');
+        let seen = {};
+        try { seen = JSON.parse(localStorage.getItem('stsbLowStockSeen') || '{}'); } catch (e) {}
+        try { localStorage.setItem('stsbLowStockSeen', JSON.stringify({ ...seen, sig: _lowStockNow.sig, day: _lowStockNow.today })); } catch (e) {}
+    };
+    window.stsbLowStockReview = function() {
+        window.stsbLowStockDismiss();
+        if (typeof goPage === 'function') goPage('products');
     };
 
     window.addEventListener('appReady', () => {
