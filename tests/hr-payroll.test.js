@@ -1,0 +1,102 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const P = require('../js/hr-payroll.js');
+
+const emp = {
+  uid: 'u1', name: 'Ali', staffNo: 'S001', ic: '900510-10-1234', citizenship: 'citizen', dob: '1990-05-10', joinDate: '2024-01-01',
+  pay: { type: 'monthly', rate: 2600, allowances: [{ label: 'Transport', amount: 200 }, { label: 'Phone', amount: 50, epf: false, socso: false }] },
+  payMethod: 'bank', bank: { name: 'Maybank', account: '1234567890' },
+  tax: { resident: true, marital: 'single' },
+};
+
+test('overtime: Employment Act rates', () => {
+  const pay = { type: 'monthly', rate: 2600 }; // ORP 100, hourly 12.50
+  assert.deepEqual(P.rates(pay), { orp: 100, hrp: 12.5, hours: 8 });
+  assert.equal(P.overtimePay({ dayType: 'normal', hours: 2 }, pay), 37.5, '2 h × 12.50 × 1.5');
+  assert.equal(P.overtimePay({ dayType: 'rest', hours: 3 }, pay), 50, 'up to half a day: ½ day');
+  assert.equal(P.overtimePay({ dayType: 'rest', hours: 8 }, pay), 100, 'full day: 1 day');
+  assert.equal(P.overtimePay({ dayType: 'rest', hours: 10 }, pay), 150, '+ 2 h × 12.50 × 2');
+  assert.equal(P.overtimePay({ dayType: 'holiday', hours: 8 }, pay), 200, '2 days');
+  assert.equal(P.overtimePay({ dayType: 'holiday', hours: 9 }, pay), 237.5, '+ 1 h × 12.50 × 3');
+  assert.equal(P.overtimePay({ dayType: 'rest', hours: 8 }, { type: 'daily', rate: 80 }), 160, 'daily-paid rest day: 2 days');
+  assert.equal(P.overtimePay({ dayType: 'holiday', hours: 4 }, pay, { otMethod: 'simple' }), 150, 'simple: hours × 3');
+});
+
+test('commission: flat and slabs', () => {
+  const perf = { sales: 30000, delivered: 25000, collected: 20000 };
+  assert.deepEqual(P.commission({ basis: 'sales', pct: 1 }, perf), { base: 30000, pct: 1, amount: 300 });
+  assert.equal(P.commission({ basis: 'collected', pct: 2 }, perf).amount, 400);
+  assert.equal(P.commission({ basis: 'delivered', pct: 1, slabs: [{ from: 20000, pct: 1.5 }, { from: 50000, pct: 2 }] }, perf).amount, 375);
+  assert.equal(P.commission(null, perf).amount, 0);
+});
+
+test('a full payslip: allowances, OT, commission, statutory, advance', () => {
+  const s = P.build({
+    month: '2026-11', emp, settings: {},
+    overtime: [{ dayType: 'normal', hours: 4 }], commission: 300,
+    advances: [{ label: 'Salary advance', amount: 200 }],
+  });
+  assert.equal(s.gross, 2600 + 200 + 50 + 75 + 300);
+  // EPF on basic + transport + commission = 3,100 (not phone allowance, not OT)
+  assert.equal(s.wages.epf, 3100);
+  assert.equal(s.statutory.epfEe, 341);
+  assert.equal(s.statutory.epfEr, 403);
+  // SOCSO / EIS on 3,175 (OT counts, phone allowance does not)
+  assert.equal(s.wages.socso, 3175);
+  assert.equal(s.statutory.socsoEe, 15.75);
+  assert.equal(s.statutory.eisEe, 6.3);
+  assert.ok(s.statutory.pcb >= 0);
+  assert.equal(s.net, Math.round((s.gross - s.totalDeductions) * 100) / 100);
+  assert.ok(s.deductions.find((d) => d.code === 'advance' && d.amount === 200));
+  assert.equal(s.employerCost, Math.round((s.gross + s.statutory.epfEr + s.statutory.socsoEr + s.statutory.eisEr) * 100) / 100);
+});
+
+test('unpaid leave and mid-month join pro-rate the basic', () => {
+  const s = P.build({ month: '2026-11', emp, leave: { paid: 1, unpaid: 2 } });
+  const basic = s.earnings.filter((e) => e.kind === 'basic').reduce((t, e) => t + e.amount, 0);
+  assert.equal(basic, 2400, '2,600 − 2 × 100');
+  const joiner = P.build({ month: '2026-11', emp: { ...emp, joinDate: '2026-11-16' } });
+  assert.equal(joiner.earnings[0].amount, 1300, '15 of 30 days');
+  assert.match(joiner.notes[0], /15 of 30/);
+});
+
+test('daily pay, claims untaxed, bonus as additional pay, never negative', () => {
+  const d = P.build({ month: '2026-11', emp: { ...emp, pay: { type: 'daily', rate: 80 } }, present: 20, leave: { paid: 2, unpaid: 0 }, claims: [{ label: 'Fuel', amount: 120 }] });
+  assert.equal(d.earnings[0].amount, 1760);
+  assert.equal(d.wages.epf, 1760, 'claim not in EPF wages');
+  assert.equal(d.gross, 1880);
+  const b = P.build({ month: '2026-11', emp, bonus: 5000 });
+  assert.equal(b.wages.pcbAdditional, 5000);
+  assert.equal(b.wages.socso, 2800, 'no SOCSO on bonus');
+  const neg = P.build({ month: '2026-11', emp: { ...emp, pay: { type: 'daily', rate: 10 } }, present: 1, extraDeductions: [{ label: 'Loss', amount: 500 }] });
+  assert.equal(neg.net, 0);
+  assert.match(neg.notes.join(' '), /more than pay/);
+});
+
+test('year to date and EA form from slips', () => {
+  const slips = ['2026-01', '2026-02', '2026-03'].map((m) => P.build({ month: m, emp }));
+  const ytd = P.ytdBefore(slips, '2026-03');
+  assert.equal(ytd.Y, slips[0].wages.pcbNormal * 2);
+  assert.equal(ytd.K, slips[0].statutory.epfEe * 2);
+  const ea = P.eaForm(2026, slips, emp);
+  assert.equal(ea.months, 3);
+  assert.equal(ea.salary, 7800);
+  assert.equal(ea.allowances, 750);
+  assert.equal(ea.epf, slips[0].statutory.epfEe * 3);
+});
+
+test('files: bank list, register, statutory', () => {
+  const s1 = P.build({ month: '2026-11', emp });
+  const s2 = P.build({ month: '2026-11', emp: { ...emp, uid: 'u2', name: '=cmd', payMethod: 'cash' } });
+  const bank = P.bankCsv([s1, s2], [emp]).split('\r\n');
+  assert.equal(bank.length, 2, 'cash staff not in the bank list');
+  assert.match(bank[1], /^Ali,Maybank,1234567890,/);
+  assert.deepEqual(P.cashList([s1, s2]).map((c) => c.name), ['=cmd']);
+  const reg = P.registerCsv([s1, s2]).split('\r\n');
+  assert.equal(reg.length, 3);
+  assert.match(reg[2], /^S001,'=cmd,/, 'formula-safe');
+  const t = P.statutoryTotals([s1, s2]);
+  assert.equal(t.epf.ee, s1.statutory.epfEe * 2);
+  assert.match(P.statutoryCsv('epf', [s1], [emp]), /900510-10-1234/);
+  assert.match(P.statutoryCsv('socso', [s1], [emp]).split('\r\n')[0], /Category/);
+});

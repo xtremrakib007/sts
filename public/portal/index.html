@@ -653,6 +653,11 @@ body.store-mode .adm-only{display:none!important}
 <script defer src="/vendor/delivery-report.js"></script>
 <script defer src="/vendor/order-filters.js"></script>
 <script defer src="/vendor/reorder.js"></script>
+<script defer src="/vendor/rep-reports.js"></script>
+<script defer src="/vendor/hr-statutory.js"></script>
+<script defer src="/vendor/hr-payroll.js"></script>
+<script defer src="/vendor/hr-leave.js"></script>
+<script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/read-excel-file.js"></script>
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
@@ -949,6 +954,12 @@ function buildSidebar() {
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="staffAdvances" onclick="goPage('staffAdvances')"><span class="ico">💵</span> Staff Advances <span class="sb-badge" id="badgeAdv" style="display:none">0</span></div>
+      <div class="sb-section">HR &amp; Payroll</div>
+      <div class="sb-item" data-page="hrEmployees" onclick="goPage('hrEmployees')"><span class="ico">👥</span> Employees</div>
+      <div class="sb-item" data-page="hrPayroll" onclick="goPage('hrPayroll')"><span class="ico">💼</span> Payroll</div>
+      <div class="sb-item" data-page="hrLeave" onclick="goPage('hrLeave')"><span class="ico">🌴</span> Leave <span class="sb-badge" id="badgeHrLeave" style="display:none">0</span></div>
+      <div class="sb-item" data-page="hrClaims" onclick="goPage('hrClaims')"><span class="ico">🧾</span> Claims &amp; Overtime <span class="sb-badge" id="badgeHrClaims" style="display:none">0</span></div>
+      <div class="sb-item" data-page="hrSettings" onclick="goPage('hrSettings')"><span class="ico">🛠️</span> HR Settings</div>
       <div class="sb-section">Operations</div>
       <div class="sb-item" data-page="deliveryPlanner" onclick="goPage('deliveryPlanner')"><span class="ico">🗓️</span> Delivery Planner</div>
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch & Delivery</div>
@@ -1009,6 +1020,11 @@ const pageConfig = {
   picking:        {title:'Picking & Packing', icon:'📦', action:null},
   einvoiceRequests:{title:'e-Invoice Requests', icon:'🏛️', action:null},
   staffAdvances:  {title:'Staff Advances', icon:'💵', action:'+ New Advance'},
+  hrEmployees:    {title:'Employees',      icon:'👥', action:null},
+  hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
+  hrLeave:        {title:'Leave',          icon:'🌴', action:null},
+  hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
+  hrSettings:     {title:'HR Settings',    icon:'🛠️', action:null},
   storeRequests:  {title:'Stock In / Out',    icon:'📥', action:null},
 };
 
@@ -1044,7 +1060,10 @@ window.goPage = function(page) {
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
     salesDashboard, myOrders, myCollections, myDeliveries, products,
-    picking, storeRequests, einvoiceRequests, staffAdvances
+    picking, storeRequests, einvoiceRequests, staffAdvances,
+    // HR & Payroll: /vendor/hr-portal.js (js/hr-portal.js)
+    hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
+    hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings()
   };
   if (renders[page]) renders[page]();
 };
@@ -1057,7 +1076,8 @@ window.goPage = function(page) {
 const REALTIME_COLLECTIONS = [
   'users', 'products', 'orders', 'inventory', 'invoices',
   'suppliers', 'transfers', 'hq_orders', 'collections', 'config',
-  'stock_requests', 'stock_ledger', 'returns', 'credit_notes', 'einvoice_requests', 'staff_advances'
+  'stock_requests', 'stock_ledger', 'returns', 'credit_notes', 'einvoice_requests', 'staff_advances',
+  'hr_leave', 'hr_claims'
 ];
 
 function setRealtimeStatus(message, color) {
@@ -1176,6 +1196,7 @@ async function updateBadges() {
     setBadge('badgeSO', soSnap.size);
     setBadge('badgeEinv', einvSnap.size);
     setBadge('badgeAdv', advSnap.size);
+    if (window.hrBadges) { const hr = await window.hrBadges(); setBadge('badgeHrLeave', hr.leave); setBadge('badgeHrClaims', hr.claims); }
   } catch(e) {}
 }
 function setBadge(id, n) {
@@ -5571,6 +5592,13 @@ window.runShopSyncNow = async function() {
 // This page script is an ES module, so its functions are not global. Expose
 // the ones called from inline onclick/onchange handlers.
 Object.assign(window, { prepModal, myOrders, deliveryPlanner, deliveryReport, reports, _pickRender, einvoiceRequests, staffAdvances });
+// The HR & Payroll pages (/vendor/hr-portal.js) are a separate script: hand
+// them this module's Firestore helpers.
+window.ERP = {
+  db: () => _db, C, uid, user: () => _user, fmt, esc: _esc, today: () => _localDate(),
+  fs: { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, writeBatch },
+  modal: _stockModal, updateBadges: () => updateBadges(),
+};
 // Keep the import status line live on Sales Orders and Settings.
 const _origGoPageForBackfill = window.goPage;
 window.goPage = function(page) {

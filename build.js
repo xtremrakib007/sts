@@ -48,6 +48,10 @@ const JS_FILES = [
   'js/price-floor.js',
   'js/delivery-status.js',
   'js/catalogue.js',
+  'js/hr-statutory.js',                    // HR: EPF / SOCSO / EIS / PCB (tests/hr-statutory.test.js)
+  'js/hr-payroll.js',                      // HR: payslips (tests/hr-payroll.test.js)
+  'js/hr-leave.js',                        // HR: leave (tests/hr-leave.test.js)
+  'js/my-hr.js',                           // My HR: leave, claims, overtime, payslips
   'js/advance-core.js',
   'js/advances.js',
   'js/boot.js'
@@ -75,6 +79,11 @@ const VENDOR_FILES = {
   'js/delivery-report.js': 'vendor/delivery-report.js',
   'js/order-filters.js': 'vendor/order-filters.js',
   'js/reorder.js': 'vendor/reorder.js',
+  'js/hr-statutory.js': 'vendor/hr-statutory.js',
+  'js/hr-payroll.js': 'vendor/hr-payroll.js',
+  'js/hr-leave.js': 'vendor/hr-leave.js',
+  'js/rep-reports.js': 'vendor/rep-reports.js',
+  'js/hr-portal.js': 'vendor/hr-portal.js',
   'node_modules/html2canvas/dist/html2canvas.min.js': 'vendor/html2canvas.js', // invoice PDF (loaded on use)
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
@@ -125,7 +134,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import)\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-payroll|hr-leave|my-hr)\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so
