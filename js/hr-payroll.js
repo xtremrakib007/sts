@@ -7,7 +7,7 @@
 // Employee: stsb_hr_employees/{uid}
 //   name, staffNo, ic, citizenship 'citizen'|'pr'|'foreign', dob, gender,
 //   joinDate, leaveDate, position, department,
-//   pay: { type 'monthly'|'daily', rate, normalHours, allowances: [{label, amount, epf, socso, pcb}],
+//   pay: { type 'monthly'|'daily', rate, normalHours, allowances: [{label, amount, per 'month'|'day', epf, socso, pcb}],
 //          commission: { basis 'sales'|'delivered'|'collected', pct, slabs: [{from, pct}] } }
 //   payMethod 'bank'|'cash', bank: { name, account, holder }
 //   epf: { no, eeRate, erRate, exempt }, socsoNo, socsoCategory, eis,
@@ -132,7 +132,15 @@
       }
     }
     if (!rate) notes.push('No pay rate set for this employee');
-    for (const al of pay.allowances || []) add('allowance', al.label || 'Allowance', al.amount, { epf: al.epf !== false, socso: al.socso !== false, pcb: al.pcb !== false });
+    // Allowances: a fixed amount a month, or a rate for each day worked
+    // (attendance days, e.g. food RM10 a day, motor fuel by days worked).
+    const worked = num(a.present);
+    for (const al of pay.allowances || []) {
+      const flags = { epf: al.epf !== false, socso: al.socso !== false, pcb: al.pcb !== false };
+      const label = al.label || 'Allowance';
+      if (al.per === 'day') add('allowance', `${label} (${worked} day${worked === 1 ? '' : 's'} × ${num(al.amount).toFixed(2)})`, worked * num(al.amount), flags);
+      else add('allowance', label, al.amount, flags);
+    }
 
     // Overtime
     const ot = (a.overtime || []).map((e) => ({ ...e, amount: overtimePay(e, pay, cfg) }));
