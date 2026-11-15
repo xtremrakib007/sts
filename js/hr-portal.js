@@ -347,7 +347,7 @@
           ${field('Payslip footer', inp('hsFooter', cfg.slipFooter || ''), 'Shown at the bottom of every payslip.')}
         </div>
         <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:10px">⏱️ Pay, absence and overtime</div>
-          <div class="frow">${field('Day rate for unpaid leave', `<select class="finp" id="hsDiv">${sel(cfg.unpaidDivisor || 26, [[26, 'Monthly salary ÷ 26'], [30, 'Monthly salary ÷ 30'], [22, 'Monthly salary ÷ 22']])}</select>`)}
+          <div class="frow">${field('Day rate of a monthly salary', `<select class="finp" id="hsDiv">${sel(cfg.unpaidDivisor || 0, [[0, 'Salary ÷ working days in the month (except rest days)'], [26, 'Salary ÷ 26'], [30, 'Salary ÷ 30'], [22, 'Salary ÷ 22']])}</select>`, 'Used for unpaid leave / absence and for joining or leaving mid-month. Overtime always uses ÷ 26 (Employment Act).')}
             ${field('Overtime method', `<select class="finp" id="hsOt">${sel(cfg.otMethod || 'act', [['act', 'Employment Act (rest day / holiday by day rate)'], ['simple', 'Simple: hours × 1.5 / 2 / 3']])}</select>`)}</div>
           <div class="frow">${field('Normal day ×', n('hsOtN', cfg.otNormal || 1.5, '0.25'))}${field('Rest day ×', n('hsOtR', cfg.otRest || 2, '0.25'))}${field('Public holiday ×', n('hsOtH', cfg.otHoliday || 3, '0.25'))}</div>
           ${field('Claim types', inp('hsClaimTypes', (cfg.claimTypes || ['Fuel', 'Toll & parking', 'Meals', 'Medical', 'Phone', 'Travel', 'Other']).join(', ')), 'Separated by commas.')}
@@ -411,7 +411,7 @@
     const data = {
       employer: { epfNo: val('hsEpf').trim(), socsoNo: val('hsSocso').trim(), eNo: val('hsENo').trim(), hrdNo: val('hsHrd').trim() },
       slipFooter: val('hsFooter').trim(),
-      unpaidDivisor: num(val('hsDiv')) || 26, otMethod: val('hsOt'),
+      unpaidDivisor: num(val('hsDiv')), otMethod: val('hsOt'),
       otNormal: num(val('hsOtN')) || 1.5, otRest: num(val('hsOtR')) || 2, otHoliday: num(val('hsOtH')) || 3,
       claimTypes: val('hsClaimTypes').split(',').map((s) => s.trim()).filter(Boolean),
       leavePolicy, holidayNames, statutory,

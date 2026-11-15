@@ -51,13 +51,25 @@ test('a full payslip: allowances, OT, commission, statutory, advance', () => {
   assert.equal(s.employerCost, Math.round((s.gross + s.statutory.epfEr + s.statutory.socsoEr + s.statutory.eisEr) * 100) / 100);
 });
 
-test('unpaid leave and mid-month join pro-rate the basic', () => {
+test('salary days: working days in the month, except Sundays', () => {
+  // November 2026: 30 days − 5 Sundays = 25 working days → RM2,600 ÷ 25 = RM104 a day
+  assert.equal(P.monthWorkDays('2026-11'), 25);
+  assert.equal(P.monthWorkDays('2026-02'), 24, 'Feb 2026: 28 − 4 Sundays');
+  assert.equal(P.dayRate(2600, '2026-11').rate, 104);
   const s = P.build({ month: '2026-11', emp, leave: { paid: 1, unpaid: 2 } });
   const basic = s.earnings.filter((e) => e.kind === 'basic').reduce((t, e) => t + e.amount, 0);
-  assert.equal(basic, 2400, '2,600 − 2 × 100');
+  assert.equal(basic, 2392, '2,600 − 2 × 104');
+  assert.match(s.earnings[1].label, /2 days × 104\.00/);
+  // joined Mon 16 Nov: 16 – 30 Nov is 13 working days of 25
   const joiner = P.build({ month: '2026-11', emp: { ...emp, joinDate: '2026-11-16' } });
-  assert.equal(joiner.earnings[0].amount, 1300, '15 of 30 days');
-  assert.match(joiner.notes[0], /15 of 30/);
+  assert.equal(joiner.earnings[0].amount, 1352);
+  assert.match(joiner.notes[0], /13 of 25 working days/);
+  // fixed divisor still available, and Saturday + Sunday rest days
+  assert.equal(P.dayRate(2600, '2026-11', { unpaidDivisor: 26 }).rate, 100);
+  assert.equal(P.monthWorkDays('2026-11', [0, 6]), 21);
+  assert.equal(P.dayRate(2100, '2026-11', { leavePolicy: { restDays: [0, 6] } }).rate, 100);
+  // overtime still uses ÷ 26 (Employment Act)
+  assert.equal(P.rates({ type: 'monthly', rate: 2600 }).orp, 100);
 });
 
 test('daily pay, claims untaxed, bonus as additional pay, never negative', () => {

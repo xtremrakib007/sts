@@ -83,14 +83,42 @@
   // ───────── Payslip ─────────
   const daysIn = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 
-  /** Share of the month a person was employed (joined or left mid-month). */
-  function employedShare(emp, month) {
+  const restDaysOf = (cfg) => {
+    const r = cfg && cfg.leavePolicy && cfg.leavePolicy.restDays;
+    return Array.isArray(r) ? r : [0]; // Sunday
+  };
+  /** Working days from..to (inclusive): every day except rest days (Sunday by default). */
+  function workDaysBetween(from, to, restDays = [0]) {
+    let n = 0;
+    for (let t = Date.parse(from + 'T00:00:00Z'), end = Date.parse(to + 'T00:00:00Z'); t <= end; t += 86400000) {
+      if (!restDays.includes(new Date(t).getUTCDay())) n++;
+    }
+    return n;
+  }
+  /** Working days in a month 'YYYY-MM' (Nov 2026: 30 days − 5 Sundays = 25). */
+  const monthWorkDays = (month, restDays = [0]) => workDaysBetween(`${month}-01`, `${month}-${String(daysIn(month)).padStart(2, '0')}`, restDays);
+
+  /**
+   * The part of the month a person was employed (joined or left mid-month),
+   * counted in working days: { days, of, share }.
+   */
+  function employedShare(emp, month, restDays = [0]) {
     const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
     const from = emp.joinDate && emp.joinDate > `${month}-01` ? emp.joinDate : `${month}-01`;
     const to = emp.leaveDate && emp.leaveDate < last ? emp.leaveDate : last;
-    if (from > to) return 0;
-    const d = (s) => Date.parse(s + 'T00:00:00Z');
-    return ((d(to) - d(from)) / 86400000 + 1) / daysIn(month);
+    const of = monthWorkDays(month, restDays);
+    const days = from > to ? 0 : workDaysBetween(from, to, restDays);
+    return { days, of, share: of ? days / of : 0 };
+  }
+
+  /**
+   * A monthly salary's day rate: salary ÷ the month's working days (except
+   * rest days), or ÷ a fixed 26 / 30 / 22 when HR Settings say so.
+   */
+  function dayRate(rate, month, cfg = {}) {
+    const fixed = num(cfg.unpaidDivisor);
+    const days = fixed || monthWorkDays(month, restDaysOf(cfg)) || 26;
+    return { rate: num(rate) / days, days };
   }
 
   /**
@@ -121,14 +149,14 @@
       const days = num(a.present) + num(leave.paid);
       add('basic', `Basic pay (${days} day${days === 1 ? '' : 's'} × ${rate.toFixed(2)})`, days * rate);
     } else if (rate) {
-      const share = employedShare(emp, month);
-      let basic = rate * share;
-      if (share < 1) notes.push(`Paid for ${Math.round(share * daysIn(month))} of ${daysIn(month)} days (joined or left this month)`);
-      add('basic', 'Basic salary', basic);
+      const emp_ = employedShare(emp, month, restDaysOf(cfg));
+      const basic = rate * emp_.share;
+      if (emp_.share < 1) notes.push(`Paid for ${emp_.days} of ${emp_.of} working days (joined or left this month)`);
+      add('basic', emp_.share < 1 ? `Basic salary (${emp_.days} of ${emp_.of} working days)` : 'Basic salary', basic);
       const unpaidDays = num(leave.unpaid) + absent;
       if (unpaidDays) {
-        const divisor = num(cfg.unpaidDivisor) || 26;
-        add('basic', `Unpaid leave / absence (${unpaidDays} day${unpaidDays === 1 ? '' : 's'})`, -Math.min(basic, (rate / divisor) * unpaidDays));
+        const dr = dayRate(rate, month, cfg);
+        add('basic', `Unpaid leave / absence (${unpaidDays} day${unpaidDays === 1 ? '' : 's'} × ${dr.rate.toFixed(2)})`, -Math.min(basic, dr.rate * unpaidDays));
       }
     }
     if (!rate) notes.push('No pay rate set for this employee');
@@ -371,7 +399,7 @@
   /** A whole printable document around slip / EA blocks. */
   const printDoc = (title, blocks) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${SLIP_CSS}</style></head><body>${blocks}</body></html>`;
 
-  const api = { KINDS, OT_DAY, rates, overtimePay, commission, employedShare, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
+  const api = { KINDS, OT_DAY, rates, overtimePay, commission, employedShare, workDaysBetween, monthWorkDays, dayRate, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
   root.HrPayroll = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
