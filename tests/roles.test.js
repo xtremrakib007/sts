@@ -28,3 +28,15 @@ test('portal pages per role; rules know the new roles', () => {
   const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
   for (const r of ['dic', 'cashier', 'driver']) assert.match(rules, new RegExp(`'${r}'`), r);
 });
+
+test('location: drivers are tracked every 5 minutes and shown on Live Locations', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const tr = read('js/tracking.js');
+  assert.match(tr, /const LOC_PING_MS = 5 \* 60 \* 1000;/);
+  assert.match(tr, /\['sales_rep', 'delivery_man', 'driver'\]\.includes\(CU\.role\)/);
+  const html = read('index.html');
+  assert.match(html, /const FULL_REFRESH = 5 \* 60 \* 1000;/);
+  assert.match(html, /llSetTab\('driver',this\)/);
+  // GPS is required only for staff whose location is followed
+  assert.match(read('js/boot.js'), /if\(!gpsOk && !isAdmin\(\) && \['sales_rep','delivery_man','driver'\]\.includes\(CU\.role\)\)/);
+});

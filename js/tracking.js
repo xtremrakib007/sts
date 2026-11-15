@@ -1,6 +1,7 @@
 // ═══════════════ LOCATION TRACKING ═══════════════
 let _locationWatcher = null;
 let _locationInterval = null;  // 5-min fallback timer for background pings
+const LOC_PING_MS = 5 * 60 * 1000; // send a location at least this often (Live Locations refreshes on the same beat)
 let _locationRetryTimer = null; // retry after GPS error
 
 // ── Capacitor native geolocation (APK) vs browser fallback ──────────────────
@@ -31,8 +32,9 @@ async function _getPositionNative() {
 }
 
 // ── Field user check — tracks both sales_rep AND delivery_man ───────────────
+// Staff whose location the office follows: sales reps, delivery men, lorry drivers.
 function _isFieldUser() {
-  return CU && (CU.role === 'sales_rep' || CU.role === 'delivery_man');
+  return CU && ['sales_rep', 'delivery_man', 'driver'].includes(CU.role);
 }
 
 // SW → page: SW periodicsync fires → asks page to get GPS
@@ -172,10 +174,10 @@ function startLocationTracking() {
     _startBrowserWatch();
   }
 
-  // 2-minute forced ping — ensures location saves even when watcher
-  // is throttled by the OS (app backgrounded, screen locked)
+  // A fresh location at least every 5 minutes, even when the watcher is
+  // throttled by the OS or the person isn't moving (it skips tiny moves).
   if (_locationInterval) clearInterval(_locationInterval);
-  _locationInterval = setInterval(_captureAndSaveLocation, 2 * 60 * 1000);
+  _locationInterval = setInterval(_captureAndSaveLocation, LOC_PING_MS);
 
   // Register Periodic Background Sync (PWA installed on Android Chrome)
   _registerPeriodicLocationSync();
