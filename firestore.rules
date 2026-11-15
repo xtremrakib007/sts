@@ -966,6 +966,95 @@ service cloud.firestore {
       allow delete: if isStsbERPAdmin();
     }
 
+    // ── HR & Payroll ─────────────────────────────────────────────────────────
+    // ERP → HR & Payroll (js/hr-portal.js) and Sales App → My HR (js/my-hr.js).
+    // Staff send their own leave / claim / overtime requests (pending only) and
+    // can cancel them while waiting; the zone's admin or sub admin (or the ERP)
+    // approves. Payslips are seen by their owner once the month is approved,
+    // and an approved month can no longer be changed (only marked paid).
+    function hrNewRequest() {
+      let d = request.resource.data;
+      return isSignedIn() && isStfmUser()
+        && d.uid == request.auth.uid
+        && d.status == 'pending'
+        && d.get('zoneId', null) == ud().get('zoneId', null)
+        && d.get('staffName', '') is string && d.get('staffName', '').size() <= 120
+        && d.get('description', '') is string && d.get('description', '').size() <= 500
+        && d.get('reason', '') is string && d.get('reason', '').size() <= 500;
+    }
+    function validLeaveRequest() {
+      let d = request.resource.data;
+      return hrNewRequest()
+        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'type', 'from', 'to', 'half', 'days', 'reason', 'status', 'createdAt'])
+        && d.type in ['annual', 'sick', 'hospital', 'maternity', 'paternity', 'compassionate', 'replacement', 'unpaid']
+        && d.from is string && d.to is string && d.from <= d.to
+        && d.half in ['', 'am', 'pm']
+        && d.days is number && d.days > 0 && d.days <= 366;
+    }
+    function validClaimRequest() {
+      let d = request.resource.data;
+      return hrNewRequest()
+        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'kind', 'date', 'description', 'status', 'createdAt', 'dayType', 'hours', 'claimType', 'amount', 'receiptUrl'])
+        && d.date is string
+        && (d.kind == 'overtime'
+              ? (d.dayType in ['normal', 'rest', 'holiday'] && d.hours is number && d.hours > 0 && d.hours <= 24)
+              : (d.kind == 'claim' && d.amount is number && d.amount > 0 && d.amount <= 50000
+                 && d.get('claimType', '') is string && d.get('claimType', '').size() <= 60
+                 && d.get('receiptUrl', '') is string && d.get('receiptUrl', '').size() <= 1000));
+    }
+    function hrTeamRead() {
+      let u = ud();
+      return isSignedIn() && _isAdminOrSub(u)
+        && (_isOwner(u) || resource.data.get('zoneId', null) == u.get('zoneId', ''));
+    }
+    function hrTeamDecision() {
+      return hrTeamRead()
+        && resource.data.uid != request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'decidedAt', 'decidedBy', 'decidedByName']);
+    }
+    function hrOwnCancel() {
+      return isSignedIn() && resource.data.uid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']);
+    }
+
+    match /stsb_hr_employees/{empId} {
+      allow read: if isStsbERPAdmin() || (isSignedIn() && empId == request.auth.uid);
+      allow create, update, delete: if isStsbERPAdmin();
+    }
+
+    match /stsb_hr_leave/{leaveId} {
+      allow read: if isStsbERPAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow create: if isStsbERPAdmin() || validLeaveRequest();
+      allow update: if isStsbERPAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow delete: if isStsbERPAdmin();
+    }
+
+    match /stsb_hr_claims/{claimId} {
+      allow read: if isStsbERPAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow create: if isStsbERPAdmin() || validClaimRequest();
+      allow update: if isStsbERPAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow delete: if isStsbERPAdmin();
+    }
+
+    match /stsb_hr_payroll/{month} {
+      allow read, create, update, delete: if isStsbERPAdmin();
+    }
+
+    match /stsb_hr_payslips/{slipId} {
+      allow read: if isStsbERPAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status in ['approved', 'paid']);
+      allow create: if isStsbERPAdmin();
+      // Locked once approved: only the status (and its date) can move on.
+      allow update: if isStsbERPAdmin()
+        && (resource.data.status == 'draft'
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'paidAt']));
+      allow delete: if isStsbERPAdmin() && resource.data.status == 'draft';
+    }
+
     match /stsb_suppliers/{supplierId} {
       allow read, create, update, delete: if isStsbERPAdmin();
     }
@@ -983,7 +1072,10 @@ service cloud.firestore {
     }
 
     match /stsb_config/{configId} {
-      allow read, create, update, delete: if isStsbERPAdmin();
+      // HR settings (leave policy, holidays, claim types) are read by every
+      // staff member's My HR screen; the rest is ERP only.
+      allow read: if isStsbERPAdmin() || (configId == 'hr' && isStfmUser());
+      allow create, update, delete: if isStsbERPAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────

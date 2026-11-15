@@ -82,6 +82,7 @@ const PAGE_META={
   zones:{title:'Zone Management',sub:'Manage zones — scope data access by region or territory'},
   outletstructure:{title:'Outlet Structure',sub:'Sales rep → route → outlets hierarchy'},
   advances:{title:'My Advances',sub:'Salary / cash advances and staff loans'},
+  myhr:{title:'My HR',sub:'Leave, claims, overtime and payslips'},
   catalogue:{title:'Catalogue',sub:'Products, prices and photos'},
   liveLocations:{title:'Live Locations',sub:'Where field staff are now'},
   auditLog:{title:'Audit Log',sub:'Who did what, and when'},
@@ -122,6 +123,7 @@ function goPage(pg) {
   if(pg==='outletstructure')loadOutletStructure();
   if(pg==='zones')loadZones();
   if(pg==='advances')loadMyAdvances();
+  if(pg==='myhr')loadMyHr();
   if(pg==='catalogue')loadCatalogue();
   // Update zone bar visibility for owner
   _updateOwnerZoneBar(pg);

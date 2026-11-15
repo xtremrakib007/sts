@@ -119,6 +119,34 @@ Your app uses FCM. For push notifications in the APK:
 
 ---
 
+## HR & Payroll
+
+The ERP portal has an **HR & Payroll** section; staff use **My HR** in the Sales App.
+
+| Where | What |
+|---|---|
+| ERP → Employees | Staff records: IC, pay (monthly / daily, allowances, commission), bank or cash, EPF / SOCSO / tax details, leave balances. "Import staff" creates records from Sales App accounts. |
+| ERP → Payroll | Pick a month → **Generate**. It works out pay from attendance, approved leave, overtime, claims, commission and advance instalments. Adjust drafts, **Approve & lock**, then **Mark as paid**: this marks claims paid and advance instalments deducted. Outputs: payslips (print / PDF), bank transfer list, cash pay list, payroll register, EPF / SOCSO+EIS / PCB lists, year totals and EA statements. |
+| ERP → Leave | Approve requests, the leave calendar, balances. Admin can record leave. |
+| ERP → Claims & Overtime | Approve expense claims (with receipt photo) and overtime; approved items go into the next payroll. |
+| ERP → HR Settings | Employer EPF / SOCSO / LHDN numbers, leave policy, rest days, public holidays, overtime method and rates, statutory rates. |
+| Sales App → My HR | Staff apply for leave, claim expenses, record overtime and open approved payslips. Admins and sub admins approve their team. |
+
+**Statutory calculations** (`js/hr-statutory.js`, tested in `tests/hr-statutory.test.js`):
+- **PCB:** LHDN's *computerised calculation* for 2026. The tests replay LHDN's worked examples (January–April, bonus month) to the sen.
+- **EPF:** Third Schedule bands.
+- **SOCSO and EIS:** PERKESO bands, RM6,000 ceiling.
+
+The rates are settings, so a government change is a settings edit.
+
+**Before the first real payroll:**
+- **HR Settings:** enter the employer numbers and this year's public holidays.
+- **Each employee:** enter IC, date of birth, citizenship, bank details and TP1 details.
+- **Staff paid before using this payroll this year:** enter what they were already paid under "Paid earlier this year". Otherwise PCB for the rest of the year is too low.
+- **Check the first month** against KWSP i-Akaun, PERKESO ASSIST and LHDN e-PCB before paying.
+
+---
+
 ## Troubleshooting
 
 **"SDK not found"** → Set ANDROID_HOME environment variable

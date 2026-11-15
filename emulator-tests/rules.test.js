@@ -191,6 +191,63 @@ describe('ERP and notifications', () => {
   });
 });
 
+describe('HR & payroll', () => {
+  const leave = (extra = {}) => ({ uid: 'rep', staffName: 'rep', zoneId: 'z1', type: 'annual', from: '2026-12-01', to: '2026-12-02', half: '', days: 2, reason: 'trip', status: 'pending', createdAt: 'now', ...extra });
+  const claim = (extra = {}) => ({ uid: 'rep', staffName: 'rep', zoneId: 'z1', kind: 'claim', date: '2026-11-10', description: 'fuel', status: 'pending', createdAt: 'now', claimType: 'Fuel', amount: 40, receiptUrl: '', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_hr_employees/rep'), { name: 'rep', ic: '900101-10-1111', bank: { account: '123' } });
+      await setDoc(doc(d, 'stsb_hr_leave/l1'), leave());
+      await setDoc(doc(d, 'stsb_hr_leave/lz2'), leave({ uid: 'repZ2', zoneId: 'z2' }));
+      await setDoc(doc(d, 'stsb_hr_claims/c1'), claim());
+      await setDoc(doc(d, 'stsb_hr_payslips/2026-10_rep'), { uid: 'rep', month: '2026-10', status: 'approved', net: 1500 });
+      await setDoc(doc(d, 'stsb_hr_payslips/2026-11_rep'), { uid: 'rep', month: '2026-11', status: 'draft', net: 1600 });
+      await setDoc(doc(d, 'stsb_hr_payroll/2026-10'), { status: 'approved' });
+      await setDoc(doc(d, 'stsb_config/hr'), { leavePolicy: {} });
+      await setDoc(doc(d, 'stsb_config/company'), { name: 'Co' });
+    });
+  });
+  test('staff read their own record, approved payslips and HR settings only', async () => {
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_hr_employees/rep')));
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_hr_employees/rep')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_hr_payslips/2026-10_rep')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_hr_payslips/2026-11_rep')), 'draft not shown');
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_hr_payslips/2026-10_rep')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_hr_payroll/2026-10')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_config/hr')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/company')));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_hr_employees/rep'), { name: 'rep', bank: { account: '999' } }));
+  });
+  test('staff request leave and claims for themselves, pending only', async () => {
+    await assertSucceeds(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave()));
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave({ status: 'approved' })), 'no self-approval');
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave({ uid: 'rep2' })), 'not for someone else');
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave({ zoneId: 'z2' })), 'own zone');
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave({ type: 'holiday' })));
+    await assertSucceeds(addDoc(collection(as('rep'), 'stsb_hr_claims'), claim()));
+    await assertSucceeds(addDoc(collection(as('rep'), 'stsb_hr_claims'), { uid: 'rep', staffName: 'rep', zoneId: 'z1', kind: 'overtime', date: '2026-11-10', description: '', status: 'pending', createdAt: 'now', dayType: 'rest', hours: 4 }));
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_claims'), claim({ amount: 0 })));
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_claims'), claim({ payrollMonth: '2026-11' })), 'no extra fields');
+  });
+  test('cancel own waiting request; team admins approve others in their zone', async () => {
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_hr_leave/l1'), { status: 'approved' }));
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_leave/l1'), { status: 'approved', note: '', decidedAt: 'now', decidedBy: 'sub', decidedByName: 'sub' }));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_leave/lz2'), { status: 'approved', note: '', decidedAt: 'now', decidedBy: 'sub', decidedByName: 'sub' }), 'other zone');
+    await assertFails(getDoc(doc(as('sub'), 'stsb_hr_leave/lz2')));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_hr_leave/lz2'), { status: 'approved' }));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_claims/c1'), { status: 'approved', amount: 4000 }), 'no changing the amount');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'stsb_hr_claims/c1'), { status: 'cancelled', cancelledAt: 'now' }));
+  });
+  test('approved payslips are locked', async () => {
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_hr_payslips/2026-10_rep'), { net: 9999 }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_hr_payslips/2026-10_rep'), { status: 'paid', paidAt: 'now' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_hr_payslips/2026-10_rep')));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_hr_payslips/2026-11_rep'), { net: 1700 }));
+    await assertFails(setDoc(doc(as('admin'), 'stsb_hr_payslips/2026-12_rep'), { uid: 'rep' }), 'zone admin is not the ERP');
+  });
+});
+
 describe('storage', () => {
   const st = (uid) => env.authenticatedContext(uid).storage();
   const jpg = (n = 2000) => new Uint8Array(n);
@@ -213,6 +270,12 @@ describe('storage', () => {
     await assertFails(deleteObject(ref(st('rep'), 'attendance/rep/old_in.jpg')));
     await assertFails(deleteObject(ref(st('sub'), 'attendance/rep/old_in.jpg')));
     await assertSucceeds(deleteObject(ref(st('admin'), 'attendance/rep/old_in.jpg')));
+  });
+  test('claim receipts: own uploads; the person and admins see them', async () => {
+    await assertSucceeds(uploadBytes(ref(st('rep'), 'claims/rep/1.jpg'), jpg(), meta));
+    await assertFails(uploadBytes(ref(st('rep'), 'claims/rep2/1.jpg'), jpg(), meta));
+    await assertSucceeds(getBytes(ref(st('sub'), 'claims/rep/1.jpg')));
+    await assertFails(getBytes(ref(st('rep2'), 'claims/rep/1.jpg')));
   });
   test('profile photos: own uploads, any staff member sees them; other paths closed', async () => {
     await assertSucceeds(uploadBytes(ref(st('rep'), 'users/rep/avatar_1'), jpg(), meta));

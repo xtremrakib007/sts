@@ -4,6 +4,7 @@ rules_version = '2';
 //
 //   users/{uid}/…       profile and cover photos (Sales App profile page)
 //   attendance/{uid}/…  check-in / check-out selfies
+//   claims/{uid}/…      expense claim receipts (My HR)
 // Everything else is closed. Server code (Admin SDK) is not bound by these.
 // Tested in emulator-tests/rules.test.js.
 // ═══════════════════════════════════════════════════════════════
@@ -35,6 +36,13 @@ service firebase.storage {
     match /attendance/{uid}/{file} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid && resource == null && isImage(1024 * 1024);
+      allow delete: if isAdmin() && profile().get('role', '') != 'sub_admin';
+    }
+
+    // Claim receipts (My HR): the person uploads their own; they and admins see them.
+    match /claims/{uid}/{file} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid && resource == null && isImage(3 * 1024 * 1024);
       allow delete: if isAdmin() && profile().get('role', '') != 'sub_admin';
     }
 
