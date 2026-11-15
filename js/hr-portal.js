@@ -238,8 +238,10 @@
         <div class="frow">${field('Status', `<select class="finp" id="hrEStatus">${sel(e.status || 'active', [['active', 'Working'], ['left', 'Left']])}</select>`)}${field('Last day (if left)', inp('hrELeave', e.leaveDate, 'date'))}</div>
       </div>
       <div class="hr-sec" data-sec="pay" style="display:none">
-        <div class="frow">${field('Paid', `<select class="finp" id="hrEPayType">${sel(p.type || 'monthly', [['monthly', 'Monthly salary'], ['daily', 'Daily rate']])}</select>`)}${field('Rate (RM)', inp('hrERate', p.rate || '', 'number', 'step="0.01" min="0"'), 'Basic salary a month, or pay a day.')}</div>
-        ${field('Normal working hours a day', inp('hrEHours', p.normalHours || 8, 'number', 'step="0.5" min="1" max="12"'), 'For overtime: hourly rate = (monthly ÷ 26) ÷ these hours.')}
+        <div class="frow">${field('Paid', `<select class="finp" id="hrEPayType" onchange="hrPayPreview()">${sel(p.type || 'monthly', [['monthly', 'Monthly salary'], ['daily', 'Daily rate']])}</select>`)}${field('Rate (RM)', inp('hrERate', p.rate || '', 'number', 'step="0.01" min="0" oninput="hrPayPreview()"'), 'Basic salary a month, or pay a day.')}</div>
+        <div id="hrPayCalc" style="background:var(--bg3);border:1px solid var(--bdr);border-radius:8px;padding:10px 12px;font-size:12px;margin-bottom:12px"></div>
+        <div class="frow">${field('Working on Sunday / rest day', `<select class="finp" id="hrESunMode" onchange="hrPayPreview()">${sel((p.sundayPay || {}).mode === 'days' ? 'days' + ((p.sundayPay || {}).mult || 1) : ((p.sundayPay || {}).mode || 'none'), [['none', 'No extra pay'], ['days1', '1 day\'s pay for each Sunday'], ['days1.5', '1½ days\' pay for each Sunday'], ['days2', '2 days\' pay for each Sunday (Employment Act)'], ['fixed', 'A fixed amount for each Sunday']])}</select>`, 'Sundays are not working days: not counted for salary or per-day allowances. Choose extra pay here if you pay for Sunday work.')}${field('Fixed RM for each Sunday', inp('hrESunAmt', (p.sundayPay || {}).amount || '', 'number', 'step="0.01" min="0" oninput="hrPayPreview()"'))}</div>
+        ${field('Normal working hours a day', inp('hrEHours', p.normalHours || 8, 'number', 'step="0.5" min="1" max="12" oninput="hrPayPreview()"'), 'For overtime: hourly rate = (monthly ÷ 26) ÷ these hours.')}
         <div class="flbl" style="margin:10px 0 6px">Allowances</div>
         <datalist id="hrAlwNames">${Object.keys(ALW_PRESETS).map((k) => `<option value="${esc(k)}">`).join('')}</datalist>
         <div id="hrAlwList">${(p.allowances || []).map(alwRow).join('')}</div>
@@ -277,6 +279,7 @@
       </div>`;
     X().modal('mHrEmp', `👤 ${isNew ? 'New employee' : esc(e.name)}`, body,
       `<button class="btn btn-ghost" onclick="closeModal('mHrEmp')">Cancel</button><button class="btn btn-primary" onclick="hrSaveEmp()">💾 Save</button>`, true);
+    window.hrPayPreview();
     const u = document.getElementById('hrEUser');
     if (u) u.onchange = () => { const x = users[u.value]; if (x) { const f = fromUser(x); document.getElementById('hrEName').value = f.name; document.getElementById('hrEPhone').value = f.phone; document.getElementById('hrEEmail').value = f.email; document.getElementById('hrEPos').value = f.position; document.getElementById('hrERate').value = f.pay.rate || ''; } };
     if (id) {
@@ -286,6 +289,33 @@
       if (el) el.innerHTML = `<table style="width:100%;margin-bottom:12px"><thead><tr><th>Leave ${yr}</th><th>Entitled</th><th>Carried</th><th>Taken</th><th>Pending</th><th>Left</th></tr></thead><tbody>${
         Object.entries(b).filter(([k, v]) => v.entitled || v.taken || v.pending).map(([k, v]) => `<tr><td>${esc(L().LEAVE_TYPES[k].label)}</td><td>${v.entitled ?? '—'}</td><td>${v.carried || ''}</td><td>${v.taken}</td><td>${v.pending || ''}</td><td><strong>${v.balance ?? '—'}</strong></td></tr>`).join('')}</tbody></table>`;
     } else { const el = document.getElementById('hrEmpLeave'); if (el) el.textContent = 'Balances show once the employee is saved.'; }
+  };
+
+  /** The Sunday pay choice in the employee form. */
+  const sundayPayOf = () => {
+    const m = val('hrESunMode') || 'none';
+    if (m === 'fixed') return { mode: 'fixed', amount: num(val('hrESunAmt')) };
+    if (m.startsWith('days')) return { mode: 'days', mult: num(m.slice(4)) || 1 };
+    return { mode: 'none' };
+  };
+
+  /** Live breakdown of the salary typed in: this month's working days, day rate, hourly OT rate. */
+  window.hrPayPreview = function () {
+    const box = document.getElementById('hrPayCalc'); if (!box) return;
+    const cfg = window.__hrCfg || {};
+    const month = ymNow();
+    const pay = { type: val('hrEPayType'), rate: num(val('hrERate')), normalHours: num(val('hrEHours')) || 8, sundayPay: sundayPayOf() };
+    const amtField = document.getElementById('hrESunAmt');
+    if (amtField) amtField.closest('.fgrp').style.display = pay.sundayPay.mode === 'fixed' ? '' : 'none';
+    if (!pay.rate) { box.innerHTML = '<span style="color:var(--tx3)">Enter the rate to see the salary worked out.</span>'; return; }
+    const v = P().payPreview(pay, month, cfg);
+    const sun = P().restDayExtra(pay, 1, month, cfg).amount;
+    const ml = P().monthLabel(month);
+    box.innerHTML = pay.type === 'daily'
+      ? `<strong>${esc(ml)}:</strong> ${v.workDays} working days (Sundays not counted) × ${fmt(pay.rate)} = <strong>${fmt(v.basic)}</strong> if present every working day.
+         <div style="color:var(--tx3);margin-top:3px">Overtime hourly rate: ${fmt(v.hourly)} · Sunday work: ${sun ? fmt(sun) + ' a Sunday' : 'no extra pay'}</div>`
+      : `<strong>${esc(ml)}:</strong> basic salary <strong>${fmt(pay.rate)}</strong> for ${v.workDays} working days (Sundays not counted) → day rate <strong>${fmt(v.dayRate)}</strong>${v.divisor !== v.workDays ? ` (÷ ${v.divisor}, from HR Settings)` : ''}.
+         <div style="color:var(--tx3);margin-top:3px">One day of unpaid leave takes off ${fmt(v.dayRate)} · overtime hourly rate ${fmt(v.hourly)} (salary ÷ 26 ÷ ${pay.normalHours} h, Employment Act) · Sunday work: ${sun ? fmt(sun) + ' a Sunday' : 'no extra pay'}</div>`;
   };
 
   window.hrSaveEmp = async function () {
@@ -307,7 +337,7 @@
       emergency: { name: val('hrEEmName').trim(), phone: val('hrEEmPhone').trim() },
       position: val('hrEPos').trim(), department: val('hrEDept').trim(), joinDate: val('hrEJoin'), employmentType: val('hrEType'),
       status: val('hrEStatus'), leaveDate: val('hrELeave'),
-      pay: { type: val('hrEPayType'), rate: num(val('hrERate')), normalHours: num(val('hrEHours')) || 8, allowances: alw,
+      pay: { type: val('hrEPayType'), rate: num(val('hrERate')), normalHours: num(val('hrEHours')) || 8, allowances: alw, sundayPay: sundayPayOf(),
         commission: val('hrECmBasis') ? { basis: val('hrECmBasis'), pct: num(val('hrECmPct')), slabs } : null },
       payMethod: val('hrEPayBy'), bank: { name: val('hrEBank').trim(), account: val('hrEAcc').replace(/\s+/g, ''), holder: val('hrEHolder').trim() },
       epf: { no: val('hrEEpfNo').trim(), eeRate: val('hrEEpfEe') === '' ? null : num(val('hrEEpfEe')), exempt: chk('hrEEpfExempt') },
@@ -521,7 +551,13 @@
   /** One employee's payroll inputs for a month. */
   function inputsFor(e, month, d) {
     const pol = policy(d.cfg);
-    const present = new Set(d.attendance.filter((a) => a.userId === e.uid && a.checkInTime).map((a) => a.date)).size;
+    // Days at work from attendance: working days count for pay and per-day
+    // allowances; rest days (Sunday) only for the optional Sunday pay.
+    const rest = pol.restDays || [0];
+    const dates = [...new Set(d.attendance.filter((a) => a.userId === e.uid && a.checkInTime).map((a) => a.date))];
+    const isRest = (ds) => rest.includes(new Date(Date.parse(ds + 'T00:00:00Z')).getUTCDay());
+    const present = dates.filter((x) => !isRest(x)).length;
+    const restDaysWorked = dates.length - present;
     const leave = L().monthLeave(d.leave.filter((r) => r.uid === e.uid), month, pol);
     const items = d.claims.filter((c) => c.uid === e.uid && !c.payrollMonth && String(c.date || '') <= d.to);
     const overtime = items.filter((c) => c.kind === 'overtime').map((c) => ({ id: c.id, date: c.date, dayType: c.dayType || 'normal', hours: num(c.hours) }));
@@ -537,7 +573,7 @@
     }
     const prev = e.prevEmployer && Number(e.prevEmployer.year) === Number(month.slice(0, 4)) ? e.prevEmployer : null;
     const ytd = P().ytdBefore(d.yearSlips.filter((s) => s.uid === e.uid && s.status !== 'draft'), month, prev);
-    return { present, leave, absentDays: 0, overtime, claims, advances, commission, commissionBase, commissionPct, bonus: 0, extraEarnings: [], extraDeductions: [], zakat: num((e.tax || {}).zakat), ytd };
+    return { present, restDaysWorked, leave, absentDays: 0, overtime, claims, advances, commission, commissionBase, commissionPct, bonus: 0, extraEarnings: [], extraDeductions: [], zakat: num((e.tax || {}).zakat), ytd };
   }
 
   function slipDoc(e, month, inputs, cfg, extra) {
@@ -589,7 +625,7 @@
       <span style="flex:1">${esc(x.label || (P().OT_DAY[x.dayType] + ' ' + x.date + ' · ' + x.hours + ' h'))}</span>${x.amount != null ? `<span>${fmt(x.amount)}</span>` : ''}</label>`;
     const items = [...(i.overtime || []).map((x, k) => listRow('overtime', x, k)), ...(i.claims || []).map((x, k) => listRow('claims', x, k)), ...(i.advances || []).map((x, k) => listRow('advances', x, k))].join('');
     X().modal('mHrSlip', `✏️ ${esc(s.name)} — ${esc(P().monthLabel(s.month))}`, `
-      <div class="frow">${field('Days worked (attendance)', n('hsPresent', i.present, '0.5'), 'Used for daily pay and per-day allowances.')}${field('Unpaid leave days', n('hsUnpaid', (i.leave || {}).unpaid, '0.5'))}${field('Absent without leave', n('hsAbsent', i.absentDays, '0.5'))}</div>
+      <div class="frow">${field('Days worked (attendance)', n('hsPresent', i.present, '0.5'), 'Working days only (not Sundays). Used for daily pay and per-day allowances.')}${field('Sundays worked', n('hsRest', i.restDaysWorked || 0, '0.5'), 'Paid extra only if set in the employee\'s pay.')}${field('Unpaid leave days', n('hsUnpaid', (i.leave || {}).unpaid, '0.5'))}${field('Absent without leave', n('hsAbsent', i.absentDays, '0.5'))}</div>
       <div class="frow">${field('Commission (RM)', n('hsComm', i.commission), i.commissionBase ? `${fmt(i.commissionBase)} × ${i.commissionPct}%` : '')}${field('Bonus / incentive (RM)', n('hsBonus', i.bonus), 'Taxed as additional pay; no SOCSO.')}${field('Zakat (RM)', n('hsZakat', i.zakat))}</div>
       <div class="frow">${field('Other earning', inp('hsXEL', ((i.extraEarnings || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Arrears"'))}${field('RM', n('hsXEA', ((i.extraEarnings || [])[0] || {}).amount || ''))}</div>
       <div class="frow">${field('Other deduction', inp('hsXDL', ((i.extraDeductions || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Uniform"'))}${field('RM', n('hsXDA', ((i.extraDeductions || [])[0] || {}).amount || ''))}</div>
@@ -608,6 +644,7 @@
     i.claims = (i.claims || []).filter((x, k) => keep.claims.includes(k));
     i.advances = (i.advances || []).filter((x, k) => keep.advances.includes(k));
     i.present = num(val('hsPresent'));
+    i.restDaysWorked = num(val('hsRest'));
     i.leave = { ...(i.leave || {}), unpaid: num(val('hsUnpaid')) };
     i.absentDays = num(val('hsAbsent'));
     i.commission = num(val('hsComm')); i.bonus = num(val('hsBonus')); i.zakat = num(val('hsZakat'));

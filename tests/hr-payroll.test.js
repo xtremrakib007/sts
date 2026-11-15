@@ -132,3 +132,27 @@ test('per-day allowances: rate × days worked; fuel not in EPF / SOCSO / tax', (
   assert.equal(s.wages.pcbNormal, 2520);
   assert.equal(P.build({ month: '2026-11', emp: e, present: 0 }).earnings.length, 2, 'no days worked: no per-day allowance');
 });
+
+test('Sundays: not counted for salary or per-day allowances; extra pay only if chosen', () => {
+  const pay = { type: 'monthly', rate: 2600, allowances: [{ label: 'Food allowance', amount: 10, per: 'day' }] };
+  // 22 working days + 2 Sundays at work, no Sunday pay set
+  const plain = P.build({ month: '2026-11', emp: { ...emp, pay }, present: 22, restDaysWorked: 2 });
+  assert.deepEqual(plain.earnings.map((x) => [x.label, x.amount]), [['Basic salary', 2600], ['Food allowance (22 days × 10.00)', 220]]);
+  // 2 days' pay for each Sunday: 2 × 104 × 2 (Nov 2026: 25 working days)
+  const twice = P.build({ month: '2026-11', emp: { ...emp, pay: { ...pay, sundayPay: { mode: 'days', mult: 2 } } }, present: 22, restDaysWorked: 2 });
+  const sun = twice.earnings.find((x) => /Sunday/.test(x.label));
+  assert.equal(sun.amount, 416);
+  assert.equal(sun.label, 'Sunday / rest day work (2 days × 104.00 × 2)');
+  assert.equal(sun.epf, false, 'paid like overtime: no EPF');
+  // a fixed amount for each Sunday
+  assert.equal(P.restDayExtra({ sundayPay: { mode: 'fixed', amount: 50 } }, 3, '2026-11').amount, 150);
+  // daily-paid: day rate is the daily rate
+  assert.equal(P.restDayExtra({ type: 'daily', rate: 80, sundayPay: { mode: 'days', mult: 1.5 } }, 1, '2026-11').amount, 120);
+  assert.equal(P.restDayExtra({}, 4, '2026-11').amount, 0, 'no extra by default');
+});
+
+test('pay preview: what a typed salary works out to', () => {
+  assert.deepEqual(P.payPreview({ type: 'monthly', rate: 2600 }, '2026-11'), { workDays: 25, divisor: 25, dayRate: 104, hourly: 12.5, basic: 2600 });
+  assert.deepEqual(P.payPreview({ type: 'monthly', rate: 2600 }, '2026-11', { unpaidDivisor: 26 }).dayRate, 100);
+  assert.deepEqual(P.payPreview({ type: 'daily', rate: 80 }, '2026-11').basic, 2000, '25 working days × 80');
+});

@@ -160,8 +160,13 @@
       }
     }
     if (!rate) notes.push('No pay rate set for this employee');
+    // Working on a rest day (Sunday): not part of the normal salary or the
+    // per-day allowances; paid extra only if the employee's pay says so.
+    const restWorked = num(a.restDaysWorked);
+    const rx = restDayExtra(pay, restWorked, month, cfg);
+    if (rx.amount) add('overtime', rx.label, rx.amount);
     // Allowances: a fixed amount a month, or a rate for each day worked
-    // (attendance days, e.g. food RM10 a day, motor fuel by days worked).
+    // (attendance on working days, e.g. food RM10 a day, motor fuel by days worked).
     const worked = num(a.present);
     for (const al of pay.allowances || []) {
       const flags = { epf: al.epf !== false, socso: al.socso !== false, pcb: al.pcb !== false };
@@ -232,6 +237,35 @@
       },
       payMethod: emp.payMethod === 'cash' ? 'cash' : 'bank',
     };
+  }
+
+  /**
+   * Extra pay for working on rest days (Sunday): pay.sundayPay =
+   *   { mode: 'none' }                  no extra (default)
+   *   { mode: 'days', mult: 1 | 1.5 | 2 } mult × the day rate for each rest day worked
+   *   { mode: 'fixed', amount }          a fixed RM for each rest day worked
+   */
+  function restDayExtra(pay = {}, days, month, cfg = {}) {
+    const sp = pay.sundayPay || {};
+    const n = num(days);
+    if (!n || !sp.mode || sp.mode === 'none') return { amount: 0, label: '' };
+    const s = n === 1 ? '' : 's';
+    if (sp.mode === 'fixed') return { amount: rm(n * num(sp.amount)), label: `Sunday / rest day work (${n} day${s} × ${num(sp.amount).toFixed(2)})` };
+    const mult = num(sp.mult) || 1;
+    const day = pay.type === 'daily' ? num(pay.rate) : dayRate(pay.rate, month, cfg).rate;
+    return { amount: rm(n * day * mult), label: `Sunday / rest day work (${n} day${s} × ${rm(day).toFixed(2)}${mult !== 1 ? ' × ' + mult : ''})` };
+  }
+
+  /**
+   * What a pay setting works out to in a month, for the employee form:
+   * working days, day rate, hourly overtime rate, and the month's basic.
+   */
+  function payPreview(pay = {}, month, cfg = {}) {
+    const rate = num(pay.rate);
+    const days = monthWorkDays(month, restDaysOf(cfg));
+    const dr = pay.type === 'daily' ? { rate, days } : dayRate(rate, month, cfg);
+    const r = rates(pay);
+    return { workDays: days, divisor: dr.days, dayRate: rm(dr.rate), hourly: r.hrp, basic: rm(pay.type === 'daily' ? rate * days : rate) };
   }
 
   /** Year-to-date before a month, from the year's earlier approved slips (+ previous employer from TP3). */
@@ -399,7 +433,7 @@
   /** A whole printable document around slip / EA blocks. */
   const printDoc = (title, blocks) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${SLIP_CSS}</style></head><body>${blocks}</body></html>`;
 
-  const api = { KINDS, OT_DAY, rates, overtimePay, commission, employedShare, workDaysBetween, monthWorkDays, dayRate, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
+  const api = { KINDS, OT_DAY, rates, overtimePay, commission, employedShare, workDaysBetween, monthWorkDays, dayRate, restDayExtra, payPreview, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
   root.HrPayroll = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
