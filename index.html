@@ -794,6 +794,7 @@
                         <div class="rtab active" onclick="llSetTab('all',this)">👥 All</div>
                         <div class="rtab"        onclick="llSetTab('sales_rep',this)">🧑‍💼 Sales Reps</div>
                         <div class="rtab"        onclick="llSetTab('delivery_man',this)">🚚 Delivery Men</div>
+                        <div class="rtab"        onclick="llSetTab('driver',this)">🛻 Drivers</div>
                     </div>
 
                     <!-- Cards -->
@@ -2803,6 +2804,7 @@
 (function () {
   const UI_TICK = 30 * 1000;           // "ago" labels
   const ATT_REFRESH = 5 * 60 * 1000;   // today's attendance
+  const FULL_REFRESH = 5 * 60 * 1000;  // reload every location from the server every 5 minutes
   const LIVE_MS = 15 * 60 * 1000;      // a fix this recent counts as live
 
   const sf  = () => window.__SF;
@@ -2820,16 +2822,16 @@
   const fmtDt = d => d ? d.toLocaleString('en-MY', { dateStyle:'medium', timeStyle:'short' }) : '—';
   const isAdminUser = () => typeof isAdmin === 'function' && isAdmin();
 
-  let _users = {}, _attendance = {}, _filter = 'all', _unsub = null, _uiTimer = null, _attTimer = null;
+  let _users = {}, _attendance = {}, _filter = 'all', _unsub = null, _uiTimer = null, _attTimer = null, _fullTimer = null, _nextFull = 0;
 
   // Owner: all field users (or the zone picked in Zone View). Zone admin:
   // their zone's users (the rules only let them read their own zone).
   function _usersQuery() {
     const { collection, query, where, db } = sf();
     if (CU && !isOwner() && CU.zoneId) return query(collection(db, 'users'), where('zoneId', '==', CU.zoneId));
-    return query(collection(db, 'users'), where('role', 'in', ['sales_rep', 'delivery_man']));
+    return query(collection(db, 'users'), where('role', 'in', ['sales_rep', 'delivery_man', 'driver']));
   }
-  const _isField = u => ['sales_rep', 'delivery_man'].includes(u.role) && u.status !== 'disabled'
+  const _isField = u => ['sales_rep', 'delivery_man', 'driver'].includes(u.role) && u.status !== 'disabled'
     && (!isOwner() || !_ownerZoneFilter || u.zoneId === _ownerZoneFilter);
 
   async function _loadAttendance() {
@@ -2876,7 +2878,8 @@
     const all = Object.keys(_users);
     const live = all.filter(uid => _merge(uid).live).length;
     const t = new Date().toLocaleTimeString('en-MY', { hour:'2-digit', minute:'2-digit' });
-    el.textContent = `${all.length} field user${all.length !== 1 ? 's' : ''} · ${live} live now · updated ${t}`;
+    const next = _nextFull ? Math.max(0, Math.ceil((_nextFull - Date.now()) / 60000)) : 5;
+    el.textContent = `${all.length} field user${all.length !== 1 ? 's' : ''} · ${live} live now · updated ${t} · next refresh in ${next} min`;
   }
 
   function _merge(uid) {
@@ -2929,7 +2932,7 @@
               <span style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;color:var(--tx)">${esc(m.name)}</span>
               <span style="background:${badge[0]};color:${badge[1]};font-size:9px;font-weight:700;padding:2px 7px;border-radius:20px">${badge[2]}</span>
             </div>
-            <div style="font-size:11px;color:var(--tx3);margin-bottom:6px">${m.role === 'delivery_man' ? '🚚 Delivery Man' : '🧑‍💼 Sales Rep'}${m.phone ? ' · ' + esc(m.phone) : ''}</div>
+            <div style="font-size:11px;color:var(--tx3);margin-bottom:6px">${(window.StaffRoles ? StaffRoles.icon(m.role) + ' ' + StaffRoles.label(m.role) : m.role)}${m.phone ? ' · ' + esc(m.phone) : ''}</div>
             <div style="font-size:11px;color:var(--tx2)">${m.lat != null ? `📌 Located <strong>${ago(m.fixTs)}</strong>${m.fixTs ? ' (' + fmtDt(m.fixTs) + ')' : ''}${m.acc ? ' · ±' + m.acc : ''}` : '<span style="color:var(--tx3)">📌 No location yet</span>'}</div>
             <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:10px;color:var(--tx3);margin-top:5px">
               <span>📱 App last open: <strong style="color:var(--tx2)">${m.appTs ? ago(m.appTs) : '—'}</strong></span>
@@ -2956,6 +2959,10 @@
     if (!isAdminUser()) return;
     if (!_uiTimer)  _uiTimer  = setInterval(() => { _render(); _setSubtitle(); }, UI_TICK);
     if (!_attTimer) _attTimer = setInterval(() => _loadAttendance().then(_render), ATT_REFRESH);
+    // Every 5 minutes: drop the live listener and read every location fresh
+    // from the server (a phone's listener can quietly stop after sleep).
+    if (!_fullTimer) _fullTimer = setInterval(() => { _detachListener(); _nextFull = Date.now() + FULL_REFRESH; _fullLoad(); }, FULL_REFRESH);
+    _nextFull = Date.now() + FULL_REFRESH;
     _detachListener(); // Zone View may have changed since the last visit
     _fullLoad();
   }
@@ -2963,6 +2970,7 @@
     _detachListener();
     if (_uiTimer)  { clearInterval(_uiTimer);  _uiTimer  = null; }
     if (_attTimer) { clearInterval(_attTimer); _attTimer = null; }
+    if (_fullTimer) { clearInterval(_fullTimer); _fullTimer = null; }
   }
 
   function _patchGoPage() {
