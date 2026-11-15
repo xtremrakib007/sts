@@ -12,7 +12,13 @@ test('CSV: quotes, commas and line breaks in quotes, semicolon files, BOM', () =
 test('roles from everyday words', () => {
   assert.equal(U.roleOf(''), 'sales_rep');
   assert.equal(U.roleOf('Sales Rep'), 'sales_rep');
-  assert.equal(U.roleOf('driver'), 'delivery_man');
+  assert.equal(U.roleOf('driver'), 'driver');
+  assert.equal(U.roleOf('Delivery Man'), 'delivery_man');
+  assert.equal(U.roleOf('Regional Manager'), 'sub_admin');
+  assert.equal(U.roleOf('RM'), 'sub_admin');
+  assert.equal(U.roleOf('DIC'), 'dic');
+  assert.equal(U.roleOf('Distribution In-charge'), 'dic');
+  assert.equal(U.roleOf('Cashier'), 'cashier');
   assert.equal(U.roleOf('Sub-Admin'), 'sub_admin');
   assert.equal(U.roleOf('Owner'), '');
 });
@@ -27,6 +33,8 @@ test('import plan: valid rows, clear errors, no duplicates', () => {
     'Dup,ali@x.my,,,,',
     'Taken,old@x.my,,,,',
     'Boss,boss@x.my,,Owner,,',
+    'Kumar,kumar@x.my,,Driver,,',
+    'Lim,lim@x.my,,Cashier,,',
     'Sup,sup@x.my,,Sub Admin,,',
     'Short,short@x.my,,,abc,',
     'Lost,lost@x.my,,,,Johor',
@@ -36,6 +44,8 @@ test('import plan: valid rows, clear errors, no duplicates', () => {
   assert.deepEqual(people.map((p) => [p.name, p.email, p.role, p.sendReset, p.zoneId]), [
     ['Ali', 'ali@x.my', 'sales_rep', true, 'z1'],
     ['Raju', 'raju@x.my', 'delivery_man', false, null],
+    ['Kumar', 'kumar@x.my', 'driver', true, null],
+    ['Lim', 'lim@x.my', 'cashier', true, null],
   ]);
   assert.equal(errors.length, 8);
   assert.match(errors.join('\n'), /Row 4: name is missing/);
@@ -43,7 +53,7 @@ test('import plan: valid rows, clear errors, no duplicates', () => {
   assert.match(errors.join('\n'), /ali@x.my already has an account or is in the file twice/);
   assert.match(errors.join('\n'), /old@x.my already has an account/);
   assert.match(errors.join('\n'), /role "Owner"/);
-  assert.match(errors.join('\n'), /only an admin can add sub admins/);
+  assert.match(errors.join('\n'), /only an admin can add Regional Managers/);
   assert.match(errors.join('\n'), /at least 6 characters/);
   assert.match(errors.join('\n'), /zone "Johor" not found/);
 });

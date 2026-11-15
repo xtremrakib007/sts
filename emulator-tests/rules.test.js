@@ -29,6 +29,9 @@ const USERS = {
   rep2: { role: 'sales_rep', zoneId: 'z1' },
   repZ2: { role: 'sales_rep', zoneId: 'z2' },
   driver: { role: 'delivery_man', zoneId: 'z1' },
+  lorry: { role: 'driver', zoneId: 'z1' },
+  dic: { role: 'dic', zoneId: 'z1' },
+  cashier: { role: 'cashier', zoneId: 'z1' },
 };
 const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending', items: [{ pid: 'p', price: 20, qty: 1 }],
   subtotal: 20, total: 20, invoiceNo: '', erpStatus: '', ...extra });
@@ -245,6 +248,58 @@ describe('HR & payroll', () => {
     await assertFails(deleteDoc(doc(as('owner'), 'stsb_hr_payslips/2026-10_rep')));
     await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_hr_payslips/2026-11_rep'), { net: 1700 }));
     await assertFails(setDoc(doc(as('admin'), 'stsb_hr_payslips/2026-12_rep'), { uid: 'rep' }), 'zone admin is not the ERP');
+  });
+});
+
+describe('new roles: Regional Manager, DIC, Cashier, Driver', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_orders/p1'), { status: 'processing', deliveryStatus: 'pending', customer: 'Kedai', total: 50, driverId: 'lorry' });
+      await setDoc(doc(d, 'stsb_orders/p2'), { status: 'pending', deliveryStatus: 'pending', customer: 'Kedai 2', total: 70 });
+      await setDoc(doc(d, 'stsb_collections/c1'), { status: 'pending_erp', amount: 50, orderId: 'p1' });
+      await setDoc(doc(d, 'stsb_invoices/i1'), { status: 'unpaid', total: 50 });
+      await setDoc(doc(d, 'stsb_hr_payslips/2026-11_lorry'), { uid: 'lorry', month: '2026-11', status: 'approved', payMethod: 'cash', net: 1500 });
+      await setDoc(doc(d, 'stsb_hr_payslips/2026-11_rep'), { uid: 'rep', month: '2026-11', status: 'approved', payMethod: 'bank', net: 1800 });
+    });
+  });
+  test('a Regional Manager (sub_admin) adds DIC, Cashier and Driver staff in their zone, not admins', async () => {
+    for (const role of ['dic', 'cashier', 'driver']) {
+      await assertSucceeds(setDoc(doc(as('sub'), `users/new_${role}`), { name: role, role, zoneId: 'z1' }));
+    }
+    await assertFails(setDoc(doc(as('sub'), 'users/new_rm'), { name: 'x', role: 'sub_admin', zoneId: 'z1' }));
+    await assertFails(setDoc(doc(as('sub'), 'users/new_z2'), { name: 'x', role: 'driver', zoneId: 'z2' }));
+  });
+  test('DIC: assigns delivery man and driver on accepted orders only, no prices', async () => {
+    await assertSucceeds(getDoc(doc(as('dic'), 'stsb_orders/p1')));
+    await assertSucceeds(updateDoc(doc(as('dic'), 'stsb_orders/p1'), { deliveryManId: 'driver', deliveryManName: 'D', driverId: 'lorry', driverName: 'L', deliveryDate: '2026-11-20', deliveryStatus: 'assigned', assignedAt: 'now', assignedBy: 'dic' }));
+    await assertSucceeds(updateDoc(doc(as('dic'), 'stsb_orders/p1'), { status: 'dispatched', deliveryStatus: 'in_transit', dispatchedAt: 'now', dispatchedBy: 'dic' }));
+    await assertFails(updateDoc(doc(as('dic'), 'stsb_orders/p1'), { total: 1 }), 'no price changes');
+    await assertFails(updateDoc(doc(as('dic'), 'stsb_orders/p1'), { status: 'cancelled', deliveryStatus: 'cancelled' }), 'no cancelling');
+    await assertFails(updateDoc(doc(as('dic'), 'stsb_orders/p2'), { status: 'processing' }), 'no accepting');
+    await assertSucceeds(getDoc(doc(as('dic'), 'users/driver')));
+    await assertSucceeds(getDoc(doc(as('dic'), 'users/lorry')));
+    await assertFails(getDoc(doc(as('dic'), 'users/rep')));
+    await assertFails(getDoc(doc(as('dic'), 'stsb_invoices/i1')));
+  });
+  test('Cashier: accepts collections, marks invoices paid, hands over cash salaries', async () => {
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_collections/c1'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'cashier' }));
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_orders/p1'), { collectionStatus: 'collection_accepted', updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_orders/p1'), { total: 1 }));
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { status: 'paid', paidAt: 'now', updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { total: 0 }));
+    await assertFails(deleteDoc(doc(as('cashier'), 'stsb_invoices/i1')));
+    await assertSucceeds(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry')));
+    await assertFails(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_rep')), 'bank-paid salaries are not the cashier\'s');
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry'), { net: 9 }));
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry'), { cashPaidAt: 'now', cashPaidBy: 'cashier', cashPaidByName: 'C' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry'), { cashPaidAt: 'again', cashPaidBy: 'cashier', cashPaidByName: 'C' }), 'once');
+    await assertFails(getDoc(doc(as('cashier'), 'stsb_hr_employees/rep')));
+  });
+  test('Driver: sees only their own trips', async () => {
+    await assertSucceeds(getDoc(doc(as('lorry'), 'stsb_orders/p1')));
+    await assertFails(getDoc(doc(as('lorry'), 'stsb_orders/p2')));
+    await assertFails(updateDoc(doc(as('lorry'), 'stsb_orders/p1'), { status: 'delivered' }));
   });
 });
 

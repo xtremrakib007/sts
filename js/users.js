@@ -2,8 +2,9 @@
 // Cards: who they are, Call / WhatsApp, zone, status, last seen, and the
 // actions (reset password, disable, delete, pay, devices, zone, ID).
 let _usrList = [], _usrQ = '', _usrRole = '';
-const _ROLE_LABEL = { admin: 'Admin', sub_admin: 'Sub Admin', sales_rep: 'Sales Rep', delivery_man: 'Delivery Man', storeman: 'Storeman' };
-const _ROLE_ICON = { admin: '👑', sub_admin: '🛡️', sales_rep: '💼', delivery_man: '🚚', storeman: '📦' };
+// Role names and icons: js/roles.js (StaffRoles), shared with the ERP.
+const _ROLE_LABEL = new Proxy({}, { get: (t, r) => StaffRoles.label(r, { withShort: true }) });
+const _ROLE_ICON = new Proxy({}, { get: (t, r) => StaffRoles.icon(r) });
 
 async function loadUsers() {
   if(!isAdmin()){showToast('Access denied','error');return;}
@@ -133,7 +134,7 @@ function openUserImport(){
     <div style="padding:14px 16px;border-bottom:1px solid var(--bdr);display:flex;gap:10px;align-items:center"><div style="font-family:Syne,sans-serif;font-weight:800;flex:1">📂 Bulk Import Staff</div>
       <button class="btn btn-ghost btn-xs" onclick="document.getElementById('userImportPop').remove()" aria-label="Close">✕</button></div>
     <div style="padding:14px 16px;overflow:auto;flex:1">
-      <div style="font-size:12px;color:var(--tx2);line-height:1.6;margin-bottom:10px">Columns: <strong>Name</strong>, <strong>Email</strong>, Phone, Role (Sales Rep, Delivery Man${isStrictAdmin()?', Sub Admin':''}), Password${isOwner()?', Zone':''}. A blank password: the person gets an email to set their own. In Excel or Google Sheets use <em>Save as / Download → CSV</em>.</div>
+      <div style="font-size:12px;color:var(--tx2);line-height:1.6;margin-bottom:10px">Columns: <strong>Name</strong>, <strong>Email</strong>, Phone, Role (Sales Rep, Delivery Man, Driver, DIC, Cashier${isStrictAdmin()?', Regional Manager':''}), Password${isOwner()?', Zone':''}. A blank password: the person gets an email to set their own. In Excel or Google Sheets use <em>Save as / Download → CSV</em>.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <button class="btn btn-ghost btn-sm" onclick="_stsbTriggerDownload(new Blob(['\\uFEFF'+UserImport.templateCsv()],{type:'text/csv;charset=utf-8;'}),'staff-import-template.csv')">⬇️ Template</button>
         <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 Choose CSV file<input type="file" accept=".csv,text/csv" style="display:none" onchange="_uimpRead(this.files[0])"></label>
@@ -191,10 +192,11 @@ async function _uimpRun(){
 
 function openNewUser() {
   ['uName','uEmail','uPwd','uPhone'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('uRole').value='sales_rep';
-  // Storemen get ERP-wide order and stock access: only the owner creates them.
-  const stOpt=document.getElementById('uRoleStoreman');
-  if(stOpt)stOpt.hidden=stOpt.disabled=!isOwner();
+  // Roles this person may give (js/roles.js). Storemen get ERP-wide order
+  // and stock access: only the owner creates them.
+  const roleSel=document.getElementById('uRole');
+  roleSel.innerHTML=StaffRoles.options(StaffRoles.assignable(CU.role,isOwner()).filter(r=>r!=='storeman'||isOwner()),'sales_rep');
+  roleSel.value='sales_rep';
   document.getElementById('uEditId').value='';
   // Zone dropdown — owner sees all zones; zone-users auto-assign their zone
   const uZoneSel=document.getElementById('uZone');
@@ -256,7 +258,7 @@ async function saveUser() {
     });
 
     closeM('mUser');
-    showToast(`✅ User ${name} created as ${role.replace('_',' ')}. Admin session unchanged.`,'success');
+    showToast(`✅ User ${name} created as ${StaffRoles.label(role)}. Admin session unchanged.`,'success');
     await loadCachedData();
     loadUsers();
   } catch(err) {
@@ -337,8 +339,8 @@ async function deleteNPVisit(docId, label) {
 
 function showUserId(uid, name, role) {
   if(!isAdmin()){showToast('Admin only','error');return;}
-  const roleLabel={admin:'Admin',sub_admin:'Sub Admin',sales_rep:'Sales Rep',delivery_man:'Delivery Man',storeman:'Storeman'};
-  const roleBadge={admin:'var(--acc)',sub_admin:'var(--pur)',sales_rep:'var(--blu)',delivery_man:'var(--grn)',storeman:'var(--ylw)'};
+  const roleLabel=new Proxy({},{get:(t,r)=>StaffRoles.label(r)});
+  const roleBadge=new Proxy({},{get:(t,r)=>StaffRoles.color(r)});
   // Build inline popup over the page
   const existing=document.getElementById('uidPopup');
   if(existing)existing.remove();

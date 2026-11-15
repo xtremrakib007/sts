@@ -440,7 +440,7 @@ async function loadMyAttReport() {
 // Pay comes from users/{uid}.pay (Users → 💰 Pay). Advance instalments due
 // that month are deducted when this account may read them (the person
 // themself, or an ERP admin).
-const _PAYSLIP_ROLES = ['sales_rep', 'delivery_man', 'sub_admin', 'admin', 'storeman'];
+const _PAYSLIP_ROLES = ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'sub_admin', 'admin', 'storeman'];
 async function loadPayslip() {
   const box = document.getElementById('payslipBox');
   if (!box || !CU) return;
@@ -477,7 +477,7 @@ async function loadPayslip() {
   const slip = Payslip.build({ month, attendance: att, profile: Payslip.payProfile(person), deductions });
   _lastPayslip = { slip, person };
   const line = (l, v, strong) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;${strong ? 'font-weight:800' : ''}"><span>${escH(l)}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`;
-  const roleLabel = { admin: 'Admin', sub_admin: 'Sub Admin', sales_rep: 'Sales Rep', delivery_man: 'Delivery Man', storeman: 'Storeman' };
+  const roleLabel = new Proxy({}, { get: (t, r) => StaffRoles.label(r) });
   box.innerHTML = `
     <div id="payslipPaper" style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r2);padding:14px;font-size:13px">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);padding-bottom:10px;margin-bottom:10px">

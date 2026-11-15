@@ -42,7 +42,7 @@
   const inp = (id, v, type = 'text', extra = '') => `<input class="finp" id="${id}" type="${type}" value="${esc(v == null ? '' : v)}" ${extra}>`;
   const small = 'style="padding:4px 10px;font-size:11px"';
   const L = () => window.HrLeave, P = () => window.HrPayroll, S = () => window.HrStatutory;
-  const ROLE = { sales_rep: 'Sales Rep', delivery_man: 'Delivery Man', sub_admin: 'Sub Admin', admin: 'Admin', storeman: 'Storeman', super_admin: 'Admin' };
+  const ROLE = new Proxy({}, { get: (t, r) => (window.StaffRoles ? window.StaffRoles.label(r) : r) });
 
   function dl(name, text) {
     const a = document.createElement('a');
@@ -151,7 +151,7 @@
     const pay = u.pay || {};
     return {
       name: u.name || u.email || '', email: u.email || '', phone: u.phone || '',
-      position: ROLE[u.role] || u.role || '', department: u.role === 'delivery_man' ? 'Delivery' : u.role === 'sales_rep' ? 'Sales' : '',
+      position: ROLE[u.role] || u.role || '', department: ['delivery_man', 'driver', 'dic'].includes(u.role) ? 'Distribution' : u.role === 'sales_rep' ? 'Sales' : u.role === 'cashier' ? 'Finance' : u.role === 'sub_admin' ? 'Management' : '',
       joinDate: u.joinDate || '', status: 'active', citizenship: 'citizen',
       pay: { type: pay.type === 'daily' ? 'daily' : 'monthly', rate: num(pay.rate), normalHours: 8,
         allowances: num(pay.allowance) ? [{ label: 'Allowance', amount: num(pay.allowance), epf: true, socso: true, pcb: true }] : [] },
@@ -461,7 +461,7 @@
           slips.map((s) => { const other = (s.deductions || []).filter((d) => !['epf', 'socso', 'eis', 'pcb'].includes(d.code)).reduce((t, d) => t + d.amount, 0);
             return `<tr><td><strong>${esc(s.name)}</strong><div style="font-size:10px;color:var(--tx3)">${esc(s.staffNo || '')}${(s.notes || []).length ? ` · <span style="color:var(--ylw)" title="${esc(s.notes.join('; '))}">⚠ ${esc(s.notes[0])}</span>` : ''}</div></td>
             <td>${fmt(s.gross)}</td><td>${fmt(s.statutory.epfEe)}</td><td>${fmt(s.statutory.socsoEe)}</td><td>${fmt(s.statutory.eisEe)}</td><td>${fmt(s.statutory.pcb)}</td><td>${other ? fmt(other) : '—'}</td>
-            <td><strong>${fmt(s.net)}</strong></td><td>${s.payMethod === 'cash' ? 'Cash' : 'Bank'}</td>
+            <td><strong>${fmt(s.net)}</strong></td><td>${s.payMethod === 'cash' ? `Cash${s.cashPaidAt ? ' ✅' : ''}` : 'Bank'}</td>
             <td style="white-space:nowrap"><button class="btn btn-ghost" ${small} onclick="hrViewSlip('${esc(s.id)}')">👁 Slip</button>${locked ? '' : ` <button class="btn btn-ghost" ${small} onclick="hrEditSlip('${esc(s.id)}')">✏️</button>`}</td></tr>`; }).join('')
           || '<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:30px">No employees were paid this month</td></tr>'}</tbody></table>`;
       main().innerHTML = `
@@ -942,5 +942,56 @@
     } catch (e) { return { leave: 0, claims: 0 }; }
   };
 
-  Object.assign(window, { hrEmployees, hrSettings, hrPayroll, hrLeave, hrClaims });
+  // ═══════════════ CASH SALARIES (Cashier) ═══════════════
+  // Staff paid in cash, once the month's payroll is approved: the cashier
+  // hands the money over and ticks each person off (cashPaidAt). Nothing
+  // else on the payslip can change.
+  async function hrCashPay() {
+    loading();
+    try {
+      const month = window.__hrMonth;
+      const q = F().query, w = F().where;
+      const cfg = await hrConfig().catch(() => ({ company: {} }));
+      const slips = docs(await F().getDocs(q(col('hr_payslips'), w('month', '==', month), w('payMethod', '==', 'cash'), w('status', 'in', ['approved', 'paid']))).catch(() => none))
+        .filter((x) => x.net > 0).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      window.__hrCashSlips = slips; window.__hrCashCfg = cfg;
+      const paid = slips.filter((x) => x.cashPaidAt);
+      const total = slips.reduce((t, x) => t + num(x.net), 0), left = slips.filter((x) => !x.cashPaidAt).reduce((t, x) => t + num(x.net), 0);
+      main().innerHTML = `
+        <div class="pbar"><div><div class="page-title">Cash Salaries</div><div class="page-sub">Staff paid in cash for an approved payroll month</div></div>
+          <div class="srch-bar"><input class="srch-inp" placeholder="Search staff…" oninput="filterTable(this,'hrCashTbl')"></div></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+          <label class="flbl" style="margin:0">Month</label><input type="month" class="finp" style="width:170px" value="${esc(month)}" onchange="window.__hrMonth=this.value;hrCashPay()">
+          <span style="flex:1"></span>${slips.length ? '<button class="btn btn-ghost" onclick="hrCashPrint()">🖨️ Print list with signatures</button>' : ''}</div>
+        <div class="kpi-grid">
+          <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-ico">👥</div><div class="kpi-val">${slips.length}</div><div class="kpi-lbl">Paid in cash</div></div>
+          <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-ico">💵</div><div class="kpi-val">${fmt(left)}</div><div class="kpi-lbl">Still to hand over</div></div>
+          <div class="kpi" style="--kpi-color:var(--grn)"><div class="kpi-ico">✅</div><div class="kpi-val">${paid.length} / ${slips.length}</div><div class="kpi-lbl">Handed over · ${fmt(total)} in all</div></div>
+        </div>
+        <div class="card"><div class="twrap"><table id="hrCashTbl"><thead><tr><th>Staff no</th><th>Name</th><th>Net pay</th><th>Handed over</th><th></th></tr></thead><tbody>${
+          slips.map((x) => `<tr><td style="font-size:11px">${esc(x.staffNo || '')}</td><td><strong>${esc(x.name)}</strong></td><td><strong>${fmt(x.net)}</strong></td>
+            <td style="font-size:12px">${x.cashPaidAt ? `✅ ${esc(String(x.cashPaidAt).slice(0, 16).replace('T', ' '))}<div style="font-size:10px;color:var(--tx3)">by ${esc(x.cashPaidByName || '')}</div>` : '<span class="badge badge-yellow">not yet</span>'}</td>
+            <td style="white-space:nowrap">${x.cashPaidAt ? '' : `<button class="btn btn-primary" ${small} onclick="hrCashGive('${esc(x.id)}')">💵 Mark handed over</button>`}</td></tr>`).join('')
+          || `<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:30px">No cash salaries for ${esc(P().monthLabel(month))}.<div style="font-size:12px;margin-top:4px">They appear once the office approves the month's payroll.</div></td></tr>`}</tbody></table></div></div>`;
+    } catch (e) { failed(e); }
+  }
+  window.hrCashGive = async function (id) {
+    const x = (window.__hrCashSlips || []).find((r) => r.id === id); if (!x) return;
+    if (!confirm(`Hand ${fmt(x.net)} cash salary to ${x.name}?`)) return;
+    try {
+      await F().updateDoc(dref('hr_payslips', id), { cashPaidAt: nowIso(), cashPaidBy: by().uid, cashPaidByName: by().name });
+      toast('Recorded ✓'); hrCashPay();
+    } catch (e) { toast('Error: ' + e.message, 'error'); }
+  };
+  window.hrCashPrint = function () {
+    const rows = window.__hrCashSlips || [];
+    const co = (window.__hrCashCfg || {}).company || {};
+    const total = rows.reduce((t, r) => t + num(r.net), 0);
+    printHtml(P().printDoc('Cash pay list', `<div class="slip"><div class="hdr"><div><h1>${esc(co.name || '')}</h1></div><div><strong>CASH PAY LIST</strong><div>${esc(P().monthLabel(window.__hrMonth))}</div></div></div>
+      <table><thead><tr><th>Staff no</th><th>Name</th><th class="r">Amount (RM)</th><th style="width:34%">Received by (signature &amp; date)</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${esc(r.staffNo || '')}</td><td>${esc(r.name)}</td><td class="r">${num(r.net).toFixed(2)}</td><td style="height:34px"></td></tr>`).join('')}
+      <tr class="tot"><td></td><td>Total</td><td class="r">${total.toFixed(2)}</td><td></td></tr></tbody></table></div>`));
+  };
+
+  Object.assign(window, { hrEmployees, hrSettings, hrPayroll, hrLeave, hrClaims, hrCashPay });
 })();

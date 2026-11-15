@@ -34,5 +34,5 @@ test('catalogue page: native products first, online shop as a second tab; everyo
   assert.match(html, /<script src="js\/catalogue\.js"><\/script>/);
   assert.match(read('build.js'), /'js\/catalogue\.js',/);
   assert.match(read('js/ui.js'), /function loadShopWeb\(force\)\{/);
-  assert.match(read('firestore.rules'), /_isSalesRep\(ud\(\)\) \|\| _isDeliveryMan\(ud\(\)\) \|\| isPortalUser\(\)/);
+  assert.match(read('firestore.rules'), /_isAdminOrSub\(ud\(\)\) \|\| _isFieldUser\(ud\(\)\) \|\| isPortalUser\(\)/);
 });

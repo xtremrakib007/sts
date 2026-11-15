@@ -173,6 +173,8 @@ test('ERP delivery, dispatch, cancel and driver assignment flow back to the app 
   assert.equal(erp.appPatchFromErp(base, {...base, status: 'cancelled'}, 'Confirmed').status, 'Cancelled');
   const a = erp.appPatchFromErp(base, {...base, deliveryManId: 'dm1', deliveryManName: 'Ali'}, 'Confirmed');
   assert.deepEqual([a.status, a.deliveryManId, a.deliveryManName], ['Assigned', 'dm1', 'Ali']);
+  const dr = erp.appPatchFromErp(base, {...base, driverId: 'd1', driverName: 'Kumar'}, 'Assigned');
+  assert.deepEqual([dr.driverId, dr.driverName], ['d1', 'Kumar']);
   // ERP acceptance shows on the app order without changing its status.
   assert.deepEqual(erp.appPatchFromErp(base, {...base, status: 'processing'}, 'Confirmed'), {erpStatus: 'processing'});
   // Finished app orders and ERP-only fields are left alone.

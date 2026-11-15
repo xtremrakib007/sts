@@ -327,6 +327,11 @@ function appPatchFromErp(before, after, appStatus, appOrder = {}) {
     patch.deliveryManName = after.deliveryManName || '';
     if (['Confirmed', 'Failed'].includes(appStatus) && !patch.status) patch.status = 'Assigned';
   }
+  // Lorry driver (role 'driver'), chosen by the Distribution In-charge.
+  if (changed('driverId')) {
+    patch.driverId = after.driverId || '';
+    patch.driverName = after.driverName || '';
+  }
   if (changed('deliveryDate') && after.deliveryDate) patch.deliveryDate = after.deliveryDate;
   if (changed('invoiceNo')) patch.invoiceNo = after.invoiceNo || '';
   // Warehouse packing progress (storeman) shows on the delivery screens.

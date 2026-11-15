@@ -60,7 +60,13 @@ service cloud.firestore {
       return request.resource.data.get('updatedBy', '') == request.auth.uid
         || (resource != null && !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields));
     }
-    function _isFieldUser(u)   { return u.get('role','') == 'sales_rep' || u.get('role','') == 'delivery_man'; }
+    // New staff roles (js/roles.js). sub_admin is shown as "Regional Manager".
+    function _isDriver(u)      { return u.get('role','') == 'driver'; }
+    function _isDic(u)         { return u.get('role','') == 'dic'; }
+    function _isCashier(u)     { return u.get('role','') == 'cashier'; }
+    // Staff who work in a zone without admin powers: they see their zone's
+    // outlets, collections and attendance (read).
+    function _isFieldUser(u)   { return u.get('role','') in ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier']; }
 
     // Zone helpers
     function _inZone(u, zoneId)      { return _isOwner(u) || (u.get('zoneId','') != '' && zoneId != '' && u.get('zoneId','') == zoneId); }
@@ -113,6 +119,8 @@ service cloud.firestore {
           || (_isAdminOrSub(ud())
               && ud().get('zoneId','') != ''
               && resource.data.get('zoneId','') == ud().get('zoneId',''))
+          // Distribution In-charge: the delivery men and drivers to assign.
+          || (_isDic(ud()) && resource.data.get('role','') in ['delivery_man', 'driver'])
         );
 
       // Only trusted staff can provision staff accounts. No self-registration here.
@@ -123,8 +131,8 @@ service cloud.firestore {
             && ud().get('zoneId','') != ''
             && request.resource.data.get('zoneId','') == ud().get('zoneId','')
             && request.resource.data.get('isOwner', false) == false
-            && request.resource.data.get('role','') in ['sub_admin','sales_rep','delivery_man']
-            && (_isAdmin(ud()) || request.resource.data.get('role','') in ['sales_rep','delivery_man'])
+            && request.resource.data.get('role','') in ['sub_admin','sales_rep','delivery_man','driver','dic','cashier']
+            && (_isAdmin(ud()) || request.resource.data.get('role','') in ['sales_rep','delivery_man','driver','dic','cashier'])
           )
         );
 
@@ -143,6 +151,13 @@ service cloud.firestore {
             && (request.resource.data.get('role','') != 'storeman' || resource.data.get('role','') == 'storeman')
             && request.resource.data.get('role','') != 'super_admin'
             && resource.data.get('role','') != 'super_admin'
+          )
+          // Distribution In-charge closes a delivery man's or driver's day
+          // (ERP → Delivery Report).
+          || (
+            _isDic(ud())
+            && resource.data.get('role','') in ['delivery_man', 'driver']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveryClosedAt', 'deliveryClosedBy'])
           )
           || (
             request.auth.uid == uid
@@ -377,7 +392,8 @@ service cloud.firestore {
 
     match /orders/{orderId} {
       allow read: if isSignedIn() && (
-          _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud())
+          _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isDic(ud()) || _isCashier(ud())
+          || (_isDriver(ud()) && resource.data.get('driverId', '') == request.auth.uid)
           // Portal: can only read their own orders
           || (isPortalUser() && resource.data.createdBy == request.auth.uid)
         );
@@ -459,7 +475,7 @@ service cloud.firestore {
 
     match /outlets/{outletId} {
       allow read: if isSignedIn() && (
-          _isAdminOrSub(ud()) || _isSalesRep(ud())
+          _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDic(ud()) || _isCashier(ud())
           // Portal: read all outlets (so they can pick delivery address etc.)
           || isPortalUser()
         );
@@ -474,7 +490,7 @@ service cloud.firestore {
 
     match /collections/{colId} {
       allow read: if isSignedIn() && (
-          _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud())
+          _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isCashier(ud()) || _isDic(ud())
           // Portal: read only their own payment records
           || (isPortalUser() && resource.data.createdBy == request.auth.uid)
         );
@@ -502,7 +518,7 @@ service cloud.firestore {
     match /products/{productId} {
       // Portal users can read the product catalogue
       // Delivery men see it too (the in-app Catalogue is for every role).
-      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || isPortalUser());
+      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser());
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
       allow delete: if isSignedIn() && _isAdmin(ud());
@@ -772,7 +788,16 @@ service cloud.firestore {
         && stsbProfile().get('status', 'active') == 'active';
     }
 
-    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman(); }
+    // Distribution In-charge (plans deliveries) and Cashier (collections,
+    // invoices, cash salaries) work in their own ERP portal pages.
+    function stsbActive(role) {
+      return isSignedIn() && stsbProfile().get('role', '') == role
+        && stsbProfile().get('status', 'active') == 'active';
+    }
+    function isStsbDic() { return stsbActive('dic'); }
+    function isStsbCashier() { return stsbActive('cashier'); }
+
+    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic(); }
 
     match /stsb_users/{uid} {
       allow read: if isStsbERPAdmin() || (isSignedIn() && request.auth.uid == uid);
@@ -785,8 +810,10 @@ service cloud.firestore {
     }
 
     match /stsb_orders/{orderId} {
-      allow read: if isStsbStaff()
-        || (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && resource.data.repId == request.auth.uid);
+      allow read: if isStsbStaff() || isStsbCashier()
+        || (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && resource.data.repId == request.auth.uid)
+        // Driver: the trips the Distribution In-charge gave them (Sales App → My Trips).
+        || (isSignedIn() && stsbProfile().get('role', '') == 'driver' && resource.data.get('driverId', '') == request.auth.uid);
       // Sales App orders reach the ERP only through the server (erpBridge
       // Cloud Functions, which recheck credit and stock); reps cannot write here.
       allow create: if isStsbERPAdmin();
@@ -794,7 +821,21 @@ service cloud.firestore {
         || (isStsbStoreman()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'])
-            && request.resource.data.get('pickStatus', '') in ['', 'picking', 'packed']);
+            && request.resource.data.get('pickStatus', '') in ['', 'picking', 'packed'])
+        // Distribution In-charge: delivery man, driver, date, dispatch and
+        // reschedule on accepted orders. Accepting and cancelling stay with admins.
+        || (isStsbDic()
+            && resource.data.status in ['processing', 'dispatched']
+            && request.resource.data.status in ['processing', 'dispatched']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['deliveryManId', 'deliveryManName', 'driverId', 'driverName', 'deliveryDate', 'deliveryStatus', 'status',
+                           'assignedAt', 'assignedBy', 'dispatchedAt', 'dispatchedBy', 'rescheduleReason', 'rescheduledAt', 'failureReason',
+                           'pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'])
+            && request.resource.data.get('deliveryStatus', '') in ['', 'pending', 'assigned', 'in_transit', 'rescheduled'])
+        // Cashier: an order's payment follows the collection they accept or reject.
+        || (isStsbCashier()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collectionStatus', 'updatedAt'])
+            && request.resource.data.collectionStatus in ['collection_accepted', 'collection_rejected']);
       allow delete: if isStsbERPAdmin();
     }
 
@@ -885,7 +926,13 @@ service cloud.firestore {
     }
 
     match /stsb_invoices/{invoiceId} {
-      allow read, create, update, delete: if isStsbERPAdmin();
+      allow read: if isStsbERPAdmin() || isStsbCashier();
+      allow create, delete: if isStsbERPAdmin();
+      // Cashier marks an invoice paid; nothing else.
+      allow update: if isStsbERPAdmin()
+        || (isStsbCashier()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'updatedAt'])
+            && request.resource.data.status == 'paid');
     }
 
     // LHDN e-Invoice requests from buyers scanning the invoice QR code (no
@@ -1046,12 +1093,20 @@ service cloud.firestore {
 
     match /stsb_hr_payslips/{slipId} {
       allow read: if isStsbERPAdmin()
-        || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status in ['approved', 'paid']);
+        || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status in ['approved', 'paid'])
+        // Cashier: approved cash salaries to hand over.
+        || (isStsbCashier() && resource.data.payMethod == 'cash' && resource.data.status in ['approved', 'paid']);
       allow create: if isStsbERPAdmin();
-      // Locked once approved: only the status (and its date) can move on.
-      allow update: if isStsbERPAdmin()
-        && (resource.data.status == 'draft'
-            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'paidAt']));
+      // Locked once approved: only the status (and its date) can move on,
+      // and the cashier records handing over a cash salary.
+      allow update: if (isStsbERPAdmin()
+          && (resource.data.status == 'draft'
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'paidAt', 'cashPaidAt', 'cashPaidBy', 'cashPaidByName'])))
+        || (isStsbCashier()
+            && resource.data.payMethod == 'cash' && resource.data.status in ['approved', 'paid']
+            && !('cashPaidAt' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashPaidAt', 'cashPaidBy', 'cashPaidByName'])
+            && request.resource.data.cashPaidBy == request.auth.uid);
       allow delete: if isStsbERPAdmin() && resource.data.status == 'draft';
     }
 
@@ -1068,13 +1123,26 @@ service cloud.firestore {
     }
 
     match /stsb_collections/{collectionId} {
-      allow read, create, update, delete: if isStsbERPAdmin();
+      allow read: if isStsbERPAdmin() || isStsbCashier() || isStsbDic();
+      allow delete: if isStsbERPAdmin();
+      // Cashier records money received at the office; it waits for acceptance like any other.
+      allow create: if isStsbERPAdmin()
+        || (isStsbCashier() && request.resource.data.status == 'pending_erp' && request.resource.data.submittedBy == request.auth.uid);
+      // Cashier accepts or rejects a waiting collection.
+      allow update: if isStsbERPAdmin()
+        || (isStsbCashier()
+            && resource.data.status == 'pending_erp'
+            && request.resource.data.status in ['accepted', 'rejected']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy']));
     }
 
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
       // staff member's My HR screen; the rest is ERP only.
-      allow read: if isStsbERPAdmin() || (configId == 'hr' && isStfmUser());
+      allow read: if isStsbERPAdmin() || (configId == 'hr' && isStfmUser())
+        // Company name and address on top sheets and cash pay lists.
+        || (configId == 'company' && (isStsbStaff() || isStsbCashier()));
       allow create, update, delete: if isStsbERPAdmin();
     }
 

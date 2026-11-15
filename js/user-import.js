@@ -2,7 +2,8 @@
 // Reads a CSV (Excel / Google Sheets: Save as CSV) of staff to create:
 //   Name, Email, Phone, Role, Password, Zone
 // Name and Email are required. Role: Sales Rep (default), Delivery Man,
-// Sub Admin. A blank Password gets a random one and the person is sent a
+// Driver, DIC (Distribution In-charge), Cashier, Regional Manager (RM).
+// (Regional Manager is stored as sub_admin.) A blank Password gets a random one and the person is sent a
 // password reset email to choose their own. Zone (owner only) matches a
 // zone by name. Used by js/users.js and tests/user-import.test.js.
 (function (root) {
@@ -49,8 +50,11 @@
   function roleOf(v) {
     const k = key(v);
     if (!k || ['salesrep', 'rep', 'sales', 'salesman', 'salesperson'].includes(k)) return 'sales_rep';
-    if (['deliveryman', 'delivery', 'driver', 'lorry', 'deliverydriver'].includes(k)) return 'delivery_man';
-    if (['subadmin', 'supervisor', 'manager'].includes(k)) return 'sub_admin';
+    if (['deliveryman', 'delivery', 'deliveryboy'].includes(k)) return 'delivery_man';
+    if (['subadmin', 'supervisor', 'manager', 'regionalmanager', 'rm', 'zoneadmin'].includes(k)) return 'sub_admin';
+    if (['driver', 'lorrydriver', 'truckdriver'].includes(k)) return 'driver';
+    if (['dic', 'distributionincharge', 'distribution', 'distributionmanager'].includes(k)) return 'dic';
+    if (['cashier', 'accounts', 'finance'].includes(k)) return 'cashier';
     return '';
   }
   const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[A-Za-z]{2,}$/;
@@ -86,8 +90,8 @@
       if (!EMAIL.test(email)) { errors.push(`Row ${line} (${name}): "${v.email || ''}" is not an email address`); return; }
       if (taken.has(email)) { errors.push(`Row ${line} (${name}): ${email} already has an account or is in the file twice`); return; }
       const role = roleOf(v.role);
-      if (!role) { errors.push(`Row ${line} (${name}): role "${v.role}" — use Sales Rep, Delivery Man or Sub Admin`); return; }
-      if (role === 'sub_admin' && !ctx.canMakeSubAdmin) { errors.push(`Row ${line} (${name}): only an admin can add sub admins`); return; }
+      if (!role) { errors.push(`Row ${line} (${name}): role "${v.role}" — use Sales Rep, Delivery Man, Driver, DIC, Cashier or Regional Manager`); return; }
+      if (role === 'sub_admin' && !ctx.canMakeSubAdmin) { errors.push(`Row ${line} (${name}): only an admin can add Regional Managers`); return; }
       if (v.password && v.password.length < 6) { errors.push(`Row ${line} (${name}): password must be at least 6 characters`); return; }
       let zoneId = null;
       if (v.zone && ctx.canPickZone) {

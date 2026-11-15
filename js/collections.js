@@ -4,7 +4,7 @@ async function loadCollections() {
   const from=document.getElementById('colFrom')?.value;
   const to=document.getElementById('colTo')?.value;
   const {where:wh3}=window.__SF;
-  const colDocs=isAdmin()?await sfGet('collections'):await sfGet('collections',[wh3('createdBy','==',CU.uid)]);
+  const colDocs=seesZone()?await sfGet('collections'):await sfGet('collections',[wh3('createdBy','==',CU.uid)]);
   let cols=colDocs.map(d=>({id:d.id,...d.data()}));
   cols.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
   if(srch)cols=cols.filter(c=>outletName(c.outletId).toLowerCase().includes(srch)||c.id.toLowerCase().includes(srch));

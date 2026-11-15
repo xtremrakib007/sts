@@ -1,6 +1,6 @@
 // ═══════════════ DELIVERIES (Admin View) ═══════════════
 async function loadDeliveries() {
-  if(!isAdmin()){showToast('Access denied','error');return;}
+  if(!seesZone()){showToast('Access denied','error');return;}
   const srch=(document.getElementById('delivAdminSrch')?.value||'').toLowerCase();
   const statusF=document.getElementById('delivAdminStatus')?.value||'';
   // NOTE: Delivery man filter removed — assignment is handled by ERP
@@ -415,4 +415,49 @@ function _deliveredTotal(items, delivered, orderTotal) {
     full+=line; got+=(line/q)*Math.min(Number(delivered[i]?.qty)||0,q);
   });
   return full>0?Math.round((Number(orderTotal)||0)*got/full*100)/100:0;
+}
+
+// ═══════════════ MY TRIPS (Driver) ═══════════════
+// A driver drives the lorry; the delivery man hands over the goods. The
+// Distribution In-charge picks both in ERP → Delivery Planner, which writes
+// driverId on the ERP order (stsb_orders); the driver reads those directly.
+async function loadMyTrips() {
+  const box = document.getElementById('tripsBody');
+  if (!box) return;
+  box.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">Loading…</div>';
+  let rows = [];
+  try {
+    const { collection, query, where, getDocs } = window.__SF;
+    const snap = await getDocs(query(collection(db(), 'stsb_orders'), where('driverId', '==', CU.uid)));
+    rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.status !== 'cancelled' && !o.appDeleted);
+  } catch (e) {
+    box.innerHTML = `<div style="text-align:center;padding:30px;color:var(--red)">Could not load trips: ${escH(e.message)}</div>`;
+    return;
+  }
+  const today = todayStr();
+  const open = rows.filter(o => o.status !== 'delivered' && o.deliveryStatus !== 'delivered');
+  const done = rows.filter(o => !open.includes(o) && String(o.deliveredAt && (o.deliveredAt.toDate ? dayStr(o.deliveredAt.toDate()) : String(o.deliveredAt).slice(0, 10)) || '') >= today);
+  const byDay = {};
+  open.forEach(o => { const d = o.deliveryDate || today; (byDay[d] = byDay[d] || []).push(o); });
+  const days = Object.keys(byDay).sort();
+  const stop = (o) => {
+    const map = o.outletAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.outletAddress)}` : '';
+    const st = o.status === 'dispatched' ? '<span class="bdg bdg-acc">On the way</span>' : o.deliveryStatus === 'failed' ? '<span class="bdg bdg-red">Failed</span>' : '<span class="bdg bdg-ylw">To load</span>';
+    return `<div class="card" style="padding:12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+        <div><div style="font-weight:700">${escH(o.customer || '—')}</div>
+          <div style="font-size:12px;color:var(--tx2)">${escH(o.invoiceNo || o.orderId || o.id)}${o.outletRoute ? ' · 🗺️ ' + escH(o.outletRoute) : ''} · ${(o.items || []).length} item(s)</div>
+          ${o.outletAddress ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">${escH(o.outletAddress)}</div>` : ''}
+          ${o.deliveryManName ? `<div style="font-size:12px;color:var(--tx3)">🚚 With ${escH(o.deliveryManName)}</div>` : ''}</div>
+        ${st}</div>
+      <div style="display:flex;gap:7px;justify-content:flex-end;margin-top:8px">
+        ${o.outletPhone ? `<a class="btn btn-ghost btn-sm" href="tel:${escH(o.outletPhone)}">📞 Call</a>` : ''}
+        ${map ? `<a class="btn btn-primary btn-sm" href="${map}" target="_blank" rel="noopener">🧭 Directions</a>` : ''}</div>
+    </div>`;
+  };
+  box.innerHTML = `<div class="col-sum">
+      <div class="cs-card"><div class="cs-v" style="color:var(--ylw)">${(byDay[today] || []).length + days.filter(d => d < today).reduce((t, d) => t + byDay[d].length, 0)}</div><div class="cs-l">Stops today</div></div>
+      <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${done.length}</div><div class="cs-l">Delivered today</div></div></div>
+    ${days.length ? days.map(d => `<div style="font-weight:700;margin:12px 0 6px">${d < today ? '⚠️ ' : ''}${d === today ? 'Today' : fmtD(d)} · ${byDay[d].length} stop(s)</div>${byDay[d].map(stop).join('')}`).join('')
+      : '<div style="text-align:center;padding:40px 20px;color:var(--tx3)">No trips assigned to you.<br>The Distribution In-charge assigns trips in the ERP.</div>'}`;
 }

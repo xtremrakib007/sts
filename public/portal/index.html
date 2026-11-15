@@ -220,6 +220,8 @@ tr:hover td{background:var(--s2);}
 .cbx-opt b{font-weight:700}
 .cbx-sub{font-size:11px;color:var(--tx2);margin-top:2px}
 body.store-mode .adm-only{display:none!important}
+/* DIC and Cashier: no deleting or admin-only actions */
+body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:none!important}
 </style>
 </head>
 <body>
@@ -658,6 +660,7 @@ body.store-mode .adm-only{display:none!important}
 <script defer src="/vendor/hr-payroll.js"></script>
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
+<script defer src="/vendor/roles.js"></script>
 <script defer src="/vendor/read-excel-file.js"></script>
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
@@ -801,7 +804,7 @@ window.selectTenant = function(tenantId) {
             if (u2.exists()) uData = u2.data();
           }
           const role = uData.role || '';
-          const allowedERP = ['admin','sub_admin','erp_user','super_admin','storeman'];
+          const allowedERP = ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier'];
           const allowedSales = ['sales_rep','delivery_man','admin','sub_admin','super_admin'];
           const allowed = _selectedLoginRole === 'erp' ? allowedERP : allowedSales;
           if (!allowed.includes(role) && role !== '') {
@@ -889,35 +892,45 @@ window.doLogout = async () => {
   if (_auth) await signOut(_auth);
 };
 
-// Storemen are created in the Sales App (users/{uid}); the rules read that
-// profile when there is no stsb_users one, so the portal does the same.
+// Storemen, Distribution In-charge and Cashiers are created in the Sales App
+// (users/{uid}); the rules read that profile when there is no stsb_users one,
+// so the portal does the same. Each works in its own set of pages
+// (js/roles.js PORTAL_MODES).
+const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier' };
+const MODE_PAGES = {
+  store: ['picking', 'inventory', 'storeRequests', 'stockLedger'],
+  dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'],
+  cashier: ['collections', 'invoices', 'hrCashPay'],
+};
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' };
+const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
   _user._profileChecked = true;
   try {
     const erpDoc = await getDoc(doc(_db, C('users'), _user.uid));
     const prof = erpDoc.exists() ? erpDoc.data() : (await getDoc(doc(_db, 'users', _user.uid))).data();
-    if (prof && prof.role === 'storeman') _user = { ..._user, ...prof, uid: _user.uid, _profileChecked: true };
+    if (prof && LIMITED_MODES[prof.role]) _user = { ..._user, ...prof, uid: _user.uid, _profileChecked: true };
   } catch (e) { /* not a storeman */ }
 }
 
 async function showApp() {
   await _resolveStoreman();
-  if (_user?.role === 'storeman') {
+  if (LIMITED_MODES[_user?.role]) {
     if (_user.status && _user.status !== 'active') { showToast('This account is disabled', 'error'); doLogout(); return; }
-    _appRole = 'store';
+    _appRole = LIMITED_MODES[_user.role];
   }
   document.getElementById('authScreen').style.display = 'none';
   document.getElementById('app').classList.add('visible');
   const u = _user || {};
   document.getElementById('sbName').textContent = u.name || u.email || 'User';
-  document.getElementById('sbRole').textContent = (u.role||'user').replace(/_/g,' ').toUpperCase();
+  document.getElementById('sbRole').textContent = (window.StaffRoles ? window.StaffRoles.label(u.role || 'user', { withShort: true }) : (u.role||'user').replace(/_/g,' ')).toUpperCase();
   document.getElementById('sbAvatar').textContent = (u.name||'U')[0].toUpperCase();
   document.getElementById('sbLogoName').textContent = '⬡ STSB ERP';
   document.getElementById('sbLogoTag').textContent = 'ERP Operations';
   document.getElementById('sbTenantName').textContent = 'STSB Trading';
   buildSidebar();
-  goPage(_appRole === 'store' ? 'picking' : _appRole === 'erp' ? 'dashboard' : 'salesDashboard');
+  goPage(MODE_HOME[_appRole] || (_appRole === 'erp' ? 'dashboard' : 'salesDashboard'));
   setTimeout(() => window._hideSplash && window._hideSplash(), 300);
   updateBadges();
   startRealtimeSync();
@@ -929,6 +942,29 @@ async function showApp() {
 function buildSidebar() {
   const nav = document.getElementById('sbNav');
   document.body.classList.toggle('store-mode', _appRole === 'store');
+  document.body.classList.toggle('limited-mode', _appRole === 'dic' || _appRole === 'cashier');
+  if (_appRole === 'dic') {
+    nav.innerHTML = `
+      <div class="sb-section">Distribution</div>
+      <div class="sb-item" data-page="deliveryPlanner" onclick="goPage('deliveryPlanner')"><span class="ico">🗓️</span> Delivery Planner</div>
+      <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch &amp; Top Sheet</div>
+      <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
+      <div class="sb-section">Warehouse</div>
+      <div class="sb-item" data-page="picking" onclick="goPage('picking')"><span class="ico">📦</span> Picking &amp; Packing</div>
+      <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">🏬</span> Stock Levels</div>
+      <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
+    `;
+    return;
+  }
+  if (_appRole === 'cashier') {
+    nav.innerHTML = `
+      <div class="sb-section">Cashier</div>
+      <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
+      <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
+      <div class="sb-item" data-page="hrCashPay" onclick="goPage('hrCashPay')"><span class="ico">💵</span> Cash Salaries</div>
+    `;
+    return;
+  }
   if (_appRole === 'store') {
     nav.innerHTML = `
       <div class="sb-section">Warehouse</div>
@@ -1025,14 +1061,13 @@ const pageConfig = {
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
   hrSettings:     {title:'HR Settings',    icon:'🛠️', action:null},
+  hrCashPay:      {title:'Cash Salaries',  icon:'💵', action:null},
   storeRequests:  {title:'Stock In / Out',    icon:'📥', action:null},
 };
 
-// Pages a storeman may open; anything else falls back to picking.
-const STORE_PAGES = ['picking', 'inventory', 'storeRequests', 'stockLedger'];
-
+// Storeman, DIC and Cashier may open only their own pages (MODE_PAGES).
 window.goPage = function(page) {
-  if (_appRole === 'store' && !STORE_PAGES.includes(page)) page = 'picking';
+  if (_limited() && !MODE_PAGES[_appRole].includes(page)) page = MODE_HOME[_appRole];
   window.__curPage = page;
   const cfg = pageConfig[page] || {};
   document.getElementById('topbarTitle').textContent = cfg.icon + ' ' + cfg.title;
@@ -1063,7 +1098,7 @@ window.goPage = function(page) {
     picking, storeRequests, einvoiceRequests, staffAdvances,
     // HR & Payroll: /vendor/hr-portal.js (js/hr-portal.js)
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
-    hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings()
+    hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
   if (renders[page]) renders[page]();
 };
@@ -1183,7 +1218,11 @@ function startRealtimeSync() {
 async function updateBadges() {
   if (!_db) return;
   try {
-    if (_appRole === 'store') return;
+    if (_appRole === 'store' || _appRole === 'dic') return;
+    if (_appRole === 'cashier') {
+      const c = await getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0}));
+      setBadge('badgeColl', c.size); return;
+    }
     const [discSnap, collSnap, soSnap, einvSnap, advSnap] = await Promise.all([
       getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(()=>({size:0})),
       getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0})),
@@ -2574,17 +2613,26 @@ async function _deliveryMen() {
   return map;
 }
 
+// Lorry drivers (role 'driver'): drive; the delivery man hands over the goods.
+async function _drivers() {
+  const snap = await getDocs(query(collection(_db, 'users'), where('role', '==', 'driver'))).catch(() => ({ docs: [] }));
+  const map = {};
+  snap.docs.forEach(d => { const v = d.data(); if (v.status !== 'disabled') map[d.id] = v.name || v.email || d.id; });
+  return map;
+}
+
 async function deliveryPlanner() {
   const mc = document.getElementById('mainContent');
   const date = window.__plannerDate || _localDate();
   const dmFilter = window.__plannerDm || '';
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [snap, dms] = await Promise.all([
+    const [snap, dms, drivers] = await Promise.all([
       getDocs(query(collection(_db, C('orders')), where('status', 'in', ['pending', 'processing', 'dispatched']))),
-      _deliveryMen(),
+      _deliveryMen(), _drivers(),
     ]);
     window.__plannerDms = dms;
+    window.__plannerDrivers = drivers;
     const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .filter(v => !v.appDeleted && _dueDate(v) <= date && (!dmFilter || (v.deliveryManId || '') === (dmFilter === '_none' ? '' : dmFilter)))
       .sort((a, b) => _dueDate(a).localeCompare(_dueDate(b)) || String(a.customer || '').localeCompare(String(b.customer || '')));
@@ -2604,7 +2652,7 @@ async function deliveryPlanner() {
         <td><strong>${_esc(v.customer || '—')}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(v.outletRoute || '')}${v.outletPhone ? ' · ' + _esc(v.outletPhone) : ''}</div></td>
         <td style="font-size:11px">${_esc(v.date || '')}</td>
         <td style="font-size:11px;color:${overdue ? 'var(--red)' : 'var(--tx)'}">${v.deliveryDate ? _esc(due) + (overdue ? ' ⚠️' : '') : '<span style="color:var(--tx3)">Not scheduled</span>'}</td>
-        <td style="font-size:12px">${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}</td>
+        <td style="font-size:12px">${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
         <td style="font-family:'DM Mono',monospace;text-align:right">${fmt(v.total)}</td>
         <td><span class="badge badge-gray">${_esc(v.payTerms || 'COD')}</span></td>
         <td>${badgeStatus(v.status)} ${v.deliveryStatus && v.deliveryStatus !== 'pending' ? badgeStatus(v.deliveryStatus) : ''}${v.pickStatus ? ' ' + _pickBadge(v) : ''}${v.failureReason ? `<div style="font-size:10px;color:var(--red)">${_esc(v.failureReason)}</div>` : ''}</td>
@@ -2628,16 +2676,16 @@ async function deliveryPlanner() {
       </div>
       <div class="card" style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 12px">
         <span style="font-size:12px;color:var(--tx3);margin-right:4px">Selected orders:</span>
-        <button class="btn btn-ghost" onclick="plannerAction('accept')">✅ Accept</button>
-        <button class="btn btn-blue" onclick="plannerAction('assign')">👤 Assign driver & date</button>
+        <button class="btn btn-ghost adm-only" onclick="plannerAction('accept')">✅ Accept</button>
+        <button class="btn btn-blue" onclick="plannerAction('assign')">👤 Assign delivery man, driver &amp; date</button>
         <button class="btn btn-primary" onclick="plannerAction('dispatch')">🚚 Dispatch</button>
         <button class="btn btn-ghost" onclick="plannerAction('reschedule')">📅 Reschedule</button>
-        <button class="btn btn-danger" onclick="plannerAction('cancel')">✕ Cancel</button>
+        <button class="btn btn-danger adm-only" onclick="plannerAction('cancel')">✕ Cancel</button>
         <button class="btn btn-ghost" style="margin-left:auto" onclick="goPage('dispatch')">📋 Top sheet</button>
       </div>
       <div class="card"><div class="twrap"><table id="plTbl"><thead><tr>
         <th><input type="checkbox" onchange="document.querySelectorAll('.pl-chk').forEach(c=>{if(c.closest('tr').style.display!=='none')c.checked=this.checked})"></th>
-        <th>Order</th><th>Customer</th><th>Ordered</th><th>Due</th><th>Driver</th><th style="text-align:right">Total</th><th>Terms</th><th>Status</th></tr></thead>
+        <th>Order</th><th>Customer</th><th>Ordered</th><th>Due</th><th>Delivery man / driver</th><th style="text-align:right">Total</th><th>Terms</th><th>Status</th></tr></thead>
         <tbody>${html || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">Nothing due — all caught up 🎉</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
 }
@@ -2655,14 +2703,25 @@ window.plannerAction = async function(action) {
     const dms = window.__plannerDms || {};
     const opts = Object.entries(dms);
     if (!opts.length) { showToast('No delivery staff found (role delivery_man)', 'error'); return; }
-    const pick = prompt('Driver number:\n' + opts.map(([, n], i) => `${i + 1}. ${n}`).join('\n'));
+    const pick = prompt('Delivery man number:\n' + opts.map(([, n], i) => `${i + 1}. ${n}`).join('\n'));
     if (pick === null) return;
     const chosen = opts[parseInt(pick, 10) - 1];
     if (!chosen) { showToast('Invalid choice', 'error'); return; }
+    // Lorry driver (optional): blank keeps the order's current driver, 0 removes it.
+    const drv = Object.entries(window.__plannerDrivers || {});
+    let driver = null;
+    if (drv.length) {
+      const dp = prompt('Lorry driver number (blank = keep, 0 = none):\n' + drv.map(([, n], i) => `${i + 1}. ${n}`).join('\n'));
+      if (dp === null) return;
+      if (dp.trim() === '0') driver = ['', ''];
+      else if (dp.trim()) { driver = drv[parseInt(dp, 10) - 1]; if (!driver) { showToast('Invalid driver', 'error'); return; } }
+    }
     const day = prompt('Delivery date (YYYY-MM-DD):', window.__plannerDate || _localDate());
     if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) { if (day !== null) showToast('Use the format YYYY-MM-DD', 'error'); return; }
-    skip = v => v.status === 'dispatched';
+    // The Distribution In-charge plans accepted orders only (accepting is an admin's call).
+    skip = v => v.status === 'dispatched' || (_appRole === 'dic' && v.status === 'pending');
     patchFor = v => ({ deliveryManId: chosen[0], deliveryManName: chosen[1], deliveryDate: day, deliveryStatus: 'assigned',
+      ...(driver ? { driverId: driver[0], driverName: driver[1] } : {}),
       status: v.status === 'pending' ? 'processing' : v.status, assignedAt: now, assignedBy: uid() });
   } else if (action === 'dispatch') {
     const noDriver = rows.filter(v => !v.deliveryManId).length;
@@ -2675,6 +2734,7 @@ window.plannerAction = async function(action) {
     const day = prompt('New delivery date (YYYY-MM-DD):');
     if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) { if (day !== null) showToast('Use the format YYYY-MM-DD', 'error'); return; }
     const why = prompt('Reason (optional):') || '';
+    if (_appRole === 'dic') skip = v => v.status === 'pending';
     patchFor = () => ({ status: 'processing', deliveryStatus: 'rescheduled', deliveryDate: day, rescheduleReason: why, rescheduledAt: now, failureReason: '' });
   } else if (action === 'cancel') {
     const why = prompt(`Cancel ${ids.length} order(s)? Reserved stock is released.\n\nReason (required):`);
@@ -3863,7 +3923,8 @@ async function _buildTopSheetBody(dateStr, repFilterUid, dmMap) {
     return;
   }
   body.innerHTML = ids.map(dm => {
-    const orders = groups[dm], name = dm === 'unassigned' ? '— No driver assigned —' : (dmMap[dm] || orders[0].deliveryManName || dm);
+    const orders = groups[dm], lorry = [...new Set(orders.map(v => v.driverName).filter(Boolean))].join(', ');
+    const name = (dm === 'unassigned' ? '— No delivery man assigned —' : (dmMap[dm] || orders[0].deliveryManName || dm)) + (lorry ? ' · 🛻 ' + lorry : '');
     let total = 0, cod = 0, delivered = 0;
     const rows = orders.map((v, i) => {
       const amt = v.deliveredTotal != null ? _n(v.deliveredTotal) : _n(v.total);
@@ -3898,7 +3959,8 @@ window.printTopSheet = function(onlyDm) {
   const day = new Date(t.dateStr + 'T00:00:00').toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const ids = Object.keys(t.groups).filter(dm => !onlyDm || dm === onlyDm);
   const pages = ids.map(dm => {
-    const orders = t.groups[dm], name = dm === 'unassigned' ? 'NO DRIVER ASSIGNED' : (t.dmMap[dm] || orders[0].deliveryManName || dm);
+    const orders = t.groups[dm], lorry = [...new Set(orders.map(v => v.driverName).filter(Boolean))].join(', ');
+    const name = (dm === 'unassigned' ? 'NO DELIVERY MAN ASSIGNED' : (t.dmMap[dm] || orders[0].deliveryManName || dm)) + (lorry ? ' · DRIVER: ' + lorry : '');
     let total = 0, cod = 0, credit = 0;
     const rows = orders.map((v, i) => {
       const amt = v.deliveredTotal != null ? _n(v.deliveredTotal) : _n(v.total);
@@ -6776,7 +6838,7 @@ function getGreeting() {
 const _erpExtraPages = { hqOrders, transfers };
 const _origGoPageFn = window.goPage;
 window.goPage = function(page) {
-  if (_erpExtraPages[page] && _appRole !== 'store') {
+  if (_erpExtraPages[page] && !_limited()) {
     window.__curPage = page;
     const titles = { hqOrders:'🛒 HQ Orders', transfers:'↔️ Transfers' };
     document.getElementById('topbarTitle').textContent = titles[page] || page;
