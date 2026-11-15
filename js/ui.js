@@ -108,10 +108,10 @@ function goPage(pg) {
   document.getElementById('tbTitle').textContent=PAGE_META[pg]?.title||pg;
   document.getElementById('tbSub').textContent=PAGE_META[pg]?.sub||'';
   if(pg==='dashboard')renderDashboard();
-  if(pg==='attendance'){checkTodayAttendance();loadAttHistory();loadMyAttReport();}
+  if(pg==='attendance'){checkTodayAttendance();loadAttHistory();loadMyAttReport();loadPayslip();}
   if(pg==='orders')loadOrders();
   if(pg==='outlets')loadOutlets();
-  if(pg==='routes')loadRoutes();
+  if(pg==='routes'){if(typeof _routeTab!=='undefined'&&_routeTab!=='list')_renderRouteStats().catch(()=>{});else loadRoutes();}
   if(pg==='collection')loadCollections();
   if(pg==='reports')renderReports();
   if(pg==='users')loadUsers();
@@ -127,6 +127,34 @@ function goPage(pg) {
   _updateOwnerZoneBar(pg);
   // close mobile sidebar
   closeSidebar();
+  _tabScrollHints();
+}
+
+// ── Tab bars (.rtabs) that scroll sideways on a phone ──
+// A faded edge shows there are more tabs that way; the chosen tab scrolls
+// into view. _activateTab marks a tab active within its own bar only.
+function _tabEdges(bar) {
+  const more = bar.scrollWidth - bar.clientWidth > 2;
+  bar.classList.toggle('rt-more-l', more && bar.scrollLeft > 2);
+  bar.classList.toggle('rt-more-r', more && bar.scrollLeft < bar.scrollWidth - bar.clientWidth - 2);
+}
+function _tabScrollHints() {
+  document.querySelectorAll('.rtabs').forEach(bar => {
+    if (!bar._rtHint) {
+      bar._rtHint = true;
+      bar.addEventListener('scroll', () => _tabEdges(bar), { passive: true });
+      if (window.ResizeObserver) new ResizeObserver(() => _tabEdges(bar)).observe(bar);
+    }
+    _tabEdges(bar);
+  });
+}
+function _activateTab(el) {
+  if (!el) return;
+  const bar = el.closest('.rtabs');
+  (bar ? bar.querySelectorAll('.rtab') : [el]).forEach(x => x.classList.remove('active'));
+  el.classList.add('active');
+  try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  if (bar) setTimeout(() => _tabEdges(bar), 350);
 }
 
 // The window opened last always sits on top (e.g. an invoice opened from

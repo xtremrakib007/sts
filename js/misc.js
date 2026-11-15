@@ -250,8 +250,7 @@ let _monTab='overview';
 let _monGen=0;
 function switchMonTab(tab,el){
   _monTab=tab;
-  document.querySelectorAll('#pageMonitoring .rtab').forEach(x=>x.classList.remove('active'));
-  if(el)el.classList.add('active');
+  if(el)_activateTab(el);
   loadMonitoring();
 }
 

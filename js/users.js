@@ -1,48 +1,192 @@
 // ═══════════════ USERS ═══════════════
+// Cards: who they are, Call / WhatsApp, zone, status, last seen, and the
+// actions (reset password, disable, delete, pay, devices, zone, ID).
+let _usrList = [], _usrQ = '', _usrRole = '';
+const _ROLE_LABEL = { admin: 'Admin', sub_admin: 'Sub Admin', sales_rep: 'Sales Rep', delivery_man: 'Delivery Man', storeman: 'Storeman' };
+const _ROLE_ICON = { admin: '👑', sub_admin: '🛡️', sales_rep: '💼', delivery_man: '🚚', storeman: '📦' };
+
 async function loadUsers() {
   if(!isAdmin()){showToast('Access denied','error');return;}
   // Zone admins see only their zone's staff (the query is zone-scoped, as the
   // rules require). The owner sees everyone on All Zones, or only the zone
   // picked in Zone View.
   const uSnpAll = await _fetchUsers();
-  const users = _scopeUsers(uSnpAll.docs.map(d=>({...d.data()})), false)
+  _usrList = _scopeUsers(uSnpAll.docs.map(d=>({...d.data()})), false)
     .sort((a,b)=>(a.uid===CU.uid?-1:b.uid===CU.uid?1:0)||String(a.name||'').localeCompare(String(b.name||'')));
-  if(!users.length){
-    document.getElementById('usersTbody').innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:20px">No users in this zone yet</td></tr>';
-    return;
-  }
-  const roleLabel={admin:'Admin',sub_admin:'Sub Admin',sales_rep:'Sales Rep',delivery_man:'Delivery Man',storeman:'Storeman'};
-  const roleBadge={admin:'bdg-acc',sub_admin:'bdg-pur',sales_rep:'bdg-blu',delivery_man:'bdg-grn',storeman:'bdg-ylw'};
-  document.getElementById('usersTbody').innerHTML=users.map(u=>{
-    const isMe=u.uid===CU.uid;
-    const isOwnerUser=u.isOwner===true;
-    const isAdminRole=u.role==='admin';
-    const canToggle=!isMe&&!isOwnerUser&&!(isAdminRole&&!isStrictAdmin());
+  renderUserCards();
+}
+
+// Malaysian mobile → 60…, for tel: and WhatsApp links.
+function _intlPhone(p){let d=String(p||'').replace(/\D/g,'');if(!d)return'';if(d.startsWith('0'))d='6'+d;else if(!d.startsWith('60'))d='60'+d;return d;}
+function _ago(v){
+  const ms=v&&v.toMillis?v.toMillis():v&&v.seconds?v.seconds*1000:Date.parse(v||'');
+  if(!Number.isFinite(ms))return'';
+  const m=Math.round((Date.now()-ms)/60000);
+  return m<2?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`;
+}
+
+function renderUserCards(){
+  const box=document.getElementById('usersList');if(!box)return;
+  const q=_usrQ;
+  const list=_usrList.filter(u=>(!_usrRole||(_usrRole==='disabled'?u.status==='disabled':u.role===_usrRole&&u.status!=='disabled'))
+    &&(!q||[u.name,u.email,u.phone].join(' ').toLowerCase().includes(q)));
+  if(!list.length){box.innerHTML=`<div style="text-align:center;color:var(--tx3);padding:30px">${_usrList.length?'No users match':'No users in this zone yet'}</div>`;return;}
+  box.innerHTML=list.map(u=>{
+    const isMe=u.uid===CU.uid, isOwnerUser=u.isOwner===true, active=u.status!=='disabled';
+    const canToggle=!isMe&&!isOwnerUser&&!(u.role==='admin'&&!isStrictAdmin());
     const canDelete=isStrictAdmin()&&!isOwnerUser&&!isMe;
-    const uZone=allZones.find(z=>z.id===u.zoneId);
-    const zonePill=isOwner()
-      ?(uZone?`<span class="bdg" style="font-size:9px;background:rgba(34,197,94,.12);color:var(--acc)">${uZone.name}</span>`
-             :'<span style="font-size:10px;color:var(--tx3)">—</span>')
-      :'';
-    return`<tr>
-    <td><div style="display:flex;align-items:center;gap:9px"><div class="ava ava-sm">${(u.name||'?')[0]}</div>
-      <div><span style="font-size:13px;font-weight:600">${u.name}</span>${isOwnerUser?'<span class="bdg bdg-acc" style="font-size:9px;margin-left:5px">👑 Owner</span>':''}</div></div></td>
-    <td style="font-size:12px;color:var(--tx2)">${u.email}</td>
-    <td><span class="bdg ${roleBadge[u.role]||'bdg-gry'}">${roleLabel[u.role]||u.role}</span></td>
-    <td style="font-size:12px;color:var(--tx2)">${u.phone||'—'}</td>
-    <td>${zonePill}</td>
-    <td><span class="bdg ${u.status==='active'?'bdg-grn':'bdg-red'}">${u.status||'active'}</span></td>
-    <td><div style="display:flex;gap:5px;flex-wrap:wrap">
-      ${isMe?'<span style="font-size:11px;color:var(--tx3)">You</span>':''}
-      ${canToggle?`<button class="btn btn-${u.status==='active'?'red':'grn'} btn-xs" onclick="toggleUser('${u.uid}','${u.status||'active'}')">${u.status==='active'?'Disable':'Enable'}</button>`:''}
-      ${isOwnerUser&&!isMe?'<span style="font-size:10px;color:var(--ylw)">👑 Protected</span>':''}
-      <button class="btn btn-ghost btn-xs" onclick="openAdminResetPassword('${u.name}','${u.email}')" title="Send password reset email">🔑</button>
-      <button class="btn btn-ghost btn-xs" onclick="showUserId('${u.uid}','${u.name}','${u.role}')" title="View User ID">🪪</button>
-      ${canDelete?`<button class="btn btn-red btn-xs" onclick="deleteUser('${u.uid}','${u.name}')" title="Delete user permanently">🗑</button>`:''}
-      ${isOwner()&&!isOwnerUser&&!isMe?`<button class="btn btn-ghost btn-xs" onclick="reassignUserZone('${u.uid}','${u.name.replace(/'/g,'')}')" title="Change zone">🗂️</button>`:''}
-      ${isAdmin()&&u.role==='sales_rep'?`<button class="btn btn-ghost btn-xs" onclick="viewRepDevices('${u.uid}','${u.name.replace(/'/g,'')}')" title="Manage trusted devices">📱</button>`:''}
-    </div></td>
-  </tr>`;}).join('');
+    const canPay=(!isMe||isOwner())&&!isOwnerUser;
+    const zone=allZones.find(z=>z.id===u.zoneId);
+    const ini=String(u.name||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+    const tel=_intlPhone(u.phone);
+    const seen=_ago(u.lastSeen||u.lastLocationAt);
+    const nm=escH(String(u.name||'').replace(/['\\]/g,''));
+    const pay=Payslip.payProfile(u);
+    const cell=(l,v)=>`<div class="uc-cell"><div class="uc-l">${l}</div><div class="uc-v">${v}</div></div>`;
+    return`<div class="ucard${active?'':' uc-off'}">
+      <div class="uc-top">
+        <div class="uc-ava${active?' on':''}">${escH(ini)}</div>
+        <div style="flex:1;min-width:0">
+          <div class="uc-name">${escH(u.name||'—')}${isOwnerUser?' <span class="bdg bdg-acc" style="font-size:9px">👑 Owner</span>':''}${isMe?' <span class="bdg bdg-gry" style="font-size:9px">You</span>':''}</div>
+          <div class="uc-sub">${u.email?`✉️ ${escH(u.email)}`:''}${u.phone?` · 📞 ${escH(u.phone)}`:''}</div>
+        </div>
+      </div>
+      <div class="uc-mid">
+        <div style="flex:1"><div class="uc-l">Designation</div><div style="font-weight:700">${_ROLE_ICON[u.role]||'👤'} ${escH(_ROLE_LABEL[u.role]||u.role||'—')}</div></div>
+        ${tel?`<a class="btn btn-ghost btn-sm" href="tel:+${tel}">📞 Call</a><a class="btn btn-ghost btn-sm" href="https://wa.me/${tel}" target="_blank" rel="noopener">💬 WA</a>`:''}
+      </div>
+      <div class="uc-grid">
+        ${cell('ID',`<span title="${escH(u.uid)}">${escH(String(u.uid||'').slice(0,6).toUpperCase())}</span>`)}
+        ${cell('Pay',pay?`<span title="${pay.type==='daily'?'Daily rate':'Monthly salary'}">RM${escH(Math.round(pay.rate).toLocaleString('en-MY'))}/${pay.type==='daily'?'day':'mo'}</span>`:'—')}
+        ${cell('Zone',escH(zone?zone.name:(u.zoneName||'—')))}
+        ${cell('Status',`<span style="color:${active?'var(--grn)':'var(--red)'}">${active?'Active':'Disabled'}</span>`)}
+      </div>
+      <div class="uc-dev">📱 <span style="flex:1">${seen?`Last seen ${escH(seen)}`:'Not seen yet'}${u.deviceLock===false?' · device lock off':''}</span>
+        ${u.role==='sales_rep'?`<button class="btn btn-ghost btn-xs" onclick="viewRepDevices('${escH(u.uid)}','${nm}')" title="Trusted devices">Devices</button>`:''}
+        <button class="btn btn-ghost btn-xs" onclick="showUserId('${escH(u.uid)}','${nm}','${escH(u.role||'')}')" title="Full user ID">🪪</button>
+        ${isOwner()&&!isOwnerUser&&!isMe?`<button class="btn btn-ghost btn-xs" onclick="reassignUserZone('${escH(u.uid)}','${nm}')" title="Change zone">🗂️</button>`:''}
+      </div>
+      <div class="uc-act">
+        <button class="btn btn-ghost btn-sm" style="border-color:var(--blu);color:var(--blu)" onclick="openAdminResetPassword('${nm}','${escH(u.email||'')}')">🔒 Reset Password</button>
+        ${canToggle?`<button class="btn btn-ghost btn-sm" style="border-color:${active?'var(--ylw)':'var(--grn)'};color:${active?'var(--ylw)':'var(--grn)'}" onclick="toggleUser('${escH(u.uid)}','${escH(u.status||'active')}')">${active?'🚫 Disable':'✅ Enable'}</button>`:''}
+        ${canPay?`<button class="btn btn-ghost btn-sm" onclick="openPaySettings('${escH(u.uid)}')">💰 Pay</button>`:''}
+        ${canDelete?`<button class="btn btn-ghost btn-sm uc-del" onclick="deleteUser('${escH(u.uid)}','${nm}')">🗑️ Delete</button>`:''}
+      </div>
+    </div>`;}).join('');
+}
+
+// ── 💰 Pay settings: what the payslip is worked out from (js/payslip.js) ──
+function openPaySettings(uid){
+  if(!isAdmin()){showToast('Admin only','error');return;}
+  const u=_usrList.find(x=>x.uid===uid)||allUsers.find(x=>x.uid===uid);
+  if(!u){showToast('User not found','error');return;}
+  if(uid===CU.uid&&!isOwner()){showToast('Ask the owner to set your own pay','warn');return;}
+  const p=u.pay||{};
+  document.getElementById('paySetPop')?.remove();
+  const el=document.createElement('div');
+  el.id='paySetPop';
+  el.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+  el.innerHTML=`<div style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);padding:18px;width:100%;max-width:400px;box-shadow:var(--sh)">
+    <div style="font-family:Syne,sans-serif;font-weight:800;margin-bottom:4px">💰 Pay — ${escH(u.name||'')}</div>
+    <div style="font-size:11px;color:var(--tx3);margin-bottom:12px">Used for the payslip on the Attendance page.</div>
+    <div class="fgrp"><label class="flbl">Paid</label><select class="finp" id="psType" onchange="document.getElementById('psMonthly').style.display=this.value==='monthly'?'':'none'">
+      <option value="">Not set</option><option value="monthly"${p.type==='monthly'?' selected':''}>Monthly salary</option><option value="daily"${p.type==='daily'?' selected':''}>Daily rate</option></select></div>
+    <div class="fgrp"><label class="flbl">Rate (RM)</label><input class="finp" id="psRate" type="number" min="0" step="0.01" value="${escH(p.rate||'')}" placeholder="e.g. 1800 a month or 70 a day"></div>
+    <div class="fgrp"><label class="flbl">Fixed allowance a month (RM)</label><input class="finp" id="psAllow" type="number" min="0" step="0.01" value="${escH(p.allowance||'')}" placeholder="0"></div>
+    <div id="psMonthly" style="${p.type==='monthly'?'':'display:none'}">
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px"><input type="checkbox" id="psPro"${p.proRate?' checked':''}> Cut the salary for days not present</label>
+      <div class="fgrp"><label class="flbl">Working days a month</label><input class="finp" id="psDays" type="number" min="1" max="31" value="${escH(p.workDays||26)}"></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('paySetPop').remove()">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="savePaySettings('${escH(uid)}')">Save</button>
+    </div></div>`;
+  el.addEventListener('click',e=>{if(e.target===el)el.remove();});
+  document.body.appendChild(el);
+}
+async function savePaySettings(uid){
+  const type=document.getElementById('psType').value;
+  const rate=Math.round((parseFloat(document.getElementById('psRate').value)||0)*100)/100;
+  const allowance=Math.max(0,Math.round((parseFloat(document.getElementById('psAllow').value)||0)*100)/100);
+  if(type&&!(rate>0)){showToast('Enter the rate','error');return;}
+  const days=Math.floor(Number(document.getElementById('psDays').value));
+  const pay=type?{type,rate,allowance,proRate:type==='monthly'&&document.getElementById('psPro').checked,workDays:days>=1&&days<=31?days:26,updatedAt:new Date().toISOString(),updatedBy:CU.uid}:null;
+  try{
+    await window.__SF.updateDoc(rootDocRef('users',uid),{pay});
+    document.getElementById('paySetPop')?.remove();
+    showToast('Pay saved','success');
+    await loadCachedData();loadUsers();
+    if(document.getElementById('pageAttendance')?.classList.contains('active'))loadPayslip();
+  }catch(e){showToast('Could not save: '+e.message,'error');}
+}
+
+// ── 📂 Bulk import staff from a CSV (js/user-import.js) ──
+let _uimp=null;
+function openUserImport(){
+  if(!isAdmin()){showToast('Admin only','error');return;}
+  _uimp=null;
+  document.getElementById('userImportPop')?.remove();
+  const el=document.createElement('div');
+  el.id='userImportPop';
+  el.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:12px';
+  el.innerHTML=`<div style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);width:100%;max-width:560px;max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--sh)">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--bdr);display:flex;gap:10px;align-items:center"><div style="font-family:Syne,sans-serif;font-weight:800;flex:1">📂 Bulk Import Staff</div>
+      <button class="btn btn-ghost btn-xs" onclick="document.getElementById('userImportPop').remove()" aria-label="Close">✕</button></div>
+    <div style="padding:14px 16px;overflow:auto;flex:1">
+      <div style="font-size:12px;color:var(--tx2);line-height:1.6;margin-bottom:10px">Columns: <strong>Name</strong>, <strong>Email</strong>, Phone, Role (Sales Rep, Delivery Man${isStrictAdmin()?', Sub Admin':''}), Password${isOwner()?', Zone':''}. A blank password: the person gets an email to set their own. In Excel or Google Sheets use <em>Save as / Download → CSV</em>.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn btn-ghost btn-sm" onclick="_stsbTriggerDownload(new Blob(['\\uFEFF'+UserImport.templateCsv()],{type:'text/csv;charset=utf-8;'}),'staff-import-template.csv')">⬇️ Template</button>
+        <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 Choose CSV file<input type="file" accept=".csv,text/csv" style="display:none" onchange="_uimpRead(this.files[0])"></label>
+      </div>
+      ${isOwner()?`<div class="fgrp"><label class="flbl">Zone for rows without one</label><select class="finp" id="uimpZone"><option value="">No zone</option>${allZones.map(z=>`<option value="${escH(z.id)}"${z.id===_ownerZoneFilter?' selected':''}>${escH(z.name)}</option>`).join('')}</select></div>`:''}
+      <div id="uimpPlan"></div>
+    </div>
+    <div style="padding:12px 16px;border-top:1px solid var(--bdr);display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn btn-primary" id="uimpGo" disabled onclick="_uimpRun()">Create accounts</button></div>
+  </div>`;
+  el.addEventListener('click',e=>{if(e.target===el)el.remove();});
+  document.body.appendChild(el);
+}
+function _uimpRead(file){
+  if(!file)return;
+  if(!/\.csv$/i.test(file.name)&&file.type!=='text/csv'){showToast('Save the sheet as CSV first (Excel: Save As → CSV)','error');return;}
+  const r=new FileReader();
+  r.onload=e=>{
+    const res=UserImport.plan(UserImport.parseCsv(e.target.result),{
+      existingEmails:allUsers.map(u=>u.email).filter(Boolean),zones:allZones,canPickZone:isOwner(),canMakeSubAdmin:isStrictAdmin()});
+    _uimp=res;
+    const box=document.getElementById('uimpPlan');
+    box.innerHTML=`<div style="font-size:13px;font-weight:700;margin:6px 0">${res.people.length} account(s) to create${res.errors.length?` · ${res.errors.length} row(s) skipped`:''}</div>
+      ${res.people.map(p=>`<div style="font-size:12px;padding:5px 0;border-bottom:1px solid var(--bdr)">${_ROLE_ICON[p.role]} <strong>${escH(p.name)}</strong> · ${escH(p.email)}${p.phone?' · '+escH(p.phone):''}${p.zoneId?' · '+escH(zoneName(p.zoneId)):''}${p.sendReset?' · <span style="color:var(--tx3)">reset email</span>':''}</div>`).join('')}
+      ${res.errors.length?`<div style="margin-top:10px;font-size:12px;color:var(--red)">${res.errors.map(escH).join('<br>')}</div>`:''}`;
+    document.getElementById('uimpGo').disabled=!res.people.length;
+  };
+  r.readAsText(file);
+}
+async function _uimpRun(){
+  if(!_uimp||!_uimp.people.length)return;
+  if(!confirm(`Create ${_uimp.people.length} staff account(s)?`))return;
+  const btn=document.getElementById('uimpGo');btn.disabled=true;
+  const defZone=isOwner()?(document.getElementById('uimpZone')?.value||null):(CU.zoneId||null);
+  const ok=[],failed=[];
+  for(const p of _uimp.people){
+    btn.textContent=`⏳ ${ok.length+failed.length+1}/${_uimp.people.length}…`;
+    const zoneId=p.zoneId||defZone;
+    try{
+      // Same as + Add User: a second auth instance, so the admin stays signed in.
+      const cred=await window.__SF.createUserSafe(p.email,p.password||UserImport.randomPassword());
+      await window.__SF.setDoc(rootDocRef('users',cred.user.uid),{uid:cred.user.uid,name:p.name,email:p.email,role:p.role,phone:p.phone,status:'active',
+        deviceLock:true,zoneId:zoneId||null,zoneName:zoneName(zoneId)!=='—'?zoneName(zoneId):null,createdBy:CU.uid,createdAt:new Date().toISOString(),importedAt:new Date().toISOString()});
+      if(p.sendReset){try{await window.__SF.sendPasswordResetEmail(window.__SF.auth,p.email);}catch(e){failed.push(`${p.name}: account made, but the password email failed (${e.message}) — use 🔒 Reset Password`);ok.push(p);continue;}}
+      ok.push(p);
+    }catch(e){
+      const why={'auth/email-already-in-use':'email already registered','auth/invalid-email':'invalid email','auth/weak-password':'password too weak'}[e.code]||e.message;
+      failed.push(`${p.name} (${p.email}): ${why}`);
+    }
+  }
+  document.getElementById('uimpPlan').innerHTML=`<div style="font-size:13px;font-weight:700;color:var(--grn);margin:6px 0">✅ ${ok.length} account(s) created</div>${failed.length?`<div style="font-size:12px;color:var(--red)">${failed.map(escH).join('<br>')}</div>`:''}`;
+  btn.textContent='Done';
+  await loadCachedData();loadUsers();
 }
 
 function openNewUser() {

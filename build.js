@@ -27,6 +27,7 @@ const JS_FILES = [
   'js/tracking.js',
   'js/targets.js',
   'js/dashboard.js',
+  'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',
   'js/outlet-account.js',
   'js/orders.js',
@@ -37,7 +38,9 @@ const JS_FILES = [
   'js/route-plan.js',
   'js/routes.js',
   'js/deliveries.js',
+  'js/rep-reports.js',                     // Rep Perf + Timeline logic (tests/rep-reports.test.js)
   'js/reports.js',
+  'js/user-import.js',                     // Users bulk import (tests/user-import.test.js)
   'js/users.js',
   'js/delete.js',
   'js/broadcast.js',
@@ -122,7 +125,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot)\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import)\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

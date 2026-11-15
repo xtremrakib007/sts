@@ -1,6 +1,7 @@
 // ═══════════════ REPORTS ═══════════════
 let activeRpt='sales';
-function switchRpt(t,el){activeRpt=t;document.querySelectorAll('.rtab').forEach(x=>x.classList.remove('active'));el.classList.add('active');renderReports();}
+// Only this bar's tabs change (other pages' tab bars keep their choice).
+function switchRpt(t,el){activeRpt=t;_activateTab(el);renderReports();}
 
 async function renderReports() {
   const periodVal=document.getElementById('rptPeriod')?.value||'today';
@@ -8,6 +9,18 @@ async function renderReports() {
   const periodLbl=periodVal==='today'?'Today':'Last '+periodVal+' Days';
 
   if(activeRpt==='npvisits'){ await renderNPVisitsRpt(cutStr,periodLbl); return; }
+  if(activeRpt==='repperf'||activeRpt==='timeline'){
+    document.getElementById('rptContent').innerHTML='<div style="text-align:center;padding:40px;color:var(--tx3)">⏳ Loading...</div>';
+    const {where}=window.__SF;
+    const mine=isAdmin()?[]:[where('createdBy','==',CU.uid)];
+    const [o,c,v,a]=await Promise.all([sfGet('orders'),sfGet('collections'),sfGet('visits',mine),
+      isAdmin()?sfGet('attendance'):sfGet('attendance',[where('userId','==',CU.uid)])]);
+    const data={orders:o.map(d=>({id:d.id,...d.data()})),collections:c.map(d=>d.data()),visits:v.map(d=>d.data()),attendance:a.map(d=>d.data())};
+    if(!isAdmin()){['orders','collections','visits'].forEach(k=>{data[k]=data[k].filter(x=>x.createdBy===CU.uid);});}
+    if(activeRpt==='repperf')renderRepPerfRpt(data,cutStr,todayStr(),periodLbl);
+    else renderTimelineRpt(data);
+    return;
+  }
 
   const [ordSnp,colSnp,attSnp]=await Promise.all([
     sfGet('orders').then(docs=>({docs})),
@@ -217,6 +230,84 @@ function renderOutletRpt(orders,visibleOutlets,cutStr,periodLbl) {
           <td>${['🥇','🥈','🥉'][i]||'#'+(i+1)}</td>
         </tr>`).join('')}
         </tbody></table></div>
+    </div>`;
+}
+
+
+// ═══════════════ 👤 REP PERFORMANCE · 🕘 TIMELINE ═══════════════
+// Logic: js/rep-reports.js. Admins see every field rep (the zone picked in
+// Zone View for the owner); a rep sees only themself.
+function _rptReps(){
+  if(!isAdmin())return[CU];
+  return _scopeUsers(allUsers,false).filter(u=>u.role==='sales_rep'&&u.status!=='disabled')
+    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+}
+
+function renderRepPerfRpt(data,from,to,periodLbl){
+  const rows=RepReports.performance({reps:_rptReps(),...data,from,to});
+  const sum=k=>rows.reduce((s,r)=>s+(r[k]||0),0);
+  const col=p=>p==null?'var(--tx3)':p>=60?'var(--grn)':p>=35?'var(--ylw)':'var(--red)';
+  _repPerfExport=rows;
+  document.getElementById('rptContent').innerHTML=`
+    <div class="sgrid">${statC('💵','Sales',fmt(sum('sales')),periodLbl,'#22c55e')+statC('📦','Orders',sum('orders'),`${rows.filter(r=>r.orders).length} reps ordering`,'#3b82f6')+statC('💰','Collected',fmt(sum('collected')),periodLbl,'#22c55e')+statC('📝','No-order visits',sum('noOrderVisits'),'Calls without an order','#a855f7')}</div>
+    <div class="card"><div class="card-hdr"><div class="card-ttl">👤 Rep Performance</div>
+      <div style="display:flex;gap:7px;align-items:center"><span style="font-size:11px;color:var(--tx3)">${escH(periodLbl)}</span><button class="btn btn-ghost btn-xs" onclick="exportRepPerf()">📥 CSV</button></div></div>
+      <div class="twrap"><table><thead><tr><th>Rep</th><th style="text-align:right">Sales</th><th style="text-align:right">Orders</th><th style="text-align:right">Avg order</th><th style="text-align:right">Delivered</th><th style="text-align:right">Collected</th><th style="text-align:right">No-order</th><th style="text-align:right">Outlets</th><th style="text-align:right">Days</th><th style="text-align:right">Strike rate</th></tr></thead>
+      <tbody>${rows.map((r,i)=>`<tr style="cursor:pointer" onclick="_tlRep='${escH(r.rep.uid)}';_tlDate=null;switchRpt('timeline',document.querySelector('#pageReports .rtab[onclick*=timeline]'))" title="Open ${escH(r.rep.name||'')}'s timeline">
+        <td><div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">${['🥇','🥈','🥉'][i]&&r.sales>0?['🥇','🥈','🥉'][i]:''}</span><span style="font-weight:600">${escH(r.rep.name||'—')}</span></div></td>
+        <td style="text-align:right;font-weight:700;color:var(--acc)">${fmt(r.sales)}</td>
+        <td style="text-align:right">${r.orders}${r.cancelled?` <span style="font-size:10px;color:var(--red)">(${r.cancelled} ✕)</span>`:''}</td>
+        <td style="text-align:right">${fmt(r.avgOrder)}</td>
+        <td style="text-align:right">${fmt(r.delivered)}</td>
+        <td style="text-align:right">${fmt(r.collected)}</td>
+        <td style="text-align:right">${r.noOrderVisits}</td>
+        <td style="text-align:right">${r.outlets}</td>
+        <td style="text-align:right">${r.daysWorked}</td>
+        <td style="text-align:right;font-weight:700;color:${col(r.strikeRate)}">${r.strikeRate==null?'—':r.strikeRate+'%'}</td>
+      </tr>`).join('')||'<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--tx3)">No sales reps</td></tr>'}</tbody></table></div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:6px">Sales and orders leave out cancelled orders. Strike rate = orders ÷ calls (an order or a no-order visit). Days = days checked in. Tap a rep for their day.</div>
+    </div>`;
+}
+let _repPerfExport=[];
+function exportRepPerf(){
+  const rows=[['Rep','Sales (RM)','Orders','Cancelled','Avg order (RM)','Delivered (RM)','Collected (RM)','No-order visits','Outlets','Days worked','Strike rate %']];
+  _repPerfExport.forEach(r=>rows.push([r.rep.name||'',r.sales.toFixed(2),r.orders,r.cancelled,r.avgOrder.toFixed(2),r.delivered.toFixed(2),r.collected.toFixed(2),r.noOrderVisits,r.outlets,r.daysWorked,r.strikeRate==null?'':r.strikeRate]));
+  const csv=rows.map(r=>r.map(c=>{const t=String(c??'');const s=/^[=+\-@]/.test(t)?"'"+t:t;return/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}).join(',')).join('\r\n');
+  _stsbTriggerDownload(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),`rep-performance-${todayStr()}.csv`);
+}
+
+let _tlRep=null,_tlDate=null,_tlData=null;
+function renderTimelineRpt(data){
+  if(data)_tlData=data;
+  const d=_tlData;if(!d)return;
+  const reps=_rptReps();
+  const uid=isAdmin()?(reps.some(r=>r.uid===_tlRep)?_tlRep:(reps[0]?.uid||CU.uid)):CU.uid;
+  _tlRep=uid;
+  const date=_tlDate||todayStr();
+  const ev=RepReports.timeline({uid,date,...d,outletName:id=>(allOutlets.find(o=>o.id===id)||{}).name||''});
+  const s=RepReports.daySummary(ev);
+  const ico={checkin:'🟢',checkout:'🔴',order:'📦',cancelled:'❌',visit:'📝',collection:'💰'};
+  const lbl={checkin:'Check in',checkout:'Check out',order:'Order',cancelled:'Cancelled order',visit:'No-order visit',collection:'Collection'};
+  document.getElementById('rptContent').innerHTML=`
+    <div class="card" style="margin-bottom:12px;padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${isAdmin()?`<select class="finp" style="width:190px;padding:7px 10px;font-size:12px" onchange="_tlRep=this.value;renderTimelineRpt()" aria-label="Rep">${reps.map(r=>`<option value="${escH(r.uid)}"${r.uid===uid?' selected':''}>${escH(r.name||r.uid)}</option>`).join('')}</select>`:''}
+      <input type="date" class="finp" value="${escH(date)}" max="${todayStr()}" style="width:150px;padding:7px 10px;font-size:12px" onchange="_tlDate=this.value||null;renderTimelineRpt()" aria-label="Day">
+      <span style="font-size:11px;color:var(--tx3)">${s.first?`${escH(s.first)} – ${escH(s.last)}`:''}</span>
+    </div></div>
+    <div class="sgrid">${statC('📦','Orders',s.orders,fmt(s.sales),'#3b82f6')+statC('📝','No-order visits',s.visits,'','#a855f7')+statC('💰','Collected',fmt(s.collected),'','#22c55e')+statC('🕘','Activities',ev.length,date===todayStr()?'Today':escH(date),'#f59e0b')}</div>
+    <div class="card"><div class="card-hdr"><div class="card-ttl">🕘 Timeline</div></div>
+      ${ev.length?`<div style="position:relative;padding-left:14px;border-left:2px solid var(--bdr);margin-left:6px">${ev.map(e=>`
+        <div style="position:relative;padding:0 0 14px 14px">
+          <div style="position:absolute;left:-23px;top:0;width:18px;height:18px;border-radius:50%;background:var(--s1);display:flex;align-items:center;justify-content:center;font-size:12px">${ico[e.kind]}</div>
+          <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+            <span style="font-family:'DM Mono',monospace;font-size:12px;font-weight:700;min-width:44px">${escH(e.time||'—')}</span>
+            <span style="font-size:13px;font-weight:600">${escH(e.title||lbl[e.kind])}</span>
+            ${e.amount!=null?`<span style="margin-left:auto;font-weight:700;color:${e.kind==='cancelled'?'var(--tx3)':'var(--acc)'};${e.kind==='cancelled'?'text-decoration:line-through':''}">${fmt(e.amount)}</span>`:''}
+          </div>
+          <div style="font-size:11px;color:var(--tx3);margin-left:52px">${escH(lbl[e.kind])}${e.detail?' · '+escH(e.detail):''}${e.photo?` · <a href="#" onclick="viewPhoto('${escH(e.photo)}');return false">photo</a>`:''}</div>
+        </div>`).join('')}</div>`
+      :'<div style="text-align:center;padding:24px;color:var(--tx3);font-size:12px">Nothing recorded on this day.</div>'}
+      <div style="font-size:11px;color:var(--tx3)">Times come from when each record was saved; records saved offline show the time they reached the server.</div>
     </div>`;
 }
 

@@ -1255,3 +1255,92 @@ function _odTab(tab){
   else box.innerHTML=head(`ORDER HISTORY · ${L.orders.length}`)+(L.orders.map(l=>ordRow(l,false)).join('')||'<div class="od-empty">No orders yet</div>');
 }
 
+
+// ═══════════════ 🔄 BULK ASSIGN OUTLETS (admins) ═══════════════
+// Pick outlets (search, filter by current rep or route, select all shown)
+// and give them another rep and/or route in one go.
+let _ba = { sel: new Set(), q: '', rep: '', route: '' };
+function openBulkAssign() {
+  if (!isAdmin()) { showToast('Admin only', 'error'); return; }
+  _ba = { sel: new Set(), q: '', rep: '', route: '' };
+  document.getElementById('bulkAssignPop')?.remove();
+  const el = document.createElement('div');
+  el.id = 'bulkAssignPop';
+  el.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:12px';
+  const reps = _scopeUsers(allUsers, false).filter(u => u.role === 'sales_rep' && u.status !== 'disabled').sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const routes = [...allRoutes].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const opt = (v, l) => `<option value="${escH(v)}">${escH(l)}</option>`;
+  el.innerHTML = `
+    <div style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);width:100%;max-width:560px;max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--sh)">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;gap:10px">
+        <div style="font-family:Syne,sans-serif;font-weight:800;flex:1">🔄 Bulk Assign Outlets</div>
+        <button class="btn btn-ghost btn-xs" onclick="document.getElementById('bulkAssignPop').remove()" aria-label="Close">✕</button>
+      </div>
+      <div style="padding:10px 16px;display:grid;gap:8px;border-bottom:1px solid var(--bdr)">
+        <input class="finp" placeholder="Search outlets, area…" oninput="_ba.q=this.value.toLowerCase();_baList()" aria-label="Search outlets">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select class="finp" style="flex:1;min-width:140px" onchange="_ba.rep=this.value;_baList()" aria-label="Filter by current rep">${opt('', 'Any rep')}${opt('__none__', '— No rep —')}${reps.map(u => opt(u.uid, u.name || u.email)).join('')}</select>
+          <select class="finp" style="flex:1;min-width:140px" onchange="_ba.route=this.value;_baList()" aria-label="Filter by current route">${opt('', 'Any route')}${opt('__none__', '— No route —')}${routes.map(r => opt(r.id, r.name)).join('')}</select>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;font-size:12px">
+          <button class="btn btn-ghost btn-xs" onclick="_baAll(true)">☑ Select all shown</button>
+          <button class="btn btn-ghost btn-xs" onclick="_baAll(false)">☐ Clear</button>
+          <span id="baCount" style="margin-left:auto;color:var(--tx2);font-weight:700"></span>
+        </div>
+      </div>
+      <div id="baList" style="overflow:auto;flex:1;padding:4px 16px;min-height:120px"></div>
+      <div style="padding:12px 16px;border-top:1px solid var(--bdr);display:grid;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select class="finp" id="baToRep" style="flex:1;min-width:140px" aria-label="New rep">${opt('', 'Rep: keep')}${reps.map(u => opt(u.uid, '→ ' + (u.name || u.email))).join('')}</select>
+          <select class="finp" id="baToRoute" style="flex:1;min-width:140px" aria-label="New route">${opt('', 'Route: keep')}${opt('__none__', '→ No route')}${routes.map(r => opt(r.id, '→ ' + r.name)).join('')}</select>
+        </div>
+        <button class="btn btn-primary" id="baApply" onclick="_baApply()">Assign selected</button>
+      </div>
+    </div>`;
+  el.addEventListener('click', e => { if (e.target === el) el.remove(); });
+  document.body.appendChild(el);
+  _baList();
+}
+function _baShown() {
+  return _scopeOutlets(allOutlets).filter(o => !o.deleted)
+    .filter(o => !_ba.q || [o.name, o.area, o.route, o.phone].join(' ').toLowerCase().includes(_ba.q))
+    .filter(o => { const rep = o.assignedRepId || o.createdBy || ''; return !_ba.rep || (_ba.rep === '__none__' ? !o.assignedRepId : rep === _ba.rep); })
+    .filter(o => !_ba.route || (_ba.route === '__none__' ? !o.routeId : o.routeId === _ba.route))
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+function _baList() {
+  const box = document.getElementById('baList'); if (!box) return;
+  const shown = _baShown();
+  box.innerHTML = shown.slice(0, 400).map(o => `
+    <label style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bdr);cursor:pointer">
+      <input type="checkbox" ${_ba.sel.has(o.id) ? 'checked' : ''} onchange="this.checked?_ba.sel.add('${escH(o.id)}'):_ba.sel.delete('${escH(o.id)}');_baCount()">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(o.name || '—')}</div>
+        <div style="font-size:11px;color:var(--tx3)">${escH([o.assignedRepName || o.createdByName || 'No rep', o.route || 'No route', o.area].filter(Boolean).join(' · '))}</div></div>
+    </label>`).join('') + (shown.length > 400 ? `<div style="font-size:11px;color:var(--tx3);padding:8px 0">Showing 400 of ${shown.length}. Search or filter to narrow down; "Select all shown" picks all ${shown.length}.</div>` : '')
+    || '<div style="padding:20px;text-align:center;color:var(--tx3);font-size:12px">No outlets match</div>';
+  _baCount();
+}
+function _baAll(on) { _baShown().forEach(o => on ? _ba.sel.add(o.id) : _ba.sel.delete(o.id)); _baList(); }
+function _baCount() { const c = document.getElementById('baCount'); if (c) c.textContent = `${_ba.sel.size} selected`; }
+async function _baApply() {
+  const repId = document.getElementById('baToRep').value, routeId = document.getElementById('baToRoute').value;
+  if (!_ba.sel.size) { showToast('Select outlets first', 'warn'); return; }
+  if (!repId && !routeId) { showToast('Pick a new rep or route', 'warn'); return; }
+  const rep = allUsers.find(u => u.uid === repId), route = allRoutes.find(r => r.id === routeId);
+  const patch = {
+    ...(rep ? { assignedRepId: rep.uid, assignedRepName: rep.name || '' } : {}),
+    ...(routeId === '__none__' ? { routeId: '', route: '' } : route ? { routeId: route.id, route: route.name || '' } : {}),
+  };
+  const what = [rep ? `rep ${rep.name}` : '', routeId === '__none__' ? 'no route' : route ? `route ${route.name}` : ''].filter(Boolean).join(' and ');
+  if (!confirm(`Give ${_ba.sel.size} outlet(s) ${what}?`)) return;
+  const btn = document.getElementById('baApply'); btn.disabled = true;
+  const ids = [..._ba.sel]; let done = 0; const failed = [];
+  for (const id of ids) {
+    try { await sfUpdate('outlets', id, patch); } catch (e) { failed.push((allOutlets.find(o => o.id === id) || {}).name || id); }
+    btn.textContent = `⏳ ${++done}/${ids.length}…`;
+  }
+  document.getElementById('bulkAssignPop')?.remove();
+  showToast(failed.length ? `Assigned ${ids.length - failed.length}; not saved: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? '…' : ''}` : `✅ ${ids.length} outlet(s) given ${what}`, failed.length ? 'warn' : 'success');
+  await loadCachedData(); loadOutlets();
+}
+
