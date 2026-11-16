@@ -83,6 +83,7 @@ test('field-staff location tracking works when watchPosition returns the id dire
       console: { log() {}, warn() {}, error() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
       navigator: {}, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null, addEventListener() {} }, addEventListener() {},
       CU: { uid: 'rep1', role: 'sales_rep' }, isAdmin: () => false, showToast() {},
+      StaffRoles: require('../js/roles.js'),
     };
     ctx.window = ctx;
     ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Geolocation: {

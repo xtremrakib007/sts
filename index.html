@@ -795,6 +795,9 @@
                         <div class="rtab"        onclick="llSetTab('sales_rep',this)">🧑‍💼 Sales Reps</div>
                         <div class="rtab"        onclick="llSetTab('delivery_man',this)">🚚 Delivery Men</div>
                         <div class="rtab"        onclick="llSetTab('driver',this)">🛻 Drivers</div>
+                        <div class="rtab"        onclick="llSetTab('dic',this)">🗓️ DIC</div>
+                        <div class="rtab"        onclick="llSetTab('cashier',this)">💳 Cashiers</div>
+                        <div class="rtab"        onclick="llSetTab('sub_admin',this)">🛡️ RMs</div>
                     </div>
 
                     <!-- Cards -->
@@ -2829,9 +2832,9 @@
   function _usersQuery() {
     const { collection, query, where, db } = sf();
     if (CU && !isOwner() && CU.zoneId) return query(collection(db, 'users'), where('zoneId', '==', CU.zoneId));
-    return query(collection(db, 'users'), where('role', 'in', ['sales_rep', 'delivery_man', 'driver']));
+    return query(collection(db, 'users'), where('role', 'in', StaffRoles.TRACKED));
   }
-  const _isField = u => ['sales_rep', 'delivery_man', 'driver'].includes(u.role) && u.status !== 'disabled'
+  const _isField = u => StaffRoles.TRACKED.includes(u.role) && u.status !== 'disabled' && u.uid !== (CU && CU.uid)
     && (!isOwner() || !_ownerZoneFilter || u.zoneId === _ownerZoneFilter);
 
   async function _loadAttendance() {

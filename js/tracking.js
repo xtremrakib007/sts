@@ -32,9 +32,10 @@ async function _getPositionNative() {
 }
 
 // ── Field user check — tracks both sales_rep AND delivery_man ───────────────
-// Staff whose location the office follows: sales reps, delivery men, lorry drivers.
+// Staff whose location the office follows (js/roles.js TRACKED): every staff
+// role except admins and the owner.
 function _isFieldUser() {
-  return CU && ['sales_rep', 'delivery_man', 'driver'].includes(CU.role);
+  return !!CU && StaffRoles.TRACKED.includes(CU.role);
 }
 
 // SW → page: SW periodicsync fires → asks page to get GPS
@@ -90,7 +91,7 @@ async function _captureAndSaveLocation() {
 // For admins this always returns true (they are never tracked).
 // Timeout of 8s — if user doesn't respond, we fail open so the app doesn't hang.
 async function requestGPSPermission() {
-  if (isAdmin()) return true;
+  if (!_isFieldUser()) return true;
   if (!navigator.geolocation) return false;
 
   // Check Permissions API first (avoids a visible prompt if already decided)
@@ -115,9 +116,7 @@ async function requestGPSPermission() {
 }
 
 function startLocationTracking() {
-  // Admins are never tracked
-  if (isAdmin()) return;
-  // Only track field users
+  // Only tracked staff (admins and the owner are not)
   if (!_isFieldUser()) return;
 
   console.log('[Location] Starting location tracking for', CU.role);
@@ -418,7 +417,7 @@ const _LOC_MIN_MS   = 15000;   // min 15s between writes (reduced from 30s for f
 
 async function saveUserLocation(pos) {
   if (!CU || !CU.uid) return;
-  if (isAdmin()) return;  // admins never tracked
+  if (!_isFieldUser()) return;  // admins and the owner are never tracked
   const lat = pos.coords.latitude;
   const lng = pos.coords.longitude;
   const now = Date.now();

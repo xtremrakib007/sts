@@ -54,10 +54,10 @@ async function bootApp() {
     const shownFromCache = await _bootLoad('cache').catch(() => false);
     const freshLoad = _bootLoad('server');
 
-    // ★ GPS PERMISSION — required for field users (sales rep, delivery man,
-    // driver) for tracking. Admins, DIC and Cashier are never blocked by it.
+    // ★ GPS PERMISSION — required for every tracked staff role (js/roles.js
+    // TRACKED). Admins and the owner are never blocked by it.
     const gpsOk = await gpsPromise;
-    if(!gpsOk && !isAdmin() && ['sales_rep','delivery_man','driver'].includes(CU.role)){
+    if(!gpsOk && StaffRoles.TRACKED.includes(CU.role)){
       _hideSplash();
       // Show a blocking GPS required screen only for field users
       const appEl2=document.getElementById('app');
