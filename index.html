@@ -348,7 +348,7 @@
                 <div class="nitem admin-only" style="display:none" onclick='goPage("auditLog"),closeSidebar()'><span class="nico">🗒️</span> Audit Log <span class="sb-audit-badge">NEW</span></div>
                 <div class="nitem admin-only" style="display:none" onclick='goPage("dataExport"),closeSidebar()'><span class="nico">📥</span> Data Export <span class="sb-audit-badge">NEW</span></div>
                 <div class="nitem admin-only" style="display:none" onclick='goPage("errorLog"),closeSidebar()'><span class="nico">🐞</span> Error Log <span class="sb-audit-badge">NEW</span></div>
-                <div class="nitem" onclick='openCustomerPortal(),closeSidebar()'><span class="nico">🏪</span> Customer Portal <span class="sb-audit-badge">NEW</span></div>
+                <div class="nitem outlet-staff-only" onclick='openCustomerPortal(),closeSidebar()'><span class="nico">🏪</span> Customer Portal <span class="sb-audit-badge">NEW</span></div>
             </nav>
             <div class="sb-foot"><button class="btn btn-ghost btn-sm" style="width:100%;margin-bottom:6px" onclick="doLogout()">🚪 Sign Out</button></div>
         </aside>
@@ -2556,13 +2556,13 @@
         { page:'dashStats',     ico:'📊', lbl:'Dashboard',       roles:[...R_ADMIN,...R_SALES,...R_DELIV]      },
         { page:'attendance',    ico:'⏰', lbl:'Attendance',      roles:[...R_ALL]                              },
         { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN,...R_SALES],  badgeId:'pendBadge'       },
-        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,...R_CASH], badgeId:'outletApvBadge' },
+        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
         { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN,...R_SALES]                 },
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL]                              },
-        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ALL,'storeman']                   },
+        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },
         { page:'monitoring',    ico:'👁️',  lbl:'Rep Monitoring',  roles:[...R_ADMIN]                            },

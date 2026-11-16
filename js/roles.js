@@ -38,9 +38,9 @@
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). */
   const APP_PAGES = {
-    driver: ['attendance', 'mytrips', 'advances', 'myhr', 'catalogue'],
+    driver: ['attendance', 'mytrips', 'advances', 'myhr'],
     dic: ['attendance', 'deliveries', 'outlets', 'advances', 'myhr', 'catalogue'],
-    cashier: ['attendance', 'collection', 'outlets', 'advances', 'myhr', 'catalogue'],
+    cashier: ['attendance', 'collection', 'advances', 'myhr'],
   };
 
   const label = (role, opts = {}) => {

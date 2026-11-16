@@ -40,3 +40,14 @@ test('location: drivers are tracked every 5 minutes and shown on Live Locations'
   // GPS is required only for staff whose location is followed
   assert.match(read('js/boot.js'), /if\(!gpsOk && !isAdmin\(\) && \['sales_rep','delivery_man','driver'\]\.includes\(CU\.role\)\)/);
 });
+
+test('cashier and driver see only what they need; admin menu hides for non-admins', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.deepEqual(R.APP_PAGES.cashier, ['attendance', 'collection', 'advances', 'myhr']);
+  assert.deepEqual(R.APP_PAGES.driver, ['attendance', 'mytrips', 'advances', 'myhr']);
+  const boot = read('js/boot.js');
+  assert.match(boot, /querySelectorAll\('\.admin-only'\)\.forEach\(e => e\.style\.display = adminNav \? 'flex' : 'none'\)/);
+  const html = read('index.html');
+  assert.doesNotMatch(html.match(/page:'outlets'[^\n]*/)[0], /R_CASH/);
+  assert.doesNotMatch(html.match(/page:'catalogue'[^\n]*/)[0], /R_ALL|R_CASH|R_DRIVER/);
+});

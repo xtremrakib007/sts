@@ -141,9 +141,12 @@ async function bootApp() {
 
 function setupNavForRole() {
   const role = CU.role;
-  if (role === 'admin' || role === 'sub_admin') {
-    document.querySelectorAll('.admin-only').forEach(e => e.style.display = 'flex');
-  }
+  // Set both ways: when an admin signs out and someone else signs in on the
+  // same phone, admin items (Audit Log, Data Export, Error Log…) must hide.
+  const adminNav = role === 'admin' || role === 'sub_admin';
+  document.querySelectorAll('.admin-only').forEach(e => e.style.display = adminNav ? 'flex' : 'none');
+  // Customer Portal is for staff who deal with outlets.
+  document.querySelectorAll('.outlet-staff-only').forEach(e => e.style.display = ['admin','sub_admin','sales_rep','delivery_man'].includes(role) ? 'flex' : 'none');
   if (role === 'sub_admin') {
     document.querySelectorAll('.admin-user-only').forEach(e => e.style.display = 'none');
   }
