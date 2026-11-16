@@ -30,6 +30,8 @@
 
   /** Roles a Regional Manager may give in their zone (an admin may give any). */
   const ZONE_STAFF = ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier'];
+  /** Staff whose location the office follows (Live Locations). Admins / the owner are not. */
+  const TRACKED = ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'sub_admin'];
   /** Roles that do their main work in the ERP portal, with their pages. */
   const PORTAL_MODES = {
     storeman: { mode: 'store', pages: ['picking', 'inventory', 'storeRequests', 'stockLedger'], home: 'picking' },
@@ -38,9 +40,9 @@
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). */
   const APP_PAGES = {
-    driver: ['attendance', 'mytrips', 'advances', 'myhr', 'catalogue'],
+    driver: ['attendance', 'mytrips', 'advances', 'myhr'],
     dic: ['attendance', 'deliveries', 'outlets', 'advances', 'myhr', 'catalogue'],
-    cashier: ['attendance', 'collection', 'outlets', 'advances', 'myhr', 'catalogue'],
+    cashier: ['attendance', 'collection', 'advances', 'myhr'],
   };
 
   const label = (role, opts = {}) => {
@@ -62,7 +64,7 @@
   /** <option> list for a role picker. */
   const options = (roles, selected) => roles.map((r) => `<option value="${r}"${r === selected ? ' selected' : ''}>${label(r, { withShort: true })}</option>`).join('');
 
-  const api = { ROLES, ZONE_STAFF, PORTAL_MODES, APP_PAGES, label, icon, color, assignable, options };
+  const api = { ROLES, ZONE_STAFF, TRACKED, PORTAL_MODES, APP_PAGES, label, icon, color, assignable, options };
   root.StaffRoles = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

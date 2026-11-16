@@ -54,10 +54,10 @@ async function bootApp() {
     const shownFromCache = await _bootLoad('cache').catch(() => false);
     const freshLoad = _bootLoad('server');
 
-    // ★ GPS PERMISSION — required for field users (sales rep, delivery man,
-    // driver) for tracking. Admins, DIC and Cashier are never blocked by it.
+    // ★ GPS PERMISSION — required for every tracked staff role (js/roles.js
+    // TRACKED). Admins and the owner are never blocked by it.
     const gpsOk = await gpsPromise;
-    if(!gpsOk && !isAdmin() && ['sales_rep','delivery_man','driver'].includes(CU.role)){
+    if(!gpsOk && StaffRoles.TRACKED.includes(CU.role)){
       _hideSplash();
       // Show a blocking GPS required screen only for field users
       const appEl2=document.getElementById('app');
@@ -141,9 +141,12 @@ async function bootApp() {
 
 function setupNavForRole() {
   const role = CU.role;
-  if (role === 'admin' || role === 'sub_admin') {
-    document.querySelectorAll('.admin-only').forEach(e => e.style.display = 'flex');
-  }
+  // Set both ways: when an admin signs out and someone else signs in on the
+  // same phone, admin items (Audit Log, Data Export, Error Log…) must hide.
+  const adminNav = role === 'admin' || role === 'sub_admin';
+  document.querySelectorAll('.admin-only').forEach(e => e.style.display = adminNav ? 'flex' : 'none');
+  // Customer Portal is for staff who deal with outlets.
+  document.querySelectorAll('.outlet-staff-only').forEach(e => e.style.display = ['admin','sub_admin','sales_rep','delivery_man'].includes(role) ? 'flex' : 'none');
   if (role === 'sub_admin') {
     document.querySelectorAll('.admin-user-only').forEach(e => e.style.display = 'none');
   }

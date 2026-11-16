@@ -83,6 +83,7 @@ test('field-staff location tracking works when watchPosition returns the id dire
       console: { log() {}, warn() {}, error() {} }, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
       navigator: {}, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null, addEventListener() {} }, addEventListener() {},
       CU: { uid: 'rep1', role: 'sales_rep' }, isAdmin: () => false, showToast() {},
+      StaffRoles: require('../js/roles.js'),
     };
     ctx.window = ctx;
     ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Geolocation: {
@@ -265,11 +266,11 @@ test('ERP Sales Orders: salesmen orders and customer (online shop) orders are se
   assert.match(html, /onclick="window\.__soTab='customer';goPage\('salesOrders'\)"/);
 });
 
-test('Catalogue tile opens www.stfreshmart.my inside the app for every role', () => {
+test('Catalogue tile opens www.stfreshmart.my inside the app for staff who sell or deliver', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const ui = fs.readFileSync(path.join(__dirname, '..', 'js/ui.js'), 'utf8');
-  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ALL,'storeman'\]/);
+  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ADMIN,\.\.\.R_SALES,\.\.\.R_DELIV,\.\.\.R_DIC,'storeman'\] \}/);
   assert.match(html, /<div id="pageCatalogue" class="page">[\s\S]*?<iframe id="catalogueFrame"/);
   assert.match(html.match(/frame-src ([^;]+);/)[1], /https:\/\/www\.stfreshmart\.my/, 'CSP lets the page embed the shop');
   assert.match(ui, /const CATALOGUE_URL='https:\/\/www\.stfreshmart\.my\/';/);

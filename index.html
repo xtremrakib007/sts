@@ -348,7 +348,7 @@
                 <div class="nitem admin-only" style="display:none" onclick='goPage("auditLog"),closeSidebar()'><span class="nico">🗒️</span> Audit Log <span class="sb-audit-badge">NEW</span></div>
                 <div class="nitem admin-only" style="display:none" onclick='goPage("dataExport"),closeSidebar()'><span class="nico">📥</span> Data Export <span class="sb-audit-badge">NEW</span></div>
                 <div class="nitem admin-only" style="display:none" onclick='goPage("errorLog"),closeSidebar()'><span class="nico">🐞</span> Error Log <span class="sb-audit-badge">NEW</span></div>
-                <div class="nitem" onclick='openCustomerPortal(),closeSidebar()'><span class="nico">🏪</span> Customer Portal <span class="sb-audit-badge">NEW</span></div>
+                <div class="nitem outlet-staff-only" onclick='openCustomerPortal(),closeSidebar()'><span class="nico">🏪</span> Customer Portal <span class="sb-audit-badge">NEW</span></div>
             </nav>
             <div class="sb-foot"><button class="btn btn-ghost btn-sm" style="width:100%;margin-bottom:6px" onclick="doLogout()">🚪 Sign Out</button></div>
         </aside>
@@ -795,6 +795,9 @@
                         <div class="rtab"        onclick="llSetTab('sales_rep',this)">🧑‍💼 Sales Reps</div>
                         <div class="rtab"        onclick="llSetTab('delivery_man',this)">🚚 Delivery Men</div>
                         <div class="rtab"        onclick="llSetTab('driver',this)">🛻 Drivers</div>
+                        <div class="rtab"        onclick="llSetTab('dic',this)">🗓️ DIC</div>
+                        <div class="rtab"        onclick="llSetTab('cashier',this)">💳 Cashiers</div>
+                        <div class="rtab"        onclick="llSetTab('sub_admin',this)">🛡️ RMs</div>
                     </div>
 
                     <!-- Cards -->
@@ -2556,13 +2559,13 @@
         { page:'dashStats',     ico:'📊', lbl:'Dashboard',       roles:[...R_ADMIN,...R_SALES,...R_DELIV]      },
         { page:'attendance',    ico:'⏰', lbl:'Attendance',      roles:[...R_ALL]                              },
         { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN,...R_SALES],  badgeId:'pendBadge'       },
-        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,...R_CASH], badgeId:'outletApvBadge' },
+        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
         { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN,...R_SALES]                 },
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL]                              },
-        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ALL,'storeman']                   },
+        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },
         { page:'monitoring',    ico:'👁️',  lbl:'Rep Monitoring',  roles:[...R_ADMIN]                            },
@@ -2829,9 +2832,9 @@
   function _usersQuery() {
     const { collection, query, where, db } = sf();
     if (CU && !isOwner() && CU.zoneId) return query(collection(db, 'users'), where('zoneId', '==', CU.zoneId));
-    return query(collection(db, 'users'), where('role', 'in', ['sales_rep', 'delivery_man', 'driver']));
+    return query(collection(db, 'users'), where('role', 'in', StaffRoles.TRACKED));
   }
-  const _isField = u => ['sales_rep', 'delivery_man', 'driver'].includes(u.role) && u.status !== 'disabled'
+  const _isField = u => StaffRoles.TRACKED.includes(u.role) && u.status !== 'disabled' && u.uid !== (CU && CU.uid)
     && (!isOwner() || !_ownerZoneFilter || u.zoneId === _ownerZoneFilter);
 
   async function _loadAttendance() {

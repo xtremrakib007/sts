@@ -112,12 +112,15 @@
   }
 
   /**
-   * A monthly salary's day rate: salary ÷ the month's working days (except
-   * rest days), or ÷ a fixed 26 / 30 / 22 when HR Settings say so.
+   * A monthly salary's day rate: salary ÷ 26 (default), ÷ 30 / ÷ 22, or ÷ the
+   * month's working days (except rest days) when HR Settings say so.
    */
   function dayRate(rate, month, cfg = {}) {
-    const fixed = num(cfg.unpaidDivisor);
-    const days = fixed || monthWorkDays(month, restDaysOf(cfg)) || 26;
+    // Default: a monthly salary is for 26 days, however many working days the
+    // month has (24, 25, 26 or 27). HR Settings can choose ÷ 30 / ÷ 22, or
+    // the month's own working days ('workdays').
+    const d = cfg.unpaidDivisor;
+    const days = d === 'workdays' ? (monthWorkDays(month, restDaysOf(cfg)) || 26) : (num(d) || 26);
     return { rate: num(rate) / days, days };
   }
 
@@ -149,10 +152,13 @@
       const days = num(a.present) + num(leave.paid);
       add('basic', `Basic pay (${days} day${days === 1 ? '' : 's'} × ${rate.toFixed(2)})`, days * rate);
     } else if (rate) {
+      // Full month: the full salary, whatever the month's working days.
+      // Joined or left mid-month: day rate × working days employed (never above the salary).
       const emp_ = employedShare(emp, month, restDaysOf(cfg));
-      const basic = rate * emp_.share;
-      if (emp_.share < 1) notes.push(`Paid for ${emp_.days} of ${emp_.of} working days (joined or left this month)`);
-      add('basic', emp_.share < 1 ? `Basic salary (${emp_.days} of ${emp_.of} working days)` : 'Basic salary', basic);
+      const dr0 = dayRate(rate, month, cfg);
+      const basic = emp_.share < 1 ? Math.min(rate, dr0.rate * emp_.days) : rate;
+      if (emp_.share < 1) notes.push(`Paid for ${emp_.days} working days (joined or left this month)`);
+      add('basic', emp_.share < 1 ? `Basic salary (${emp_.days} days × ${rm(dr0.rate).toFixed(2)})` : 'Basic salary', basic);
       const unpaidDays = num(leave.unpaid) + absent;
       if (unpaidDays) {
         const dr = dayRate(rate, month, cfg);
