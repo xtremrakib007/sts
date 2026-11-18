@@ -66,5 +66,8 @@
   "contact": {
     "email": "admin@demoniaga.my",
     "address": "Demo address, 30000 Ipoh, Perak"
+  },
+  "locale": {
+    "country": "BD"
   }
 }

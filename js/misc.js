@@ -879,7 +879,7 @@ document.addEventListener('DOMContentLoaded', () => {
           let html = '<div style="display:grid;gap:10px">';
           docs.forEach(d => {
             const t = d.data();
-            const dt = (t.sentAt?.toDate ? t.sentAt.toDate() : new Date()).toLocaleString('en-MY',{dateStyle:'medium',timeStyle:'short'});
+            const dt = (t.sentAt?.toDate ? t.sentAt.toDate() : new Date()).toLocaleString(LOC.locale,{dateStyle:'medium',timeStyle:'short'});
             const urgent = t.priority==='urgent';
             const targetLabel = t.target==='all'?'👥 All Users':t.target==='specific'?'🎯 Specific User':t.target==='sales_rep'?'🧑‍💼 Sales Reps':t.target==='delivery_man'?'🚚 Delivery Men':t.target==='admin'?'👑 Admins':t.target;
             html += `<div style="background:var(--s2);border:1px solid var(--bdr);border-radius:12px;padding:14px;display:flex;gap:12px;align-items:flex-start">

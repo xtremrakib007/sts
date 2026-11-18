@@ -105,7 +105,7 @@ function _recentOrders(orders, n) {
       _no: o.invoiceNo || o.orderNo || o.id || '—',
       _rep: o.createdByName || o.repName || '',
       // Malaysian time, like the rest of the app.
-      _when: d ? (dayStr(d) === todayStr() ? d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' })) : '',
+      _when: d ? (dayStr(d) === todayStr() ? d.toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit', timeZone: LOC.timeZone }) : d.toLocaleDateString(LOC.dateLocale, { day: 'numeric', month: 'short', timeZone: LOC.timeZone })) : '',
     };
   });
 }

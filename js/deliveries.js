@@ -200,7 +200,7 @@ function _dmWhatsApp(ordDocId){
   const [o,out]=_dmOutlet(ordDocId);
   const raw=String(out.phone||'').replace(/\D/g,'');
   if(!raw){showToast('No phone number saved for this outlet','warn');return;}
-  const intl=raw.startsWith('60')?raw:raw.startsWith('0')?'6'+raw:'60'+raw;
+  const intl=LOC.intl(raw);
   const msg=`Hello ${out.name||''}, this is ${CU.name} from Sairah Trading. I am on the way with your order ${o.id||ordDocId} (${fmt(o.deliveredTotal??o.total)}).`;
   window.open(`https://wa.me/${intl}?text=${encodeURIComponent(msg)}`,'_blank');
 }

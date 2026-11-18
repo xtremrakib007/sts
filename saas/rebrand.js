@@ -20,6 +20,10 @@ const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'out', 'coverage', '
 const SKIP_PATHS = [/^public\/(package(-lock)?\.json|functions\/|\.well-known\/)/, /^public\/(js|min|vendor)\//, /^www\//, /^public\/[^/]+\.(js|map)$/, /^android\/app\/build\//, /^android\/\.gradle\//, /^android\/build\//, /^android\/app\/src\/main\/assets\/public\//];
 const TEXT = /\.(js|mjs|cjs|ts|tsx|json|html|css|xml|gradle|md|txt|yml|yaml|rules|properties|webmanifest|svg|reference)$|^\.firebaserc$|^[^.]+$/;
 
+const Countries = require('../js/countries.js');
+// Files where "RM" is not money (Regional Manager) or the country list itself.
+const NO_CURRENCY_SWAP = new Set(['js/roles.js', 'js/countries.js', 'functions/countries.js']);
+
 const loadTenant = (id) => {
   const f = path.join(__dirname, 'tenants', `${id}.json`);
   if (!fs.existsSync(f)) throw new Error(`No company profile: saas/tenants/${id}.json`);
@@ -80,6 +84,26 @@ function swapText(text, list) {
       : s.split(w.from).join(w.to);
   }
   return s;
+}
+
+/** The company's country settings, written into countries.js (BUILD). */
+function setCountry(rel, text, dst) {
+  if (!/(^|\/)countries\.js$/.test(rel)) return text;
+  const loc = dst.locale || { country: 'MY' };
+  return text.replace(/const BUILD = \{[^\n]*\};/, `const BUILD = ${JSON.stringify(loc).replace(/"([a-zA-Z_]+)":/g, '$1: ').replace(/,/g, ', ')};`);
+}
+
+/** Currency in labels and texts ("Price (RM)", "RM 0.00", "food RM10 a day") → the company's symbol. */
+function swapCurrency(rel, text, src, dst) {
+  const from = Countries.make((src.locale || {}).country || 'MY').symbol;
+  const to = Countries.make((dst.locale || {}).country || 'MY', dst.locale).symbol;
+  if (NO_CURRENCY_SWAP.has(rel)) return text;
+  // The time zone too (e.g. the WhatsApp sender's quiet hours and log times).
+  const tzFrom = Countries.make((src.locale || {}).country || 'MY').timeZone;
+  const tzTo = Countries.make((dst.locale || {}).country || 'MY', dst.locale).timeZone;
+  if (tzFrom !== tzTo) text = text.split(tzFrom).join(tzTo);
+  if (from === to) return text;
+  return text.replace(new RegExp(`(?<![A-Za-z0-9_$])${escRe(from)}(?![A-Za-z])(?<!Manager \\(RM)`, 'g'), to);
 }
 
 /** Files whose Sairah values are kept on purpose (Java package / class names). */
@@ -165,7 +189,8 @@ function walk(dir, rel = '') {
 }
 
 /** Sairah values that must not appear in another company's copy. */
-function leftovers(text, src, rel) {
+function leftovers(text, src, rel, dst) {
+  const abroad = dst && (dst.locale || {}).country && dst.locale.country !== ((src.locale || {}).country || 'MY');
   const words = [src.firebase.app.projectId, src.firebase.app.apiKey, src.firebase.app.androidApiKey, src.firebase.app.projectNumber,
     src.firebase.shop.apiKey, src.firebase.shop.projectNumber,
     src.domains.root, src.firebase.shop.projectId, src.company.legalName, src.company.name, src.company.shopName];
@@ -176,6 +201,11 @@ function leftovers(text, src, rel) {
     // Any spelling of the company name (Sairah, SAIRAH, sairahtrading…).
     if (/sairah/i.test(line.replace(/com\.sairah\.stfm(\.MainActivity)?/g, ''))) found.add('sairah');
     if (/ST Fresh|ST FRESH/.test(line)) found.add('ST Fresh');
+    // Another country: no Malaysian time zone or ringgit left outside the country list.
+    if (abroad && !NO_CURRENCY_SWAP.has(rel)) {
+      if (line.includes('Kuala_Lumpur')) found.add('Asia/Kuala_Lumpur');
+      if (/(?<![A-Za-z0-9_$])RM(?![A-Za-z])/.test(line) && !/Manager \(RM\)/.test(line)) found.add('RM');
+    }
     // Sairah's own business details (address, phone, bank account, email).
     for (const w of src.private || []) if (line.includes(w)) found.add(w);
     if (line.includes(src.android.appId) && !/\.java$/.test(rel)) found.add(src.android.appId);
@@ -205,12 +235,12 @@ function rebrand(id, outDir, opts = {}) {
     if (!TEXT.test(base) || KEEP.some((re) => re.test(rel))) { fs.copyFileSync(from, to); continue; }
     const before = fs.readFileSync(from, 'utf8');
     if (before.includes('\u0000')) { fs.copyFileSync(from, to); continue; }
-    let after = swapText(swapAppId(rel, before, src, dst), list);
+    let after = swapCurrency(rel, setCountry(rel, swapText(swapAppId(rel, before, src, dst), list), dst), src, dst);
     if (rel === 'js/invoice-template.js') after = invoiceDefaults(after, dst);
     if (rel === 'public/privacy-policy/index.html') after = privacyContact(after, dst);
     fs.writeFileSync(to, after);
     if (after !== before) result.changed++;
-    for (const w of leftovers(after, src, rel)) result.leftovers.push(`${rel}: ${w}`);
+    for (const w of leftovers(after, src, rel, dst)) result.leftovers.push(`${rel}: ${w}`);
   }
   // The company's own pictures (logo, icons, splash) over Sairah's.
   const filesDir = path.join(__dirname, 'tenants', id, opts.root ? 'shop-files' : 'files');
@@ -228,7 +258,7 @@ function rebrand(id, outDir, opts = {}) {
   return result;
 }
 
-module.exports = { swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
+module.exports = { setCountry, swapCurrency, swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
 
 if (require.main === module) {
   const [id, out, shopRepo] = process.argv.slice(2);

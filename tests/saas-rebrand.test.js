@@ -71,6 +71,11 @@ test('a whole copy for another company has no Sairah value left', () => {
     const code = (x) => x.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
     assert.equal(code(rules), code(fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')), 'security rules are the same for every company (only comments differ)');
     assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'tenant.json'), 'utf8')).id, 'demo');
+    // Demo Niaga is in Bangladesh: its country, currency labels and time zone.
+    for (const f of ['js/countries.js', 'functions/countries.js']) assert.match(fs.readFileSync(path.join(out, f), 'utf8'), /const BUILD = \{country: "BD"\};/, f);
+    assert.match(fs.readFileSync(path.join(out, 'js/boot.js'), 'utf8'), /'Total \(৳\)'/);
+    assert.match(fs.readFileSync(path.join(out, 'js/roles.js'), 'utf8'), /short: 'RM'/, 'Regional Manager (RM) is not money');
+    assert.match(fs.readFileSync(path.join(out, 'wa-sender/lib.js'), 'utf8'), /TIME_ZONE = 'Asia\/Dhaka'/);
     // The demo's pictures replace Sairah's.
     assert.ok(!fs.readFileSync(path.join(out, 'icon-512.png')).equals(fs.readFileSync(path.join(ROOT, 'icon-512.png'))), 'icon replaced');
   } finally { fs.rmSync(out, { recursive: true, force: true }); }

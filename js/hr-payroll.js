@@ -14,6 +14,8 @@
 //   tax: { no, resident, marital, spouseWorking, children, disabled, spouseDisabled, zakat, lp }
 (function (root) {
   'use strict';
+  // The company's country: money, dates, time zone (js/countries.js).
+  const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
   const St = root.HrStatutory || (typeof require === 'function' ? require('./hr-statutory.js') : null);
 
   const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
@@ -403,13 +405,13 @@
         ${info('EPF no', (emp.epf || {}).no)}${info('SOCSO no', emp.socsoNo)}${info('Tax no', (emp.tax || {}).no)}
         ${info('Paid by', s.payMethod === 'cash' ? 'Cash' : [(emp.bank || {}).name, (emp.bank || {}).account ? '••••' + String(emp.bank.account).slice(-4) : ''].filter(Boolean).join(' ') || 'Bank transfer')}</div>
       <div class="cols">
-        <table><thead><tr><th>Earnings</th><th class="r">RM</th></tr></thead><tbody>${(s.earnings || []).map((e) => row(e.label, e.amount)).join('')}
+        <table><thead><tr><th>Earnings</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>${(s.earnings || []).map((e) => row(e.label, e.amount)).join('')}
           <tr class="tot"><td>Gross pay</td><td class="r">${m2(s.gross)}</td></tr></tbody></table>
-        <table><thead><tr><th>Deductions</th><th class="r">RM</th></tr></thead><tbody>${(s.deductions || []).map((d) => row(d.label, d.amount)).join('') || '<tr><td class="muted">None</td><td></td></tr>'}
+        <table><thead><tr><th>Deductions</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>${(s.deductions || []).map((d) => row(d.label, d.amount)).join('') || '<tr><td class="muted">None</td><td></td></tr>'}
           <tr class="tot"><td>Total deductions</td><td class="r">${m2(s.totalDeductions)}</td></tr></tbody></table>
       </div>
-      <div class="net"><span>NET PAY</span><span>RM ${m2(s.net)}</span></div>
-      <table style="margin-top:12px"><thead><tr><th>Employer contributions</th><th class="r">RM</th></tr></thead><tbody>${(s.employer || []).map((e) => row(e.label, e.amount)).join('') || '<tr><td class="muted">None</td><td></td></tr>'}</tbody></table>
+      <div class="net"><span>NET PAY</span><span>${esc(LOC.money(s.net, { group: false }))}</span></div>
+      <table style="margin-top:12px"><thead><tr><th>Employer contributions</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>${(s.employer || []).map((e) => row(e.label, e.amount)).join('') || '<tr><td class="muted">None</td><td></td></tr>'}</tbody></table>
       ${(s.notes || []).length ? `<div class="foot">${s.notes.map(esc).join('<br>')}</div>` : ''}
       <div class="foot">${esc(ctx.footer || 'This payslip is computer generated; no signature is required.')}</div>
     </div>`;
@@ -426,10 +428,10 @@
       <div class="info"><div><span class="muted">Name:</span> ${esc(emp.name)}</div><div><span class="muted">IC / Passport:</span> ${esc(emp.ic || '')}</div>
         <div><span class="muted">Tax no:</span> ${esc((emp.tax || {}).no || '')}</div><div><span class="muted">EPF no:</span> ${esc((emp.epf || {}).no || '')}</div>
         <div><span class="muted">Position:</span> ${esc(emp.position || '')}</div><div><span class="muted">Months paid:</span> ${ea.months}</div></div>
-      <table><thead><tr><th>B. Employment income</th><th class="r">RM</th></tr></thead><tbody>
+      <table><thead><tr><th>B. Employment income</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>
         ${row('Gross salary, wages, overtime', ea.salary)}${row('Commission', ea.commission)}${row('Bonus', ea.bonus)}${row('Allowances', ea.allowances)}
         <tr class="tot"><td>Total</td><td class="r">${m2(ea.grossTotal)}</td></tr></tbody></table>
-      <table style="margin-top:12px"><thead><tr><th>D / E. Deductions and contributions</th><th class="r">RM</th></tr></thead><tbody>
+      <table style="margin-top:12px"><thead><tr><th>D / E. Deductions and contributions</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>
         ${row('Monthly tax deductions (PCB) paid', ea.pcb)}${row('Zakat paid through salary', ea.zakat)}
         ${row('EPF — employee share', ea.epf)}${row('SOCSO — employee share', ea.socso)}${row('EIS — employee share', ea.eis)}</tbody></table>
       <div class="foot">Figures for Form EA (Borang EA). Copy them to the official LHDN form, or give this statement with it.</div>

@@ -1,9 +1,14 @@
 // Pure helpers for the sender (tested in ../tests/whatsapp.test.js).
 
-/** Hour (0–23) and day (YYYY-MM-DD) in Malaysia (UTC+8, no DST). */
+// The company's time zone (saas/rebrand.js sets it for each company).
+export const TIME_ZONE = 'Asia/Kuala_Lumpur';
+const PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false });
+
+/** Hour (0–23) and day (YYYY-MM-DD) in the company's time zone. */
 export function myt(date) {
-  const d = new Date(date.getTime() + 8 * 3600 * 1000);
-  return { hour: d.getUTCHours(), day: d.toISOString().slice(0, 10) };
+  const p = {};
+  PARTS.formatToParts(date).forEach((x) => { p[x.type] = x.value; });
+  return { hour: Number(p.hour) % 24, day: `${p.year}-${p.month}-${p.day}` };
 }
 
 /** Night-time: hold messages from quietStart until quietEnd (e.g. 21 → 8). */

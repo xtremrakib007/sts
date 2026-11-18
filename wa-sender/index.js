@@ -18,7 +18,7 @@ import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchL
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
-import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor, sendRank } from './lib.js';
+import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor, sendRank, TIME_ZONE } from './lib.js';
 
 const CFG_FILE = new URL('./config.json', import.meta.url);
 if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
@@ -32,7 +32,7 @@ try {
 } catch (e) { /* no lock */ }
 fs.writeFileSync(LOCK, String(process.pid));
 process.on('exit', () => { try { if (Number(fs.readFileSync(LOCK, 'utf8')) === process.pid) fs.unlinkSync(LOCK); } catch (e) {} });
-const log = (...a) => console.log(new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }), ...a);
+const log = (...a) => console.log(new Date().toLocaleString('en-GB', { timeZone: TIME_ZONE }), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Firebase (same public web config as the Sales App) ──

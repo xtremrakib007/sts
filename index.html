@@ -2465,6 +2465,7 @@
                 <button class="btn btn-primary btn-sm" onclick="doChangePassword()">🔑 Update Password</button></div>
         </div>
     </div>
+    <script src="js/countries.js"></script>
     <script src="js/invoice-template.js"></script>
     <script src="js/roles.js"></script>
     <script src="js/core.js"></script>
@@ -2822,7 +2823,7 @@
     if (s < 86400) return Math.floor(s / 3600) + 'h ago';
     return Math.floor(s / 86400) + 'd ago';
   }
-  const fmtDt = d => d ? d.toLocaleString('en-MY', { dateStyle:'medium', timeStyle:'short' }) : '—';
+  const fmtDt = d => d ? d.toLocaleString(LOC.locale, { dateStyle:'medium', timeStyle:'short' }) : '—';
   const isAdminUser = () => typeof isAdmin === 'function' && isAdmin();
 
   let _users = {}, _attendance = {}, _filter = 'all', _unsub = null, _uiTimer = null, _attTimer = null, _fullTimer = null, _nextFull = 0;
@@ -2880,7 +2881,7 @@
     if (!el) return;
     const all = Object.keys(_users);
     const live = all.filter(uid => _merge(uid).live).length;
-    const t = new Date().toLocaleTimeString('en-MY', { hour:'2-digit', minute:'2-digit' });
+    const t = new Date().toLocaleTimeString(LOC.locale, { hour:'2-digit', minute:'2-digit' });
     const next = _nextFull ? Math.max(0, Math.ceil((_nextFull - Date.now()) / 60000)) : 5;
     el.textContent = `${all.length} field user${all.length !== 1 ? 's' : ''} · ${live} live now · updated ${t} · next refresh in ${next} min`;
   }
@@ -2901,7 +2902,7 @@
       src, fixTs: src === 'gps' ? gpsTs : src === 'checkin' ? attTs : null,
       live: src === 'gps' && gpsTs && Date.now() - gpsTs.getTime() < LIVE_MS,
       appTs: [seen, gpsTs, toDate(u.lastLogin)].filter(Boolean).sort((a, b) => b - a)[0] || null,
-      today: att.date ? (att.checkOut ? 'Checked out' : 'Checked in' + (attTs ? ' ' + attTs.toLocaleTimeString('en-MY', { hour:'2-digit', minute:'2-digit' }) : '')) : null,
+      today: att.date ? (att.checkOut ? 'Checked out' : 'Checked in' + (attTs ? ' ' + attTs.toLocaleTimeString(LOC.locale, { hour:'2-digit', minute:'2-digit' }) : '')) : null,
     };
   }
 
@@ -3529,7 +3530,7 @@
                 '<span style="font-size:10px;font-weight:700;color:' + col + ';border:1px solid ' + col + ';border-radius:20px;padding:1px 7px;white-space:nowrap">' + esc(lbl) + '</span>' +
                 '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;word-break:break-word">' + esc(d.message) + '</div>' +
                 '<div style="font-size:11px;color:var(--tx3)">' + esc(d.userName) + ' · ' + esc(d.userRole) + (d.page ? ' · ' + esc(d.page) : '') + ' · ' + esc(d.platform) + (d.appVersion ? ' v' + esc(d.appVersion) : '') + '</div></div>' +
-                '<div class="audit-time">' + (isNaN(t) ? '' : esc(t.toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))) + '</div></summary>' +
+                '<div class="audit-time">' + (isNaN(t) ? '' : esc(t.toLocaleString(LOC.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))) + '</div></summary>' +
                 (d.stack ? '<pre style="white-space:pre-wrap;font-size:10px;color:var(--tx3);margin:8px 0 0;max-height:220px;overflow:auto">' + esc(d.stack) + '</pre>' : '') +
                 '<div style="font-size:10px;color:var(--tx3);margin-top:4px">' + esc(d.userAgent) + '</div></details>';
         }).join('') : '<div style="padding:40px;text-align:center;color:var(--tx3)">No errors recorded 🎉</div>';
@@ -3635,7 +3636,7 @@
             const data = doc.data();
             const ts = data.timestamp && typeof data.timestamp.toDate === 'function'
                 ? data.timestamp.toDate() : new Date(data.ts_client || 0);
-            const timeStr = Number.isNaN(ts.getTime()) ? 'Unknown time' : ts.toLocaleString('en-MY', {
+            const timeStr = Number.isNaN(ts.getTime()) ? 'Unknown time' : ts.toLocaleString(LOC.locale, {
                 day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
             });
             const action = String(data.action || 'unknown').replace(/_/g,' ').replace(/\b\w/g, ch => ch.toUpperCase());
@@ -4008,7 +4009,7 @@
 
             results.innerHTML = orders.map(o => {
                 const st = o.status || 'Pending';
-                const date = o.createdAt?.toDate ? o.createdAt.toDate().toLocaleDateString('en-MY') : '—';
+                const date = o.createdAt?.toDate ? o.createdAt.toDate().toLocaleDateString(LOC.locale) : '—';
                 return `<div class="portal-order-card">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
                         <div>
@@ -4025,7 +4026,7 @@
                         </span>
                     </div>
                     <div style="font-size:12px;color:var(--tx2)">
-                        Total: <strong style="color:var(--acc)">RM ${Number(o.total||o.totalAmount||0).toFixed(2)}</strong>
+                        Total: <strong style="color:var(--acc)">${LOC.money(Number(o.total||o.totalAmount||0), { group: false })}</strong>
                         ${o.deliveryMan ? ` · Delivery: <strong>${o.deliveryMan}</strong>` : ''}
                     </div>
                 </div>`;
@@ -4058,7 +4059,7 @@
             const o = allOutlets.find(x => x.id === outletId) || {};
             if (how === 'whatsapp') {
                 const raw = String(o.phone || '').replace(/\D/g, '');
-                const intl = !raw ? '' : raw.startsWith('60') ? raw : raw.startsWith('0') ? '6' + raw : '60' + raw;
+                const intl = LOC.intl(raw);
                 const msg = 'Hello ' + (o.name || '') + ', you can check your orders, invoices and balance with Sairah Trading here (private link for your shop): ' + url;
                 window.open('https://wa.me/' + intl + '?text=' + encodeURIComponent(msg), '_blank');
                 return;

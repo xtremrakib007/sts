@@ -988,7 +988,7 @@ async function autoFillAddress() {
 function openWhatsApp(outletId) {
   const o=allOutlets.find(x=>x.id===outletId);if(!o||!o.phone)return;
   const raw=o.phone.replace(/\D/g,'');
-  const intl=raw.startsWith('0')?'6'+raw:raw.startsWith('60')?raw:'60'+raw;
+  const intl=LOC.intl(raw);
   const msg=encodeURIComponent(`Hello ${o.name}, I am your sales rep from Sairah Trading. I would like to assist with your order.`);
   const waUrl=`https://wa.me/${intl}?text=${msg}`;
   const wabUrl=`https://wa.me/${intl}?text=${msg}`;

@@ -511,12 +511,12 @@ let _lastPayslip = null;
 function sharePayslip() {
   if (!_lastPayslip) return;
   const { slip, person } = _lastPayslip;
-  const m = n => 'RM ' + Number(n || 0).toFixed(2);
+  const m = n => LOC.money(Number(n || 0), { group: false });
   const text = [`*Payslip — ${_monthLabel(slip.month)}*`, `${person.name || ''}`, '',
     `Days present: ${slip.attendance.present}/${slip.attendance.daysSoFar}`, `Hours: ${_fmtMins(slip.attendance.totalMins)}`, '',
     ...slip.earnings.map(e => `${e.label}: ${m(e.amount)}`), `*Gross: ${m(slip.gross)}*`,
     ...slip.deductions.map(d => `- ${d.label}: ${m(d.amount)}`), `*Net pay: ${m(slip.net)}*`, '', '— SAIRAH TRADING SDN BHD'].join('\n');
-  const phone = String(person.phone || '').replace(/\D/g, '').replace(/^0/, '60');
+  const phone = LOC.intl(person.phone);
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
 }
 

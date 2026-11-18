@@ -206,7 +206,7 @@ async function scanMergeProducts() {
                 <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div>
                 <div style="font-size:10px;color:var(--tx3)">
                   ${p._source === 'root' ? '🌐 Global Catalog' : '📍 Zone: ' + p._zoneName}
-                  · RM ${(p.price || 0).toFixed(2)} · ${p.stockStatus === 'out_of_stock' ? '❌ Out of Stock' : '✅ In Stock'}
+                  · ${LOC.money(p.price || 0, { group: false })} · ${p.stockStatus === 'out_of_stock' ? '❌ Out of Stock' : '✅ In Stock'}
                   ${p.sku ? '· SKU: ' + p.sku : ''}
                 </div>
               </div>
