@@ -7,7 +7,9 @@
     "nameWord": "Demo",
     "shortName": "DNSB",
     "shortAliases": [],
-    "shopName": "Demo Niaga Online"
+    "shopName": "Demo Niaga Online",
+    "region": "Dhaka",
+    "place": "Dhaka, Bangladesh"
   },
   "android": {
     "appId": "com.demoniaga.sales",
@@ -65,7 +67,7 @@
   },
   "contact": {
     "email": "admin@demoniaga.my",
-    "address": "Demo address, 30000 Ipoh, Perak"
+    "address": "House 1, Road 2, Gulshan, Dhaka 1212"
   },
   "locale": {
     "country": "BD"

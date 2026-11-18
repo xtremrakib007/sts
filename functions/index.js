@@ -1606,7 +1606,7 @@ exports.shopLoginCode = functions.https.onRequest(async (req, res) => {
   const generic = { ok: true, message: 'If this number has a shop account, a login code is on its way on WhatsApp. It can take a minute.' };
   try {
     const digits = shop.normalizePhone((req.body && req.body.phone) || '');
-    if (!digits) { res.status(400).json({ error: 'Enter a Malaysian mobile number, e.g. 012-345 6789.' }); return; }
+    if (!digits) { res.status(400).json({ error: `Enter a ${LOC.adj ? LOC.adj + ' ' : ''}mobile number, e.g. ${LOC.mobileHint}.` }); return; }
     const [cfg, wa] = await Promise.all([_shopCfg(), db().doc(`${erp.erpCol('config')}/whatsapp`).get()]);
     if (!cfg.enabled || !cfg.projectId || !(wa.exists && wa.data().enabled)) {
       res.status(503).json({ error: 'Login codes are not available right now. Please call or WhatsApp the shop.' }); return;

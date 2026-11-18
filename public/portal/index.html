@@ -1070,6 +1070,8 @@ const pageConfig = {
 // Storeman, DIC and Cashier may open only their own pages (MODE_PAGES).
 window.goPage = function(page) {
   if (_limited() && !MODE_PAGES[_appRole].includes(page)) page = MODE_HOME[_appRole];
+  // LHDN e-Invoice is for Malaysian companies only.
+  if (!LOC.eInvoice) { document.querySelector('.sb-item[data-page="einvoiceRequests"]')?.remove(); if (page === 'einvoiceRequests') page = 'invoices'; }
   window.__curPage = page;
   const cfg = pageConfig[page] || {};
   document.getElementById('topbarTitle').textContent = cfg.icon + ' ' + cfg.title;
@@ -1229,7 +1231,7 @@ async function updateBadges() {
       getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(()=>({size:0})),
       getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0})),
       getDocs(query(collection(_db, C('orders')), where('status','==','pending'))).catch(()=>({size:0})),
-      getDocs(query(collection(_db, C('einvoice_requests')), where('status','==','pending'))).catch(()=>({size:0})),
+      LOC.eInvoice ? getDocs(query(collection(_db, C('einvoice_requests')), where('status','==','pending'))).catch(()=>({size:0})) : { size: 0 },
       getDocs(query(collection(_db, C('staff_advances')), where('status','==','pending'))).catch(()=>({size:0})),
     ]);
     setBadge('badgeDiscount', discSnap.size);
@@ -3042,7 +3044,7 @@ window.printInvoice = async function(invoiceId, fmt) {
     const oid = v.linkedOrderId || v.orderId;
     if (oid) await updateDoc(doc(_db, C('orders'), oid), { einvoiceToken: v.einvoiceToken }).catch(() => {});
   }
-  const einvQr = v.einvoiceToken && v.status !== 'void' ? _qrSvg(_einvUrl(v.invoiceNo || invoiceId, v.einvoiceToken), 3) : '';
+  const einvQr = LOC.eInvoice && v.einvoiceToken && v.status !== 'void' ? _qrSvg(_einvUrl(v.invoiceNo || invoiceId, v.einvoiceToken), 3) : '';
   const outlet = v.outletId ? await getDoc(doc(_db, 'outlets', v.outletId)).then(d => d.exists() ? d.data() : {}).catch(() => ({})) : {};
   const w = window.open('', '_blank');
   if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
@@ -5397,7 +5399,7 @@ window.loadDuesReminder = async function() {
     <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:14px"><input type="checkbox" id="duesOn" ${c.enabled ? 'checked' : ''}> Send reminders automatically</label>
     <div class="frow">
       <div class="fgrp"><label class="flbl">Repeat every</label><select class="finp" id="duesEvery">${every.map(d => `<option value="${d}" ${n_(c.everyDays, 1) === d ? 'selected' : ''}>${d === 1 ? 'day' : d + ' days'}${d === 7 ? ' (weekly)' : d === 30 ? ' (monthly)' : ''}</option>`).join('')}</select></div>
-      <div class="fgrp"><label class="flbl">Send at (Malaysia time)</label><select class="finp" id="duesHour">${hours.map(h => `<option value="${h}" ${n_(c.hour, 9) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Send at (${_esc(LOC.name || "local")} time)</label><select class="finp" id="duesHour">${hours.map(h => `<option value="${h}" ${n_(c.hour, 9) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></div>
       <div class="fgrp"><label class="flbl">Only outlets owing at least (RM)</label><input class="finp" id="duesMin" type="number" min="0" step="1" value="${n_(c.minDue, 1)}"></div>
     </div>
     <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:16px"><input type="checkbox" id="duesOwner" ${c.notifyOwner !== false ? 'checked' : ''}> Send me a summary too</label>
@@ -5521,7 +5523,7 @@ let _waTestUnsub = null;
 window.sendWhatsAppTest = async function() {
   const raw = document.getElementById('waTestTo')?.value || '', to = _waPhone(raw);
   const out = document.getElementById('waTestResult'), btn = document.getElementById('waTestBtn');
-  if (!to) { showToast('Enter a Malaysian mobile number, e.g. 0123456789', 'error'); return; }
+  if (!to) { showToast(`Enter a ${LOC.adj ? LOC.adj + ' ' : ''}mobile number, e.g. ${LOC.mobileHint.replace(/\D/g, '')}`, 'error'); return; }
   try { localStorage.setItem('waTestTo', raw); } catch (e) {}
   const name = (document.getElementById('waName')?.value || '').trim() || 'SAIRAH TRADING SDN BHD';
   const id = 'test_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -5564,7 +5566,7 @@ window.saveWhatsApp = async function() {
     const staffRaw = (document.getElementById('waStaffTo')?.value || '').split(/[\s,;]+/).filter(Boolean);
     const staffTo = [...new Set(staffRaw.map(_waPhone).filter(Boolean))];
     const staffOn = !!document.getElementById('waStaffOn')?.checked;
-    if (staffRaw.length !== staffRaw.map(_waPhone).filter(Boolean).length) { showToast('Staff numbers must be Malaysian mobile numbers, e.g. 0123456789', 'error'); return; }
+    if (staffRaw.length !== staffRaw.map(_waPhone).filter(Boolean).length) { showToast(`Staff numbers must be ${LOC.adj ? LOC.adj + ' ' : ''}mobile numbers, e.g. ${LOC.mobileHint.replace(/\D/g, '')}`, 'error'); return; }
     if (staffTo.length > 5) { showToast('Up to 5 staff numbers', 'error'); return; }
     if (staffOn && !staffTo.length) { showToast('Add at least one staff number for website order alerts', 'error'); return; }
     await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName,
@@ -5704,7 +5706,7 @@ async function settings() {
           <div>
             <div class="fgrp"><label class="flbl">Company Name *</label><input class="finp" id="setCo" value="${coData.name||''}" placeholder="Company Name Sdn Bhd"></div>
             <div class="fgrp"><label class="flbl">Registration No.</label><input class="finp" id="setCoReg" value="${coData.regNo||''}" placeholder="123456-A"></div>
-            <div class="frow"><div class="fgrp"><label class="flbl">Tax ID (TIN)</label><input class="finp" id="setCoTin" value="${coData.tin||''}" placeholder="C1234567890"></div>
+            <div class="frow"><div class="fgrp"><label class="flbl">Tax ID (${_esc(LOC.tax.idLabel)})</label><input class="finp" id="setCoTin" value="${coData.tin||''}" placeholder="${_esc(LOC.tax.idHint)}"></div>
               <div class="fgrp"><label class="flbl">${_esc(LOC.tax.regLabel)}</label><input class="finp" id="setCoSst" value="${coData.sstNo||''}" placeholder="optional"></div></div>
             <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="setCoPhone" value="${coData.phone||''}" placeholder="Office phone"></div>
             <div class="fgrp"><label class="flbl">Email</label><input class="finp" id="setCoEmail" value="${coData.email||''}" placeholder="info@company.com"></div>
@@ -5716,11 +5718,11 @@ async function settings() {
             <div class="fgrp"><label class="flbl">Address Line 1</label><input class="finp" id="setCoAddr1" value="${coData.addr1||''}" placeholder="No. 1, Jalan Example"></div>
             <div class="fgrp"><label class="flbl">Address Line 2</label><input class="finp" id="setCoAddr2" value="${coData.addr2||''}" placeholder="Taman Example"></div>
             <div class="frow">
-              <div class="fgrp"><label class="flbl">City</label><input class="finp" id="setCoCity" value="${coData.city||''}" placeholder="Kuala Lumpur"></div>
+              <div class="fgrp"><label class="flbl">City</label><input class="finp" id="setCoCity" value="${coData.city||''}" placeholder="${LOC.states ? 'Kuala Lumpur' : ''}"></div>
               <div class="fgrp"><label class="flbl">Postcode</label><input class="finp" id="setCoPostcode" value="${coData.postcode||''}" placeholder="50000"></div>
             </div>
             <div class="fgrp"><label class="flbl">State</label>
-              <select class="finp" id="setCoState">${['Kuala Lumpur','Selangor','Johor','Penang','Perak','Kedah','Kelantan','Terengganu','Pahang','Negeri Sembilan','Melaka','Sabah','Sarawak','Perlis'].map(s=>`<option${coData.state===s?' selected':''}>${s}</option>`).join('')}</select>
+              ${LOC.states ? `<select class="finp" id="setCoState">${LOC.states.map(s=>`<option${coData.state===s?' selected':''}>${s}</option>`).join('')}</select>` : `<input class="finp" id="setCoState" value="${_esc(coData.state||'')}">`}
             </div>
           </div>
         </div>

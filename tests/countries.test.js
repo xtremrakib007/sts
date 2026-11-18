@@ -79,3 +79,69 @@ test('the browser files load the country list first', () => {
   const h = read('index.html');
   assert.ok(h.indexOf('js/countries.js') < h.indexOf('js/invoice-template.js'));
 });
+
+// ── L2: tax and documents ──
+const invoiceFor = (code) => {
+  const prev = globalThis.LOC;
+  globalThis.LOC = C.make(code);
+  const f = require.resolve('../js/invoice-template.js');
+  delete require.cache[f];
+  const T = require(f);
+  delete require.cache[f];
+  globalThis.LOC = prev;
+  return T;
+};
+const INV = { number: 'INV1', date: '2026-11-18', items: [{ name: 'A', qty: 2, price: 10.5 }], sst: 3, total: 24, qrSvg: '<svg id="qr"/>',
+  company: { tin: 'T-1', sstNo: 'R-1', addr1: 'Road 1', city: 'City' }, customer: { name: 'X' } };
+
+test('invoices: Malaysia keeps SST, TIN and the e-Invoice QR', () => {
+  const T = invoiceFor('MY');
+  const a4 = T.renderSalesInvoice(INV), slip = T.renderThermalReceipt(INV, 58);
+  assert.match(a4, /TIN T-1 · SST R-1/);
+  assert.match(a4, />SST<\/td>/);
+  assert.match(a4, /Road 1, City, MALAYSIA/);
+  assert.match(a4, /Scan for E-Invoice/);
+  assert.match(slip, /Scan for E-Invoice/);
+  assert.match(T.amountInWords(12.5), /Fifty Sen only/);
+});
+
+test('invoices: other countries get their own tax names and no LHDN e-Invoice', () => {
+  const bd = invoiceFor('BD'), inn = invoiceFor('IN'), sg = invoiceFor('SG');
+  const a = bd.renderSalesInvoice(INV);
+  assert.match(a, /TIN T-1 · BIN R-1/);
+  assert.match(a, />VAT<\/td>/);
+  assert.match(a, /Road 1, City, BANGLADESH/);
+  assert.doesNotMatch(a, /E-Invoice|SST/);
+  assert.doesNotMatch(bd.renderThermalReceipt(INV, 80), /E-Invoice|SST/);
+  assert.match(bd.renderThermalReceipt(INV, 80), /TOTAL \(৳\)/);
+  assert.match(bd.amountInWords(12.5), /Fifty Poisha only/);
+  assert.match(inn.renderSalesInvoice(INV), /PAN T-1 · GSTIN R-1/);
+  assert.match(sg.renderSalesInvoice(INV), /UEN T-1 · GST Reg\. R-1/);
+  // Any other country: no country name added to the address
+  assert.match(invoiceFor('KE').renderSalesInvoice(INV), /Road 1, City<\/div>/);
+});
+
+test('every country has the tax, phone and label fields the screens use', () => {
+  for (const [code, c] of Object.entries(C.COUNTRIES)) {
+    for (const k of ['name', 'regLabel', 'regShort', 'idLabel']) assert.ok(c.tax[k], `${code} tax.${k}`);
+    assert.ok(c.adj && c.mobileHint, code);
+    assert.ok(C.make(code).phone(c.mobileHint), `${code}: its example number is a mobile number`);
+  }
+  assert.equal(C.COUNTRIES.MY.states.length, 14);
+  const msg = C.LOC;
+  assert.equal(`Enter a ${msg.adj} mobile number, e.g. ${msg.mobileHint.replace(/\D/g, '')}`, 'Enter a Malaysian mobile number, e.g. 0123456789', 'same ERP message as before');
+});
+
+test('the ERP and the app show LHDN e-Invoice only where it applies', () => {
+  const p = read('public/portal/index.html');
+  assert.match(p, /if \(!LOC\.eInvoice\) \{ document\.querySelector\('\.sb-item\[data-page="einvoiceRequests"\]'\)\?\.remove\(\)/);
+  assert.match(p, /const einvQr = LOC\.eInvoice &&/);
+  assert.match(p, /LOC\.eInvoice \? getDocs\(query\(collection\(_db, C\('einvoice_requests'\)\)/);
+  assert.match(read('js/orders.js'), /if \(!LOC\.eInvoice \|\| !o\.invoiceNo/);
+});
+
+test('the online shop uses an exact copy of the country list', (t) => {
+  const shop = path.join(ROOT, '..', 'stfreshmart');
+  if (!fs.existsSync(path.join(shop, 'src'))) { t.skip('shop repo not next to this one'); return; }
+  for (const f of ['src/lib/countries.js', 'functions/countries.js']) assert.equal(fs.readFileSync(path.join(shop, f), 'utf8'), read('js/countries.js'), f);
+});

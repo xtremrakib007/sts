@@ -9,7 +9,8 @@ Sairah's build is exactly what it always was.
 
 | Field | What it is |
 |---|---|
-| `company` | Legal name, short name (shown in the app, e.g. "STSB"), shop name |
+| `company` | Legal name, short name (shown in the app, e.g. "STSB"), shop name, region and place ("Perak, Malaysia") |
+| `locale` | Country (`MY`, `BD`, `IN`, `SG`, `NP`, `PK`, `TH` or any other) and any changes to its defaults: currency, time zone, tax (see `js/countries.js`) |
 | `android` | App ID (e.g. `com.demoniaga.sales`) and app name |
 | `firebase.app` | The Sales App / ERP Firebase project and its web + Android settings |
 | `firebase.shop` | The online shop's Firebase project and web settings |

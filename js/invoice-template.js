@@ -91,13 +91,15 @@
     return rows;
   }
 
+  // Tax names and labels (SST, VAT, GST…) and the e-Invoice QR (Malaysia
+  // only) come from the company's country (js/countries.js).
   function renderSalesInvoice(inv) {
     var c = {}, k;
     for (k in DEFAULT_COMPANY) c[k] = DEFAULT_COMPANY[k];
     var src = inv.company || {};
     for (k in src) if (src[k] != null && src[k] !== '') c[k] = src[k];
     if (!src.address && (src.addr1 || src.city)) {
-      c.address = [src.addr1, src.addr2, [src.postcode, src.city].filter(Boolean).join(' '), src.state, 'MALAYSIA'].filter(Boolean).join(', ');
+      c.address = [src.addr1, src.addr2, [src.postcode, src.city].filter(Boolean).join(' '), src.state, (LOC.name || '').toUpperCase()].filter(Boolean).join(', ');
     }
     var rows = invoiceRows(inv.items, inv.discountStatus);
     var hasDisc = rows.some(function (r) { return r.disc; });
@@ -143,9 +145,9 @@
           '<div style="margin-top:3pt">' + esc(c.address) + '</div>' +
           (c.phone ? '<div>Phone ' + esc(c.phone) + '</div>' : '') +
           (c.email ? '<div>Email ' + esc(c.email) + '</div>' : '') +
-          (c.regNo || c.tin || c.sstNo ? '<div style="font-size:7.5pt;margin-top:1.5pt">' + [c.regNo ? 'Reg. No. ' + esc(c.regNo) : '', c.tin ? 'TIN ' + esc(c.tin) : '', c.sstNo ? 'SST ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+          (c.regNo || c.tin || c.sstNo ? '<div style="font-size:7.5pt;margin-top:1.5pt">' + [c.regNo ? 'Reg. No. ' + esc(c.regNo) : '', c.tin ? esc(LOC.tax.idLabel) + ' ' + esc(c.tin) : '', c.sstNo ? esc(LOC.tax.regShort) + ' ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
         '</div>' +
-        '<div style="width:65pt;flex-shrink:0;text-align:center">' + (inv.qrSvg ? '<div style="width:60pt;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:6pt;margin-top:1pt">Scan for E-Invoice</div>' : '') + '</div>' +
+        '<div style="width:65pt;flex-shrink:0;text-align:center">' + (inv.qrSvg && LOC.eInvoice ? '<div style="width:60pt;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:6pt;margin-top:1pt">Scan for E-Invoice</div>' : '') + '</div>' +
       '</div>' +
       '<div style="border-top:2.2pt double #111;margin-top:5pt"></div>' +
       '<div style="text-align:center;font-size:9.7pt;font-weight:700;padding:5.4pt 0">' + esc(inv.title || 'Sales Invoice') + '</div>' +
@@ -174,7 +176,7 @@
         }).join('') +
       '</tbody></table>' +
       '<div style="display:flex;justify-content:flex-end;margin-top:7pt"><table class="si-sum" style="width:168pt;border-collapse:collapse">' +
-        sumRow('Sub Total', subtotal) + sumRow('SST', sst) + sumRow('Discount', discount) + sumRow('Transport Cost', transport) +
+        sumRow('Sub Total', subtotal) + sumRow(esc(LOC.tax.name), sst) + sumRow('Discount', discount) + sumRow('Transport Cost', transport) +
         '<tr><td colspan="2" style="border-top:1pt solid #111!important;padding:0!important;height:1.5pt"></td></tr>' +
         sumRow('Total', total, true) + sumRow('Paid', paid) + sumRow('Due', due, true) + sumRow('Cash Return', cashReturn) +
       '</table></div>' +
@@ -223,7 +225,7 @@
           (c.branchName ? '<div style="font-weight:700">' + esc(c.name) + '</div>' : '') +
           '<div>' + esc(c.address) + '</div>' +
           (c.phone ? '<div>Tel ' + esc(c.phone) + '</div>' : '') +
-          (c.tin || c.sstNo ? '<div>' + [c.tin ? 'TIN ' + esc(c.tin) : '', c.sstNo ? 'SST ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+          (c.tin || c.sstNo ? '<div>' + [c.tin ? esc(LOC.tax.idLabel) + ' ' + esc(c.tin) : '', c.sstNo ? esc(LOC.tax.regShort) + ' ' + esc(c.sstNo) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
         '</div>' + line +
         '<div style="text-align:center;font-weight:800;font-size:' + (fs + 1) + 'px">' + esc(inv.title || 'Sales Invoice') + '</div>' +
         lr('No.', esc(inv.number || '')) + lr('Date', esc(inv.date || '')) +
@@ -239,14 +241,14 @@
               (r.disc.pending ? '' : lr('', money(r.net), true)) : '') + '</div>';
         }).join('') + line +
         lr('Sub Total', money(subtotal)) +
-        (sst ? lr('SST', money(sst)) : '') +
+        (sst ? lr(esc(LOC.tax.name), money(sst)) : '') +
         (discount ? lr('Discount', '-' + money(discount)) : '') +
         (transport ? lr('Transport', money(transport)) : '') +
         '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (' + LOC.symbol + ')', money(total), true) + '</div>' +
         lr('Paid', money(paid)) + lr('Due', money(due), true) +
         (cashReturn ? lr('Cash Return', money(cashReturn)) : '') + line +
         (inv.notes ? '<div>Note: ' + esc(inv.notes) + '</div>' + line : '') +
-        (inv.qrSvg ? '<div style="text-align:center"><div style="width:' + (mm === 80 ? 30 : 24) + 'mm;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:' + (fs - 1.5) + 'px">Scan for E-Invoice</div></div>' + line : '') +
+        (inv.qrSvg && LOC.eInvoice ? '<div style="text-align:center"><div style="width:' + (mm === 80 ? 30 : 24) + 'mm;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:' + (fs - 1.5) + 'px">Scan for E-Invoice</div></div>' + line : '') +
         '<div style="text-align:center">' + esc(c.terms || '') + '</div>' +
         '<div style="text-align:center;margin-top:4px;font-weight:700">Thank you!</div>' +
         '<div style="margin-top:16px;border-top:1px solid #000;text-align:center;padding-top:2px">Received by</div>' +

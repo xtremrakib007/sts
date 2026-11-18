@@ -9,7 +9,9 @@
     "shortAliases": [
       "STFM"
     ],
-    "shopName": "ST Fresh Mart"
+    "shopName": "ST Fresh Mart",
+    "region": "Perak",
+    "place": "Perak, Malaysia"
   },
   "android": {
     "appId": "com.sairah.stfm",
