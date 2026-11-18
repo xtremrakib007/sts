@@ -9,6 +9,8 @@
 // tests/reorder.test.js.
 (function (root) {
   'use strict';
+  // The company's country: money, dates, time zone (js/countries.js).
+  const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const r1 = (v) => Math.round(v * 10) / 10;
   const key = (s) => String(s || '').toLowerCase().trim();
@@ -16,7 +18,7 @@
     if (!v) return '';
     if (typeof v === 'string') return v.slice(0, 10);
     const d = typeof v.toDate === 'function' ? v.toDate() : typeof v.seconds === 'number' ? new Date(v.seconds * 1000) : null;
-    return d ? new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10) : '';
+    return d ? LOC.dayStr(d) : '';
   };
   // Calendar arithmetic on a 'YYYY-MM-DD' day (no clock involved).
   const minusDays = (date, k) => {

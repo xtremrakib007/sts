@@ -9,6 +9,8 @@
 //   attendance  { userId, date, checkInTime, checkOutTime }
 (function (root) {
   'use strict';
+  // The company's country: money, dates, time zone (js/countries.js).
+  const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
   const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
   const rm = (n) => Math.round(num(n) * 100) / 100;
   const inRange = (d, from, to) => !!d && d >= from && d <= to;
@@ -47,14 +49,14 @@
     }).sort((a, b) => b.sales - a.sales || b.orders - a.orders || String(a.rep.name || '').localeCompare(String(b.rep.name || '')));
   }
 
-  const MY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hour12: false });
+  // The company's local time (not the phone's own zone).
   /** 'HH:MM' (Malaysian time) from a record's createdAt (ISO text, Firestore Timestamp or millis), or ''. */
   function timeOf(x) {
     const c = x && x.createdAt;
     const ms = c && typeof c.toMillis === 'function' ? c.toMillis() : c && c.seconds ? c.seconds * 1000 : typeof c === 'number' ? c : Date.parse(c || '');
     if (!Number.isFinite(ms)) return '';
     // Malaysian time, like every date in the apps (not the phone's own zone).
-    return MY_TIME.format(new Date(ms)).replace(/^24:/, '00:');
+    return LOC.time(new Date(ms));
   }
 
   /**

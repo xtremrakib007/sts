@@ -406,18 +406,17 @@ async function sfGetOne(colName, docId) {
   } catch(e) { return null; }
 }
 function escH(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-function fmt(n) { return 'RM '+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-function fmtD(d) { if(!d) return '—'; const dt=d.toDate?d.toDate():new Date(d); return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); }
+// Money, dates, time zone and phone numbers follow the company's country (js/countries.js, LOC).
+function fmt(n) { return LOC.money(Number(n||0)); }
+function fmtD(d) { if(!d) return '—'; const dt=d.toDate?d.toDate():new Date(d); return dt.toLocaleDateString(LOC.dateLocale,{day:'2-digit',month:'short',year:'numeric'}); }
 function fmtT(d) { if(!d) return '--:--'; const dt=d.toDate?d.toDate():new Date(d); return dt.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false}); }
-// Calendar dates are Malaysian (Asia/Kuala_Lumpur, UTC+8) wherever the
-// phone is set: toISOString() gives the UTC date, which before 8 am is
-// still yesterday. dayStr(date) → 'YYYY-MM-DD'; todayStr() is today's.
-const _MY_DATE_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Calendar dates are the company's (its time zone, e.g. Malaysia UTC+8)
+// wherever the phone is set: toISOString() gives the UTC date, which before
+// 8 am in Malaysia is still yesterday. dayStr(date) → 'YYYY-MM-DD'.
 function dayStr(d) {
   const dt = d == null ? new Date() : d instanceof Date ? d : new Date(d);
   if (isNaN(dt)) return '';
-  const p = {}; _MY_DATE_FMT.formatToParts(dt).forEach(x => { p[x.type] = x.value; });
-  return `${p.year}-${p.month}-${p.day}`;
+  return LOC.dayStr(dt);
 }
 function todayStr() { return dayStr(); }
 function uid6() { return Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,5).toUpperCase(); }

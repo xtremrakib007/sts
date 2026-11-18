@@ -55,7 +55,7 @@ test('schedule: every N days at the set Malaysia hour, once per day', () => {
 
 test('reminder is wired: hourly job, send-now trigger, ERP settings, app dues list', () => {
   const fn = read('functions/index.js');
-  assert.match(fn, /exports\.duesReminderHourly = functions\.pubsub\.schedule\('every 60 minutes'\)\.timeZone\('Asia\/Kuala_Lumpur'\)/);
+  assert.match(fn, /exports\.duesReminderHourly = functions\.pubsub\.schedule\('every 60 minutes'\)\.timeZone\(LOC\.timeZone\)/);
   assert.match(fn, /exports\.duesReminderRunNow = functions\.firestore\.document\(`\$\{erp\.erpCol\('config'\)\}\/duesReminder`\)\.onUpdate/);
   assert.match(fn, /screen: 'collection', type: 'dues_reminder'/);
   const portal = read('public/portal/index.html');

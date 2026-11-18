@@ -336,7 +336,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
           <div style="font-size:12px;font-weight:700;color:var(--tx3);text-transform:uppercase;margin-bottom:12px">Company Details</div>
           <div class="fgrp"><label class="flbl">Company Name *</label><input class="finp" id="coCo" placeholder="Your Company Sdn Bhd"></div>
           <div class="fgrp"><label class="flbl">Registration No.</label><input class="finp" id="coReg" placeholder="123456-A"></div>
-          <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="coPhone" placeholder="+60 3-xxxx xxxx"></div>
+          <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="coPhone" placeholder="Office phone"></div>
           <div class="fgrp"><label class="flbl">Email</label><input class="finp" id="coEmail" type="email" placeholder="info@company.com"></div>
           <div class="fgrp"><label class="flbl">Website</label><input class="finp" id="coWeb" placeholder="https://company.com"></div>
         </div>
@@ -627,7 +627,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
         </div>
       </div>
       <div class="frow">
-        <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="supPhone" placeholder="+60 3-xxxx"></div>
+        <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="supPhone" placeholder="Phone"></div>
         <div class="fgrp"><label class="flbl">Email</label><input class="finp" id="supEmail" type="email" placeholder="supplier@email.com"></div>
       </div>
       <div class="fgrp"><label class="flbl">Address</label><input class="finp" id="supAddress" placeholder="Full address"></div>
@@ -649,6 +649,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
      FIREBASE + APP LOGIC
 ══════════════════════════════════════ -->
 <script defer src="/vendor/qrcode.js"></script>
+<script defer src="/vendor/countries.js"></script>
 <script defer src="/vendor/invoice-template.js"></script>
 <script defer src="/vendor/advance-core.js"></script>
 <script defer src="/vendor/product-import.js"></script>
@@ -727,11 +728,12 @@ function _qrSvg(text, cell = 3) {
 const tenantPrefix = () => 'stsb'; // STSB: hardcoded
 // Tenant-scoped collection names
 const C = (name) => `${tenantPrefix()}_${name}`;
-const fmt = (n) => 'RM ' + Number(n||0).toFixed(2);
+// Money, dates and phone numbers follow the company's country (/vendor/countries.js).
+const fmt = (n) => LOC.money(Number(n||0), { group: false });
 const fmtDate = (d) => {
   if (!d) return '—';
   const dt = d.toDate ? d.toDate() : new Date(d);
-  return dt.toLocaleDateString('en-MY',{day:'2-digit',month:'short',year:'numeric'});
+  return dt.toLocaleDateString(LOC.locale,{day:'2-digit',month:'short',year:'numeric'});
 };
 
 function badgeStatus(s) {
@@ -1908,7 +1910,7 @@ function _slabsRender() {
       <select class="finp" aria-label="Customer type" onchange="__prodSlabs[${i}].tier=this.value">${opt(SLAB_TIERS, sl.tier)}</select>
       <select class="finp" aria-label="Unit" onchange="__prodSlabs[${i}].unit=this.value">${opt([['PCS', 'PCS'], ['CTN', 'CTN']], sl.unit)}</select>
       <input class="finp" aria-label="Minimum quantity" type="number" min="1" step="1" placeholder="Min qty" value="${_esc(sl.minQty ?? '')}" oninput="__prodSlabs[${i}].minQty=this.value">
-      <input class="finp" aria-label="Price" type="number" min="0" step="0.01" placeholder="RM each" value="${_esc(sl.price ?? '')}" oninput="__prodSlabs[${i}].price=this.value">
+      <input class="finp" aria-label="Price" type="number" min="0" step="0.01" placeholder="Price each" value="${_esc(sl.price ?? '')}" oninput="__prodSlabs[${i}].price=this.value">
       <button type="button" class="btn btn-ghost" aria-label="Remove slab" onclick="removeProductSlab(${i})">✕</button>
     </div>`).join('') : '<div style="font-size:12px;color:var(--tx3)">No slabs.</div>';
 }
@@ -2252,7 +2254,7 @@ async function dashboard() {
     }
     mc.innerHTML = `
       <div class="page-title">Welcome back, ${_user?.name?.split(' ')[0]||'Admin'} 👋</div>
-      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString('en-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
       ${pendDiscSnap.size>0?`<div class="alert alert-yellow" style="cursor:pointer" onclick="goPage('discounts')"><span>🏷️ <strong>${pendDiscSnap.size}</strong> discount approval${pendDiscSnap.size>1?'s':''} waiting</span><span class="alert-action">Review →</span></div>`:''}
       ${pendCollSnap.size>0?`<div class="alert alert-orange" style="cursor:pointer;background:rgba(249,115,22,.08);border:1px solid rgba(249,115,22,.2);color:var(--ora)" onclick="goPage('collections')"><span>💰 <strong>${pendCollSnap.size}</strong> collection${pendCollSnap.size>1?'s':''} pending acceptance</span><span class="alert-action">Accept →</span></div>`:''}
       <div class="kpi-grid">
@@ -2277,7 +2279,7 @@ async function dashboard() {
 // ═══════════════════════════════════════════
 const _esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const _n = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const _qty = v => Number(_n(v).toFixed(2)).toLocaleString('en-MY');
+const _qty = v => Number(_n(v).toFixed(2)).toLocaleString(LOC.locale);
 const STOCK_TYPES = {
   opening:{label:'Opening stock',sign:1,cost:true}, receipt:{label:'Goods received',sign:1,cost:true},
   adjust_in:{label:'Adjustment (+)',sign:1,reason:true}, adjust_out:{label:'Adjustment (−)',sign:-1,reason:true},
@@ -3064,7 +3066,7 @@ function _salesInvoiceHtml(v, c, outlet, qrSvg, invoiceId) {
 }
 function _invoiceArgs(v, c, outlet, qrSvg, invoiceId) {
   const created = typeof v.createdAt === 'string' ? new Date(v.createdAt) : v.createdAt?.toDate ? v.createdAt.toDate() : null;
-  const time = created && !isNaN(created) ? ' ' + created.toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase() : '';
+  const time = created && !isNaN(created) ? ' ' + created.toLocaleTimeString(LOC.locale, { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase() : '';
   return {
     company: c, qrSvg, title: v.status === 'void' ? 'Sales Invoice (VOID)' : 'Sales Invoice',
     number: v.invoiceNo || invoiceId, date: (v.date || '') + time, salesBy: v.repName || '',
@@ -3649,7 +3651,7 @@ async function deliveryReport() {
       const detail = r.outcome === 'failed' ? `<span style="color:var(--red)">${_esc(r.reason || '—')}</span>`
         : `${r.receiver ? 'Received by ' + _esc(r.receiver) : ''}${r.short.length ? `<details style="margin-top:3px"><summary style="cursor:pointer;color:var(--ylw)">${r.short.length} item(s) short</summary>${r.short.map(x => `<div style="font-size:11px">${_esc(x.name)}: ${_qty(x.delivered)} of ${_qty(x.ordered)}</div>`).join('')}</details>` : ''}${r.note ? `<div style="font-size:10px;color:var(--tx3)">${_esc(r.note)}</div>` : ''}`;
       return `<tr>
-        <td style="font-size:11px;white-space:nowrap">${_esc(r.day)}<div style="color:var(--tx3)">${r.at ? new Date(r.at).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' }) : ''}</div></td>
+        <td style="font-size:11px;white-space:nowrap">${_esc(r.day)}<div style="color:var(--tx3)">${r.at ? new Date(r.at).toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit' }) : ''}</div></td>
         <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(r.id)}</td>
         <td><strong>${_esc(nm(r))}</strong></td>
         <td style="font-size:12px">${_esc(dmName(r.dmId))}</td>
@@ -3696,7 +3698,7 @@ async function deliveryReport() {
         <div class="twrap"><table><thead><tr><th>Delivery man</th><th style="text-align:right">Done</th><th style="text-align:right">Full</th><th style="text-align:right">Partial</th><th style="text-align:right">Failed</th><th style="text-align:right">Delivered</th><th style="text-align:right">Cash</th><th style="text-align:right">Cheque</th><th style="text-align:right">Online</th><th style="text-align:right">Pending</th><th>Day</th></tr></thead>
         <tbody>${R.drivers.map(d => { const open = R.out.filter(r => r.dmId === d.dmId).length, closedAt = dmClosed[d.dmId] || '';
           return `<tr><td><strong>${_esc(dmName(d.dmId))}</strong></td><td style="text-align:right">${d.done}</td><td style="text-align:right">${d.full}</td><td style="text-align:right">${d.partial}</td><td style="text-align:right">${d.failed}</td><td style="text-align:right">${fmt(d.delivered)}</td><td style="text-align:right;color:var(--acc)">${fmt(d.cash)}</td><td style="text-align:right">${fmt(d.cheque)}</td><td style="text-align:right">${fmt(d.online)}</td><td style="text-align:right;color:var(--ylw)">${fmt(d.pending)}</td>
-          <td style="white-space:nowrap">${open ? `<span style="font-size:11px;color:var(--tx3)">${open} still out</span>` : `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="closeDriverDay('${_esc(d.dmId)}')" title="Deliveries and collection checked: clears his finished outlets from his app until new deliveries are assigned">✅ Close day</button>`}${closedAt ? `<div style="font-size:10px;color:var(--tx3)">closed ${_esc(new Date(closedAt).toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}</td></tr>`; }).join('')
+          <td style="white-space:nowrap">${open ? `<span style="font-size:11px;color:var(--tx3)">${open} still out</span>` : `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="closeDriverDay('${_esc(d.dmId)}')" title="Deliveries and collection checked: clears his finished outlets from his app until new deliveries are assigned">✅ Close day</button>`}${closedAt ? `<div style="font-size:10px;color:var(--tx3)">closed ${_esc(new Date(closedAt).toLocaleString(LOC.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}</td></tr>`; }).join('')
           || '<tr><td colspan="11" style="text-align:center;color:var(--tx3);padding:20px">No deliveries finished in this period</td></tr>'}</tbody></table></div></div>
       <div class="card" style="margin-bottom:16px"><div style="padding:14px 16px 0;font-weight:700">📋 Deliveries (${R.rows.length})</div>
         <div class="twrap"><table id="drTbl"><thead><tr><th>When</th><th>Order</th><th>Outlet</th><th>Delivery man</th><th>Outcome</th><th style="text-align:right">Ordered</th><th style="text-align:right">Delivered</th><th>Payment</th><th style="text-align:right">Collected</th><th style="text-align:right">Pending</th><th>Details</th></tr></thead>
@@ -3726,7 +3728,7 @@ window.exportDeliveryReport = function() {
   const D = window.__drData; if (!D) return;
   _downloadCsv(`delivery-report-${__drState.from}_${__drState.to}.csv`,
     ['Date', 'Time', 'Order', 'Outlet', 'Delivery man', 'Outcome', 'Ordered', 'Delivered', 'Short value', 'Payment', 'Reference', 'Bank', 'Cheque date', 'Collected', 'Pending', 'Received by / reason', 'Items short'],
-    D.R.rows.map(r => [r.day, r.at ? new Date(r.at).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' }) : '', r.id, D.nm(r), D.dmName(r.dmId),
+    D.R.rows.map(r => [r.day, r.at ? new Date(r.at).toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit' }) : '', r.id, D.nm(r), D.dmName(r.dmId),
       { full: 'Full', partial: 'Partial', failed: 'Not delivered' }[r.outcome] || r.outcome, r.ordered, r.outcome === 'failed' ? 0 : r.delivered, r.shortValue,
       r.outcome === 'failed' ? '' : (window.DeliveryReport.PAY_METHODS[r.method] || r.method), r.ref, r.chequeBank, r.chequeDate, r.collected, r.pending,
       r.outcome === 'failed' ? r.reason : r.receiver, r.short.map(x => `${x.name} ${x.delivered}/${x.ordered}`).join('; ')]));
@@ -3736,13 +3738,13 @@ window.printDeliveryReport = function() {
   const D = window.__drData; if (!D) return;
   const { R, nm, dmName } = D, t = R.total, st = window.__drState;
   const w = window.open('', '_blank'); if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
-  const money = v => 'RM ' + _n(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = v => LOC.money(_n(v));
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Delivery Report ${_esc(st.from)} – ${_esc(st.to)}</title><style>
     body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:18px}h1{font-size:16px;margin:0 0 2px}h2{font-size:12px;margin:16px 0 6px}
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#f1f1f1}.r{text-align:right}
     .k{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.k div{border:1px solid #bbb;border-radius:6px;padding:6px 10px}.k b{display:block;font-size:13px}
     @page{size:A4 landscape;margin:10mm}</style></head><body>
-    <h1>Delivery Report</h1><div>${_esc(st.from)} to ${_esc(st.to)}${st.dm ? ' · ' + _esc(dmName(st.dm)) : ''} · printed ${new Date().toLocaleString('en-MY')}</div>
+    <h1>Delivery Report</h1><div>${_esc(st.from)} to ${_esc(st.to)}${st.dm ? ' · ' + _esc(dmName(st.dm)) : ''} · printed ${new Date().toLocaleString(LOC.locale)}</div>
     <div class="k"><div>Finished<b>${t.done}</b></div><div>Full<b>${t.full}</b></div><div>Partial<b>${t.partial}</b></div><div>Not delivered<b>${t.failed}</b></div><div>Delivered<b>${money(t.delivered)}</b></div>
       <div>Cash<b>${money(t.cash)}</b></div><div>Cheque<b>${money(t.cheque)}</b></div><div>Online<b>${money(t.online)}</b></div><div>Pending<b>${money(t.pending)}</b></div></div>
     <h2>By delivery man (to hand over)</h2><table><tr><th>Delivery man</th><th class="r">Done</th><th class="r">Full</th><th class="r">Partial</th><th class="r">Failed</th><th class="r">Delivered</th><th class="r">Cash</th><th class="r">Cheque</th><th class="r">Online</th><th class="r">Pending</th><th>Signature</th></tr>
@@ -3956,7 +3958,7 @@ window.printTopSheet = function(onlyDm) {
   if (!t || !Object.keys(t.groups).length) { showToast('Nothing to print for this date', 'warn'); return; }
   const c = t.company || {}, w = window.open('', '_blank');
   if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
-  const day = new Date(t.dateStr + 'T00:00:00').toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const day = new Date(t.dateStr + 'T00:00:00').toLocaleDateString(LOC.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const ids = Object.keys(t.groups).filter(dm => !onlyDm || dm === onlyDm);
   const pages = ids.map(dm => {
     const orders = t.groups[dm], lorry = [...new Set(orders.map(v => v.driverName).filter(Boolean))].join(', ');
@@ -4050,7 +4052,7 @@ const _PH_SCOPE = { catalog: 'Catalog', zone: 'Zone price', min: 'Minimum price'
 const _PH_FIELD = { price: 'Price', ctnPrice: 'Carton price', cost: 'Cost', minPrice: 'Minimum' };
 function _phWhen(t) {
   const d = t && typeof t.toDate === 'function' ? t.toDate() : t ? new Date(t) : null;
-  return d && !isNaN(d) ? _localDate(d) + ' ' + d.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
+  return d && !isNaN(d) ? _localDate(d) + ' ' + d.toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
 }
 function _phChanges(c) {
   return (c || []).map(x => `${_PH_FIELD[x.field] || x.field} ${x.from == null ? '' : `<span style="color:var(--tx3)">${fmt(x.from)}</span> → `}${x.to == null ? '<em>removed</em>' : `<strong style="color:${x.from != null && x.to < x.from ? 'var(--red)' : 'var(--acc)'}">${fmt(x.to)}</strong>`}`).join('<br>');
@@ -4818,7 +4820,7 @@ window.printStatement = async function(key, from, to) {
 };
 
 function _statementHtml(s, c, outlet) {
-  const m = v => _n(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const m = v => _n(v).toLocaleString(LOC.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const addr = c.address || [c.addr1, c.addr2, [c.postcode, c.city].filter(Boolean).join(' '), c.state].filter(Boolean).join(', ');
   const a = s.ageing || { current: 0, d31: 0, d61: 0, d90: 0 };
   const due = Math.max(0, s.closing);
@@ -5387,7 +5389,7 @@ window.loadDuesReminder = async function() {
   try { const d = await getDoc(_duesRef()); if (d.exists()) c = d.data(); } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
   const every = [1, 2, 3, 7, 14, 30];
   const hours = Array.from({ length: 24 }, (_, h) => h);
-  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString('en-MY', { hour: 'numeric', hour12: true });
+  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString(LOC.locale, { hour: 'numeric', hour12: true });
   const lr = c.lastRun;
   card.innerHTML = `
     <div style="font-size:14px;font-weight:700;margin-bottom:4px">🔔 Automatic dues reminder</div>
@@ -5513,13 +5515,8 @@ window.loadWhatsApp = async function() {
         || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:16px">No messages yet</td></tr>'}
       </tbody></table></div></div>`;
 };
-// Same rule as the server (functions/whatsapp.js normPhone): Malaysian mobile, 60…
-function _waPhone(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.startsWith('0')) d = '6' + d; else if (!d.startsWith('60')) d = '60' + d;
-  return /^601\d{8,9}$/.test(d) ? d : '';
-}
+// Same rule as the server (functions/whatsapp.js normPhone): a mobile in the company's country.
+function _waPhone(raw) { return LOC.phone(raw); }
 let _waTestUnsub = null;
 window.sendWhatsAppTest = async function() {
   const raw = document.getElementById('waTestTo')?.value || '', to = _waPhone(raw);
@@ -5617,7 +5614,7 @@ window.loadShopSync = async function() {
 window.shopEx = function() {
   const p = (id) => (Math.round(10 * (1 + (Number(document.getElementById(id)?.value) || 0) / 100) * 100) / 100).toFixed(2);
   const el = document.getElementById('shopEx');
-  if (el) el.textContent = `Sales App RM 10.00 → guests RM ${p('shopMarkup')} · registered customers RM ${p('shopMemberMarkup')} · wholesale customers RM ${p('shopWholesaleMarkup')}. Cartons: the Sales App carton price plus the same markups. Wholesale customers are outlets in the 📦 Wholesale category; press Run now after changing an outlet's category in bulk.`;
+  if (el) el.textContent = `Sales App ${LOC.symbol} 10.00 → guests ${LOC.symbol} ${p('shopMarkup')} · registered customers ${LOC.symbol} ${p('shopMemberMarkup')} · wholesale customers ${LOC.symbol} ${p('shopWholesaleMarkup')}. Cartons: the Sales App carton price plus the same markups. Wholesale customers are outlets in the 📦 Wholesale category; press Run now after changing an outlet's category in bulk.`;
 };
 window.saveShopSync = async function(silent) {
   let prev = {};
@@ -5708,8 +5705,8 @@ async function settings() {
             <div class="fgrp"><label class="flbl">Company Name *</label><input class="finp" id="setCo" value="${coData.name||''}" placeholder="Company Name Sdn Bhd"></div>
             <div class="fgrp"><label class="flbl">Registration No.</label><input class="finp" id="setCoReg" value="${coData.regNo||''}" placeholder="123456-A"></div>
             <div class="frow"><div class="fgrp"><label class="flbl">Tax ID (TIN)</label><input class="finp" id="setCoTin" value="${coData.tin||''}" placeholder="C1234567890"></div>
-              <div class="fgrp"><label class="flbl">SST Reg. No.</label><input class="finp" id="setCoSst" value="${coData.sstNo||''}" placeholder="optional"></div></div>
-            <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="setCoPhone" value="${coData.phone||''}" placeholder="+60 3-xxxx xxxx"></div>
+              <div class="fgrp"><label class="flbl">${_esc(LOC.tax.regLabel)}</label><input class="finp" id="setCoSst" value="${coData.sstNo||''}" placeholder="optional"></div></div>
+            <div class="fgrp"><label class="flbl">Phone</label><input class="finp" id="setCoPhone" value="${coData.phone||''}" placeholder="Office phone"></div>
             <div class="fgrp"><label class="flbl">Email</label><input class="finp" id="setCoEmail" value="${coData.email||''}" placeholder="info@company.com"></div>
             <div class="fgrp"><label class="flbl">Website</label><input class="finp" id="setCoWeb" value="${coData.website||''}" placeholder="https://"></div>
             <div class="fgrp"><label class="flbl">Bank Name</label><input class="finp" id="setCoBankName" value="${coData.bankName||''}" placeholder="Maybank / CIMB"></div>
@@ -5895,7 +5892,7 @@ async function salesDashboard() {
     });
     mc.innerHTML = `
       <div class="page-title">Welcome, ${_user?.name?.split(' ')[0]||'Sales Rep'} 👋</div>
-      <div class="page-sub" style="margin-bottom:14px">${_tenant?.name||'Sales App'} · ${new Date().toLocaleDateString('en-MY',{weekday:'long',day:'numeric',month:'long'})}</div>
+      <div class="page-sub" style="margin-bottom:14px">${_tenant?.name||'Sales App'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long'})}</div>
       ${discPending>0?`<div class="alert alert-yellow">🔒 <strong>${discPending} order${discPending>1?'s':''}</strong> locked — awaiting ERP discount approval. Orders cannot be processed until approved.</div>`:''}
       <div class="kpi-grid">
         <div class="kpi" style="--kpi-color:var(--acc)"><div class="kpi-ico">📋</div><div class="kpi-val">${myOrd.size}</div><div class="kpi-lbl">My Orders</div><div class="kpi-delta">${fmt(total)} total</div></div>

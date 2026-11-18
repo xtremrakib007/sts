@@ -132,7 +132,7 @@ async function loadDeviceRequests() {
         <div class="device-list-name">📱 ${r.label||'Unknown Device'}</div>
         <div style="font-size:11px;color:var(--tx2);margin-top:2px">👤 <strong>${r.userName}</strong> · ${r.userEmail}</div>
         <div class="device-list-id">${r.deviceId}</div>
-        <div class="device-list-time">Requested: ${r.requestedAt ? new Date(r.requestedAt).toLocaleString('en-MY') : '—'}</div>
+        <div class="device-list-time">Requested: ${r.requestedAt ? new Date(r.requestedAt).toLocaleString(LOC.locale) : '—'}</div>
         ${r.zoneId ? `<div style="font-size:10px;color:var(--ylw);margin-top:2px">🗂️ Zone: ${zoneName(r.zoneId)||r.zoneId}</div>` : ''}
       </div>
       <div class="device-list-actions">
@@ -200,7 +200,7 @@ async function viewRepDevices(uid, name) {
         <div class="device-list-meta">
           <div class="device-list-name">📱 ${d.label||'Unknown Device'}</div>
           <div class="device-list-id">${d.deviceId}</div>
-          <div class="device-list-time">Last seen: ${d.lastSeen ? new Date(d.lastSeen).toLocaleString('en-MY') : '—'}</div>
+          <div class="device-list-time">Last seen: ${d.lastSeen ? new Date(d.lastSeen).toLocaleString(LOC.locale) : '—'}</div>
         </div>
         <div class="device-list-actions" style="align-items:flex-end">
           <span style="font-size:11px;font-weight:700;color:${statusColor[d.status]||'var(--tx3)'}">${statusIcon[d.status]||'❓'} ${d.status||'unknown'}</span>

@@ -9,7 +9,8 @@
 // No Firebase dependency, so tests/notify-messages.test.js runs in Node.
 // ═══════════════════════════════════════════════════════════════
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const rm = (v) => 'RM ' + num(v).toFixed(2);
+const { LOC } = require('./countries');
+const rm = (v) => LOC.money(num(v), { group: false });
 const pending = (h) => !!(h && h.status === 'pending');
 
 function orderCreated(o, id) {

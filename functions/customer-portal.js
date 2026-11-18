@@ -16,7 +16,7 @@ const isValidToken = (t) => typeof t === 'string' && TOKEN_RE.test(t);
 // Delivered value less returns (same as dues and the Sales App).
 const orderValue = (o) => Math.max(0, (o.deliveredTotal != null ? n(o.deliveredTotal) : n(o.total)) - n(o.returnedTotal));
 const dayOf = (o) => o.date || (typeof o.createdAt === 'string' ? o.createdAt.slice(0, 10) :
-  o.createdAt && o.createdAt.toDate ? new Date(o.createdAt.toDate().getTime() + 8 * 3600e3).toISOString().slice(0, 10) : ''); // Malaysian date
+  o.createdAt && o.createdAt.toDate ? require('./countries').LOC.dayStr(o.createdAt.toDate()) : ''); // the company's date date
 
 // Delivery progress shown as steps: Received → Confirmed → Packing → On the way → Delivered.
 const STATUS_STEP = {

@@ -6,7 +6,8 @@
 // listing their outlets that still owe money, every N days at the set
 // hour (Malaysia time), and the owner a summary.
 // ═══════════════════════════════════════════════════════════════
-const TZ_OFFSET_HOURS = 8; // Asia/Kuala_Lumpur, no daylight saving
+// The company's country: time zone and money (functions/countries.js).
+const { LOC } = require('./countries');
 
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -48,10 +49,10 @@ function computeOutletDues({ outlets, orders, collections }, minDue = 0.01) {
   return out.sort((a, b) => b.due - a.due);
 }
 
-// Local (Malaysia) calendar date and hour for a UTC instant.
+// The company's calendar date and hour for a moment.
 function localParts(date) {
-  const t = new Date(date.getTime() + TZ_OFFSET_HOURS * 3600e3);
-  return { day: t.toISOString().slice(0, 10), hour: t.getUTCHours() };
+  const p = LOC.parts(date);
+  return { day: p.day, hour: p.hour };
 }
 
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
@@ -67,7 +68,7 @@ function isReminderDue(cfg, now = new Date()) {
   return daysBetween(cfg.lastSentDay, day) >= every;
 }
 
-const fmtRM = (v) => 'RM ' + n(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtRM = (v) => LOC.money(n(v));
 
 // One push per salesman: how many outlets owe, the total and the largest.
 function buildRepReminders(dues, maxListed = 3) {
@@ -97,4 +98,4 @@ function buildOwnerSummary(dues, reminders) {
   };
 }
 
-module.exports = { orderAmountDue, outletRep, computeOutletDues, localParts, isReminderDue, buildRepReminders, buildOwnerSummary, TZ_OFFSET_HOURS };
+module.exports = { orderAmountDue, outletRep, computeOutletDues, localParts, isReminderDue, buildRepReminders, buildOwnerSummary };

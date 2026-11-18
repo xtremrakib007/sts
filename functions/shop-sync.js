@@ -237,16 +237,15 @@ function guestPrice(p, cfg) {
 // (shop-login.js). mustChangePassword = not set up by the customer yet.
 const CUSTOMER_EMAIL_DOMAIN = 'customer.stfreshmart.my';
 
+const { LOC } = require('./countries');
 /**
- * Malaysian mobile number as 60XXXXXXXXX digits, or '' when it is not one.
+ * A mobile number in the company's country as international digits
+ * (Malaysia: 60XXXXXXXXX), or '' when it is not one.
  * @param {string} phone
  * @return {string}
  */
 function normalizePhone(phone) {
-  let d = String(phone || '').replace(/\D/g, '');
-  if (d.startsWith('0')) d = '6' + d;
-  else if (d.startsWith('1')) d = '60' + d;
-  return /^601\d{8,9}$/.test(d) ? d : '';
+  return LOC.phone(phone);
 }
 const customerEmail = (digits) => `${digits}@${CUSTOMER_EMAIL_DOMAIN}`;
 const customerUid = (digits) => `m${digits}`;
@@ -408,7 +407,7 @@ function toMillis(v) {
   return 0;
 }
 
-const myDate = (ms) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const myDate = (ms) => LOC.dayStr(new Date(ms)); // the company's calendar day
 
 /**
  * The Sales App order for a shop order. It has no outlet: the shop

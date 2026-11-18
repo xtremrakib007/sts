@@ -5,6 +5,8 @@ const functions = require('firebase-functions/v1');
 const admin     = require('firebase-admin');
 const { FieldValue } = require('firebase-admin/firestore');
 
+// The company's country: time zone, money, phone numbers (countries.js).
+const { LOC } = require('./countries');
 admin.initializeApp();
 
 // ─────────────────────────────────────────────────────────────
@@ -225,7 +227,7 @@ exports.onCollectionCreatedRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(d.zoneId);
-    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
+    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected ${d.amount ? LOC.money(d.amount, { group: false }) : '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
 
 exports.onCollectionCreatedZone = functions.firestore
@@ -233,7 +235,7 @@ exports.onCollectionCreatedZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const tokens = await _getAdminTokens(ctx.params.zoneId);
-    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected RM ${d.amount || '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
+    await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected ${d.amount ? LOC.money(d.amount, { group: false }) : '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -950,7 +952,7 @@ exports.erpReturn = functions.firestore
           { returnedTotal: total, _syncedFromERP: true, _syncedAt: FieldValue.serverTimestamp() });
       }
     }
-    console.log(`[return] ${ret.orderId} → ${result.cnNo} RM ${result.amount}`);
+    console.log(`[return] ${ret.orderId} → ${result.cnNo} ${result.amount}`);
   });
 
 // ─────────────────────────────────────────────────────────────
@@ -1084,7 +1086,7 @@ async function _sendDuesReminders(cfg, reason) {
   return lastRun;
 }
 
-exports.duesReminderHourly = functions.pubsub.schedule('every 60 minutes').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+exports.duesReminderHourly = functions.pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
   const snap = await DUES_CFG().get();
   const cfg = snap.exists ? snap.data() : null;
   if (!dues.isReminderDue(cfg)) return null;
@@ -1338,7 +1340,7 @@ async function _importShopOrders(cfg) {
   return imported;
 }
 
-exports.shopPullOrders = functions.pubsub.schedule('every 2 minutes').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+exports.shopPullOrders = functions.pubsub.schedule('every 2 minutes').timeZone(LOC.timeZone).onRun(async () => {
   const cfg = await _shopCfg();
   if (!cfg.enabled || cfg.ordersEnabled === false) return null;
   try { await _importShopOrders(cfg); }
@@ -1349,7 +1351,7 @@ exports.shopPullOrders = functions.pubsub.schedule('every 2 minutes').timeZone('
 // Safety net: a full product pass every hour (also hides products deleted
 // in the ERP).
 exports.shopSyncHourly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
-  .pubsub.schedule('every 60 minutes').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+  .pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
     const cfg = await _shopCfg();
     if (!cfg.enabled) return null;
     try { await _fullShopSync(cfg, 'hourly'); }
@@ -1623,7 +1625,7 @@ exports.shopLoginCode = functions.https.onRequest(async (req, res) => {
       return true;
     });
     if (!sent) { res.json(generic); return; }
-    const day = new Date(now + 8 * 3600e3).toISOString().slice(0, 10);
+    const day = LOC.dayStr(new Date(now));
     const capRef = db().doc('config/shopLoginCodes');
     const under = await db().runTransaction(async (tx) => {
       const c = await tx.get(capRef);
@@ -1713,7 +1715,7 @@ async function _rebuildStockLevels() {
   }
   console.log(`[stockLevels] ${inv.size} item(s) copied`);
 }
-exports.stockLevelsRebuild = functions.pubsub.schedule('every 6 hours').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+exports.stockLevelsRebuild = functions.pubsub.schedule('every 6 hours').timeZone(LOC.timeZone).onRun(async () => {
   await _rebuildStockLevels();
   return null;
 });

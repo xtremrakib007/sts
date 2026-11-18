@@ -73,6 +73,8 @@ credentials/
 *service-account*.json
 *stfm-sales*.json
 *sa*.json
+# company profiles (saas/) are not secrets: only values already in the code
+!saas/tenants/*.json
 *.jks
 *.keystore
 keystore.properties

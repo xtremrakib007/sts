@@ -38,22 +38,18 @@ function eventFor(before, after) {
   return null;
 }
 
+const { LOC } = require('./countries');
 /**
- * A Malaysian mobile number in international form (60…), or '' if it
- * cannot be one. "012-345 6789" → "60123456789".
+ * A mobile number in the company's country in international form, or ''
+ * if it cannot be one. Malaysia: "012-345 6789" → "60123456789".
  * @param {string} raw
  * @return {string}
  */
 function normPhone(raw) {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.startsWith('0')) d = '6' + d;
-  else if (!d.startsWith('60')) d = '60' + d;
-  // 60 + 1x mobile: 11–12 digits in all
-  return /^601\d{8,9}$/.test(d) ? d : '';
+  return LOC.phone(raw);
 }
 
-const money = (v) => 'RM ' + (Number.isFinite(Number(v)) ? Number(v) : 0).toFixed(2);
+const money = (v) => LOC.money(Number.isFinite(Number(v)) ? Number(v) : 0, { group: false });
 
 /**
  * The message text.

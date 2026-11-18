@@ -1613,7 +1613,7 @@ async function viewOrder(docId) {
   const discountInfo=o.discount&&o.discount.amount>0?o.discount:null;
   const company=await _invoiceCompany();
   const created=o.createdAt?.toDate?o.createdAt.toDate():(typeof o.createdAt==='string'?new Date(o.createdAt):null);
-  const time=created&&!isNaN(created)?' '+created.toLocaleTimeString('en-MY',{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase():'';
+  const time=created&&!isNaN(created)?' '+created.toLocaleTimeString(LOC.locale,{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase():'';
   const invoiced=!!o.invoiceNo||o.type==='manual_invoice';
   const sheet=renderSalesInvoice({
     company, qrSvg:_einvoiceQrSvg(o),
@@ -1932,7 +1932,7 @@ function _manInvRenderItems() {
   if(!container) return;
   if(!_manInvItems.length){
     container.innerHTML='<div style="padding:16px;text-align:center;color:var(--tx3);font-size:12px">No items added yet</div>';
-    document.getElementById('manInvTotal') && (document.getElementById('manInvTotal').textContent='RM 0.00');
+    document.getElementById('manInvTotal') && (document.getElementById('manInvTotal').textContent=LOC.money(0,{group:false}));
     return;
   }
   const total = _manInvItems.reduce((s,x)=>s+x.lineTotal,0);

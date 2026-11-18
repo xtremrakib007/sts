@@ -1,0 +1,73 @@
+{
+  "id": "demo",
+  "status": "trial",
+  "company": {
+    "legalName": "Demo Niaga Sdn Bhd",
+    "name": "Demo Niaga",
+    "nameWord": "Demo",
+    "shortName": "DNSB",
+    "shortAliases": [],
+    "shopName": "Demo Niaga Online"
+  },
+  "android": {
+    "appId": "com.demoniaga.sales",
+    "appName": "DNSB"
+  },
+  "firebase": {
+    "app": {
+      "projectId": "demo-niaga-app",
+      "projectNumber": "111122223333",
+      "apiKey": "AIzaSyDEMO0000000000000000000000000000",
+      "authDomain": "demo-niaga-app.firebaseapp.com",
+      "storageBucket": "demo-niaga-app.firebasestorage.app",
+      "messagingSenderId": "111122223333",
+      "webAppId": "1:111122223333:web:0000000000demo00000000",
+      "measurementId": "G-DEMO000000",
+      "androidAppId": "1:111122223333:android:0000000000demo0000000",
+      "androidApiKey": "AIzaSyDEMOANDROID00000000000000000000"
+    },
+    "shop": {
+      "projectId": "demo-niaga-shop",
+      "projectNumber": "444455556666",
+      "apiKey": "AIzaSyDEMOSHOP000000000000000000000000",
+      "authDomain": "demo-niaga-shop.firebaseapp.com",
+      "storageBucket": "demo-niaga-shop.firebasestorage.app",
+      "messagingSenderId": "444455556666",
+      "webAppId": "1:444455556666:web:0000000000shop00000000"
+    }
+  },
+  "domains": {
+    "root": "demoniaga.my",
+    "sales": "sales.demoniaga.my",
+    "erp": "erp.demoniaga.my",
+    "shop": "www.demoniaga.my",
+    "customerEmail": "customer.demoniaga.my"
+  },
+  "modules": [
+    "sales",
+    "erp",
+    "hr",
+    "shop"
+  ],
+  "plan": {
+    "id": "pro",
+    "userLimit": 30
+  },
+  "invoice": {
+    "name": "DEMO NIAGA SDN BHD",
+    "branchName": "",
+    "address": "",
+    "phone": "",
+    "email": "",
+    "chequePayee": "DEMO NIAGA SDN BHD",
+    "bankAcc": "",
+    "bankName": ""
+  },
+  "contact": {
+    "email": "admin@demoniaga.my",
+    "address": "Demo address, 30000 Ipoh, Perak"
+  },
+  "locale": {
+    "country": "BD"
+  }
+}

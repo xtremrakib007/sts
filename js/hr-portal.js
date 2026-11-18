@@ -27,9 +27,8 @@
   const failed = (e) => { main().innerHTML = `<div style="color:var(--red);padding:20px">Error: ${esc(e.message || e)}</div>`; };
   const by = () => ({ uid: X().uid(), name: (X().user() || {}).name || (X().user() || {}).email || '' });
   const nowIso = () => new Date().toISOString();
-  // Today in Malaysia (also works before the portal has set up window.ERP).
-  const MY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' });
-  const today = () => MY_DAY.format(new Date());
+  // Today in the company's time zone (also works before the portal has set up window.ERP).
+  const today = () => window.LOC.dayStr();
   const ymNow = () => today().slice(0, 7);
   const lastDay = (ym) => `${ym}-${String(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')}`;
   const docs = (snap) => (snap && snap.docs ? snap.docs.map((d) => ({ id: d.id, ...d.data() })) : []);

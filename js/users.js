@@ -18,7 +18,7 @@ async function loadUsers() {
 }
 
 // Malaysian mobile → 60…, for tel: and WhatsApp links.
-function _intlPhone(p){let d=String(p||'').replace(/\D/g,'');if(!d)return'';if(d.startsWith('0'))d='6'+d;else if(!d.startsWith('60'))d='60'+d;return d;}
+function _intlPhone(p){return LOC.intl(p);}
 function _ago(v){
   const ms=v&&v.toMillis?v.toMillis():v&&v.seconds?v.seconds*1000:Date.parse(v||'');
   if(!Number.isFinite(ms))return'';
@@ -58,7 +58,7 @@ function renderUserCards(){
       </div>
       <div class="uc-grid">
         ${cell('ID',`<span title="${escH(u.uid)}">${escH(String(u.uid||'').slice(0,6).toUpperCase())}</span>`)}
-        ${cell('Pay',pay?`<span title="${pay.type==='daily'?'Daily rate':'Monthly salary'}">RM${escH(Math.round(pay.rate).toLocaleString('en-MY'))}/${pay.type==='daily'?'day':'mo'}</span>`:'—')}
+        ${cell('Pay',pay?`<span title="${pay.type==='daily'?'Daily rate':'Monthly salary'}">${escH(LOC.symbol+Math.round(pay.rate).toLocaleString(LOC.locale))}/${pay.type==='daily'?'day':'mo'}</span>`:'—')}
         ${cell('Zone',escH(zone?zone.name:(u.zoneName||'—')))}
         ${cell('Status',`<span style="color:${active?'var(--grn)':'var(--red)'}">${active?'Active':'Disabled'}</span>`)}
       </div>

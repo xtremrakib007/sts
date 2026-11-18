@@ -8,6 +8,8 @@
 // not yet covered. Used by js/orders.js and tests/outlet-account.test.js.
 (function (root) {
   'use strict';
+  // The company's country: money, dates, time zone (js/countries.js).
+  const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -15,7 +17,7 @@
     if (!v) return '';
     if (typeof v === 'string') return v.slice(0, 10);
     const d = typeof v.toDate === 'function' ? v.toDate() : typeof v.seconds === 'number' ? new Date(v.seconds * 1000) : v instanceof Date ? v : null;
-    return d && !isNaN(d) ? new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10) : '';
+    return d && !isNaN(d) ? LOC.dayStr(d) : '';
   }
   const amountDue = (o) => Math.max(0, n(o.deliveredTotal != null ? o.deliveredTotal : o.total) - n(o.returnedTotal));
   const daysBetween = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400e3));

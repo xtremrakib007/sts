@@ -5,8 +5,9 @@ const path = require('node:path');
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 const core = read('js/core.js');
-const fn = core.slice(core.indexOf('const _MY_DATE_FMT'), core.indexOf('function todayStr()'));
-const dayStr = new Function(fn + '; return dayStr;')();
+const fn = core.slice(core.indexOf('function dayStr('), core.indexOf('function todayStr()'));
+const { LOC } = require('../js/countries.js');
+const dayStr = new Function('LOC', fn + '; return dayStr;')(LOC);
 
 test('dates are Malaysian, not UTC', () => {
   // 07:30 in Kuala Lumpur on 8 Nov is still 7 Nov in UTC

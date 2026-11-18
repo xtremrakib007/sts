@@ -6,6 +6,7 @@
 // profile (ERP → Settings), falling back to the defaults below.
 (function (global) {
   'use strict';
+  const LOC = global.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
 
   var DEFAULT_COMPANY = {
     name: 'SAIRAH TRADING (PERAK) SDN BHD',
@@ -24,7 +25,7 @@
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   function num(n) { n = Number(n); return isFinite(n) ? n : 0; }
-  function money(n) { return num(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function money(n) { return num(n).toLocaleString(LOC.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function qty(n) { n = num(n); return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000); }
 
   var ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
@@ -44,7 +45,7 @@
     scales.forEach(function (s) { if (n >= s[0]) { parts.push(below1000(Math.floor(n / s[0])) + ' ' + s[1]); n %= s[0]; } });
     if (n) parts.push(below1000(n));
     var words = parts.join(' ') || 'Zero';
-    if (sen) words += ' and ' + below1000(sen) + ' Sen';
+    if (sen) words += ' and ' + below1000(sen) + ' ' + LOC.words[1];
     return words + ' only';
   }
 
@@ -241,7 +242,7 @@
         (sst ? lr('SST', money(sst)) : '') +
         (discount ? lr('Discount', '-' + money(discount)) : '') +
         (transport ? lr('Transport', money(transport)) : '') +
-        '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (RM)', money(total), true) + '</div>' +
+        '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (' + LOC.symbol + ')', money(total), true) + '</div>' +
         lr('Paid', money(paid)) + lr('Due', money(due), true) +
         (cashReturn ? lr('Cash Return', money(cashReturn)) : '') + line +
         (inv.notes ? '<div>Note: ' + esc(inv.notes) + '</div>' + line : '') +
