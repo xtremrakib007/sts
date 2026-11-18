@@ -51,6 +51,7 @@ const JS_FILES = [
   'js/delivery-status.js',
   'js/catalogue.js',
   'js/hr-statutory.js',                    // HR: EPF / SOCSO / EIS / PCB (tests/hr-statutory.test.js)
+  'js/hr-rules.js',                        // HR: deduction rules outside Malaysia (tests/hr-rules.test.js)
   'js/hr-payroll.js',                      // HR: payslips (tests/hr-payroll.test.js)
   'js/hr-leave.js',                        // HR: leave (tests/hr-leave.test.js)
   'js/my-hr.js',                           // My HR: leave, claims, overtime, payslips
@@ -82,6 +83,7 @@ const VENDOR_FILES = {
   'js/order-filters.js': 'vendor/order-filters.js',
   'js/reorder.js': 'vendor/reorder.js',
   'js/hr-statutory.js': 'vendor/hr-statutory.js',
+  'js/hr-rules.js': 'vendor/hr-rules.js',
   'js/hr-payroll.js': 'vendor/hr-payroll.js',
   'js/hr-leave.js': 'vendor/hr-leave.js',
   'js/rep-reports.js': 'vendor/rep-reports.js',
@@ -138,7 +140,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-payroll|hr-leave|my-hr|roles|countries)\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|roles|countries)\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

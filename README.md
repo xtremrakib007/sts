@@ -139,6 +139,18 @@ The ERP portal has an **HR & Payroll** section; staff use **My HR** in the Sales
 
 The rates are settings, so a government change is a settings edit.
 
+**Outside Malaysia** (`js/hr-rules.js`, tested in `tests/hr-rules.test.js`): a company in another country sets its own deductions in **HR Settings → Deductions and contributions**. "Fill in for <country>" loads a ready-made starting point for Bangladesh, India, Singapore, Nepal, Pakistan or Thailand.
+- **Contributions** (provident fund, social security, insurance…): employee and employer %, on basic pay, wages or all pay. Each can have:
+  - a wage ceiling and floor;
+  - "only when the wage is up to" (India's ESI);
+  - rates by age (Singapore's CPF);
+  - a fixed amount, or amounts by wage band (professional tax);
+  - age limits, citizens / PR only, and whether it lowers taxable pay.
+- **Income tax:** yearly bands, a fixed allowance, a % of income up to a cap, a rebate limit, and a cess / surcharge %. Each month's tax is the month's taxable pay × 12, through the bands, ÷ 12.
+- **Payroll files:** payslips, the register and one contributions-and-tax file list each rule by name. The year view prints a yearly pay statement instead of the EA form.
+
+The presets are starting points: **check them against the official rates before paying salaries.**
+
 **Before the first real payroll:**
 - **HR Settings:** enter the employer numbers and this year's public holidays.
 - **Each employee:** enter IC, date of birth, citizenship, bank details and TP1 details.
