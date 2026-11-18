@@ -12,6 +12,7 @@
 //   decidedBy, decidedAt, note
 (function (root) {
   'use strict';
+  const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
 
   const LEAVE_TYPES = {
     annual: { label: 'Annual leave', paid: true },
@@ -35,7 +36,7 @@
     replacement: [0, 0, 0],
     unpaid: [null, null, null], // no limit
     carryForwardMax: 5, // annual leave days that move to next year
-    restDays: [0], // 0 = Sunday … 6 = Saturday
+    restDays: (LOC && LOC.restDays) || [0], // 0 = Sunday … 6 = Saturday; the country's (js/countries.js)
     halfDayDays: [], // e.g. [6]: Saturday is a half working day
     holidays: [], // public holidays 'YYYY-MM-DD'
   };

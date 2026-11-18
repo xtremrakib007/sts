@@ -17,6 +17,8 @@
   // The company's country: money, dates, time zone (js/countries.js).
   const LOC = root.LOC || (typeof require === 'function' ? require('./countries.js').LOC : null);
   const St = root.HrStatutory || (typeof require === 'function' ? require('./hr-statutory.js') : null);
+  // Any other country: the company's own contribution and tax rules (js/hr-rules.js).
+  const Ru = root.HrRules || (typeof require === 'function' ? require('./hr-rules.js') : null);
 
   const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
   const rm = (n) => Math.round(num(n) * 100) / 100;
@@ -59,7 +61,9 @@
     const h = Math.max(0, num(entry.hours));
     const type = entry.dayType || 'normal';
     const mult = { normal: num(policy.otNormal) || 1.5, rest: num(policy.otRest) || 2, holiday: num(policy.otHoliday) || 3 };
-    if (policy.otMethod === 'simple' || type === 'normal') return rm(h * hrp * mult[type]);
+    // Outside Malaysia the plain hours × rate is the default (the Employment Act is Malaysian).
+    const method = policy.otMethod || (Ru && Ru.usesRules(policy, LOC) ? 'simple' : 'act');
+    if (method === 'simple' || type === 'normal') return rm(h * hrp * mult[type]);
     const daily = pay.type === 'daily';
     const beyond = Math.max(0, h - normal);
     if (type === 'rest') {
@@ -87,7 +91,7 @@
 
   const restDaysOf = (cfg) => {
     const r = cfg && cfg.leavePolicy && cfg.leavePolicy.restDays;
-    return Array.isArray(r) ? r : [0]; // Sunday
+    return Array.isArray(r) ? r : ((LOC && LOC.restDays) || [0]); // the country's (Malaysia: Sunday)
   };
   /** Working days from..to (inclusive): every day except rest days (Sunday by default). */
   function workDaysBetween(from, to, restDays = [0]) {
@@ -194,6 +198,8 @@
     for (const x of a.extraEarnings || []) add(KINDS[x.kind] ? x.kind : 'other', x.label || 'Other earning', x.amount);
     for (const c of a.claims || []) add('claim', `Claim: ${c.label || 'expense'}`, c.amount);
 
+    if (Ru.usesRules(cfg, LOC)) return buildWithRules(a, { emp, cfg, month, earnings, notes, ot });
+
     // Statutory
     const wage = (f, extra) => rm(earnings.filter((e) => e[f] && (extra == null || !!e.additional === extra)).reduce((s, e) => s + e.amount, 0));
     const epfWage = wage('epf');
@@ -243,6 +249,39 @@
         Y: rm(num(ytd.Y) + Y1 + Yt), K: rm(num(ytd.K) + epfAll.ee), X: rm(num(ytd.X) + p.pcb),
         Z: rm(num(ytd.Z) + zakat), LP: rm(num(ytd.LP) + num(a.LP1 != null ? a.LP1 : tax.lp)),
       },
+      payMethod: emp.payMethod === 'cash' ? 'cash' : 'bank',
+    };
+  }
+
+  /** The rest of a payslip outside Malaysia: the company's rules (HR Settings). */
+  function buildWithRules(a, { emp, cfg, month, earnings, notes, ot }) {
+    const R = Ru.apply(cfg.rules, earnings, emp, month);
+    const deductions = [];
+    const ded = (code, label, amount, extra) => { const v = rm(amount); if (v) deductions.push({ code, label, amount: v, ...(extra || {}) }); };
+    for (const c of R.contributions) ded('contrib', c.name, c.ee, { rule: c.id });
+    ded('tax', R.tax.name || 'Income tax', R.tax.amount);
+    for (const x of a.advances || []) ded('advance', x.label || 'Advance repayment', x.amount);
+    for (const x of a.extraDeductions || []) ded('other', x.label || 'Deduction', x.amount);
+    const employer = [];
+    for (const c of R.contributions) { const v = rm(c.er); if (v) employer.push({ code: 'contrib', label: c.name, amount: v, rule: c.id }); }
+    if (!(cfg.rules && ((cfg.rules.contributions || []).length || cfg.rules.tax))) notes.push('No deduction rules set: HR Settings → Deductions');
+    const gross = sum(earnings);
+    const totalDeductions = sum(deductions);
+    let net = rm(gross - totalDeductions);
+    if (net < 0) { notes.push(`Deductions are ${(-net).toFixed(2)} more than pay`); net = 0; }
+    const ytd = a.ytd || {};
+    const eeAll = sum(R.contributions, (c) => c.ee);
+    return {
+      month, uid: emp.uid || '', name: emp.name || '', staffNo: emp.staffNo || '',
+      earnings, deductions, employer, notes, overtime: ot,
+      gross, totalDeductions, net,
+      employerCost: rm(gross + sum(employer)),
+      wages: { taxable: R.tax.taxable },
+      // Malaysian fields stay (zero) so every screen and file can read any slip.
+      statutory: { epfEe: 0, epfEr: 0, socsoEe: 0, socsoEr: 0, eisEe: 0, eisEr: 0, pcb: 0, zakat: 0 },
+      contributions: R.contributions.map((c) => ({ id: c.id, name: c.name, ee: c.ee, er: c.er, wage: c.wage })),
+      tax: { name: R.tax.name, amount: R.tax.amount },
+      ytdAfter: { Y: rm(num(ytd.Y) + sum(earnings.filter((e) => e.pcb))), K: rm(num(ytd.K) + eeAll), X: rm(num(ytd.X) + R.tax.amount), Z: 0, LP: 0 },
       payMethod: emp.payMethod === 'cash' ? 'cash' : 'bank',
     };
   }
@@ -305,7 +344,7 @@
   /** Bank transfer list for bank-paid staff. */
   function bankCsv(slips, emps, ref) {
     const e = (uid) => (emps || []).find((x) => x.uid === uid) || {};
-    return csv([['Name', 'Bank', 'Account number', 'Amount', 'Reference', 'IC / Passport'],
+    return csv([['Name', 'Bank', 'Account number', 'Amount', 'Reference', LOC.idLabel],
       ...slips.filter((s) => s.payMethod !== 'cash' && s.net > 0).map((s) => { const x = e(s.uid); const b = x.bank || {};
         return [b.holder || s.name, b.name || '', b.account || '', m2(s.net), ref || `Salary ${s.month}`, x.ic || '']; })]);
   }
@@ -314,7 +353,41 @@
   const cashList = (slips) => slips.filter((s) => s.payMethod === 'cash' && s.net > 0).map((s) => ({ name: s.name, staffNo: s.staffNo, amount: s.net }));
 
   /** The payroll register: one line per person, every column. */
+  /** Slips made with the company's own rules (outside Malaysia). */
+  const ruleSlips = (slips) => (slips || []).some((s) => Array.isArray(s.contributions));
+  /** Each contribution's name in the order first seen, and the tax name. */
+  function ruleNames(slips) {
+    const names = [];
+    for (const s of slips || []) for (const c of s.contributions || []) if (!names.some((n) => n.id === c.id)) names.push({ id: c.id, name: c.name });
+    const tax = ((slips || []).find((s) => s.tax && s.tax.name) || {}).tax;
+    return { contributions: names, tax: tax ? tax.name : '' };
+  }
+  const contribOf = (s, id) => (s.contributions || []).find((c) => c.id === id) || { ee: 0, er: 0, wage: 0 };
+  const taxOf = (s) => num(s.tax && s.tax.amount);
+
+  /** Totals of each rule for the month (outside Malaysia). */
+  function ruleTotals(slips) {
+    const { contributions, tax } = ruleNames(slips);
+    const t = (f) => rm((slips || []).reduce((s, x) => s + num(f(x)), 0));
+    return {
+      contributions: contributions.map((c) => ({ ...c, ee: t((s) => contribOf(s, c.id).ee), er: t((s) => contribOf(s, c.id).er),
+        people: (slips || []).filter((s) => contribOf(s, c.id).ee || contribOf(s, c.id).er).length })),
+      tax: { name: tax, amount: t(taxOf), people: (slips || []).filter((s) => taxOf(s)).length },
+    };
+  }
+
+  /** One file with every contribution and the tax, a line per person (outside Malaysia). */
+  function contributionsCsv(slips, emps) {
+    const e = (uid) => (emps || []).find((x) => x.uid === uid) || {};
+    const { contributions, tax } = ruleNames(slips);
+    const head = ['Staff no', LOC.idLabel, 'Tax no', 'Name', ...contributions.flatMap((c) => [`${c.name} wage`, `${c.name} (employee)`, `${c.name} (employer)`]), ...(tax ? [tax] : [])];
+    const lines = (slips || []).map((s) => { const x = e(s.uid);
+      return [s.staffNo, x.ic || '', (x.tax || {}).no || '', s.name, ...contributions.flatMap((c) => { const v = contribOf(s, c.id); return [m2(v.wage), m2(v.ee), m2(v.er)]; }), ...(tax ? [m2(taxOf(s))] : [])]; });
+    return csv([head, ...lines]);
+  }
+
   function registerCsv(slips) {
+    if (ruleSlips(slips)) return registerCsvRules(slips);
     const head = ['Staff no', 'Name', 'Basic', 'Allowances', 'Overtime', 'Commission', 'Bonus', 'Claims', 'Other', 'Gross',
       'EPF (employee)', 'SOCSO (employee)', 'EIS (employee)', 'PCB', 'Zakat', 'Advances', 'Other deductions', 'Net pay',
       'EPF (employer)', 'SOCSO (employer)', 'EIS (employer)', 'Employer cost', 'Paid by'];
@@ -323,6 +396,19 @@
       m2(byKind(s, 'bonus')), m2(byKind(s, 'claim')), m2(byKind(s, 'other')), m2(s.gross),
       m2(s.statutory.epfEe), m2(s.statutory.socsoEe), m2(s.statutory.eisEe), m2(s.statutory.pcb), m2(s.statutory.zakat), m2(d(s, 'advance')), m2(d(s, 'other')), m2(s.net),
       m2(s.statutory.epfEr), m2(s.statutory.socsoEr), m2(s.statutory.eisEr), m2(s.employerCost), s.payMethod === 'cash' ? 'Cash' : 'Bank']);
+    return csv([head, ...lines]);
+  }
+
+  function registerCsvRules(slips) {
+    const { contributions, tax } = ruleNames(slips);
+    const head = ['Staff no', 'Name', 'Basic', 'Allowances', 'Overtime', 'Commission', 'Bonus', 'Claims', 'Other', 'Gross',
+      ...contributions.map((c) => `${c.name} (employee)`), ...(tax ? [tax] : []), 'Advances', 'Other deductions', 'Net pay',
+      ...contributions.map((c) => `${c.name} (employer)`), 'Employer cost', 'Paid by'];
+    const d = (s, code) => rm((s.deductions || []).filter((x) => x.code === code).reduce((t, x) => t + x.amount, 0));
+    const lines = slips.map((s) => [s.staffNo, s.name, m2(byKind(s, 'basic')), m2(byKind(s, 'allowance')), m2(byKind(s, 'overtime')), m2(byKind(s, 'commission')),
+      m2(byKind(s, 'bonus')), m2(byKind(s, 'claim')), m2(byKind(s, 'other')), m2(s.gross),
+      ...contributions.map((c) => m2(contribOf(s, c.id).ee)), ...(tax ? [m2(taxOf(s))] : []), m2(d(s, 'advance')), m2(d(s, 'other')), m2(s.net),
+      ...contributions.map((c) => m2(contribOf(s, c.id).er)), m2(s.employerCost), s.payMethod === 'cash' ? 'Cash' : 'Bank']);
     return csv([head, ...lines]);
   }
 
@@ -370,6 +456,10 @@
       epf: t((s) => s.statutory.epfEe), socso: t((s) => s.statutory.socsoEe), eis: t((s) => s.statutory.eisEe),
       pcb: t((s) => s.statutory.pcb), zakat: t((s) => s.statutory.zakat),
       claims: t((s) => byKind(s, 'claim')),
+      // Outside Malaysia: each contribution and the tax for the year
+      contributions: ruleNames(mine).contributions.map((c) => ({ ...c, ee: t((s) => contribOf(s, c.id).ee), er: t((s) => contribOf(s, c.id).er) })),
+      tax: { name: ruleNames(mine).tax, amount: t(taxOf) },
+      rules: ruleSlips(mine),
     };
   }
 
@@ -401,8 +491,8 @@
     return `<div class="slip">
       <div class="hdr"><div><h1>${esc(co.name || 'Payslip')}</h1><div class="muted">${esc([co.reg, co.address].filter(Boolean).join(' · '))}</div></div>
         <div style="text-align:right"><strong>PAYSLIP</strong><div>${esc(monthLabel(s.month))}</div>${s.status === 'draft' ? '<div style="color:#b45309">DRAFT</div>' : ''}</div></div>
-      <div class="info">${info('Name', s.name)}${info('Staff no', s.staffNo)}${info('IC / Passport', emp.ic)}${info('Position', emp.position)}
-        ${info('EPF no', (emp.epf || {}).no)}${info('SOCSO no', emp.socsoNo)}${info('Tax no', (emp.tax || {}).no)}
+      <div class="info">${info('Name', s.name)}${info('Staff no', s.staffNo)}${info(LOC.idLabel, emp.ic)}${info('Position', emp.position)}
+        ${Array.isArray(s.contributions) ? info('Member no', emp.memberNo) : info('EPF no', (emp.epf || {}).no) + info('SOCSO no', emp.socsoNo)}${info('Tax no', (emp.tax || {}).no)}
         ${info('Paid by', s.payMethod === 'cash' ? 'Cash' : [(emp.bank || {}).name, (emp.bank || {}).account ? '••••' + String(emp.bank.account).slice(-4) : ''].filter(Boolean).join(' ') || 'Bank transfer')}</div>
       <div class="cols">
         <table><thead><tr><th>Earnings</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>${(s.earnings || []).map((e) => row(e.label, e.amount)).join('')}
@@ -422,6 +512,19 @@
     const co = ctx.company || {};
     const emp = ctx.employee || {};
     const row = (l, a) => `<tr><td>${esc(l)}</td><td class="r">${m2(a)}</td></tr>`;
+    // Outside Malaysia: a yearly pay statement with the company's own deductions.
+    if (ea.rules) return `<div class="slip">
+      <div class="hdr"><div><h1>${esc(co.name || '')}</h1></div><div style="text-align:right"><strong>YEARLY PAY STATEMENT</strong><div>Year ${esc(ea.year)}</div></div></div>
+      <div class="info"><div><span class="muted">Name:</span> ${esc(emp.name)}</div><div><span class="muted">${esc(LOC.idLabel)}:</span> ${esc(emp.ic || '')}</div>
+        <div><span class="muted">Tax no:</span> ${esc((emp.tax || {}).no || '')}</div><div><span class="muted">Months paid:</span> ${ea.months}</div></div>
+      <table><thead><tr><th>Pay</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>
+        ${row('Salary, wages, overtime', ea.salary)}${row('Commission', ea.commission)}${row('Bonus', ea.bonus)}${row('Allowances', ea.allowances)}
+        <tr class="tot"><td>Total</td><td class="r">${m2(ea.grossTotal)}</td></tr></tbody></table>
+      <table style="margin-top:12px"><thead><tr><th>Deducted</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>
+        ${(ea.contributions || []).map((c) => row(`${c.name} — employee share`, c.ee)).join('')}${ea.tax && ea.tax.name ? row(ea.tax.name, ea.tax.amount) : ''}</tbody></table>
+      <table style="margin-top:12px"><thead><tr><th>Paid by the employer</th><th class="r">${esc(LOC.symbol)}</th></tr></thead><tbody>
+        ${(ea.contributions || []).filter((c) => c.er).map((c) => row(c.name, c.er)).join('') || '<tr><td class="muted">None</td><td></td></tr>'}</tbody></table>
+    </div>`;
     return `<div class="slip">
       <div class="hdr"><div><h1>${esc(co.name || '')}</h1><div class="muted">Employer no (E): ${esc(co.eNo || '—')}</div></div>
         <div style="text-align:right"><strong>EA STATEMENT</strong><div>Year ${esc(ea.year)}</div></div></div>
@@ -441,7 +544,7 @@
   /** A whole printable document around slip / EA blocks. */
   const printDoc = (title, blocks) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${SLIP_CSS}</style></head><body>${blocks}</body></html>`;
 
-  const api = { KINDS, OT_DAY, rates, overtimePay, commission, employedShare, workDaysBetween, monthWorkDays, dayRate, restDayExtra, payPreview, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
+  const api = { ruleSlips, ruleTotals, contributionsCsv, KINDS, OT_DAY, rates, overtimePay, commission, employedShare, workDaysBetween, monthWorkDays, dayRate, restDayExtra, payPreview, build, ytdBefore, csv, bankCsv, cashList, registerCsv, statutoryTotals, statutoryCsv, eaForm, slipHtml, eaHtml, printDoc, monthLabel, SLIP_CSS };
   root.HrPayroll = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -41,6 +41,15 @@
   const inp = (id, v, type = 'text', extra = '') => `<input class="finp" id="${id}" type="${type}" value="${esc(v == null ? '' : v)}" ${extra}>`;
   const small = 'style="padding:4px 10px;font-size:11px"';
   const L = () => window.HrLeave, P = () => window.HrPayroll, S = () => window.HrStatutory;
+  // Outside Malaysia: the company's own deduction rules instead of EPF / SOCSO / EIS / PCB.
+  const RULES = (cfg) => !!window.HrRules && window.HrRules.usesRules(cfg || window.__hrCfg || {}, window.LOC);
+  const MY = () => !RULES();
+  // Bands as text: "7500=0, 10000=175, =200" (up to = amount; blank = above the rest)
+  const bandsToText = (list, k1, k2) => (list || []).map((b) => `${b[k1] == null || b[k1] === '' ? '' : b[k1]}=${k2.map((k) => b[k] ?? '').filter((x, i) => i === 0 || x !== '').join('/')}`).join(', ');
+  const textToBands = (t, k1, k2) => String(t || '').split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+    const [a, b = ''] = x.split('='); const v = b.split('/');
+    const o = { [k1]: a.trim() === '' ? null : num(a) }; k2.forEach((k, i) => { if (v[i] != null && v[i].trim() !== '') o[k] = num(v[i]); }); return o;
+  });
   const ROLE = new Proxy({}, { get: (t, r) => (window.StaffRoles ? window.StaffRoles.label(r) : r) });
 
   function dl(name, text) {
@@ -105,7 +114,7 @@
       const tab = window.__hrEmpTab;
       const active = emps.filter((e) => e.status !== 'left');
       const shown = tab === 'left' ? emps.filter((e) => e.status === 'left') : tab === 'missing' ? [] : active;
-      const gaps = (e) => [!e.ic && 'IC', !num((e.pay || {}).rate) && 'pay', e.payMethod !== 'cash' && !(e.bank || {}).account && 'bank', !e.joinDate && 'join date', !e.dob && 'birth date'].filter(Boolean);
+      const gaps = (e) => [!e.ic && (MY() ? 'IC' : LOC.idLabel.split(' ')[0]), !num((e.pay || {}).rate) && 'pay', e.payMethod !== 'cash' && !(e.bank || {}).account && 'bank', !e.joinDate && 'join date', !e.dob && 'birth date'].filter(Boolean);
       const monthly = active.reduce((s, e) => s + ((e.pay || {}).type === 'daily' ? num(e.pay.rate) * 26 : num((e.pay || {}).rate)) + ((e.pay || {}).allowances || []).reduce((t, a) => t + num(a.amount) * (a.per === 'day' ? 26 : 1), 0), 0);
       let body;
       if (tab === 'missing') {
@@ -192,8 +201,8 @@
   const alwRow = (a = {}) => `<div class="hr-alw" style="display:grid;grid-template-columns:1.4fr .7fr .9fr auto auto auto auto;gap:6px;align-items:center;margin-bottom:6px">
     <input class="finp" placeholder="Allowance name" list="hrAlwNames" value="${esc(a.label || '')}" onchange="hrAlwPreset(this)"><input class="finp" type="number" step="0.01" min="0" placeholder="RM" value="${esc(a.amount || '')}">
     <select class="finp">${sel(a.per === 'day' ? 'day' : 'month', [['month', 'a month'], ['day', 'a day worked']])}</select>
-    <label style="font-size:11px"><input type="checkbox" ${a.epf !== false ? 'checked' : ''}> EPF</label>
-    <label style="font-size:11px"><input type="checkbox" ${a.socso !== false ? 'checked' : ''}> SOCSO</label>
+    <label style="font-size:11px" title="${MY() ? 'EPF wages' : 'Counts for contributions worked out on wages'}"><input type="checkbox" ${a.epf !== false ? 'checked' : ''}> ${MY() ? 'EPF' : 'Contrib.'}</label>
+    <label style="font-size:11px;${MY() ? '' : 'display:none'}"><input type="checkbox" ${a.socso !== false ? 'checked' : ''}> SOCSO</label>
     <label style="font-size:11px"><input type="checkbox" ${a.pcb !== false ? 'checked' : ''}> Tax</label>
     <button class="btn btn-ghost" style="padding:2px 8px" onclick="this.parentElement.remove()">✕</button></div>`;
   window.hrAlwPreset = (inputEl) => {
@@ -219,13 +228,16 @@
     const free = Object.values(users).filter((u) => !(window.__hrEmps || []).find((x) => x.uid === u.uid));
     window.__hrEditId = id || '';
     const yr = Number(today().slice(0, 4));
-    const secs = [['personal', 'Personal'], ['job', 'Job'], ['pay', 'Pay'], ['bank', 'Bank'], ['statutory', 'EPF / SOCSO / Tax'], ['leave', 'Leave']];
+    const rulesMode = RULES(cfg);
+    const secs = [['personal', 'Personal'], ['job', 'Job'], ['pay', 'Pay'], ['bank', 'Bank'], ['statutory', rulesMode ? 'Deductions' : 'EPF / SOCSO / Tax'], ['leave', 'Leave']];
+    const ruleList = ((cfg.rules || {}).contributions || []).filter((c) => !c.off);
+    const ex = e.exempt || [];
     const body = `
       <div class="rtabs" style="margin-bottom:12px">${secs.map(([k, l], i) => `<div class="rtab hr-sectab ${i ? '' : 'active'}" data-sec="${k}" onclick="hrEmpSec('${k}')">${l}</div>`).join('')}</div>
       <div class="hr-sec" data-sec="personal">
         ${isNew && !id ? field('Staff account', `<select class="finp" id="hrEUser"><option value="">— Office staff (no Sales App account) —</option>${free.map((u) => `<option value="${esc(u.uid)}">${esc(u.name || u.email)} · ${esc(ROLE[u.role] || u.role || '')}</option>`).join('')}</select>`, 'Link to a Sales App account so their attendance, leave and claims come in automatically.') : ''}
         <div class="frow">${field('Full name (as in IC) *', inp('hrEName', e.name))}${field('Staff no', inp('hrEStaffNo', e.staffNo))}</div>
-        <div class="frow">${field('IC / Passport no', inp('hrEIc', e.ic, 'text', 'placeholder="900101-10-1234"'))}${field('Citizenship', `<select class="finp" id="hrECit">${sel(e.citizenship || 'citizen', [['citizen', 'Malaysian'], ['pr', 'Permanent resident'], ['foreign', 'Foreign worker']])}</select>`)}</div>
+        <div class="frow">${field(MY() ? 'IC / Passport no' : `${esc(LOC.idLabel)} no`, inp('hrEIc', e.ic, 'text', MY() ? 'placeholder="900101-10-1234"' : ''))}${field('Citizenship', `<select class="finp" id="hrECit">${sel(e.citizenship || 'citizen', [['citizen', MY() ? 'Malaysian' : `Citizen${LOC.name ? ' of ' + esc(LOC.name) : ''}`], ['pr', 'Permanent resident'], ['foreign', 'Foreign worker']])}</select>`)}</div>
         <div class="frow">${field('Date of birth', inp('hrEDob', e.dob, 'date'))}${field('Gender', `<select class="finp" id="hrEGender">${sel(e.gender || '', [['', '—'], ['male', 'Male'], ['female', 'Female']])}</select>`)}</div>
         <div class="frow">${field('Phone', inp('hrEPhone', e.phone))}${field('Email', inp('hrEEmail', e.email, 'email'))}</div>
         ${field('Address', inp('hrEAddr', e.address))}
@@ -255,7 +267,14 @@
         <div class="frow">${field('Bank', inp('hrEBank', bk.name, 'text', 'placeholder="Maybank"'))}${field('Account no', inp('hrEAcc', bk.account))}</div>
         ${field('Account holder (if different)', inp('hrEHolder', bk.holder))}
       </div>
-      <div class="hr-sec" data-sec="statutory" style="display:none">
+      ${rulesMode ? `<div class="hr-sec" data-sec="statutory" style="display:none">
+        <div class="frow">${field('Income tax no', inp('hrETaxNo', t.no))}${field('Contribution member no (optional)', inp('hrEMemNo', e.memberNo))}</div>
+        <div class="flbl" style="margin:8px 0 6px">Deductions that apply to this employee</div>
+        ${ruleList.map((c) => `<label style="font-size:12px;display:block;margin-bottom:6px"><input type="checkbox" class="hrERule" value="${esc(c.id)}" ${ex.includes(c.id) ? '' : 'checked'}> ${esc(c.name)}</label>`).join('')}
+        ${(cfg.rules || {}).tax ? `<label style="font-size:12px;display:block;margin-bottom:6px"><input type="checkbox" class="hrERule" value="tax" ${ex.includes('tax') ? '' : 'checked'}> ${esc(cfg.rules.tax.name || 'Income tax')}</label>` : ''}
+        ${ruleList.length || (cfg.rules || {}).tax ? '' : '<div style="font-size:12px;color:var(--tx3)">No deduction rules yet: set them in HR Settings → Deductions.</div>'}
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">Untick what this person is not covered by. Age and citizenship limits in the rules apply by themselves.</div>
+      </div>` : `<div class="hr-sec" data-sec="statutory" style="display:none">
         <div class="frow">${field('EPF member no', inp('hrEEpfNo', ep.no))}${field('Employee EPF rate (optional)', inp('hrEEpfEe', ep.eeRate || '', 'number', 'step="0.5" min="0" placeholder="11"'), 'Only if the employee chose to pay more than the standard rate.')}</div>
         <label style="font-size:12px;display:block;margin-bottom:10px"><input type="checkbox" id="hrEEpfExempt" ${ep.exempt ? 'checked' : ''}> Not an EPF member (exempt)</label>
         <div class="frow">${field('SOCSO no', inp('hrESocsoNo', e.socsoNo))}${field('SOCSO category', `<select class="finp" id="hrESocsoCat">${sel(e.socsoCategory || 'auto', [['auto', 'Automatic (by age / citizenship)'], ['1', 'Category 1 — injury + invalidity'], ['2', 'Category 2 — injury only'], ['none', 'Not covered']])}</select>`)}</div>
@@ -271,7 +290,7 @@
         <div class="frow">${field('Pay received', inp('hrEPrevY', pe.Y || '', 'number', 'min="0" step="0.01"'))}${field('EPF paid', inp('hrEPrevK', pe.K || '', 'number', 'min="0" step="0.01"'))}</div>
         <div class="frow">${field('PCB paid', inp('hrEPrevX', pe.X || '', 'number', 'min="0" step="0.01"'))}${field('Zakat paid', inp('hrEPrevZ', pe.Z || '', 'number', 'min="0" step="0.01"'))}</div>
         <div class="frow">${field('Year of these figures', inp('hrEPrevYear', pe.year || yr, 'number'))}<div></div></div>
-      </div>
+      </div>`}
       <div class="hr-sec" data-sec="leave" style="display:none">
         <div id="hrEmpLeave" style="font-size:12px;color:var(--tx3)">Loading leave…</div>
         ${field(`Annual leave carried into ${yr} (optional)`, inp('hrECarry', (e.carryForward || {})[yr] ?? '', 'number', 'min="0" step="0.5"'), `Blank = worked out from last year (up to ${policy(cfg).carryForwardMax} days).`)}
@@ -329,6 +348,7 @@
     const carry = { ...(old.carryForward || {}) };
     if (val('hrECarry') === '') delete carry[yr]; else carry[yr] = num(val('hrECarry'));
     const eis = val('hrEEis');
+    const rulesMode = !document.getElementById('hrEEpfNo');
     const data = {
       ...old,
       name, staffNo: val('hrEStaffNo').trim(), ic: val('hrEIc').trim(), citizenship: val('hrECit'), dob: val('hrEDob'), gender: val('hrEGender'),
@@ -339,11 +359,16 @@
       pay: { type: val('hrEPayType'), rate: num(val('hrERate')), normalHours: num(val('hrEHours')) || 8, allowances: alw, sundayPay: sundayPayOf(),
         commission: val('hrECmBasis') ? { basis: val('hrECmBasis'), pct: num(val('hrECmPct')), slabs } : null },
       payMethod: val('hrEPayBy'), bank: { name: val('hrEBank').trim(), account: val('hrEAcc').replace(/\s+/g, ''), holder: val('hrEHolder').trim() },
-      epf: { no: val('hrEEpfNo').trim(), eeRate: val('hrEEpfEe') === '' ? null : num(val('hrEEpfEe')), exempt: chk('hrEEpfExempt') },
-      socsoNo: val('hrESocsoNo').trim(), socsoCategory: val('hrESocsoCat'), eis: eis === 'yes' ? true : eis === 'no' ? false : 'auto',
-      tax: { no: val('hrETaxNo').trim(), resident: val('hrERes') !== 'no', marital: val('hrEMar'), spouseWorking: val('hrESpW') === 'yes',
-        children: Math.max(0, Math.floor(num(val('hrEKids')))), zakat: num(val('hrEZakat')), disabled: chk('hrEDis'), spouseDisabled: chk('hrESpDis'), lp: num(val('hrELp')) },
-      prevEmployer: { Y: num(val('hrEPrevY')), K: num(val('hrEPrevK')), X: num(val('hrEPrevX')), Z: num(val('hrEPrevZ')), year: num(val('hrEPrevYear')) || yr },
+      ...(rulesMode ? {
+        tax: { ...(old.tax || {}), no: val('hrETaxNo').trim() }, memberNo: val('hrEMemNo').trim(),
+        exempt: [...document.querySelectorAll('#mHrEmp .hrERule')].filter((c) => !c.checked).map((c) => c.value),
+      } : {
+        epf: { no: val('hrEEpfNo').trim(), eeRate: val('hrEEpfEe') === '' ? null : num(val('hrEEpfEe')), exempt: chk('hrEEpfExempt') },
+        socsoNo: val('hrESocsoNo').trim(), socsoCategory: val('hrESocsoCat'), eis: eis === 'yes' ? true : eis === 'no' ? false : 'auto',
+        tax: { no: val('hrETaxNo').trim(), resident: val('hrERes') !== 'no', marital: val('hrEMar'), spouseWorking: val('hrESpW') === 'yes',
+          children: Math.max(0, Math.floor(num(val('hrEKids')))), zakat: num(val('hrEZakat')), disabled: chk('hrEDis'), spouseDisabled: chk('hrESpDis'), lp: num(val('hrELp')) },
+        prevEmployer: { Y: num(val('hrEPrevY')), K: num(val('hrEPrevK')), X: num(val('hrEPrevX')), Z: num(val('hrEPrevZ')), year: num(val('hrEPrevYear')) || yr },
+      }),
       carryForward: carry,
       updatedAt: nowIso(), updatedBy: by().uid,
     };
@@ -368,7 +393,8 @@
       const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const holidays = (pol.holidays || []).map((d) => `${d}${(cfg.holidayNames || {})[d] ? ' ' + cfg.holidayNames[d] : ''}`).join('\n');
       const n = (id, v, step = '0.01') => inp(id, v, 'number', `step="${step}" min="0"`);
-      main().innerHTML = `
+      const rulesMode = RULES(cfg);
+      main().innerHTML = rulesMode ? rulesSettingsHtml(cfg, { pol, emp, lt, days, holidays, n }) : `
         <div class="pbar"><div><div class="page-title">HR Settings</div><div class="page-sub">Employer numbers, leave policy, overtime and statutory rates</div></div></div>
         <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:10px">🏢 Employer registration</div>
           <div class="frow">${field('EPF employer no', inp('hsEpf', emp.epfNo))}${field('SOCSO employer code', inp('hsSocso', emp.socsoNo))}</div>
@@ -408,6 +434,103 @@
     } catch (e) { failed(e); }
   }
 
+  // ───────── Outside Malaysia: the company's own deduction rules ─────────
+  function ruleCard(c, i) {
+    const nb = (k, v, step = '0.01') => `<input class="finp" data-k="${k}" type="number" step="${step}" min="0" value="${esc(v ?? '')}">`;
+    const f = (label, html, hint) => field(label, html, hint);
+    return `<div class="hr-rule" style="border:1px solid var(--bdr);border-radius:8px;padding:10px 12px;margin-bottom:10px">
+      <div class="frow">${f('Name', `<input class="finp" data-k="name" value="${esc(c.name || '')}" placeholder="e.g. Provident fund">`)}
+        ${f('Worked out on', `<select class="finp" data-k="base">${sel(c.base || 'wages', [['basic', 'Basic pay only'], ['wages', 'Wages (basic + ticked allowances, commission)'], ['gross', 'All pay except claims']])}</select>`)}
+        <label style="font-size:12px;align-self:center"><input type="checkbox" data-k="on" ${c.off ? '' : 'checked'}> In use</label>
+        <button class="btn btn-ghost" style="padding:2px 8px;align-self:center" onclick="this.closest('.hr-rule').remove()">✕</button></div>
+      <div class="frow">${f('Employee %', nb('eePct', c.eePct))}${f('Employer %', nb('erPct', c.erPct))}${f('Wage ceiling', nb('wageMax', c.wageMax, '1'), 'Worked out on at most this')}${f('Only when wage is up to', nb('onlyUpTo', c.onlyUpTo, '1'), 'e.g. India ESI 21,000')}</div>
+      <div class="frow">${f('Lowest wage', nb('wageMin', c.wageMin, '0.01'), 'Nothing below this')}${f('Employer at least', nb('erMin', c.erMin))}${f('Fixed: employee', nb('eeFixed', c.eeFixed), 'Same amount every month')}${f('Fixed: employer', nb('erFixed', c.erFixed))}</div>
+      <div class="frow">${f('Amount by wage band', `<input class="finp" data-k="bands" value="${esc(bandsToText(c.bands, 'upTo', ['ee', 'er']))}" placeholder="7500=0, 10000=175, =200">`, 'wage up to = employee[/employer]; blank = above. Replaces the %.')}
+        ${f('Rates by age', `<input class="finp" data-k="ageRates" value="${esc(bandsToText(c.ageRates, 'upToAge', ['eePct', 'erPct']))}" placeholder="55=20/17, 60=18/16, =5/7.5">`, 'age up to = employee %/employer %')}</div>
+      <div class="frow">${f('From age', nb('ageMin', c.ageMin, '1'))}${f('Up to age', nb('ageMax', c.ageMax, '1'))}
+        <label style="font-size:12px;align-self:center"><input type="checkbox" data-k="localOnly" ${c.localOnly ? 'checked' : ''}> Citizens / PR only</label>
+        <label style="font-size:12px;align-self:center"><input type="checkbox" data-k="taxDeductible" ${c.taxDeductible ? 'checked' : ''}> Lowers taxable pay</label></div>
+      <input type="hidden" data-k="id" value="${esc(c.id || 'r' + i)}"></div>`;
+  }
+  function rulesSettingsHtml(cfg, { pol, emp, lt, days, holidays, n }) {
+    const R = cfg.rules || { contributions: [], tax: null };
+    const tx = R.tax || {};
+    const has = window.HrRules.PRESETS[LOC.code];
+    return `
+        <div class="pbar"><div><div class="page-title">HR Settings</div><div class="page-sub">Employer details, leave policy, overtime and deductions</div></div></div>
+        <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:10px">🏢 Employer</div>
+          <div class="frow">${field('Employer tax / registration no', inp('hsENo', emp.eNo))}${field('Contribution employer no (optional)', inp('hsEpf', emp.epfNo))}</div>
+          ${field('Payslip footer', inp('hsFooter', cfg.slipFooter || ''), 'Shown at the bottom of every payslip.')}
+        </div>
+        <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:10px">⏱️ Pay, absence and overtime</div>
+          <div class="frow">${field('Day rate of a monthly salary', `<select class="finp" id="hsDiv">${sel(cfg.unpaidDivisor === 'workdays' ? 'workdays' : (Number(cfg.unpaidDivisor) || 26), [[26, 'Salary ÷ 26 days (every month)'], [30, 'Salary ÷ 30'], [22, 'Salary ÷ 22'], ['workdays', 'Salary ÷ working days in the month']])}</select>`, 'Used for unpaid leave / absence and for joining or leaving mid-month.')}
+            ${field('Overtime method', `<select class="finp" id="hsOt">${sel(cfg.otMethod || 'simple', [['simple', 'Hours × the rates below'], ['act', 'Malaysian Employment Act']])}</select>`)}</div>
+          <div class="frow">${field('Normal day ×', n('hsOtN', cfg.otNormal || 1.5, '0.25'))}${field('Rest day ×', n('hsOtR', cfg.otRest || 2, '0.25'))}${field('Public holiday ×', n('hsOtH', cfg.otHoliday || 3, '0.25'))}</div>
+          ${field('Claim types', inp('hsClaimTypes', (cfg.claimTypes || ['Fuel', 'Toll & parking', 'Meals', 'Medical', 'Phone', 'Travel', 'Other']).join(', ')), 'Separated by commas.')}
+        </div>
+        <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:10px">🌴 Leave policy (days a year)</div>
+          <table style="width:100%;max-width:640px"><thead><tr><th>Leave</th><th>Under 2 years</th><th>2 – 5 years</th><th>5 years +</th></tr></thead><tbody>
+            ${Object.keys(lt).filter((k) => k !== 'unpaid').map((k) => `<tr><td>${esc(lt[k].label)}</td>${[0, 1, 2].map((i) => `<td><input class="finp" style="width:80px" type="number" min="0" step="0.5" id="hsL_${k}_${i}" value="${esc(pol[k][i] ?? '')}"></td>`).join('')}</tr>`).join('')}
+          </tbody></table>
+          <div style="font-size:11px;color:var(--tx3);margin:6px 0 12px">Set the days your country's labour law and your company give. Annual leave is pro-rated in the joining year.</div>
+          <div class="frow">${field('Annual leave carried to next year (max days)', n('hsCarry', pol.carryForwardMax, '0.5'))}<div></div></div>
+          <div class="flbl">Rest days</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">${days.map((d, i) => `<label style="font-size:12px"><input type="checkbox" class="hsRest" value="${i}" ${pol.restDays.includes(i) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
+          <div class="flbl">Half working days</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">${days.map((d, i) => `<label style="font-size:12px"><input type="checkbox" class="hsHalf" value="${i}" ${(pol.halfDayDays || []).includes(i) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
+          ${field('Public holidays (one per line: date then name)', `<textarea class="finp" id="hsHol" rows="7" placeholder="2026-12-16 Victory Day">${esc(holidays)}</textarea>`, 'Not counted as leave days; work on these days is public-holiday overtime.')}
+        </div>
+        <div class="card" style="padding:16px;margin-bottom:14px"><div class="card-title" style="margin-bottom:6px">🏛️ Deductions and contributions</div>
+          <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Each contribution taken from salary or paid by the company (provident fund, social security, insurance…) and income tax.
+            ${has ? `<button class="btn btn-ghost" ${small} onclick="hrLoadPreset()">📋 Fill in for ${esc(LOC.name)}</button>` : ''}</div>
+          ${R.note ? `<div style="font-size:12px;background:var(--bg3);border:1px solid var(--bdr);border-radius:8px;padding:8px 10px;margin-bottom:10px">ℹ️ ${esc(R.note)} <strong>Check these against the official rates before paying salaries.</strong></div>` : ''}
+          <div id="hsRules">${(R.contributions || []).map(ruleCard).join('')}</div>
+          <button class="btn btn-ghost" ${small} onclick="hrAddRule()">+ Contribution</button>
+          <div class="flbl" style="margin:16px 0 6px">Income tax deducted from salary</div>
+          <div class="frow">${field('Name', inp('hsTaxName', tx.name || '', 'text', 'placeholder="Income tax (leave blank: none)"'))}
+            ${field('Yearly tax bands', inp('hsTaxBands', bandsToText(tx.bands, 'upTo', ['pct']), 'text', 'placeholder="350000=0, 450000=5, =10"'), 'yearly income up to = %; blank = above the rest')}</div>
+          <div class="frow">${field('Yearly allowance', n('hsTaxRelF', tx.reliefFixed, '1'))}${field('Plus % of income', n('hsTaxRelP', tx.reliefPct))}${field('… at most', n('hsTaxRelM', tx.reliefMax, '1'))}</div>
+          <div class="frow">${field('No tax when taxable pay is up to', n('hsTaxReb', tx.rebateUpTo, '1'), 'a rebate, e.g. India 12 lakh')}${field('Surcharge / cess % on the tax', n('hsTaxCess', tx.cessPct))}
+            <label style="font-size:12px;align-self:center"><input type="checkbox" id="hsTaxLocal" ${tx.localOnly ? 'checked' : ''}> Citizens / PR only</label></div>
+          <div style="font-size:11px;color:var(--tx3)">Tax each month = this month's taxable pay × 12, less the allowances, through the bands, ÷ 12. A bonus adds the tax it brings to the year.</div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:30px"><button class="btn btn-primary" onclick="hrSaveSettings()">💾 Save HR settings</button></div>`;
+  }
+  window.hrAddRule = () => document.getElementById('hsRules').insertAdjacentHTML('beforeend', ruleCard({ base: 'wages' }, Date.now()));
+  window.hrLoadPreset = async function () {
+    const cfg = window.__hrCfg || {};
+    if (((cfg.rules || {}).contributions || []).length && !confirm(`Replace the deductions with the ready-made ones for ${LOC.name}?`)) return;
+    // Filled into the form only; nothing changes until Save.
+    window.__hrCfg = { ...cfg, rules: window.HrRules.preset(LOC.code) };
+    const pol = policy(window.__hrCfg), lt = L().LEAVE_TYPES, days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const holidays = (pol.holidays || []).map((d) => `${d}${(cfg.holidayNames || {})[d] ? ' ' + cfg.holidayNames[d] : ''}`).join('\n');
+    const n = (id, v, step = '0.01') => inp(id, v, 'number', `step="${step}" min="0"`);
+    main().innerHTML = rulesSettingsHtml(window.__hrCfg, { pol, emp: cfg.employer || {}, lt, days, holidays, n });
+    toast(`Filled in for ${LOC.name} — check the rates, then Save`);
+  };
+  /** The rules as typed in HR Settings. */
+  function rulesFromForm() {
+    const old = (window.__hrCfg || {}).rules || {};
+    const contributions = [...document.querySelectorAll('#hsRules .hr-rule')].map((card) => {
+      const g = (k) => card.querySelector(`[data-k="${k}"]`);
+      const v = (k) => (g(k) ? g(k).value.trim() : '');
+      const o = { id: v('id') || ('r' + Date.now()), name: v('name') || 'Contribution', base: v('base') || 'wages' };
+      if (!g('on').checked) o.off = true;
+      for (const k of ['eePct', 'erPct', 'wageMax', 'onlyUpTo', 'wageMin', 'erMin', 'eeFixed', 'erFixed', 'ageMin', 'ageMax']) if (v(k) !== '' && num(v(k))) o[k] = num(v(k));
+      if (v('bands')) o.bands = textToBands(v('bands'), 'upTo', ['ee', 'er']);
+      if (v('ageRates')) o.ageRates = textToBands(v('ageRates'), 'upToAge', ['eePct', 'erPct']);
+      if (g('localOnly').checked) o.localOnly = true;
+      if (g('taxDeductible').checked) o.taxDeductible = true;
+      return o;
+    });
+    const name = val('hsTaxName').trim();
+    const tax = name ? { name, bands: textToBands(val('hsTaxBands'), 'upTo', ['pct']) } : null;
+    if (tax) {
+      // Every key written (null when blank): the settings are saved with merge.
+      for (const [k, id] of [['reliefFixed', 'hsTaxRelF'], ['reliefPct', 'hsTaxRelP'], ['reliefMax', 'hsTaxRelM'], ['rebateUpTo', 'hsTaxReb'], ['cessPct', 'hsTaxCess']]) tax[k] = num(val(id)) || null;
+      tax.localOnly = chk('hsTaxLocal');
+    }
+    return { contributions, tax, note: old.note || '', country: old.country || LOC.code };
+  }
+
   window.hrResetStatutory = async function () {
     if (!confirm('Put every statutory rate back to the built-in 2026 values?')) return;
     try { await F().setDoc(dref('config', 'hr'), { statutory: null }, { merge: true }); await hrConfig(true); toast('Statutory rates reset ✓'); hrSettings(); }
@@ -430,7 +553,9 @@
       return m[1];
     }).filter(Boolean).sort();
     if (bad.length) { toast(`Holiday lines need a date like 2026-08-31: “${bad[0]}”`, 'error'); return; }
-    const statutory = {
+    const rulesMode = !document.getElementById('hsEpfEe');
+    if (rulesMode && val('hsTaxName').trim() && !textToBands(val('hsTaxBands'), 'upTo', ['pct']).length) { toast('Enter the yearly tax bands, e.g. 350000=0, 450000=5, =10', 'error'); return; }
+    const statutory = rulesMode ? undefined : {
       epf: { eeRate: num(val('hsEpfEe')), erRateLow: num(val('hsEpfErL')), erRateHigh: num(val('hsEpfErH')), erHighAbove: num(val('hsEpfLim')),
         senior: { eeRate: num(val('hsEpfSE')), erRate: num(val('hsEpfSR')) }, foreign: { eeRate: num(val('hsEpfFE')), erRate: num(val('hsEpfFR')) } },
       socso: { ceiling: num(val('hsSoCeil')), cat1: { erRate: num(val('hsSo1R')), eeRate: num(val('hsSo1E')) }, cat2: { erRate: num(val('hsSo2R')), eeRate: 0 }, foreignCategory: num(val('hsSoF')) },
@@ -438,12 +563,14 @@
       pcb: { D: num(val('hsD')), S: num(val('hsS')), Q: num(val('hsQ')), epfLimit: num(val('hsKL')), DU: num(val('hsDU')), SU: num(val('hsSU')), nonResidentRate: num(val('hsNR')) },
     };
     const data = {
-      employer: { epfNo: val('hsEpf').trim(), socsoNo: val('hsSocso').trim(), eNo: val('hsENo').trim(), hrdNo: val('hsHrd').trim() },
+      employer: rulesMode ? { ...((window.__hrCfg || {}).employer || {}), epfNo: val('hsEpf').trim(), eNo: val('hsENo').trim() }
+        : { epfNo: val('hsEpf').trim(), socsoNo: val('hsSocso').trim(), eNo: val('hsENo').trim(), hrdNo: val('hsHrd').trim() },
       slipFooter: val('hsFooter').trim(),
       unpaidDivisor: val('hsDiv') === 'workdays' ? 'workdays' : (num(val('hsDiv')) || 26), otMethod: val('hsOt'),
       otNormal: num(val('hsOtN')) || 1.5, otRest: num(val('hsOtR')) || 2, otHoliday: num(val('hsOtH')) || 3,
       claimTypes: val('hsClaimTypes').split(',').map((s) => s.trim()).filter(Boolean),
-      leavePolicy, holidayNames, statutory,
+      leavePolicy, holidayNames,
+      ...(rulesMode ? { rules: rulesFromForm() } : { statutory }),
       updatedAt: nowIso(), updatedBy: by().uid,
     };
     try { await F().setDoc(dref('config', 'hr'), data, { merge: true }); await hrConfig(true); toast('HR settings saved ✓'); }
@@ -484,7 +611,18 @@
           : status === 'approved'
             ? `<button class="btn btn-ghost" onclick="hrReopen()">↩ Reopen</button><button class="btn btn-primary" onclick="hrMarkPaid()">💸 Mark as paid</button>`
             : '';
-      const body = !run
+      const rulesMode = RULES(cfg);
+      const rt = rulesMode ? P().ruleTotals(slips) : null;
+      const rcols = rulesMode ? rt.contributions : [];
+      const body = rulesMode && run ? `<table id="hrPayTbl"><thead><tr><th>Employee</th><th>Gross</th>${rcols.map((c) => `<th>${esc(c.name)}</th>`).join('')}${rt.tax.name ? `<th>${esc(rt.tax.name)}</th>` : ''}<th>Other ded.</th><th>Net pay</th><th>Paid by</th><th></th></tr></thead><tbody>${
+          slips.map((s) => { const other = (s.deductions || []).filter((d) => !['contrib', 'tax'].includes(d.code)).reduce((t, d) => t + d.amount, 0);
+            const ee = (id) => ((s.contributions || []).find((c) => c.id === id) || {}).ee || 0;
+            return `<tr><td><strong>${esc(s.name)}</strong><div style="font-size:10px;color:var(--tx3)">${esc(s.staffNo || '')}${(s.notes || []).length ? ` · <span style="color:var(--ylw)" title="${esc(s.notes.join('; '))}">⚠ ${esc(s.notes[0])}</span>` : ''}</div></td>
+            <td>${fmt(s.gross)}</td>${rcols.map((c) => `<td>${fmt(ee(c.id))}</td>`).join('')}${rt.tax.name ? `<td>${fmt((s.tax || {}).amount)}</td>` : ''}<td>${other ? fmt(other) : '—'}</td>
+            <td><strong>${fmt(s.net)}</strong></td><td>${s.payMethod === 'cash' ? `Cash${s.cashPaidAt ? ' ✅' : ''}` : 'Bank'}</td>
+            <td style="white-space:nowrap"><button class="btn btn-ghost" ${small} onclick="hrViewSlip('${esc(s.id)}')">👁 Slip</button>${locked ? '' : ` <button class="btn btn-ghost" ${small} onclick="hrEditSlip('${esc(s.id)}')">✏️</button>`}</td></tr>`; }).join('')
+          || `<tr><td colspan="${6 + rcols.length + (rt.tax.name ? 1 : 0)}" style="text-align:center;color:var(--tx3);padding:30px">No employees were paid this month</td></tr>`}</tbody></table>`
+        : !run
         ? `<div style="text-align:center;color:var(--tx3);padding:34px">No payroll for ${esc(P().monthLabel(month))} yet.<div style="font-size:12px;margin-top:6px">Generate it to work out every employee's pay from attendance, approved leave, overtime, claims, commission and advance instalments.</div></div>`
         : `<table id="hrPayTbl"><thead><tr><th>Employee</th><th>Gross</th><th>EPF</th><th>SOCSO</th><th>EIS</th><th>PCB</th><th>Other ded.</th><th>Net pay</th><th>Paid by</th><th></th></tr></thead><tbody>${
           slips.map((s) => { const other = (s.deductions || []).filter((d) => !['epf', 'socso', 'eis', 'pcb'].includes(d.code)).reduce((t, d) => t + d.amount, 0);
@@ -494,9 +632,9 @@
             <td style="white-space:nowrap"><button class="btn btn-ghost" ${small} onclick="hrViewSlip('${esc(s.id)}')">👁 Slip</button>${locked ? '' : ` <button class="btn btn-ghost" ${small} onclick="hrEditSlip('${esc(s.id)}')">✏️</button>`}</td></tr>`; }).join('')
           || '<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:30px">No employees were paid this month</td></tr>'}</tbody></table>`;
       main().innerHTML = `
-        <div class="pbar"><div><div class="page-title">Payroll</div><div class="page-sub">Monthly salaries with EPF, SOCSO, EIS and PCB</div></div>
+        <div class="pbar"><div><div class="page-title">Payroll</div><div class="page-sub">${rulesMode ? 'Monthly salaries with contributions and income tax' : 'Monthly salaries with EPF, SOCSO, EIS and PCB'}</div></div>
           <div class="srch-bar"><input class="srch-inp" placeholder="Search employee…" oninput="filterTable(this,'hrPayTbl')"></div></div>
-        ${tabs('run', [['run', '🗓️ Monthly payroll'], ['year', '📊 Year totals &amp; EA forms']], 'hrPayTab')}
+        ${tabs('run', [['run', '🗓️ Monthly payroll'], ['year', rulesMode ? '📊 Year totals &amp; statements' : '📊 Year totals &amp; EA forms']], 'hrPayTab')}
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
           <label class="flbl" style="margin:0">Month</label><input type="month" class="finp" style="width:170px" value="${esc(month)}" onchange="window.__hrMonth=this.value;hrPayroll()">
           ${run ? `<span class="badge ${RUN_BADGE[status][0]}">${RUN_BADGE[status][1]}</span>` : ''}
@@ -507,13 +645,20 @@
           <div class="kpi" style="--kpi-color:var(--acc)"><div class="kpi-ico">💸</div><div class="kpi-val">${fmt(net)}</div><div class="kpi-lbl">Net pay to staff</div></div>
           <div class="kpi" style="--kpi-color:var(--red)"><div class="kpi-ico">🏢</div><div class="kpi-val">${fmt(cost)}</div><div class="kpi-lbl">Total cost to company</div></div>
         </div>
+        ${rulesMode ? `<div class="card" style="padding:14px;margin-bottom:12px"><div class="card-title" style="margin-bottom:8px">🏛️ Contributions and tax for ${esc(P().monthLabel(month))}</div>
+          <div class="twrap"><table style="width:100%;font-size:13px"><thead><tr><th>Deduction</th><th>Employee</th><th>Employer</th><th>Total</th><th>Staff</th></tr></thead><tbody>
+            ${rcols.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.ee)}</td><td>${fmt(c.er)}</td><td><strong>${fmt(c.ee + c.er)}</strong></td><td>${c.people}</td></tr>`).join('')}
+            ${rt.tax.name ? `<tr><td>${esc(rt.tax.name)}</td><td>${fmt(rt.tax.amount)}</td><td>—</td><td><strong>${fmt(rt.tax.amount)}</strong></td><td>${rt.tax.people}</td></tr>` : ''}
+            ${rcols.length || rt.tax.name ? '' : '<tr><td colspan="5" style="color:var(--tx3)">No deduction rules: HR Settings → Deductions</td></tr>'}
+          </tbody></table></div>
+          <button class="btn btn-ghost" ${small} style="margin-top:8px" onclick="hrStatCsv('contrib')">📥 Contributions and tax CSV</button></div>` : `
         <div class="card" style="padding:14px;margin-bottom:12px"><div class="card-title" style="margin-bottom:8px">🏛️ To pay by ${esc(due)}</div>
           <div class="twrap"><table style="width:100%;font-size:13px"><thead><tr><th>Body</th><th>Employee</th><th>Employer</th><th>Total</th><th>Staff</th><th></th></tr></thead><tbody>
             <tr><td>EPF (KWSP)</td><td>${fmt(tot.epf.ee)}</td><td>${fmt(tot.epf.er)}</td><td><strong>${fmt(tot.epf.ee + tot.epf.er)}</strong></td><td>${tot.epf.people}</td><td><button class="btn btn-ghost" ${small} onclick="hrStatCsv('epf')">📥 CSV</button></td></tr>
             <tr><td>SOCSO (PERKESO)</td><td>${fmt(tot.socso.ee)}</td><td>${fmt(tot.socso.er)}</td><td><strong>${fmt(tot.socso.ee + tot.socso.er)}</strong></td><td>${tot.socso.people}</td><td rowspan="2"><button class="btn btn-ghost" ${small} onclick="hrStatCsv('socso')">📥 CSV</button></td></tr>
             <tr><td>EIS (SIP)</td><td>${fmt(tot.eis.ee)}</td><td>${fmt(tot.eis.er)}</td><td><strong>${fmt(tot.eis.ee + tot.eis.er)}</strong></td><td>${tot.eis.people}</td></tr>
             <tr><td>PCB (LHDN)${tot.pcb.zakat ? ` <span style="font-size:11px;color:var(--tx3)">+ zakat ${fmt(tot.pcb.zakat)}</span>` : ''}</td><td>${fmt(tot.pcb.amount)}</td><td>—</td><td><strong>${fmt(tot.pcb.amount)}</strong></td><td>${tot.pcb.people}</td><td><button class="btn btn-ghost" ${small} onclick="hrStatCsv('pcb')">📥 CSV</button></td></tr>
-          </tbody></table></div></div>
+          </tbody></table></div></div>`}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <button class="btn btn-ghost" onclick="hrPrintSlips()">🖨️ Print all payslips</button>
           <button class="btn btn-ghost" onclick="hrBankCsv()">🏦 Bank transfer list</button>
@@ -612,7 +757,10 @@
     const t = (f) => Math.round(slips.reduce((s, x) => s + num(f(x)), 0) * 100) / 100;
     return { gross: t((s) => s.gross), net: t((s) => s.net), employerCost: t((s) => s.employerCost),
       epf: t((s) => s.statutory.epfEe + s.statutory.epfEr), socso: t((s) => s.statutory.socsoEe + s.statutory.socsoEr),
-      eis: t((s) => s.statutory.eisEe + s.statutory.eisEr), pcb: t((s) => s.statutory.pcb) };
+      eis: t((s) => s.statutory.eisEe + s.statutory.eisEr), pcb: t((s) => s.statutory.pcb),
+      // Outside Malaysia: everything deducted from staff (contributions + tax) and the employer's share
+      contribEe: t((s) => (s.contributions || []).reduce((a, c) => a + num(c.ee), 0) + num((s.tax || {}).amount)),
+      contribEr: t((s) => (s.contributions || []).reduce((a, c) => a + num(c.er), 0)) };
   };
 
   // Adjust one draft payslip
@@ -625,9 +773,9 @@
     const items = [...(i.overtime || []).map((x, k) => listRow('overtime', x, k)), ...(i.claims || []).map((x, k) => listRow('claims', x, k)), ...(i.advances || []).map((x, k) => listRow('advances', x, k))].join('');
     X().modal('mHrSlip', `✏️ ${esc(s.name)} — ${esc(P().monthLabel(s.month))}`, `
       <div class="frow">${field('Days worked (attendance)', n('hsPresent', i.present, '0.5'), 'Working days only (not Sundays). Used for daily pay and per-day allowances.')}${field('Sundays worked', n('hsRest', i.restDaysWorked || 0, '0.5'), 'Paid extra only if set in the employee\'s pay.')}${field('Unpaid leave days', n('hsUnpaid', (i.leave || {}).unpaid, '0.5'))}${field('Absent without leave', n('hsAbsent', i.absentDays, '0.5'))}</div>
-      <div class="frow">${field('Commission (RM)', n('hsComm', i.commission), i.commissionBase ? `${fmt(i.commissionBase)} × ${i.commissionPct}%` : '')}${field('Bonus / incentive (RM)', n('hsBonus', i.bonus), 'Taxed as additional pay; no SOCSO.')}${field('Zakat (RM)', n('hsZakat', i.zakat))}</div>
-      <div class="frow">${field('Other earning', inp('hsXEL', ((i.extraEarnings || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Arrears"'))}${field('RM', n('hsXEA', ((i.extraEarnings || [])[0] || {}).amount || ''))}</div>
-      <div class="frow">${field('Other deduction', inp('hsXDL', ((i.extraDeductions || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Uniform"'))}${field('RM', n('hsXDA', ((i.extraDeductions || [])[0] || {}).amount || ''))}</div>
+      <div class="frow">${field(`Commission (${esc(LOC.symbol)})`, n('hsComm', i.commission), i.commissionBase ? `${fmt(i.commissionBase)} × ${i.commissionPct}%` : '')}${field(`Bonus / incentive (${esc(LOC.symbol)})`, n('hsBonus', i.bonus), MY() ? 'Taxed as additional pay; no SOCSO.' : 'Taxed as additional pay.')}${MY() ? field('Zakat (RM)', n('hsZakat', i.zakat)) : ''}</div>
+      <div class="frow">${field('Other earning', inp('hsXEL', ((i.extraEarnings || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Arrears"'))}${field(esc(LOC.symbol), n('hsXEA', ((i.extraEarnings || [])[0] || {}).amount || ''))}</div>
+      <div class="frow">${field('Other deduction', inp('hsXDL', ((i.extraDeductions || [])[0] || {}).label || '', 'text', 'placeholder="e.g. Uniform"'))}${field(esc(LOC.symbol), n('hsXDA', ((i.extraDeductions || [])[0] || {}).amount || ''))}</div>
       ${items ? `<div class="flbl" style="margin-top:8px">Included this month (untick to leave for a later month)</div>${items}` : ''}`,
       `<button class="btn btn-ghost" onclick="closeModal('mHrSlip')">Cancel</button><button class="btn btn-primary" onclick="hrSaveSlip('${esc(id)}')">💾 Recalculate &amp; save</button>`, true);
   };
@@ -723,7 +871,8 @@
   const empsForCsv = () => (window.__hrSlips || []).map((s) => ({ uid: s.uid, ...(s.employee || {}) }));
   window.hrBankCsv = () => dl(`salary-bank-${window.__hrMonth}.csv`, P().bankCsv(window.__hrSlips || [], empsForCsv(), `Salary ${window.__hrMonth}`));
   window.hrRegisterCsv = () => dl(`payroll-register-${window.__hrMonth}.csv`, P().registerCsv(window.__hrSlips || []));
-  window.hrStatCsv = (which) => dl(`${which}-${window.__hrMonth}.csv`, P().statutoryCsv(which, window.__hrSlips || [], empsForCsv()));
+  window.hrStatCsv = (which) => dl(`${which === 'contrib' ? 'contributions-tax' : which}-${window.__hrMonth}.csv`,
+    which === 'contrib' ? P().contributionsCsv(window.__hrSlips || [], empsForCsv()) : P().statutoryCsv(which, window.__hrSlips || [], empsForCsv()));
   window.hrCashList = async function () {
     const cfg = await hrConfig();
     const rows = P().cashList(window.__hrSlips || []);
@@ -748,8 +897,10 @@
       const slips = docs(slipSnap).filter((s) => s.status !== 'draft');
       window.__hrYearSlips = slips; window.__hrEmps = emps;
       const runs = docs(runSnap).sort((a, b) => a.month.localeCompare(b.month));
+      const rulesMode = RULES(cfg);
       const people = [...new Set(slips.map((s) => s.uid))].map((uid) => { const e = emps.find((x) => x.uid === uid) || { uid, name: (slips.find((s) => s.uid === uid) || {}).name }; return { e, ea: P().eaForm(year, slips, e) }; })
         .sort((a, b) => String(a.e.name).localeCompare(String(b.e.name)));
+      if (rulesMode) { main().innerHTML = yearRulesHtml(year, runs, people); return; }
       main().innerHTML = `
         <div class="pbar"><div><div class="page-title">Payroll</div><div class="page-sub">Year totals and EA forms (approved and paid months)</div></div></div>
         ${tabs('year', [['run', '🗓️ Monthly payroll'], ['year', '📊 Year totals &amp; EA forms']], 'hrPayTab')}
@@ -764,6 +915,25 @@
             <td><button class="btn btn-ghost" ${small} onclick="hrPrintEA('${esc(e.uid)}')">🧾 EA</button></td></tr>`).join('')
           || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:24px">No approved payslips this year</td></tr>'}</tbody></table></div></div>`;
     } catch (e) { failed(e); }
+  }
+  /** Year totals outside Malaysia: each contribution and the tax, and yearly pay statements. */
+  function yearRulesHtml(year, runs, people) {
+    const names = [];
+    people.forEach(({ ea }) => (ea.contributions || []).forEach((c) => { if (!names.some((x) => x.id === c.id)) names.push(c); }));
+    const taxName = (people.find(({ ea }) => ea.tax && ea.tax.name) || { ea: { tax: {} } }).ea.tax.name;
+    return `
+        <div class="pbar"><div><div class="page-title">Payroll</div><div class="page-sub">Year totals and pay statements (approved and paid months)</div></div></div>
+        ${tabs('year', [['run', '🗓️ Monthly payroll'], ['year', '📊 Year totals &amp; statements']], 'hrPayTab')}
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><label class="flbl" style="margin:0">Year</label>
+          <input type="number" class="finp" style="width:110px" value="${year}" onchange="window.__hrYear=Number(this.value);hrPayroll()">
+          <span style="flex:1"></span>${people.length ? '<button class="btn btn-primary" onclick="hrPrintEA()">🖨️ Print all yearly statements</button>' : ''}</div>
+        <div class="card" style="margin-bottom:12px"><div class="twrap"><table><thead><tr><th>Month</th><th>Status</th><th>Staff</th><th>Gross</th><th>Net</th><th>Deducted (staff)</th><th>Employer contributions</th><th>Company cost</th></tr></thead><tbody>${
+          runs.map((r) => `<tr><td>${esc(P().monthLabel(r.month))}</td><td><span class="badge ${(RUN_BADGE[r.status] || ['badge-gray'])[0]}">${esc(r.status)}</span></td><td>${r.count || ''}</td><td>${fmt(r.gross)}</td><td>${fmt(r.net)}</td><td>${fmt(r.contribEe)}</td><td>${fmt(r.contribEr)}</td><td><strong>${fmt(r.employerCost)}</strong></td></tr>`).join('')
+          || `<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:24px">No payroll in ${year}</td></tr>`}</tbody></table></div></div>
+        <div class="card"><div class="twrap"><table id="hrEaTbl"><thead><tr><th>Employee</th><th>Months</th><th>Total pay</th>${names.map((c) => `<th>${esc(c.name)}</th>`).join('')}${taxName ? `<th>${esc(taxName)}</th>` : ''}<th></th></tr></thead><tbody>${
+          people.map(({ e, ea }) => `<tr><td><strong>${esc(e.name)}</strong></td><td>${ea.months}</td><td>${fmt(ea.grossTotal)}</td>${names.map((c) => `<td>${fmt(((ea.contributions || []).find((x) => x.id === c.id) || {}).ee)}</td>`).join('')}${taxName ? `<td>${fmt(ea.tax.amount)}</td>` : ''}
+            <td><button class="btn btn-ghost" ${small} onclick="hrPrintEA('${esc(e.uid)}')">🧾 Statement</button></td></tr>`).join('')
+          || `<tr><td colspan="${4 + names.length + (taxName ? 1 : 0)}" style="text-align:center;color:var(--tx3);padding:24px">No approved payslips this year</td></tr>`}</tbody></table></div></div>`;
   }
   window.hrPrintEA = async function (uid) {
     const cfg = await hrConfig();
