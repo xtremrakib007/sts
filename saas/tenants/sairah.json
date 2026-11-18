@@ -1,0 +1,73 @@
+{
+  "id": "sairah",
+  "status": "active",
+  "company": {
+    "legalName": "Sairah Trading Sdn Bhd",
+    "name": "Sairah Trading",
+    "nameWord": "Sairah",
+    "shortName": "STSB",
+    "shortAliases": [
+      "STFM"
+    ],
+    "shopName": "ST Fresh Mart"
+  },
+  "android": {
+    "appId": "com.sairah.stfm",
+    "oldAppIds": [
+      "com.sairahtrading.stfm",
+      "com.sairahtrading.stsb"
+    ],
+    "appName": "STSB"
+  },
+  "firebase": {
+    "app": {
+      "projectId": "stfm-sales",
+      "projectNumber": "53800678989",
+      "apiKey": "AIzaSyC0cO3x4Oqi8GBUhzON-InN3YZTm-RfMyA",
+      "authDomain": "stfm-sales.firebaseapp.com",
+      "storageBucket": "stfm-sales.firebasestorage.app",
+      "messagingSenderId": "53800678989",
+      "webAppId": "1:53800678989:web:bce1be11a8beb92c084e04",
+      "measurementId": "G-QRWNKXQR8Y",
+      "androidAppId": "1:53800678989:android:63e40b77ffa96b65084e04",
+      "androidApiKey": "AIzaSyC_11aVt_kBTYeJ5RbyOAxbYlgkqk8Ma6M"
+    },
+    "shop": {
+      "projectId": "stfreshperak",
+      "projectNumber": "975204803893",
+      "apiKey": "AIzaSyBpSK1pj70kYF8zX2ShqPw-QafImeCVTfo",
+      "authDomain": "stfreshperak.firebaseapp.com",
+      "storageBucket": "stfreshperak.firebasestorage.app",
+      "messagingSenderId": "975204803893",
+      "webAppId": "1:975204803893:web:17f1877c4bbd124413987c"
+    }
+  },
+  "domains": {
+    "root": "stfreshmart.my",
+    "sales": "sales.stfreshmart.my",
+    "erp": "erp.stfreshmart.my",
+    "shop": "www.stfreshmart.my",
+    "customerEmail": "customer.stfreshmart.my"
+  },
+  "modules": [
+    "sales",
+    "erp",
+    "hr",
+    "shop"
+  ],
+  "plan": {
+    "id": "enterprise",
+    "userLimit": 0
+  },
+  "private": [
+    "0102747874",
+    "3817996519",
+    "sairahtradingperak",
+    "MENGLEMBU",
+    "109116",
+    "xtrem.dev67@gmail.com"
+  ],
+  "locale": {
+    "country": "MY"
+  }
+}
