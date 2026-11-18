@@ -22,7 +22,8 @@ const TEXT = /\.(js|mjs|cjs|ts|tsx|json|html|css|xml|gradle|md|txt|yml|yaml|rule
 
 const Countries = require('../js/countries.js');
 // Files where "RM" is not money (Regional Manager) or the country list itself.
-const NO_CURRENCY_SWAP = new Set(['js/roles.js', 'js/countries.js', 'functions/countries.js']);
+const NO_CURRENCY_SWAP = new Set(['js/roles.js']);
+const isCountryList = (rel) => /(^|\/)countries\.js$/.test(rel);
 
 const loadTenant = (id) => {
   const f = path.join(__dirname, 'tenants', `${id}.json`);
@@ -64,6 +65,11 @@ function swaps(src, dst) {
     add(c[k], d[k]);
     add(c[k].toUpperCase(), d[k].toUpperCase());
   }
+  // Where the company is: "Perak, Malaysia" on the shop's pages, "in Perak".
+  if (c.place) {
+    add(c.place, d.place);
+    for (const f of ['in %s', ', %s:', 'closest to %s']) add(f.replace('%s', c.region), f.replace('%s', d.region));
+  }
   add(c.nameWord.toUpperCase(), d.nameWord.toUpperCase(), true);
   // An older Android package name in old files and the build guide.
   for (const old of src.android.oldAppIds || []) add(old, dst.android.appId);
@@ -88,7 +94,7 @@ function swapText(text, list) {
 
 /** The company's country settings, written into countries.js (BUILD). */
 function setCountry(rel, text, dst) {
-  if (!/(^|\/)countries\.js$/.test(rel)) return text;
+  if (!isCountryList(rel)) return text;
   const loc = dst.locale || { country: 'MY' };
   return text.replace(/const BUILD = \{[^\n]*\};/, `const BUILD = ${JSON.stringify(loc).replace(/"([a-zA-Z_]+)":/g, '$1: ').replace(/,/g, ', ')};`);
 }
@@ -97,7 +103,7 @@ function setCountry(rel, text, dst) {
 function swapCurrency(rel, text, src, dst) {
   const from = Countries.make((src.locale || {}).country || 'MY').symbol;
   const to = Countries.make((dst.locale || {}).country || 'MY', dst.locale).symbol;
-  if (NO_CURRENCY_SWAP.has(rel)) return text;
+  if (NO_CURRENCY_SWAP.has(rel) || isCountryList(rel)) return text;
   // The time zone too (e.g. the WhatsApp sender's quiet hours and log times).
   const tzFrom = Countries.make((src.locale || {}).country || 'MY').timeZone;
   const tzTo = Countries.make((dst.locale || {}).country || 'MY', dst.locale).timeZone;
@@ -193,7 +199,7 @@ function leftovers(text, src, rel, dst) {
   const abroad = dst && (dst.locale || {}).country && dst.locale.country !== ((src.locale || {}).country || 'MY');
   const words = [src.firebase.app.projectId, src.firebase.app.apiKey, src.firebase.app.androidApiKey, src.firebase.app.projectNumber,
     src.firebase.shop.apiKey, src.firebase.shop.projectNumber,
-    src.domains.root, src.firebase.shop.projectId, src.company.legalName, src.company.name, src.company.shopName];
+    src.domains.root, src.firebase.shop.projectId, src.company.legalName, src.company.name, src.company.shopName, src.company.place].filter(Boolean);
   const found = new Set();
   for (const line of text.split('\n')) {
     if (KEEP_LINES.some((re) => re.test(line))) continue;
@@ -202,7 +208,7 @@ function leftovers(text, src, rel, dst) {
     if (/sairah/i.test(line.replace(/com\.sairah\.stfm(\.MainActivity)?/g, ''))) found.add('sairah');
     if (/ST Fresh|ST FRESH/.test(line)) found.add('ST Fresh');
     // Another country: no Malaysian time zone or ringgit left outside the country list.
-    if (abroad && !NO_CURRENCY_SWAP.has(rel)) {
+    if (abroad && !NO_CURRENCY_SWAP.has(rel) && !isCountryList(rel)) {
       if (line.includes('Kuala_Lumpur')) found.add('Asia/Kuala_Lumpur');
       if (/(?<![A-Za-z0-9_$])RM(?![A-Za-z])/.test(line) && !/Manager \(RM\)/.test(line)) found.add('RM');
     }

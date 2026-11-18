@@ -15,61 +15,64 @@
 
   const COUNTRIES = {
     MY: {
-      name: 'Malaysia', currency: 'MYR', symbol: 'RM', symbolSpace: true, decimals: 2,
+      name: 'Malaysia', adj: 'Malaysian', mobileHint: '012-345 6789', currency: 'MYR', symbol: 'RM', symbolSpace: true, decimals: 2,
       locale: 'en-MY', dateLocale: 'en-GB', timeZone: 'Asia/Kuala_Lumpur',
       dial: '60', trunk: '0', mobile: /^1\d{8,9}$/, idLabel: 'IC / Passport',
-      tax: { name: 'SST', rate: 0, regLabel: 'SST No.' }, eInvoice: true,
+      tax: { name: 'SST', rate: 0, regLabel: 'SST No.', regShort: 'SST', idLabel: 'TIN', idHint: 'C1234567890' }, eInvoice: true,
       restDays: [0], payroll: 'MY', words: ['Ringgit', 'Sen'],
+      states: ['Kuala Lumpur', 'Selangor', 'Johor', 'Penang', 'Perak', 'Kedah', 'Kelantan', 'Terengganu', 'Pahang', 'Negeri Sembilan', 'Melaka', 'Sabah', 'Sarawak', 'Perlis'],
     },
     BD: {
-      name: 'Bangladesh', currency: 'BDT', symbol: '৳', symbolSpace: false, decimals: 2,
+      name: 'Bangladesh', adj: 'Bangladeshi', mobileHint: '01712-345678', currency: 'BDT', symbol: '৳', symbolSpace: false, decimals: 2,
       locale: 'en-IN', dateLocale: 'en-GB', timeZone: 'Asia/Dhaka',
       dial: '880', trunk: '0', mobile: /^1[3-9]\d{8}$/, idLabel: 'NID / Passport',
-      tax: { name: 'VAT', rate: 15, regLabel: 'BIN' }, eInvoice: false,
+      tax: { name: 'VAT', rate: 15, regLabel: 'BIN', regShort: 'BIN', idLabel: 'TIN', idHint: '123456789012' }, eInvoice: false,
       restDays: [5], payroll: 'custom', words: ['Taka', 'Poisha'],
     },
     IN: {
-      name: 'India', currency: 'INR', symbol: '₹', symbolSpace: false, decimals: 2,
+      name: 'India', adj: 'Indian', mobileHint: '98765 43210', currency: 'INR', symbol: '₹', symbolSpace: false, decimals: 2,
       locale: 'en-IN', dateLocale: 'en-GB', timeZone: 'Asia/Kolkata',
       dial: '91', trunk: '0', mobile: /^[6-9]\d{9}$/, idLabel: 'Aadhaar / PAN',
-      tax: { name: 'GST', rate: 18, regLabel: 'GSTIN' }, eInvoice: false,
+      tax: { name: 'GST', rate: 18, regLabel: 'GSTIN', regShort: 'GSTIN', idLabel: 'PAN', idHint: 'ABCDE1234F' }, eInvoice: false,
       restDays: [0], payroll: 'custom', words: ['Rupees', 'Paise'],
     },
     SG: {
-      name: 'Singapore', currency: 'SGD', symbol: 'S$', symbolSpace: false, decimals: 2,
+      name: 'Singapore', adj: 'Singapore', mobileHint: '8123 4567', currency: 'SGD', symbol: 'S$', symbolSpace: false, decimals: 2,
       locale: 'en-SG', dateLocale: 'en-GB', timeZone: 'Asia/Singapore',
       dial: '65', trunk: '', mobile: /^[89]\d{7}$/, idLabel: 'NRIC / FIN',
-      tax: { name: 'GST', rate: 9, regLabel: 'GST Reg. No.' }, eInvoice: false,
+      tax: { name: 'GST', rate: 9, regLabel: 'GST Reg. No.', regShort: 'GST Reg.', idLabel: 'UEN', idHint: '201912345A' }, eInvoice: false,
       restDays: [0], payroll: 'custom', words: ['Dollars', 'Cents'],
     },
     NP: {
-      name: 'Nepal', currency: 'NPR', symbol: 'Rs.', symbolSpace: true, decimals: 2,
+      name: 'Nepal', adj: 'Nepali', mobileHint: '98412 34567', currency: 'NPR', symbol: 'Rs.', symbolSpace: true, decimals: 2,
       locale: 'en-IN', dateLocale: 'en-GB', timeZone: 'Asia/Kathmandu',
       dial: '977', trunk: '0', mobile: /^9[678]\d{8}$/, idLabel: 'Citizenship No.',
-      tax: { name: 'VAT', rate: 13, regLabel: 'PAN / VAT No.' }, eInvoice: false,
+      tax: { name: 'VAT', rate: 13, regLabel: 'VAT No.', regShort: 'VAT', idLabel: 'PAN', idHint: '123456789' }, eInvoice: false,
       restDays: [6], payroll: 'custom', words: ['Rupees', 'Paisa'],
     },
     PK: {
-      name: 'Pakistan', currency: 'PKR', symbol: 'Rs', symbolSpace: true, decimals: 2,
+      name: 'Pakistan', adj: 'Pakistani', mobileHint: '0300 1234567', currency: 'PKR', symbol: 'Rs', symbolSpace: true, decimals: 2,
       locale: 'en-PK', dateLocale: 'en-GB', timeZone: 'Asia/Karachi',
       dial: '92', trunk: '0', mobile: /^3\d{9}$/, idLabel: 'CNIC',
-      tax: { name: 'Sales Tax', rate: 18, regLabel: 'NTN / STRN' }, eInvoice: false,
+      tax: { name: 'Sales Tax', rate: 18, regLabel: 'STRN', regShort: 'STRN', idLabel: 'NTN', idHint: '1234567-8' }, eInvoice: false,
       restDays: [0], payroll: 'custom', words: ['Rupees', 'Paisa'],
     },
     TH: {
-      name: 'Thailand', currency: 'THB', symbol: '฿', symbolSpace: false, decimals: 2,
+      name: 'Thailand', adj: 'Thai', mobileHint: '081 234 5678', currency: 'THB', symbol: '฿', symbolSpace: false, decimals: 2,
       locale: 'en-US', dateLocale: 'en-GB', timeZone: 'Asia/Bangkok',
       dial: '66', trunk: '0', mobile: /^[689]\d{8}$/, idLabel: 'Thai ID / Passport',
-      tax: { name: 'VAT', rate: 7, regLabel: 'Tax ID' }, eInvoice: false,
+      tax: { name: 'VAT', rate: 7, regLabel: 'VAT Reg. No.', regShort: 'VAT', idLabel: 'Tax ID', idHint: '0105500000000' }, eInvoice: false,
       restDays: [0], payroll: 'custom', words: ['Baht', 'Satang'],
     },
   };
+  // tax: name and default rate; regLabel / regShort: the sales-tax registration
+  // (form label / on documents); idLabel: the company's tax ID (Malaysia's TIN).
   // Anywhere else: set currency, symbol, time zone and dial code in the company profile.
   const GENERIC = {
-    name: 'Other', currency: 'USD', symbol: '$', symbolSpace: false, decimals: 2,
+    name: '', adj: '', mobileHint: '', currency: 'USD', symbol: '$', symbolSpace: false, decimals: 2,
     locale: 'en-US', dateLocale: 'en-GB', timeZone: 'UTC',
     dial: '', trunk: '0', mobile: /^\d{6,12}$/, idLabel: 'ID / Passport',
-    tax: { name: 'Tax', rate: 0, regLabel: 'Tax No.' }, eInvoice: false,
+    tax: { name: 'Tax', rate: 0, regLabel: 'Tax Reg. No.', regShort: 'Tax Reg.', idLabel: 'Tax ID', idHint: '' }, eInvoice: false,
     restDays: [0], payroll: 'custom', words: ['Dollars', 'Cents'],
   };
 

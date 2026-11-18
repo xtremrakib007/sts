@@ -1534,9 +1534,10 @@ async function cancelOrder(id) {
   }
 }
 
-// LHDN e-Invoice request QR for an invoiced order (token set by the ERP).
+// LHDN e-Invoice request QR for an invoiced order (token set by the ERP);
+// Malaysian companies only.
 function _einvoiceQrSvg(o) {
-  if (!o.invoiceNo || !o.einvoiceToken || typeof qrcode !== 'function') return '';
+  if (!LOC.eInvoice || !o.invoiceNo || !o.einvoiceToken || typeof qrcode !== 'function') return '';
   const url = `${PUBLIC_APP_URL}/einvoice.html?i=${encodeURIComponent(o.invoiceNo)}&t=${encodeURIComponent(o.einvoiceToken)}`;
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
   return qr.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
