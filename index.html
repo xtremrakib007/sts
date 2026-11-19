@@ -2466,6 +2466,8 @@
         </div>
     </div>
     <script src="js/countries.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="js/i18n/ms.js"></script>
     <script src="js/invoice-template.js"></script>
     <script src="js/roles.js"></script>
     <script src="js/core.js"></script>
@@ -3039,6 +3041,9 @@
                         placeholder="01XXXXXXXXX"></div>
                 <div class="fgrp"><label class="flbl">Email</label><input id="upEmail" class="finp" disabled="disabled"
                         style="opacity:.55;cursor:not-allowed"></div>
+                <div class="fgrp"><label class="flbl">Language</label><select id="upLang" class="finp"
+                        onchange="I18N.set(this.value)" translate="no"></select>
+                    <div id="upLangNote" style="font-size:11px;color:var(--tx3);margin-top:4px"></div></div>
             </div>
             <div class="mfoot"><button class="btn btn-ghost btn-sm" onclick='closeM("mUserProfile")'>Cancel</button>
                 <button class="btn btn-primary btn-sm" id="upSaveBtn" onclick="saveUserProfile()">💾 Save

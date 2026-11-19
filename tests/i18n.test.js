@@ -1,0 +1,80 @@
+// Languages (js/i18n.js and js/i18n/<lang>.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const I = require('../js/i18n.js');
+require('../js/i18n/ms.js');
+
+const ROOT = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const ms = (x) => I.translate(x, 'ms');
+
+test('English is the default and changes nothing', () => {
+  assert.equal(I.lang, 'en');
+  assert.equal(I.t('Save'), 'Save');
+  assert.equal(I.t('{n} days', { n: 3 }), '3 days');
+});
+
+test('matching: exact, emoji and endings kept, {parts}, numbers only where named n', () => {
+  assert.equal(ms('Orders'), 'Pesanan');
+  assert.equal(ms('📦 New Order'), '📦 Pesanan baharu');
+  assert.equal(ms('Amount (RM) *'), 'Amaun (RM) *');
+  assert.equal(ms('Outlet Name *'), 'Nama kedai *');
+  assert.equal(ms('Good evening, RAJU 👋'), 'Selamat petang, RAJU 👋', 'names stay');
+  assert.equal(ms('Annual leave · 2 days'), 'Cuti tahunan · 2 hari');
+  assert.equal(ms('📈 Last 7 days'), '📈 7 hari lepas', 'not "{n} days" with n = "Last 7"');
+  assert.equal(ms('📍 Finding your location…'), '📍 Mencari lokasi anda…');
+  assert.equal(ms('Could not save: network down'), 'Tidak dapat menyimpan: network down');
+  assert.equal(ms('RAJU KUMAR'), null, 'data is never translated');
+  assert.equal(ms('Kedai'), null);
+});
+
+test('every language with a list is in the picker data and the ERP settings', () => {
+  const files = fs.readdirSync(path.join(ROOT, 'js/i18n')).filter((f) => f.endsWith('.js')).map((f) => f.replace('.js', ''));
+  for (const code of files) assert.ok(I.LANGS[code], code);
+  const portal = read('public/portal/index.html');
+  const m = portal.match(/const APP_LANGS = (\[.*\]);/);
+  assert.ok(m, 'APP_LANGS in the ERP');
+  assert.deepEqual(eval(m[1]).map((x) => x[0]).sort(), files.sort(), 'ERP → Settings lists exactly the languages that have a list');
+  // Every list is bundled into the Sales App
+  const build = read('build.js');
+  for (const code of files) assert.match(build, new RegExp(`'js/i18n/${code}\\.js'`));
+  const html = read('index.html');
+  assert.ok(html.indexOf('js/i18n.js') > html.indexOf('js/countries.js'));
+  for (const code of files) assert.ok(html.includes(`js/i18n/${code}.js`), code);
+});
+
+test('the picker: English always, a language only when the company checked it (admins see all)', () => {
+  assert.deepEqual(I.choices([], false).map((l) => l.code), ['en']);
+  assert.deepEqual(I.choices(['ms'], false).map((l) => l.code), ['en', 'ms']);
+  const admin = I.choices([], true);
+  assert.deepEqual(admin.map((l) => [l.code, l.checked]), [['en', true], ['ms', false]]);
+});
+
+test('Bahasa Melayu covers the field staff screens', () => {
+  // The words on the home screen, menus and forms field staff use every day.
+  const must = ['Attendance', 'Orders', 'Outlets', 'Collection', 'My Deliveries', 'My Trips', 'My HR', 'My Advances', 'Catalogue',
+    'Check In', 'Check Out', 'Take Selfie', 'New Order', 'Add Outlet', 'Record Collection', 'Place Order', 'Review Cart', 'Add to Cart',
+    'Search products...', 'Select outlet...', 'Outlet Name *', 'Contact Person *', 'Phone *', 'Payment Type *', 'Cash', 'Credit', 'Cheque',
+    'Bank Transfer', 'Amount (RM) *', 'Apply for leave', 'Claim an expense', 'Request an Advance', 'Payslip', 'Net pay', 'Gross pay',
+    'Save', 'Cancel', 'Close', 'Logout', 'Sign In', 'Welcome back', 'My Profile', 'Language', 'Delivered', 'Not delivered', 'Pending',
+    'You must check in first before placing an order.', 'Location pinned ✅', 'Order confirmed ✅', 'Synced ✅ — everything is up to date'];
+  const missing = must.filter((x) => ms(x) == null);
+  assert.deepEqual(missing, []);
+  // Every translation is filled in and keeps the {parts} of its English text.
+  const src = read('js/i18n/ms.js');
+  for (const [, k, v] of src.matchAll(/'((?:[^'\\]|\\.)+)':\s*'((?:[^'\\]|\\.)*)'/g)) {
+    assert.ok(v.trim(), `empty translation for "${k}"`);
+    const parts = (s) => (s.match(/\{[a-z0-9_]+\}/gi) || []).sort().join();
+    assert.equal(parts(v), parts(k), `"${k}" keeps its {parts}`);
+  }
+});
+
+test('the lists never translate the currency or the app name', () => {
+  for (const k of I.keys('ms')) {
+    const v = I.lookup(k, 'ms');
+    if (v == null) continue;
+    for (const keep of ['RM', 'STSB', 'ERP', 'CSV', 'PDF', 'QR', 'GPS']) if (k.includes(keep)) assert.ok(v.includes(keep), `"${k}" keeps ${keep}`);
+  }
+});

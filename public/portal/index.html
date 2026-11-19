@@ -5745,6 +5745,11 @@ async function settings() {
             <div class="fgrp"><label class="flbl">Invoice terms (one per line)</label><textarea class="finp" id="setCoTerms" rows="3" placeholder="Goods sold are neither returnable nor refundable.">${_esc(coData.terms ?? window.INVOICE_DEFAULT_COMPANY?.terms ?? '')}</textarea></div>
           </div>
         </div>
+        <div style="border-top:1px solid var(--bdr);margin:6px 0 14px;padding-top:14px">
+          <div style="font-size:13px;font-weight:700;margin-bottom:4px">🌐 Sales App languages</div>
+          <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Staff choose their language in the Sales App (My Profile). Turn a language on only after a native speaker has checked it; until then only admins see it, to review it.</div>
+          ${APP_LANGS.map(([code, label]) => `<label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;margin-right:16px"><input type="checkbox" class="setCoLang" value="${code}" ${(coData.languages || []).includes(code) ? 'checked' : ''}> ${_esc(label)} — checked, show to everyone</label>`).join('')}
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="saveCompanyProfile()">💾 Save Company Profile</button>
           <button class="btn btn-ghost" onclick="previewInvoiceLayout()">👁️ Preview invoice</button>
@@ -5798,6 +5803,9 @@ async function settings() {
   };
 }
 
+// Languages with a list in the Sales App (js/i18n/<code>.js; tests/i18n.test.js keeps this in step).
+const APP_LANGS = [['ms', 'Bahasa Melayu']];
+
 window.saveCompanyProfile = async function() {
   const name = document.getElementById('setCo')?.value?.trim();
   if (!name) { showToast('Company name required','error'); return; }
@@ -5820,6 +5828,7 @@ window.saveCompanyProfile = async function() {
     address: document.getElementById('setCoAddress')?.value?.trim() || '',
     terms: document.getElementById('setCoTerms')?.value?.trim() || '',
     logo: document.getElementById('setCoLogoImg')?.getAttribute('src') || '',
+    languages: [...document.querySelectorAll('.setCoLang:checked')].map(c => c.value),
     updatedAt: ts(), updatedBy: uid()
   };
   try {
