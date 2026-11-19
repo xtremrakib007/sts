@@ -151,6 +151,27 @@ The rates are settings, so a government change is a settings edit.
 
 The presets are starting points: **check them against the official rates before paying salaries.**
 
+## Languages
+
+The Sales App is written in English. **`js/i18n.js`** shows it in another language:
+- Each text the screens show is looked up by its English wording in that language's list (`js/i18n/<code>.js`) and replaced as it appears. This covers text, placeholders, toasts and confirm boxes.
+- English runs nothing extra.
+- An entry like `'{n} days': '{n} hari'` covers texts with numbers or names.
+- Anything inside `translate="no"` is left alone.
+
+**Bahasa Melayu** (`js/i18n/ms.js`) covers the field staff screens: home, attendance, orders, outlets, collection, deliveries, My Trips, My HR, advances and catalogue, plus their messages. Admin-only pages are still in English.
+
+**Turning it on:**
+1. A native speaker checks the language: as an admin, choose it in **My Profile → Language** and use the app.
+2. Tick it in **ERP → Settings → Company Profile → Sales App languages**.
+
+From then on every staff member can choose it in My Profile. Until it is ticked, only admins see it, marked "not checked yet". The choice is kept on each phone.
+
+**Adding a language:**
+- Copy `js/i18n/ms.js` to `js/i18n/<code>.js` and translate it.
+- Add it to `build.js`, `index.html` and `APP_LANGS` in the ERP. `tests/i18n.test.js` checks these stay in step.
+- Bengali, Hindi, Urdu (right to left), Nepali and Thai are already set up with their fonts in `js/i18n.js`.
+
 **Before the first real payroll:**
 - **HR Settings:** enter the employer numbers and this year's public holidays.
 - **Each employee:** enter IC, date of birth, citizenship, bank details and TP1 details.

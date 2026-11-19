@@ -933,6 +933,19 @@ function openUserProfile() {
     if(coverEmpty) coverEmpty.style.display='';
   }
   openM('mUserProfile');
+  _fillLanguagePicker();
+}
+
+// Language: English and the languages the company has turned on (ERP →
+// Settings → Languages, after a native speaker checked them). Admins also
+// see the others, marked, so they can review them. Kept on this phone.
+async function _fillLanguagePicker() {
+  const sel = document.getElementById('upLang'); if (!sel || !window.I18N) return;
+  const co = await _invoiceCompany().catch(() => ({}));
+  const list = I18N.choices(co.languages || [], isAdmin());
+  sel.innerHTML = list.map(l => `<option value="${l.code}"${l.code === I18N.lang ? ' selected' : ''}>${l.native}${l.code !== 'en' && l.native !== l.name ? ' — ' + l.name : ''}${l.checked ? '' : ' (not checked yet)'}</option>`).join('');
+  const note = document.getElementById('upLangNote');
+  if (note) note.textContent = list.some(l => !l.checked) ? 'Languages marked “not checked yet” are shown to admins only, until a native speaker has checked them (ERP → Settings).' : '';
 }
 
 async function saveUserProfile() {

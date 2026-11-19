@@ -19,6 +19,8 @@ const pkg = require('./package.json');
 const JS_FILES = [
   'node_modules/qrcode-generator/qrcode.js', // global qrcode() for invoice QR codes
   'js/countries.js',                       // Money, dates, time zone, phones by country (tests/countries.test.js)
+  'js/i18n.js',                            // Languages: English text → the user's language (tests/i18n.test.js)
+  'js/i18n/ms.js',                         // Bahasa Melayu
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
   'js/core.js',
@@ -140,7 +142,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|roles|countries)\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|roles|countries|i18n|i18n\/ms)\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so
