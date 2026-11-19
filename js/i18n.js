@@ -170,7 +170,8 @@
       l.href = 'https://fonts.googleapis.com/css2?family=' + info.font.replace(/ /g, '+') + ':wght@400;600;700&display=swap';
       doc.head.appendChild(l);
       const st = doc.createElement('style');
-      st.textContent = `body,button,input,select,textarea{font-family:'${info.font}',system-ui,sans-serif}`;
+      // The app's own fonts first (Latin), then the language's script.
+      st.textContent = `body,button,input,select,textarea{font-family:'DM Sans','${info.font}',system-ui,sans-serif}`;
       doc.head.appendChild(st);
     }
     apply(doc.body);

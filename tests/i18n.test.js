@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const I = require('../js/i18n.js');
 require('../js/i18n/ms.js');
+const LISTS = fs.readdirSync(path.join(__dirname, '..', 'js/i18n')).filter((f) => f.endsWith('.js')).map((f) => f.replace('.js', ''));
+for (const code of LISTS) require(`../js/i18n/${code}.js`);
 
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -49,7 +51,8 @@ test('the picker: English always, a language only when the company checked it (a
   assert.deepEqual(I.choices([], false).map((l) => l.code), ['en']);
   assert.deepEqual(I.choices(['ms'], false).map((l) => l.code), ['en', 'ms']);
   const admin = I.choices([], true);
-  assert.deepEqual(admin.map((l) => [l.code, l.checked]), [['en', true], ['ms', false]]);
+  assert.deepEqual(admin.map((l) => [l.code, l.checked]), [['en', true], ...['ms', 'bn', 'hi'].filter((c) => LISTS.includes(c)).map((c) => [c, false])]);
+  assert.deepEqual(I.choices(['bn'], false).map((l) => l.code), ['en', 'bn']);
 });
 
 test('Bahasa Melayu covers the field staff screens', () => {
@@ -77,4 +80,22 @@ test('the lists never translate the currency or the app name', () => {
     if (v == null) continue;
     for (const keep of ['RM', 'STSB', 'ERP', 'CSV', 'PDF', 'QR', 'GPS']) if (k.includes(keep)) assert.ok(v.includes(keep), `"${k}" keeps ${keep}`);
   }
+});
+
+test('every language has exactly the same entries as Bahasa Melayu, all filled in', () => {
+  const base = new Set(I.keys('ms'));
+  for (const code of LISTS) {
+    const keys = new Set(I.keys(code));
+    assert.deepEqual([...base].filter((k) => !keys.has(k)), [], `${code} is missing these`);
+    assert.deepEqual([...keys].filter((k) => !base.has(k)), [], `${code} has extra entries (add them to every language)`);
+    const src = read(`js/i18n/${code}.js`);
+    for (const [, k, v] of src.matchAll(/'((?:[^'\\]|\\.)+)':\s*'((?:[^'\\]|\\.)*)'/g)) {
+      assert.ok(v.trim(), `${code}: empty translation for "${k}"`);
+      const parts = (s) => (s.match(/\{[a-z0-9_]+\}/gi) || []).sort().join();
+      assert.equal(parts(v), parts(k), `${code}: "${k}" keeps its {parts}`);
+    }
+  }
+  assert.equal(I.translate('📦 New Order', 'bn'), '📦 নতুন অর্ডার');
+  assert.equal(I.translate('Annual leave · 2 days', 'hi'), 'वार्षिक छुट्टी · 2 दिन');
+  assert.equal(I.translate('Good evening, RAJU 👋', 'bn'), 'শুভ সন্ধ্যা, RAJU 👋');
 });
