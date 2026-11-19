@@ -159,7 +159,7 @@ The Sales App is written in English. **`js/i18n.js`** shows it in another langua
 - An entry like `'{n} days': '{n} hari'` covers texts with numbers or names.
 - Anything inside `translate="no"` is left alone.
 
-**Bahasa Melayu** (`js/i18n/ms.js`) covers the field staff screens: home, attendance, orders, outlets, collection, deliveries, My Trips, My HR, advances and catalogue, plus their messages. Admin-only pages are still in English.
+**Bahasa Melayu** (`js/i18n/ms.js`), **Bengali** (`bn.js`) and **Hindi** (`hi.js`) cover the field staff screens: home, attendance, orders, outlets, collection, deliveries, My Trips, My HR, advances and catalogue, plus their messages. Admin-only pages are still in English.
 
 **Turning it on:**
 1. A native speaker checks the language: as an admin, choose it in **My Profile → Language** and use the app.
@@ -170,7 +170,8 @@ From then on every staff member can choose it in My Profile. Until it is ticked,
 **Adding a language:**
 - Copy `js/i18n/ms.js` to `js/i18n/<code>.js` and translate it.
 - Add it to `build.js`, `index.html` and `APP_LANGS` in the ERP. `tests/i18n.test.js` checks these stay in step.
-- Bengali, Hindi, Urdu (right to left), Nepali and Thai are already set up with their fonts in `js/i18n.js`.
+- Every language must have exactly the same entries as `ms.js`; `tests/i18n.test.js` checks this.
+- Urdu (right to left), Nepali and Thai are already set up with their fonts in `js/i18n.js`.
 
 **Before the first real payroll:**
 - **HR Settings:** enter the employer numbers and this year's public holidays.
