@@ -1,0 +1,98 @@
+# SaaS stage 2: set up a new company's Firebase projects.
+# Run by hand: Actions → "SaaS: new company" → Run workflow.
+#
+# 1. Writes the company's profile (saas/tenants/<id>.json) if there is none yet.
+# 2. Creates its two projects (<id>-app, <id>-shop) with saas/provision.js.
+# 3. Opens a pull request with the profile and the projects' settings.
+#    Merge it, then run "SaaS: deploy company".
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   SAAS_PLATFORM_SA_KEY   JSON key of the platform service account (roles:
+#                          Project Creator, Billing Account User, Firebase Admin)
+#   SAAS_BILLING_ACCOUNT   billing account id, e.g. 0X0X0X-0X0X0X-0X0X0X
+# and Settings → Actions → General → "Allow GitHub Actions to create and
+# approve pull requests" ticked.
+name: "SaaS: new company"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Company id (lower-case, e.g. rahmantraders) — its projects become <id>-app and <id>-shop
+        required: true
+      name:
+        description: Legal name, e.g. "Rahman Traders Ltd" (only for a new profile)
+        required: false
+      short:
+        description: Short name shown in the app, e.g. RTL (only for a new profile)
+        required: false
+      country:
+        description: Country code — MY, BD, IN, SG, NP, PK, TH or other (only for a new profile)
+        required: false
+        default: MY
+      domain:
+        description: Company's web domain, e.g. rahman.com.bd (only for a new profile)
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: saas-provision-${{ inputs.id }}
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Company profile
+        env:
+          ID: ${{ inputs.id }}
+          NAME: ${{ inputs.name }}
+          SHORT: ${{ inputs.short }}
+          COUNTRY: ${{ inputs.country }}
+          DOMAIN: ${{ inputs.domain }}
+        run: |
+          if [ ! -f "saas/tenants/$ID.json" ]; then
+            args=(new "$ID" --name "$NAME" --short "$SHORT" --country "$COUNTRY")
+            [ -n "$DOMAIN" ] && args+=(--domain "$DOMAIN")
+            node saas/provision.js "${args[@]}"
+          else
+            echo "Using the existing saas/tenants/$ID.json"
+          fi
+
+      - name: Sign in as the platform service account
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set (see saas/README.md)."; exit 1; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Create the projects
+        env:
+          SAAS_BILLING_ACCOUNT: ${{ secrets.SAAS_BILLING_ACCOUNT }}
+          ID: ${{ inputs.id }}
+        run: node saas/provision.js "$ID"
+
+      - name: Pull request with the profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="saas/new-$ID-${{ github.run_number }}"
+          git checkout -b "$branch"
+          git add "saas/tenants/$ID.json"
+          git commit -m "SaaS: $ID's Firebase projects are set up"
+          git push -u origin "$branch"
+          gh pr create --title "SaaS: new company $ID" --body "The projects $ID-app and $ID-shop are set up; this adds saas/tenants/$ID.json with their settings. Merge it, then run Actions → \"SaaS: deploy company\" for $ID." --base main --head "$branch"

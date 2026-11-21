@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// ═══════════════ SaaS: build and deploy one company's copy ═══════════════
+//   node saas/deploy.js <id> [--only app|shop] [--shop-repo ../stfreshmart] [--out ../build] [--dry-run]
+//
+// app:  rebrand this repository → npm ci → npm run build → firebase deploy
+//       (Hosting, Functions, Firestore rules + indexes, Storage rules) to <id>-app
+// shop: rebrand the shop repository → npm ci → next build (with the company's
+//       Firebase web settings) → firebase deploy (Hosting, Functions, rules) to <id>-shop
+//
+// The company's profile (saas/tenants/<id>.json) must have its Firebase
+// settings first: node saas/provision.js <id>. Needs firebase-tools signed in
+// as the platform service account (GOOGLE_APPLICATION_CREDENTIALS).
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { makeRunner, validId } = require('./provision.js');
+const { rebrand, loadTenant } = require('./rebrand.js');
+
+const FIREBASE = ['npx', '--yes', 'firebase-tools@13.29.1'];
+
+/** The shop's build settings (Next.js reads them at build time). */
+function shopEnv(t) {
+  const s = t.firebase.shop;
+  return {
+    NEXT_PUBLIC_FB_API_KEY: s.apiKey, NEXT_PUBLIC_FB_AUTH_DOMAIN: s.authDomain, NEXT_PUBLIC_FB_PROJECT_ID: s.projectId,
+    NEXT_PUBLIC_FB_STORAGE_BUCKET: s.storageBucket, NEXT_PUBLIC_FB_MESSAGING_SENDER_ID: s.messagingSenderId, NEXT_PUBLIC_FB_APP_ID: s.webAppId,
+    NEXT_PUBLIC_STSB_LOGIN_CODE_URL: `https://${t.firebase.app.projectId}.web.app/api/shop-login-code`,
+  };
+}
+
+/** What must be in the profile before a deploy. */
+function missing(t, kind) {
+  const need = kind === 'app' ? ['projectId', 'apiKey', 'webAppId', 'messagingSenderId', 'androidAppId'] : ['projectId', 'apiKey', 'webAppId', 'messagingSenderId'];
+  return need.filter((k) => !(t.firebase[kind] || {})[k]);
+}
+
+function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfreshmart"), out = path.join(__dirname, "..", "..", "build"), dryRun = false, log = console.log, run = makeRunner({ dryRun, log }) } = {}) {
+  if (!validId(id) && id !== 'sairah') throw new Error(`Not a company id: "${id}"`);
+  if (only && !['app', 'shop'].includes(only)) throw new Error('--only is app or shop');
+  if (id === 'sairah') throw new Error('Sairah deploys from this repository as it is (the normal deploy workflows)');
+  const t = loadTenant(id);
+  const kinds = only ? [only] : ['app', 'shop'];
+  for (const kind of kinds) {
+    const gaps = missing(t, kind);
+    if (gaps.length) throw new Error(`${id}: the profile has no ${kind} Firebase settings yet (${gaps.join(', ')}). Run: node saas/provision.js ${id}`);
+  }
+  const fb = (args, cwd, env) => run('bash', ['-c', `cd ${JSON.stringify(cwd)} && ${env ? Object.entries(env).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(' ') + ' ' : ''}${[...FIREBASE, ...args].join(' ')}`]);
+  const sh = (cmd, cwd, env) => run('bash', ['-c', `cd ${JSON.stringify(cwd)} && ${env ? Object.entries(env).map(([k, v]) => `${k}=${JSON.stringify(String(v))}`).join(' ') + ' ' : ''}${cmd}`]);
+
+  if (kinds.includes('app')) {
+    const dir = path.join(out, `${id}-app`);
+    log(`• ${id}: Sales App + ERP → ${t.firebase.app.projectId}`);
+    if (!dryRun) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      const r = rebrand(id, dir);
+      if (r.leftovers.length) throw new Error(`Sairah values left in the copy:\n${r.leftovers.join('\n')}`);
+    } else log(`  $ node saas/rebrand.js ${id} ${dir}`);
+    sh('npm ci && npm ci --prefix functions && npm run build', dir);
+    fb(['deploy', '--only', 'hosting,functions,firestore,storage', '--project', t.firebase.app.projectId, '--non-interactive'], dir);
+  }
+  if (kinds.includes('shop')) {
+    if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);
+    const dir = path.join(out, `${id}-shop`);
+    log(`• ${id}: online shop → ${t.firebase.shop.projectId}`);
+    if (!dryRun) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      const r = rebrand(id, dir, { root: shopRepo });
+      if (r.leftovers.length) throw new Error(`Sairah values left in the shop copy:\n${r.leftovers.join('\n')}`);
+    } else log(`  $ node saas/rebrand.js ${id} ${dir} ${shopRepo}`);
+    const env = shopEnv(t);
+    sh('npm ci && npm ci --prefix functions && npx next build', dir, env);
+    fb(['deploy', '--only', 'hosting,functions,firestore,storage', '--project', t.firebase.shop.projectId, '--non-interactive'], dir);
+  }
+  log(dryRun ? '\n(dry run: nothing was deployed)' : `\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal\n  Shop       https://${t.firebase.shop.projectId}.web.app\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
+}
+
+module.exports = { deploy, shopEnv, missing };
+
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const opts = {};
+  const pos = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
+    else pos.push(a);
+  }
+  if (!pos[0]) { console.log('Usage: node saas/deploy.js <id> [--only app|shop] [--shop-repo ../stfreshmart] [--out ../build] [--dry-run]'); process.exit(0); }
+  try { deploy(pos[0], { only: opts.only, shopRepo: opts.shopRepo, out: opts.out, dryRun: !!opts.dryRun }); }
+  catch (e) { console.error('✖ ' + e.message); process.exit(1); }
+}

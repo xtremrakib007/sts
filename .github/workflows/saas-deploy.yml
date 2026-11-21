@@ -1,0 +1,66 @@
+# SaaS: build and deploy one company's copy (Sales App + ERP, and its shop).
+# Run by hand: Actions → "SaaS: deploy company" → Run workflow.
+# The company's profile must have its projects' settings (run "SaaS: new
+# company" first and merge its pull request).
+#
+# Needs repository secrets:
+#   SAAS_PLATFORM_SA_KEY    JSON key of the platform service account
+#   SAAS_SHOP_REPO_TOKEN    a GitHub token that can read the shop repository
+#                           (only for the shop part)
+name: "SaaS: deploy company"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Company id (saas/tenants/<id>.json)
+        required: true
+      part:
+        description: What to deploy
+        type: choice
+        options: [all, app, shop]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saas-deploy-${{ inputs.id }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sts
+      - name: Shop repository
+        if: inputs.part != 'app'
+        uses: actions/checkout@v4
+        with:
+          repository: xtremrakib007/stfreshmart
+          token: ${{ secrets.SAAS_SHOP_REPO_TOKEN }}
+          path: stfreshmart
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sign in as the platform service account
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set (see saas/README.md)."; exit 1; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Build and deploy
+        working-directory: sts
+        env:
+          ID: ${{ inputs.id }}
+          PART: ${{ inputs.part }}
+        run: |
+          only=()
+          [ "$PART" != "all" ] && only=(--only "$PART")
+          node saas/deploy.js "$ID" "${only[@]}" --shop-repo ../stfreshmart --out ../build
