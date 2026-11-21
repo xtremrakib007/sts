@@ -53,7 +53,8 @@
           if (m) { names.push(m[1]); return /^(n|count|num)$/i.test(m[1]) ? '([\\d.,]+)' : '(.+?)'; }
           return escRe(part);
         }).join('') + '$');
-        pats.push({ re, names, to: v, key, fixed: key.replace(/\{[a-z0-9_]+\}/gi, '').length });
+        const fixedText = key.replace(/\{[a-z0-9_]+\}/gi, '');
+        pats.push({ re, names, to: v, key, fixed: fixedText.length, words: /\p{L}/u.test(fixedText) });
         // The most specific entry first ("Step {a} of {b} — Select outlet" before "{a} — {b}").
         pats.sort((x, y) => y.fixed - x.fixed);
       } else d[key] = v;
@@ -74,7 +75,10 @@
       const m = key.match(p.re);
       if (m) {
         const vars = {};
-        p.names.forEach((n, i) => { vars[n] = translateLoose(m[i + 1], code) || m[i + 1]; });
+        let changed = false;
+        p.names.forEach((n, i) => { const tr = translateLoose(m[i + 1], code); if (tr != null) changed = true; vars[n] = tr != null ? tr : m[i + 1]; });
+        // "{a} — {b}" has no words of its own: it counts only when a part was translated.
+        if (!p.words && !changed) continue;
         return fill(p.to, vars);
       }
     }
@@ -90,7 +94,8 @@
     if (exact != null) return exact;
     // Anything that is not a letter or digit around the words (emoji, ':', '*', '→'…),
     // but not a closing bracket ("Amount (RM) *" keeps "(RM)").
-    const m = String(text).replace(/^\s*ℹ️?\s*/u, (x) => x.replace('ℹ', '\u0001')).match(/^([^\p{L}\p{N}(]*)(.*?)([^\p{L}\p{N})\]]*)$/su);
+    // Circled numbers (① ② …) count as symbols, not digits.
+    const m = String(text).replace(/^\s*ℹ️?\s*/u, (x) => x.replace('ℹ', '\u0001')).match(/^((?:[^\p{L}\p{N}(]|[\u2460-\u2473])*)(.*?)([^\p{L}\p{N})\]]*)$/su);
     if (m) m[1] = m[1].replace('\u0001', 'ℹ');
     if (!m || !m[2] || (m[1] === '' && m[3] === '')) return null;
     let mid = lookup(m[2], code);

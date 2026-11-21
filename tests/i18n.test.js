@@ -105,3 +105,18 @@ test('Urdu turns the app right to left; Bengali, Hindi, Nepali and Thai load the
   for (const c of ['bn', 'hi', 'ur', 'ne', 'th']) assert.ok(I.LANGS[c].font, c);
   assert.match(read('js/i18n.js'), /dir === 'rtl'\) nv = nv\.replace\(\/\[←→\]\/g/, 'arrows point the other way');
 });
+
+test('the admin pages are translated too (Users, Products, Routes, Zones, Reports, Audit, Export)', () => {
+  const must = ['Zone Management', 'Add User', 'Bulk Import Staff', 'Device Login Requests', 'Import Products', 'Zone Price Override',
+    'Add Route', 'Bulk Assign Outlets', 'Create Zone', 'Set Sales Target', 'Monthly Target (RM) *', 'Sales Rep Locations',
+    'No audit entries yet', 'Delete Requests', 'Orders CSV', 'Merge Duplicate Products', 'Team sales this month', 'Low Stock Alert'];
+  for (const code of LISTS) assert.deepEqual(must.filter((x) => I.translate(x, code) == null), [], code);
+  // Counts and amounts keep the data, translate the words
+  assert.equal(ms('Due RM 120.00'), 'Tertunggak RM 120.00');
+  assert.equal(ms('4 outlets to collect from'), '4 kedai untuk kutipan');
+  assert.equal(ms('MD RAKIBUL ISLAM (me)'), 'MD RAKIBUL ISLAM (saya)');
+  // Circled list numbers stay in front; a "{name} …" entry never swallows a longer text
+  assert.equal(ms('② Create users and assign them to a zone (in 👥 Users page)'), '② Cipta pengguna dan letakkan mereka dalam zon (di halaman 👥 Pengguna)');
+  assert.equal(ms('⏳ Loading the online shop…'), '⏳ Memuatkan kedai dalam talian…');
+  assert.equal(ms('— loading users... —'), '— memuatkan pengguna... —');
+});
