@@ -143,7 +143,7 @@ test('deployable: only live companies with their settings; never Sairah, the dem
 
 test('the SaaS workflows: inputs through env, never Sairah\'s projects, matrix from the live list', () => {
   const wf = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
-  for (const f of ['saas-new-company.yml', 'saas-deploy.yml', 'saas-deploy-all.yml', 'saas-apk.yml']) {
+  for (const f of ['saas-new-company.yml', 'saas-deploy.yml', 'saas-deploy-all.yml', 'saas-apk.yml', 'saas-set-plan.yml', 'saas-status.yml', 'saas-console.yml']) {
     const y = wf(f);
     assert.doesNotMatch(y, /run:[^\n]*\$\{\{\s*(inputs|github\.event)\./, `${f}: inputs go through env, not into run lines`);
     assert.doesNotMatch(y, /stfm-sales|stfreshperak/, `${f}: never Sairah's projects`);
