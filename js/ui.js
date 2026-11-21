@@ -94,6 +94,7 @@ function goPage(pg) {
   if((pg==='users'||pg==='products')&&!isAdmin()){showToast('Access denied','error');return;}
   if(pg==='deliveries'&&!seesZone()){showToast('Access denied','error');return;}
   if(pg==='mytrips'&&!isDriver()&&!isAdmin()){showToast('Access denied','error');return;}
+  if(window.Plan&&window.__PLAN&&!Plan.appPageAllowed(window.__PLAN,pg)){showToast('Not included in your company\'s plan','error');return;}
   if(pg==='delivery'&&CU.role!=='delivery_man'&&!isAdmin()){showToast('Access denied','error');return;}
   // Zone guard: non-owner without zone can only access zones page + dashboard
   if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'&&pg!=='catalogue'){

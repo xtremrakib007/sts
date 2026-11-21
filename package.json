@@ -49,7 +49,7 @@
     "test:rep-reports": "node --test tests/rep-reports.test.js",
     "test:user-import": "node --test tests/user-import.test.js",
     "test:hr": "node --test tests/hr-statutory.test.js tests/hr-payroll.test.js tests/hr-leave.test.js tests/hr-rules.test.js tests/roles.test.js",
-    "test:saas": "node --test tests/saas-rebrand.test.js tests/saas-provision.test.js",
+    "test:saas": "node --test tests/saas-rebrand.test.js tests/saas-provision.test.js tests/plan.test.js",
     "test:countries": "node --test tests/countries.test.js"
   },
   "dependencies": {

@@ -7,7 +7,15 @@
 // The online shop (www.stfreshmart.my) is the second tab (js/ui.js).
 let _catCat = '', _catQ = '', _catTab = 'products';
 
+/** The online shop tab and share button only when the company's plan has the shop. */
+function _catPlanTabs() {
+  const shopOn = !(window.Plan && window.__PLAN) || Plan.has(window.__PLAN, 'shop');
+  document.querySelectorAll('.cat-tab[data-tab="shop"], [onclick="shareCatalogue()"]').forEach((b) => { b.style.display = shopOn ? '' : 'none'; });
+  return shopOn;
+}
+
 function catalogueTab(tab) {
+  if (!_catPlanTabs()) tab = 'products';
   _catTab = tab === 'shop' ? 'shop' : 'products';
   document.getElementById('catProducts').style.display = _catTab === 'products' ? '' : 'none';
   document.getElementById('catShop').style.display = _catTab === 'shop' ? '' : 'none';
@@ -16,6 +24,7 @@ function catalogueTab(tab) {
 }
 
 async function loadCatalogue() {
+  _catPlanTabs();
   catalogueTab(_catTab);
   if (_catTab === 'shop') return;
   const grid = document.getElementById('catGrid');

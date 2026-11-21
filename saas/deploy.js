@@ -57,6 +57,8 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     } else log(`  $ node saas/rebrand.js ${id} ${dir}`);
     sh('npm ci && npm ci --prefix functions && npm run build', dir);
     fb(['deploy', '--only', 'hosting,functions,firestore,storage', '--project', t.firebase.app.projectId, '--non-interactive'], dir);
+    // The company's plan (modules, staff limit, payment status) → its config/subscription
+    require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
   }
   if (kinds.includes('shop')) {
     if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);

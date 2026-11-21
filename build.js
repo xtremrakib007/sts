@@ -19,6 +19,7 @@ const pkg = require('./package.json');
 const JS_FILES = [
   'node_modules/qrcode-generator/qrcode.js', // global qrcode() for invoice QR codes
   'js/countries.js',                       // Money, dates, time zone, phones by country (tests/countries.test.js)
+  'js/plan.js',                            // SaaS: the company's plan (tests/plan.test.js)
   'js/i18n.js',                            // Languages: English text → the user's language (tests/i18n.test.js)
   'js/i18n/ms.js',                         // Bahasa Melayu
   'js/i18n/bn.js',                         // Bengali
@@ -97,6 +98,7 @@ const VENDOR_FILES = {
   'js/hr-portal.js': 'vendor/hr-portal.js',
   'js/roles.js': 'vendor/roles.js',
   'js/countries.js': 'vendor/countries.js',
+  'js/plan.js': 'vendor/plan.js',
   'node_modules/html2canvas/dist/html2canvas.min.js': 'vendor/html2canvas.js', // invoice PDF (loaded on use)
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
@@ -147,7 +149,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|roles|countries|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|roles|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

@@ -90,6 +90,27 @@ Every step checks first whether it is already done, so running it again after a 
   - All companies' apps are signed with one platform upload key, from the secrets `SAAS_KEYSTORE_BASE64`, `SAAS_KEYSTORE_PASSWORD`, `SAAS_KEY_ALIAS` and `SAAS_KEY_PASSWORD`. Make that key the same way as Sairah's, but keep it separate. Without the key it builds a debug APK.
 - **Sairah** deploys from this repository through its own workflows, as before. None of the SaaS workflows touch Sairah's projects (`tests/saas-provision.test.js` checks this).
 
+## Plans (stage 4)
+
+A company's plan is in its profile (`modules`, `plan`). It is written to **its own Firestore as `config/subscription`**. The apps read it there. The Firestore rules stop the company, even its owner, from changing it; only the platform account writes it.
+
+| Part of the plan | What it does |
+|---|---|
+| **Modules:** `sales` (always on), `erp`, `hr`, `shop` | Without `hr`: no My HR in the Sales App and no HR & Payroll in the ERP. Without `shop`: no online-shop tab or share button, and no shop settings. Without `erp`: the ERP shows "not in your plan". |
+| **Staff limit:** `userLimit` | Adding staff (one or an import) stops at the limit, with a message. If the app is bypassed, the server (`enforceStaffLimit`) switches the extra account off (status `over_limit`, sign-in disabled). That also happens when an account is switched back on over the limit. Customers and inactive staff don't count. |
+| **Payment status:** `active`, `due`, `suspended` | **due:** admins see "payment due on …" (staff see nothing). When the due date plus the grace days (7 by default) has passed, **both apps lock by themselves**. **suspended:** locked now. Everyone sees "This account is paused" with only Sign Out. |
+
+**Changing a plan:** Actions → **"SaaS: set plan"** (or `node saas/plan.js <id> …`).
+- It writes the plan to the company's app at once and opens a pull request with the profile change.
+- Examples:
+  - payment due: status `due`, due date `2026-12-01`;
+  - paid: status `active` (clears the due date);
+  - lock now: `suspended`;
+  - more staff: users `50`;
+  - modules: `sales,erp,hr`.
+- Every deploy writes the plan again from the profile.
+
+**Sairah** has no `config/subscription`, so everything is included, there is no limit, and it never locks. `tests/plan.test.js` covers the rules. The Firestore rules test checks that nobody in a company can change its plan.
+
 ## Next stages
-4. Plans: modules, staff limit, payment due / suspended screens.
 5. Owner console. 6. Self sign-up: Billplz in Malaysia, Stripe elsewhere. 7. Sairah onto the same pipeline.

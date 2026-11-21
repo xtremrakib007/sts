@@ -2466,6 +2466,7 @@
         </div>
     </div>
     <script src="js/countries.js"></script>
+    <script src="js/plan.js"></script>
     <script src="js/i18n.js"></script>
     <script src="js/i18n/ms.js"></script>
     <script src="js/i18n/bn.js"></script>
@@ -2573,7 +2574,7 @@
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
-        { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL]                              },
+        { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL],               module:'hr'     },
         { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },
@@ -2599,6 +2600,8 @@
 
         ALL_TILES.forEach(t => {
             if (!t.roles.includes(role)) return;
+            // Not in the company's plan (js/plan.js)
+            if (t.module && window.Plan && window.__PLAN && !Plan.has(window.__PLAN, t.module)) return;
             if (t.hiddenId) {
                 const el = document.getElementById(t.hiddenId);
                 if (el && el.style.display === 'none') return;
