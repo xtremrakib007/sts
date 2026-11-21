@@ -1,0 +1,45 @@
+# SaaS stage 5: puts the owner console (saas/console/) online on the
+# platform's own Firebase project — never on a company's project.
+# Runs when the console changes, or by hand.
+#
+# Needs: the repository variable SAAS_CONSOLE_PROJECT (the platform project
+# id, e.g. saas-control) and the secret SAAS_PLATFORM_SA_KEY (that account
+# needs "Firebase Hosting Admin" on the platform project). Without the
+# variable nothing is deployed.
+name: "SaaS: console"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'saas/console/**'
+      - '.github/workflows/saas-console.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: ${{ vars.SAAS_CONSOLE_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy the console
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$PROJECT" ]; then echo "Repository variable SAAS_CONSOLE_PROJECT is not set: the console is not deployed (see saas/README.md)."; exit 0; fi
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set."; exit 1; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          mkdir -p "$RUNNER_TEMP/site" && cp saas/console/index.html saas/console/lib.js "$RUNNER_TEMP/site/"
+          cat > "$RUNNER_TEMP/firebase.json" <<'JSON'
+          {"hosting":{"public":"site","headers":[{"source":"**","headers":[{"key":"Cache-Control","value":"no-cache"},{"key":"X-Robots-Tag","value":"noindex"},{"key":"Content-Security-Policy","value":"default-src 'self'; connect-src https://api.github.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"}]}]}}
+          JSON
+          cd "$RUNNER_TEMP" && npx --yes firebase-tools@13.29.1 deploy --only hosting --project "$PROJECT" --non-interactive
+          echo "The console is at https://$PROJECT.web.app"

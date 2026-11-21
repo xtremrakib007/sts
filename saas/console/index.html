@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Companies — Owner console</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;
+  --red:#b91c1c;--redbg:#fde8e8;--amber:#92400e;--amberbg:#fef3c7;--green:#166534;--greenbg:#dcfce7;--blue:#1e40af;--bluebg:#dbeafe;--grey:#4b5563;--greybg:#eef0ee}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#17201b;--tx:#e8efe9;--tx2:#b4c1b8;--tx3:#8a978e;--bdr:#29352e;--acc:#4ade80;--accbg:#173323;
+  --red:#fca5a5;--redbg:#3b1717;--amber:#fcd34d;--amberbg:#3a2c0b;--green:#86efac;--greenbg:#12301e;--blue:#93c5fd;--bluebg:#172742;--grey:#cbd5d0;--greybg:#222c26}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--bdr);padding:12px 16px;display:flex;align-items:center;gap:10px}
+header h1{font-size:16px;margin:0;flex:1}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{border:1px solid var(--bdr);background:var(--card);border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:13px}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+@media (prefers-color-scheme:dark){.btn.primary{color:#0f1512}}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card{background:var(--card);border:1px solid var(--bdr);border-radius:12px;padding:14px;margin-bottom:10px}
+.co h2{font-size:15px;margin:0}
+.muted{color:var(--tx3);font-size:12px}
+.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700}
+.t-red{background:var(--redbg);color:var(--red)}.t-amber{background:var(--amberbg);color:var(--amber)}.t-green{background:var(--greenbg);color:var(--green)}.t-blue{background:var(--bluebg);color:var(--blue)}.t-grey{background:var(--greybg);color:var(--grey)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.fact{background:var(--bg);border-radius:9px;padding:7px 9px}.fact b{display:block;font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.chip{font-size:11.5px;border:1px solid var(--bdr);border-radius:6px;padding:1px 7px;color:var(--tx2)}
+.tabs{display:flex;gap:6px;margin:4px 0 12px;flex-wrap:wrap}.tab{border:1px solid var(--bdr);border-radius:999px;padding:4px 12px;font-size:12.5px;cursor:pointer;background:var(--card)}.tab.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:700}
+label{display:block;font-size:12px;font-weight:600;color:var(--tx2);margin:10px 0 4px}
+.inp{width:100%;border:1px solid var(--bdr);border-radius:9px;padding:8px 10px;background:var(--card)}
+dialog{border:1px solid var(--bdr);border-radius:14px;background:var(--card);color:var(--tx);width:min(440px,calc(100vw - 32px));padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog h3{margin:0 0 4px;font-size:16px}
+.mods{display:flex;gap:12px;flex-wrap:wrap}.mods label{display:flex;gap:6px;align-items:center;margin:4px 0;font-weight:500}
+.runs a{color:var(--acc);text-decoration:none}.runs li{margin:4px 0}
+.note{background:var(--bg);border-radius:9px;padding:10px 12px;color:var(--tx2);font-size:12.5px}
+.err{color:var(--red);font-size:12.5px;min-height:1em;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:13px;display:none;max-width:calc(100vw - 32px)}
+@media (max-width:520px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><h1>🏢 Companies</h1><button class="btn" id="newBtn" hidden>＋ New company</button><button class="btn" id="outBtn" hidden title="Forget the token on this device">Sign out</button></header>
+<main>
+  <section id="login" class="card" hidden>
+    <h2 style="font-size:16px;margin:0 0 6px">Owner console</h2>
+    <p class="muted" style="margin:0 0 6px">Every company using the system, its plan and payment, and the buttons that change them. It works through GitHub: the buttons start the "SaaS" workflows in your repository.</p>
+    <label for="repo">Repository</label><input class="inp" id="repo" value="xtremrakib007/sts" autocomplete="off">
+    <label for="tok">GitHub token</label><input class="inp" id="tok" type="password" autocomplete="off" placeholder="github_pat_…">
+    <p class="muted">A fine-grained token for this repository with <b>Actions: read and write</b> and <b>Contents: read</b>. It is kept only on this device and sent only to GitHub.</p>
+    <button class="btn primary" id="goBtn">Open</button><div class="err" id="loginErr"></div>
+  </section>
+  <section id="app" hidden>
+    <div class="row" style="justify-content:space-between;margin-bottom:4px"><div class="muted" id="asOf"></div><button class="btn" id="refreshBtn">↻ Refresh numbers</button></div>
+    <div class="tabs" id="tabs"></div>
+    <div id="list"></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><b>Recent work</b><button class="btn" id="runsBtn">↻</button></div><ul class="runs" id="runs" style="padding-left:18px;margin:8px 0 0"></ul></div>
+  </section>
+</main>
+
+<dialog id="planDlg"><form method="dialog" id="planForm">
+  <h3>Plan — <span id="planName"></span></h3><p class="muted" style="margin:0">Changes the company's app at once.</p>
+  <label for="pStatus">Payment</label>
+  <select class="inp" id="pStatus"><option value="keep">Keep as it is</option><option value="active">Paid — active</option><option value="due">Payment due</option><option value="suspended">Lock now</option></select>
+  <div id="pDueWrap" hidden><label for="pDue">Due date</label><input class="inp" id="pDue" type="date"><p class="muted">Admins see a notice; the app locks by itself 7 days after this date if unpaid.</p></div>
+  <label for="pUsers">Staff allowed</label><input class="inp" id="pUsers" type="number" min="1" step="1" placeholder="keep">
+  <label>Modules</label><div class="mods" id="pMods"></div>
+  <label for="pMsg">Note on the notice (optional)</label><input class="inp" id="pMsg" maxlength="200" placeholder="e.g. Invoice #12">
+  <div class="err" id="planErr"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="planGo" value="ok">Save plan</button></div>
+</form></dialog>
+
+<dialog id="newDlg"><form method="dialog" id="newForm">
+  <h3>New company</h3><p class="muted" style="margin:0">Creates its two Firebase projects and opens a pull request with its profile. Merge it, then deploy.</p>
+  <label for="nId">Company id</label><input class="inp" id="nId" placeholder="rahman (lower-case)" autocomplete="off">
+  <label for="nName">Legal name</label><input class="inp" id="nName" placeholder="Rahman Traders Ltd">
+  <div class="row"><div style="flex:1"><label for="nShort">Short name</label><input class="inp" id="nShort" placeholder="RTL"></div>
+    <div style="flex:1"><label for="nCountry">Country</label><select class="inp" id="nCountry"><option>MY</option><option>BD</option><option>IN</option><option>SG</option><option>NP</option><option>PK</option><option>TH</option><option value="XX">Other</option></select></div></div>
+  <label for="nDomain">Web domain (optional)</label><input class="inp" id="nDomain" placeholder="rahman.com.bd">
+  <div class="err" id="newErr"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="newGo" value="ok">Create</button></div>
+</form></dialog>
+
+<div id="toast"></div>
+<script src="lib.js"></script>
+<script>
+(function () {
+  'use strict';
+  const C = window.SaasConsole;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* private mode */ } } };
+  let repo = store.get('saas_repo') || 'xtremrakib007/sts', token = store.get('saas_token'), all = [], tab = 'all', current = null;
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => { t.style.display = 'none'; }, 4000); }
+  async function gh(path, { method = 'GET', body } = {}) {
+    const r = await fetch('https://api.github.com' + path, { method, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 404) return null;
+    if (!r.ok) { let m = r.status + ''; try { m = (await r.json()).message || m; } catch (e) { /* ignore */ } throw new Error(r.status === 401 ? 'The token was refused — check it and its permissions' : m); }
+    return r.status === 204 ? true : r.json();
+  }
+
+  async function load() {
+    const list = (await gh(`/repos/${repo}/contents/saas/tenants?ref=main`)) || [];
+    const files = list.filter((f) => f.type === 'file' && f.name.endsWith('.json') && f.name !== 'sairah.json');
+    const tenants = await Promise.all(files.map(async (f) => { const d = await gh(`/repos/${repo}/contents/${f.path}?ref=main`); try { return JSON.parse(C.decode(d.content)); } catch (e) { return null; } }));
+    let status = null;
+    try { const s = await gh(`/repos/${repo}/contents/status.json?ref=saas-status`); if (s) status = JSON.parse(C.decode(s.content)); } catch (e) { /* no numbers yet */ }
+    all = C.rows(tenants.filter(Boolean), status);
+    $('asOf').textContent = status ? `Numbers from ${new Date(status.at).toLocaleString()}` : 'No numbers yet — press "Refresh numbers"';
+    render();
+    runs();
+  }
+
+  function render() {
+    const counts = { all: all.length, due: all.filter((r) => C.badge(r).tone === 'amber').length, locked: all.filter((r) => C.badge(r).tone === 'red').length };
+    $('tabs').innerHTML = [['all', 'All'], ['due', 'Payment due'], ['locked', 'Locked']].map(([k, l]) => `<span class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${l} (${counts[k]})</span>`).join('');
+    const shown = all.filter((r) => tab === 'all' || (tab === 'due' ? C.badge(r).tone === 'amber' : C.badge(r).tone === 'red'));
+    $('list').innerHTML = shown.map((r) => { const b = C.badge(r); return `<div class="card co">
+      <div class="row" style="justify-content:space-between"><h2>${esc(r.name)}</h2><span class="badge t-${b.tone}">${esc(b.text)}</span></div>
+      <div class="muted">${esc(r.short)} · ${esc(r.country)} · ${esc(r.id)}${r.project ? ' · ' + esc(r.project) : ''}</div>
+      <div class="facts"><div class="fact"><span class="muted">Staff</span><b>${esc(C.staffText(r))}</b></div><div class="fact"><span class="muted">Orders</span><b>${r.orders == null ? '—' : r.orders}</b></div><div class="fact"><span class="muted">Locks after</span><b>${esc(r.lockDay || '—')}</b></div></div>
+      <div class="chips">${r.modules.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}</div>
+      ${r.error || r.warning ? `<div class="note" style="margin-bottom:10px">⚠️ ${esc(r.error || r.warning)}</div>` : ''}
+      <div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>
+    </div>`; }).join('') || `<div class="card muted">${all.length ? 'Nothing here.' : 'No companies yet. Press "＋ New company".'}</div>`;
+  }
+
+  async function runs() {
+    try {
+      const r = await gh(`/repos/${repo}/actions/runs?per_page=30`);
+      const list = C.saasRuns((r && r.workflow_runs) || []).slice(0, 8);
+      $('runs').innerHTML = list.map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a> — ${esc(x.conclusion || x.status)} <span class="muted">${esc(new Date(x.at).toLocaleString())}</span></li>`).join('') || '<li class="muted">Nothing yet.</li>';
+    } catch (e) { $('runs').innerHTML = `<li class="muted">${esc(e.message)}</li>`; }
+  }
+
+  async function start(kind, v, msg) {
+    const call = C.dispatch(repo, kind, v);
+    await gh(call.path, { method: call.method, body: call.body });
+    toast(msg);
+    setTimeout(runs, 3000);
+  }
+
+  function openPlan(r) {
+    current = r;
+    $('planName').textContent = r.name;
+    $('pStatus').value = 'keep'; $('pDue').value = r.dueDate || ''; $('pUsers').value = ''; $('pUsers').placeholder = r.userLimit ? `keep (${r.userLimit})` : 'keep (no limit)'; $('pMsg').value = ''; $('planErr').textContent = '';
+    $('pMods').innerHTML = C.MODULES.map((m) => `<label><input type="checkbox" value="${m}" ${r.modules.includes(m) ? 'checked' : ''} ${m === 'sales' ? 'disabled' : ''}> ${m}</label>`).join('');
+    $('pDueWrap').hidden = true;
+    $('planDlg').showModal();
+  }
+  $('pStatus').onchange = () => { $('pDueWrap').hidden = $('pStatus').value !== 'due'; };
+  $('planForm').onsubmit = async (e) => {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    e.preventDefault();
+    const mods = [...document.querySelectorAll('#pMods input:checked')].map((x) => x.value);
+    const changed = mods.slice().sort().join() !== current.modules.slice().sort().join();
+    try {
+      $('planGo').disabled = true;
+      await start('plan', { id: current.id, status: $('pStatus').value, due: $('pStatus').value === 'due' ? $('pDue').value : '', users: $('pUsers').value, modules: changed ? mods : '', message: $('pMsg').value }, `Saving ${current.name}'s plan — it reaches their app in about a minute`);
+      $('planDlg').close();
+    } catch (err) { $('planErr').textContent = err.message; } finally { $('planGo').disabled = false; }
+  };
+  $('newForm').onsubmit = async (e) => {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    e.preventDefault();
+    try {
+      $('newGo').disabled = true;
+      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim() }, 'Setting the company up — a pull request appears when it is done');
+      $('newDlg').close();
+    } catch (err) { $('newErr').textContent = err.message; } finally { $('newGo').disabled = false; }
+  };
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
+    if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
+    const r = all.find((x) => x.id === t.dataset.id); if (!r) return;
+    try {
+      if (t.dataset.act === 'plan') openPlan(r);
+      if (t.dataset.act === 'deploy' && confirm(`Deploy ${r.name}'s app and shop now?`)) await start('deploy', { id: r.id, part: 'all' }, `Deploying ${r.name}…`);
+      if (t.dataset.act === 'apk' && confirm(`Build ${r.name}'s Android app?`)) await start('apk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
+    } catch (err) { toast(err.message); }
+  });
+  $('newBtn').onclick = () => { $('newErr').textContent = ''; $('newDlg').showModal(); };
+  $('refreshBtn').onclick = async () => { try { await start('status', {}, 'Collecting the numbers — press ↻ again in about a minute'); } catch (err) { toast(err.message); } };
+  $('runsBtn').onclick = () => { runs(); load(); };
+  $('outBtn').onclick = () => { store.set('saas_token', ''); location.reload(); };
+  $('goBtn').onclick = async () => {
+    repo = $('repo').value.trim(); token = $('tok').value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { $('loginErr').textContent = 'Enter the repository (owner/name) and a token'; return; }
+    try { await gh(`/repos/${repo}`); store.set('saas_repo', repo); store.set('saas_token', token); show(); }
+    catch (err) { $('loginErr').textContent = err.message; }
+  };
+  function show() { $('login').hidden = true; $('app').hidden = false; $('newBtn').hidden = false; $('outBtn').hidden = false; load().catch((err) => toast(err.message)); }
+  if (token) show(); else { $('login').hidden = false; $('repo').value = repo; }
+})();
+</script>
+</body>
+</html>

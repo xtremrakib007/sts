@@ -112,5 +112,27 @@ A company's plan is in its profile (`modules`, `plan`). It is written to **its o
 
 **Sairah** has no `config/subscription`, so everything is included, there is no limit, and it never locks. `tests/plan.test.js` covers the rules. The Firestore rules test checks that nobody in a company can change its plan.
 
+## Owner console (stage 5)
+
+**`saas/console/`** is your page for every company. Each company card shows:
+- its payment state: Active, Payment due, Locked, Being set up or Trial;
+- active staff against the limit, its order count and the day it locks;
+- its modules.
+
+Locked and payment-due companies are listed first.
+
+**The buttons start the SaaS workflows:**
+- **Plan & payment:** set a payment due date, mark it paid, lock it now, or change the staff limit or modules (runs "SaaS: set plan").
+- **Deploy** and **Android app.**
+- **＋ New company:** sets up a company's projects (runs "SaaS: new company").
+- **Refresh numbers.**
+- **Recent work** links to each run.
+
+**Signing in:** open the page and enter a **fine-grained GitHub token** for this repository with *Actions: read and write* and *Contents: read*. It stays in that browser only and is sent only to GitHub. The page has no server of its own.
+
+**Numbers:** **"SaaS: status"** (`saas/status.js`) runs every day and from Refresh numbers. It reads each company's plan, active staff and order count from its own Firestore and keeps them as `status.json` on the `saas-status` branch.
+
+**Putting it online:** add the repository variable **`SAAS_CONSOLE_PROJECT`** = your platform project id, e.g. `saas-control`. Give the platform service account **Firebase Hosting Admin** on that project. **"SaaS: console"** then deploys the page to `https://<project>.web.app` whenever it changes. It is never put on Sairah's or a company's site. Until then you can open `saas/console/index.html` from a computer.
+
 ## Next stages
-5. Owner console. 6. Self sign-up: Billplz in Malaysia, Stripe elsewhere. 7. Sairah onto the same pipeline.
+6. Self sign-up: Billplz in Malaysia, Stripe elsewhere. 7. Sairah onto the same pipeline.

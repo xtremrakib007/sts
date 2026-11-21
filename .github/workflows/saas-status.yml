@@ -1,0 +1,50 @@
+# SaaS stage 5: every company's live numbers for the owner console.
+# Every day (and from the console's "Refresh numbers" button) this reads each
+# company's plan, active staff and orders from its own Firestore
+# (saas/status.js) and keeps the result as status.json on the "saas-status"
+# branch, which the console reads. The branch holds only that file.
+#
+# Secret: SAAS_PLATFORM_SA_KEY.
+name: "SaaS: status"
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: saas-status
+  cancel-in-progress: true
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign in as the platform service account
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "SAAS_PLATFORM_SA_KEY is not set: no company numbers to collect."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+      - name: Collect
+        if: env.SKIP != '1'
+        run: node saas/status.js --out "$RUNNER_TEMP/status.json"
+      - name: Keep it on the saas-status branch
+        if: env.SKIP != '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan saas-status-new
+          git rm -rq --cached . && git clean -fdq -e status.json
+          cp "$RUNNER_TEMP/status.json" status.json
+          git add status.json
+          git commit -qm "Company numbers $(date -u +%F)"
+          git push -f origin saas-status-new:saas-status
