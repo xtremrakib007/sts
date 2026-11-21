@@ -36,6 +36,8 @@ const APIS = [
 /** Lower-case letters, digits and dashes; 3–20 characters (project ids add "-app"/"-shop"). */
 const validId = (id) => /^[a-z][a-z0-9-]{2,19}$/.test(id) && !id.endsWith('-');
 
+const readPrices = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'prices.json'), 'utf8')); } catch (e) { return {}; } };
+
 // ───────── A new company's profile ─────────
 function newTenant(id, o) {
   if (!validId(id)) throw new Error('Company id: 3–20 lower-case letters, digits or dashes, starting with a letter (e.g. "demoniaga")');
@@ -58,6 +60,11 @@ function newTenant(id, o) {
     contact: { email: o.email || `admin@${domain}`, address: o.address || '' },
     locale: { country: (o.country || 'MY').toUpperCase() },
   };
+  // A plan from saas/prices.json sets the modules and staff limit (stage 6 sign-ups).
+  const priced = (readPrices().plans || {})[t.plan.id];
+  if (priced) { t.modules = [...priced.modules]; if (!o.users) t.plan.userLimit = priced.userLimit; }
+  if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); t.plan.status = 'active'; t.plan.dueDate = o.due; }
+  if (o.payUrl) { if (!/^https:\/\//.test(o.payUrl)) throw new Error('--pay-url must start with https://'); t.plan.payUrl = o.payUrl; }
   if (!t.company.place) delete t.company.place;
   if (!t.company.region) delete t.company.region;
   fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
@@ -179,7 +186,7 @@ if (require.main === module) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split('=');
+      const eq = a.indexOf('='); const k = eq > 0 ? a.slice(2, eq) : a.slice(2); const v = eq > 0 ? a.slice(eq + 1) : null;
       const key = k.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
       opts[key] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true);
     } else pos.push(a);
@@ -191,7 +198,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

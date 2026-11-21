@@ -76,10 +76,10 @@ test('daily numbers: plan, active staff, orders and standing from each company\'
 });
 
 test('the console is served only from the platform project, never with Sairah\'s or a company\'s copy', () => {
-  const y = fs.readFileSync(path.join(ROOT, '.github/workflows/saas-console.yml'), 'utf8');
+  const y = fs.readFileSync(path.join(ROOT, '.github/workflows/saas-platform.yml'), 'utf8');
   assert.match(y, /--project "\$PROJECT"/);
   assert.match(y, /vars\.SAAS_CONSOLE_PROJECT/);
-  assert.match(y, /connect-src https:\/\/api\.github\.com/);
+  assert.match(y, /connect-src 'self' https:\/\/api\.github\.com/);
   assert.match(fs.readFileSync(path.join(ROOT, 'saas/rebrand.js'), 'utf8'), /'saas'/, 'saas/ is left out of company copies');
   assert.ok(!fs.existsSync(path.join(ROOT, 'public/saas')), 'not in Sairah\'s hosting');
 });

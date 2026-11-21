@@ -10,6 +10,8 @@
 #   SAAS_PLATFORM_SA_KEY   JSON key of the platform service account (roles:
 #                          Project Creator, Billing Account User, Firebase Admin)
 #   SAAS_BILLING_ACCOUNT   billing account id, e.g. 0X0X0X-0X0X0X-0X0X0X
+# Self sign-ups (stage 6) start this workflow by themselves, with the plan,
+# email, the trial's end as the due date and the payment link.
 # and Settings → Actions → General → "Allow GitHub Actions to create and
 # approve pull requests" ticked.
 name: "SaaS: new company"
@@ -32,6 +34,19 @@ on:
         default: MY
       domain:
         description: Company's web domain, e.g. rahman.com.bd (only for a new profile)
+        required: false
+      plan:
+        description: Plan from saas/prices.json — starter, pro or business (only for a new profile)
+        required: false
+        default: pro
+      email:
+        description: The company's contact email (only for a new profile)
+        required: false
+      due:
+        description: First payment due date, YYYY-MM-DD (e.g. the end of the free trial; optional)
+        required: false
+      pay_url:
+        description: Payment link for the "Pay now" button (optional)
         required: false
 
 permissions:
@@ -59,10 +74,18 @@ jobs:
           SHORT: ${{ inputs.short }}
           COUNTRY: ${{ inputs.country }}
           DOMAIN: ${{ inputs.domain }}
+          PLAN: ${{ inputs.plan }}
+          EMAIL: ${{ inputs.email }}
+          DUE: ${{ inputs.due }}
+          PAY_URL: ${{ inputs.pay_url }}
         run: |
           if [ ! -f "saas/tenants/$ID.json" ]; then
             args=(new "$ID" --name "$NAME" --short "$SHORT" --country "$COUNTRY")
             [ -n "$DOMAIN" ] && args+=(--domain "$DOMAIN")
+            [ -n "$PLAN" ] && args+=(--plan "$PLAN")
+            [ -n "$EMAIL" ] && args+=(--email "$EMAIL")
+            [ -n "$DUE" ] && args+=(--due "$DUE")
+            [ -n "$PAY_URL" ] && args+=("--pay-url=$PAY_URL")
             node saas/provision.js "${args[@]}"
           else
             echo "Using the existing saas/tenants/$ID.json"

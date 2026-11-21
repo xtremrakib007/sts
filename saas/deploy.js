@@ -84,7 +84,7 @@ if (require.main === module) {
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
+    if (a.startsWith('--')) { const eq = a.indexOf('='); const k = eq > 0 ? a.slice(2, eq) : a.slice(2); const v = eq > 0 ? a.slice(eq + 1) : null; opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
     else pos.push(a);
   }
   if (!pos[0]) { console.log('Usage: node saas/deploy.js <id> [--only app|shop] [--shop-repo ../stfreshmart] [--out ../build] [--dry-run]'); process.exit(0); }

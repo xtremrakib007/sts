@@ -953,24 +953,26 @@ async function _applyPlan() {
   const plan = window.__PLAN;
   const admin = _appRole === 'erp' || ['admin', 'super_admin', 'owner'].includes(_user?.role);
   const n = window.Plan.notice(plan, LOC.dayStr(), admin);
-  const block = (title, text) => {
+  const payBtn = (n && n.payUrl) ? `<a class="btn btn-primary" href="${_esc(n.payUrl)}" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:10px;text-decoration:none">💳 Pay now</a><br>` : '';
+  const block = (title, text, pay = '') => {
     const el = document.createElement('div');
     el.id = 'planNotice';
     el.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px';
     el.innerHTML = `<div style="max-width:420px;text-align:center"><div style="font-size:46px;margin-bottom:10px">⏸️</div>
       <div style="font-size:19px;font-weight:800;margin-bottom:8px">${_esc(title)}</div>
       <div style="font-size:14px;color:var(--tx2);line-height:1.6;margin-bottom:18px">${_esc(text)}</div>
-      <button class="btn btn-ghost" onclick="doLogout()">🚪 Sign out</button></div>`;
+      ${pay}<button class="btn btn-ghost" onclick="doLogout()">🚪 Sign out</button></div>`;
     document.body.appendChild(el);
     return true;
   };
-  if (n && n.kind === 'suspended') return block(n.title, n.text);
+  if (n && n.kind === 'suspended') return block(n.title, n.text, payBtn);
   if (!window.Plan.has(plan, 'erp')) return block('The ERP is not in your plan', 'Your company\'s plan includes the Sales App only. Ask your system provider to add the ERP.');
   if (n && n.kind === 'due') {
     const bar = document.createElement('div');
     bar.id = 'planNotice';
     bar.style.cssText = 'background:#fef3c7;color:#92400e;border-bottom:1px solid #fcd34d;padding:8px 14px;font-size:12.5px;font-weight:600;text-align:center';
     bar.textContent = `💳 ${n.title}: ${n.text}`;
+    if (n.payUrl) { const a = document.createElement('a'); a.href = n.payUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Pay now →'; a.style.cssText = 'color:#92400e;text-decoration:underline;font-weight:800;white-space:nowrap'; bar.appendChild(a); }
     document.querySelector('.main, #main, main')?.prepend(bar);
   }
   // Pages of modules the plan does not include, and their menu headings

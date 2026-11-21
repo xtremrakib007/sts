@@ -1,0 +1,14 @@
+{
+  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD.",
+  "trialDays": 14,
+  "graceDays": 7,
+  "plans": {
+    "starter": { "name": "Starter", "modules": ["sales"], "userLimit": 10,
+      "prices": { "MYR": { "month": 199, "year": 1990 }, "SGD": { "month": 69, "year": 690 }, "INR": { "month": 3999, "year": 39990 }, "USD": { "month": 49, "year": 490 } } },
+    "pro": { "name": "Pro", "modules": ["sales", "erp", "hr"], "userLimit": 30,
+      "prices": { "MYR": { "month": 499, "year": 4990 }, "SGD": { "month": 159, "year": 1590 }, "INR": { "month": 8999, "year": 89990 }, "USD": { "month": 119, "year": 1190 } } },
+    "business": { "name": "Business", "modules": ["sales", "erp", "hr", "shop"], "userLimit": 100,
+      "prices": { "MYR": { "month": 999, "year": 9990 }, "SGD": { "month": 319, "year": 3190 }, "INR": { "month": 17999, "year": 179990 }, "USD": { "month": 239, "year": 2390 } } }
+  },
+  "currencies": { "MY": "MYR", "SG": "SGD", "IN": "INR" }
+}

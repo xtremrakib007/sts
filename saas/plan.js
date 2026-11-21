@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // ═══════════════ SaaS stage 4: a company's plan ═══════════════
 //   node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7]
-//                          [--users 30] [--modules sales,erp,hr,shop] [--message "…"] [--dry-run]
+//                          [--users 30] [--modules sales,erp,hr,shop] [--message "…"]
+//                          [--pay-url https://…] [--dry-run]
 //
 // Changes the company's profile (saas/tenants/<id>.json → modules, plan) and
 // writes the plan to its own Firestore: config/subscription (js/plan.js
@@ -12,6 +13,8 @@
 //                  the due date + grace days the app locks by itself)
 //   paid:          --status active                 (clears the due date)
 //   lock now:      --status suspended
+//   pay link:      --pay-url https://…            (admins get a "Pay now" button;
+//                  --pay-url "" removes it; --status active clears it)
 //
 // Needs gcloud signed in as the platform service account.
 'use strict';
@@ -33,6 +36,7 @@ function subscriptionOf(t) {
     graceDays: Number.isFinite(Number(p.graceDays)) ? Number(p.graceDays) : 7,
     message: p.message || '',
     planId: p.id || '',
+    payUrl: p.payUrl || '',
   };
   return doc;
 }
@@ -56,7 +60,7 @@ function change(t, o = {}) {
   if (o.status) {
     if (!['active', 'due', 'suspended'].includes(o.status)) throw new Error('--status is active, due or suspended');
     n.plan.status = o.status;
-    if (o.status === 'active') { delete n.plan.dueDate; delete n.plan.message; }
+    if (o.status === 'active') { delete n.plan.dueDate; delete n.plan.message; delete n.plan.payUrl; }
   }
   if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); n.plan.dueDate = o.due; }
   if (o.grace != null) n.plan.graceDays = Math.max(0, Number(o.grace) || 0);
@@ -68,6 +72,10 @@ function change(t, o = {}) {
     n.modules = [...new Set(['sales', ...m])];
   }
   if (o.message != null) n.plan.message = String(o.message);
+  if (o.payUrl != null && o.payUrl !== true) {
+    if (o.payUrl && !/^https:\/\/[^\s"<>]+$/.test(o.payUrl)) throw new Error('--pay-url is an https:// link');
+    if (o.payUrl) n.plan.payUrl = String(o.payUrl); else delete n.plan.payUrl;
+  }
   return n;
 }
 
@@ -98,10 +106,10 @@ if (require.main === module) {
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
+    if (a.startsWith('--')) { const eq = a.indexOf('='); const k = eq > 0 ? a.slice(2, eq) : a.slice(2); const v = eq > 0 ? a.slice(eq + 1) : null; opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
     else pos.push(a);
   }
-  if (!pos[0]) { console.log('Usage: node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7] [--users 30] [--modules sales,erp,hr,shop] [--message "…"] [--dry-run]'); process.exit(0); }
+  if (!pos[0]) { console.log('Usage: node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7] [--users 30] [--modules sales,erp,hr,shop] [--message "…"] [--pay-url https://…] [--dry-run]'); process.exit(0); }
   try { setPlan(pos[0], opts, { dryRun: !!opts.dryRun }); }
   catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign up</title>
+<meta name="description" content="Sales App, ERP, HR and online shop for your company — sign up and start a free trial.">
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;--red:#b91c1c;--redbg:#fde8e8}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#17201b;--tx:#e8efe9;--tx2:#b4c1b8;--tx3:#8a978e;--bdr:#29352e;--acc:#4ade80;--accbg:#173323;--red:#fca5a5;--redbg:#3b1717}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 16px 70px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:17px;margin:26px 0 10px}
+.sub{color:var(--tx2);margin:0 0 8px}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.plan{background:var(--card);border:2px solid var(--bdr);border-radius:14px;padding:14px;cursor:pointer;display:block}
+.plan input{position:absolute;opacity:0;pointer-events:none}
+.plan:has(input:checked){border-color:var(--acc);background:var(--accbg)}
+.plan:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.plan b{font-size:16px}.price{font-size:20px;font-weight:800;margin:4px 0}.plan ul{margin:6px 0 0;padding-left:18px;color:var(--tx2);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--bdr);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg label{padding:7px 14px;cursor:pointer;font-weight:600;font-size:14px}.seg input{position:absolute;opacity:0}.seg label:has(input:checked){background:var(--acc);color:#fff}
+@media (prefers-color-scheme:dark){.seg label:has(input:checked){color:#0f1512}}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+label.f{display:block;font-size:13px;font-weight:600;color:var(--tx2)}
+label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--bdr);border-radius:9px;background:var(--card);color:var(--tx);font:inherit}
+.hint{font-size:12px;color:var(--tx3);font-weight:400}
+.btn{margin-top:18px;width:100%;padding:13px;border:0;border-radius:11px;background:var(--acc);color:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
+@media (prefers-color-scheme:dark){.btn{color:#0f1512}}
+.btn:disabled{opacity:.55;cursor:default}
+.err{background:var(--redbg);color:var(--red);border-radius:10px;padding:10px 12px;margin-top:12px;font-weight:600}
+.note{background:var(--card);border:1px solid var(--bdr);border-radius:12px;padding:16px;margin-top:14px}
+.small{font-size:12.5px;color:var(--tx3)}
+@media (max-width:640px){.plans{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div id="done" class="note" hidden></div>
+  <form id="f" novalidate>
+    <h1>Run your sales team in one app</h1>
+    <p class="sub">Sales App for your field staff, an ERP for the office, HR &amp; payroll and an online shop — your company's own copy, with your name and logo.</p>
+    <p class="sub" id="trial"></p>
+
+    <h2>1. Where is your company?</h2>
+    <div class="grid">
+      <label class="f">Country
+        <select name="country" id="country" required>
+          <option value="MY">Malaysia</option><option value="BD">Bangladesh</option><option value="IN">India</option><option value="SG">Singapore</option>
+          <option value="NP">Nepal</option><option value="PK">Pakistan</option><option value="TH">Thailand</option><option value="XX">Another country</option>
+        </select></label>
+      <label class="f" id="otherWrap" hidden>Country code <span class="hint">(2 letters, e.g. AE)</span>
+        <input name="countryOther" id="countryOther" maxlength="2" autocomplete="country"></label>
+    </div>
+
+    <h2>2. Choose a plan</h2>
+    <div class="seg" role="radiogroup" aria-label="Billing period">
+      <label><input type="radio" name="period" value="month" checked>Monthly</label>
+      <label><input type="radio" name="period" value="year">Yearly <span class="hint" style="color:inherit">(2 months free)</span></label>
+    </div>
+    <div class="plans" id="plans" style="margin-top:10px"></div>
+
+    <h2>3. Your company</h2>
+    <div class="grid">
+      <label class="f">Company's legal name<input name="name" required maxlength="80" autocomplete="organization" placeholder="Rahman Traders Ltd"></label>
+      <label class="f">Short name <span class="hint">(shown in the app)</span><input name="short" required maxlength="8" placeholder="RTL"></label>
+      <label class="f">Company id <span class="hint">(your app's address)</span><input name="id" id="cid" required maxlength="20" placeholder="rahmantraders" autocapitalize="off" spellcheck="false">
+        <span class="hint" id="addr"></span></label>
+      <label class="f">Web domain <span class="hint">(optional)</span><input name="domain" maxlength="60" placeholder="rahman.com.bd" autocapitalize="off"></label>
+      <label class="f">Email<input name="email" type="email" required autocomplete="email"></label>
+      <label class="f">Phone<input name="phone" type="tel" autocomplete="tel"></label>
+    </div>
+
+    <div id="err" class="err" role="alert" hidden></div>
+    <button class="btn" id="go" type="submit">Continue to payment</button>
+    <p class="small" id="payNote"></p>
+  </form>
+</main>
+<script src="billing.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let PRICES = null;
+const MODS = { sales: 'Sales App (orders, outlets, collection, deliveries, attendance)', erp: 'ERP (stock, invoices, purchasing, reports)', hr: 'HR & payroll', shop: 'Online shop' };
+
+const country = () => ($('#country').value === 'XX' ? ($('#countryOther').value || 'XX').toUpperCase() : $('#country').value);
+const period = () => document.querySelector('input[name=period]:checked').value;
+const money = (cur, n) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n); } catch (e) { return cur + ' ' + n; } };
+
+function drawPlans() {
+  const chosen = (document.querySelector('input[name=plan]:checked') || {}).value || 'pro';
+  $('#plans').innerHTML = Object.entries(PRICES.plans).map(([id, p]) => {
+    let q = null;
+    try { q = SaasBilling.quote(PRICES, id, country(), period()); } catch (e) { /* no price */ }
+    return `<label class="plan"><input type="radio" name="plan" value="${esc(id)}" ${id === chosen ? 'checked' : ''}>
+      <b>${esc(p.name)}</b><div class="price">${q ? esc(money(q.currency, q.amount)) : '—'}<span class="hint"> / ${period() === 'year' ? 'year' : 'month'}</span></div>
+      <div class="hint">Up to ${esc(p.userLimit)} staff accounts</div>
+      <ul>${p.modules.map((m) => `<li>${esc(MODS[m] || m)}</li>`).join('')}</ul></label>`;
+  }).join('');
+  const pr = SaasBilling.provider(country());
+  $('#payNote').textContent = pr === 'billplz'
+    ? 'You pay through Billplz (FPX online banking or card, in RM).'
+    : 'You pay through Stripe by card, in your currency where we have a price for it, otherwise in US dollars.';
+  $('#go').textContent = PRICES.trialDays ? `Start the ${PRICES.trialDays}-day free trial` : 'Continue to payment';
+}
+
+function showDone() {
+  const p = new URLSearchParams(location.search);
+  const id = p.get('done'), cancelled = p.get('cancelled');
+  if (!id && !cancelled) return false;
+  const safe = (x) => /^[a-z][a-z0-9-]{2,19}$/.test(x || '') ? x : '';
+  const el = $('#done');
+  el.hidden = false;
+  if (id && safe(id)) {
+    el.innerHTML = `<h1>Thank you!</h1><p>We are setting up your system. It is usually ready within a day; we email you when it is.</p>
+      <p>Your Sales App will be at <b>https://${esc(safe(id))}-app.web.app</b> and the ERP at <b>https://${esc(safe(id))}-app.web.app/portal</b>. The first person to open the Sales App sets up the owner account.</p>`;
+    $('#f').hidden = true;
+  } else {
+    el.innerHTML = '<b>The payment was not finished.</b> You can try again below.';
+  }
+  return true;
+}
+
+$('#country').addEventListener('change', () => { $('#otherWrap').hidden = $('#country').value !== 'XX'; drawPlans(); });
+$('#countryOther').addEventListener('input', drawPlans);
+document.querySelectorAll('input[name=period]').forEach((r) => r.addEventListener('change', drawPlans));
+$('#cid').addEventListener('input', (e) => {
+  e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
+  $('#addr').textContent = e.target.value ? `https://${e.target.value}-app.web.app` : '';
+});
+$('#f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData(e.target));
+  const body = { ...fd, country: country() };
+  delete body.countryOther;
+  $('#err').hidden = true;
+  $('#go').disabled = true;
+  try {
+    const r = await fetch('/api/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.payUrl) throw new Error(j.error || 'Something went wrong — please try again later');
+    if (!/^https:\/\//.test(j.payUrl)) throw new Error('Something went wrong — please try again later');
+    location.href = j.payUrl;
+  } catch (err) {
+    $('#err').textContent = err.message;
+    $('#err').hidden = false;
+    $('#go').disabled = false;
+  }
+});
+
+(async () => {
+  showDone();
+  try { PRICES = await (await fetch('prices.json', { cache: 'no-cache' })).json(); }
+  catch (e) { $('#err').textContent = 'Could not load the prices — please reload the page.'; $('#err').hidden = false; return; }
+  $('#trial').textContent = PRICES.trialDays ? `Try it free for ${PRICES.trialDays} days.` : '';
+  drawPlans();
+})();
+</script>
+</body>
+</html>
