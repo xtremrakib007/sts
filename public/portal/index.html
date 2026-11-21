@@ -2356,6 +2356,8 @@ const STOCK_TYPES = {
   count:{label:'Stock count',sign:0,reason:true}, transfer_in:{label:'Transfer in',sign:1},
   transfer_out:{label:'Transfer out',sign:-1}, return_in:{label:'Customer return',sign:1,reason:true},
   sale:{label:'Delivered to customer',sign:-1},
+  // Posted by the RsPOS link (outlet till), never requested here.
+  pos_sale:{label:'Sold at outlet (POS)',sign:-1,system:true}, pos_refund:{label:'Outlet refund (POS)',sign:1,system:true},
 };
 let _invCache = [];
 
@@ -5643,6 +5645,73 @@ window.saveWhatsApp = async function() {
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
+// ── RsPOS link (outlet till) ──
+// Saved to stsb_config/rsposLink. Cloud Functions (functions/rspos-link.js)
+// copy products, barcodes, prices and sellable stock to the RsPOS company and
+// post its till sales / refunds to the stock ledger (Sold at outlet (POS)).
+const _rsposRef = () => doc(_db, C('config'), 'rsposLink');
+window.loadRsposLink = async function() {
+  const card = document.getElementById('rsposCard'); if (!card) return;
+  let c = {};
+  try { const d = await getDoc(_rsposRef()); if (d.exists()) c = d.data(); } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
+  const st = c.status;
+  const project = c.projectId || 'rs-pos-sls';
+  card.innerHTML = `
+    <div style="font-size:14px;font-weight:700;margin-bottom:4px">🧾 RsPOS — outlet till</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:16px">The outlet's RsPOS till sells from this ERP's stock, the same stock as Sales Orders, the website and WhatsApp orders. The till gets your products, barcodes and prices, and the stock you can still sell. Each till sale or refund comes off (or back onto) the stock here at once, shown in Stock Movements as <em>Sold at outlet (POS)</em> / <em>Outlet refund (POS)</em>. Receive, adjust and count stock here, not in RsPOS.</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:14px"><input type="checkbox" id="rsposOn" ${c.enabled ? 'checked' : ''}> Link the RsPOS till to this ERP</label>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">RsPOS company id</label><input class="finp" id="rsposCompany" value="${_esc(c.companyId || '')}" placeholder="from RsPOS → Settings → Company"></div>
+      <div class="fgrp"><label class="flbl">Till price: markup on Sales App price (%)</label><input class="finp" id="rsposMarkup" type="number" min="0" max="500" step="0.5" value="${n_(c.markupPct, 0)}"></div>
+    </div>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">RsPOS branch that sells this stock <span style="font-weight:400;color:var(--tx3)">(blank = its main branch)</span></label><input class="finp" id="rsposBranch" value="${_esc(c.branchId || '')}"></div>
+      <div class="fgrp"><label class="flbl">RsPOS Firebase project</label><input class="finp" id="rsposProject" value="${_esc(project)}"></div>
+    </div>
+    <div style="font-size:12px;color:var(--tx3);margin:-4px 0 14px">A product's own till price (posPrice) wins over the markup. In RsPOS, a product whose price the outlet locks keeps its own till price.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="saveRsposLink()">Save</button>
+      <button class="btn btn-ghost" onclick="runRsposNow()">🔄 Sync now</button>
+    </div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:16px;border-top:1px solid var(--bdr);padding-top:12px">${st
+      ? (st.ok === false ? `<span style="color:var(--red)">Problem (${_esc(new Date(st.at).toLocaleString())}): ${_esc(st.error || '')}</span>${/PERMISSION_DENIED|permission/i.test(st.error || '') ? '<br>The RsPOS project has not given this ERP access yet — see the setup steps.' : ''}`
+        : `Last run ${_esc(new Date(st.at).toLocaleString())} (${_esc(st.why || '')}): ${st.products != null ? `${st.products} products, ${st.written || 0} updated` : ''}${st.posted != null ? `${st.posted || 0} till movements posted${st.skipped ? `, ${st.skipped} not matched to a stock item` : ''}` : ''}.`)
+      : 'Not synced yet.'}</div>
+    <details style="margin-top:12px;font-size:12px;color:var(--tx2)"><summary style="cursor:pointer;font-weight:600">Setup (once)</summary>
+      <ol style="padding-left:18px;line-height:1.6">
+        <li>Sign in to Google Cloud console with the account that owns <strong>${_esc(project)}</strong> → IAM &amp; Admin → IAM → <strong>Grant access</strong>.</li>
+        <li>New principal: <code>${_esc((_db && _db.app && _db.app.options && _db.app.options.projectId) || 'stfm-sales')}@appspot.gserviceaccount.com</code> · Role: <strong>Cloud Datastore User</strong> → Save.</li>
+        <li>In RsPOS, deploy its functions once (they include <code>erpLink</code>, which sends each till sale here the moment it is made).</li>
+        <li>Enter the RsPOS company id above, tick "Link" and Save. Products appear in RsPOS within a minute.</li>
+      </ol>Sales made in RsPOS before the link was switched on are not taken off this stock. No key or password needs to be entered.</details>`;
+};
+window.saveRsposLink = async function(silent) {
+  const enabled = document.getElementById('rsposOn').checked;
+  const companyId = document.getElementById('rsposCompany').value.trim();
+  if (enabled && !/^[A-Za-z0-9_-]{1,128}$/.test(companyId)) { showToast('Enter the RsPOS company id', 'error'); throw new Error('company'); }
+  const cfg = {
+    enabled, companyId,
+    projectId: document.getElementById('rsposProject').value.trim() || 'rs-pos-sls',
+    branchId: document.getElementById('rsposBranch').value.trim(),
+    markupPct: Math.min(500, Math.max(0, Number(document.getElementById('rsposMarkup').value) || 0)),
+    updatedBy: uid(), updatedAt: new Date().toISOString(),
+  };
+  try {
+    await setDoc(_rsposRef(), cfg, { merge: true });
+    if (!silent) showToast(enabled ? 'Saved — the RsPOS till is linked ✓' : 'Saved — the RsPOS link is off', 'success');
+    setTimeout(() => window.loadRsposLink(), 6000);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); throw e; }
+};
+window.runRsposNow = async function() {
+  if (!document.getElementById('rsposOn').checked) { showToast('Tick "Link the RsPOS till" first', 'error'); return; }
+  try {
+    await window.saveRsposLink(true);
+    await setDoc(_rsposRef(), { runNowAt: new Date().toISOString() }, { merge: true });
+    showToast('Syncing… the result shows below in a few seconds', 'info');
+    setTimeout(() => window.loadRsposLink(), 8000);
+  } catch (e) {}
+};
+
 const _shopRef = () => doc(_db, C('config'), 'shopSync');
 window.loadShopSync = async function() {
   const card = document.getElementById('shopCard'); if (!card) return;
@@ -5764,6 +5833,7 @@ async function settings() {
       <div class="rtab" onclick="switchTab('settSystem','settTabs',this)">⚙️ System</div>
       <div class="rtab" onclick="switchTab('settDues','settTabs',this);loadDuesReminder()">🔔 Dues reminder</div>
       ${!window.Plan || window.Plan.has(window.__PLAN, 'shop') ? `<div class="rtab" onclick="switchTab('settShop','settTabs',this);loadShopSync()">🛒 Online shop</div>` : ''}
+      <div class="rtab" onclick="switchTab('settRspos','settTabs',this);loadRsposLink()">🧾 RsPOS (outlet till)</div>
       <div class="rtab" onclick="switchTab('settWa','settTabs',this);loadWhatsApp()">💬 WhatsApp</div>
     </div>
     <div id="settCompany" style="max-width:900px">
@@ -5834,6 +5904,7 @@ async function settings() {
     </div>
     <div id="settDues" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="duesCard">Loading…</div></div>
     <div id="settShop" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="shopCard">Loading…</div></div>
+    <div id="settRspos" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="rsposCard">Loading…</div></div>
     <div id="settWa" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waCard">Loading…</div></div>
     <div id="settSystem" style="display:none;max-width:560px">
       <div class="card" style="padding:20px;margin-bottom:14px">
