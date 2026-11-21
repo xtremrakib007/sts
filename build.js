@@ -103,7 +103,12 @@ const VENDOR_FILES = {
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
   'node_modules/write-excel-file/bundle/write-excel-file.min.js': 'vendor/write-excel-file.js',
+  'js/i18n.js': 'vendor/i18n.js',
 };
+// Languages for the ERP: the Sales App's list plus the ERP's own (loaded only
+// in the chosen language, see the loader in public/portal/index.html).
+for (const f of fs.readdirSync('js/i18n').filter((x) => /^[a-z]{2}\.js$/.test(x))) VENDOR_FILES[`js/i18n/${f}`] = `vendor/i18n/${f}`;
+for (const f of fs.readdirSync('js/i18n/erp').filter((x) => /^[a-z]{2}\.js$/.test(x))) VENDOR_FILES[`js/i18n/erp/${f}`] = `vendor/i18n/erp-${f}`;
 
 const TARGET_DIRS = ['public', 'www'];
 

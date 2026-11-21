@@ -60,6 +60,8 @@
       } else d[key] = v;
       if (!/\{/.test(v)) (DONE[code] || (DONE[code] = new Set())).add(norm(v));
     }
+    // A list that arrives after the page started (the ERP loads them on demand).
+    if (started && code === lang && root.document && root.document.body) apply(root.document.body);
   }
 
   const fill = (to, vars) => String(to).replace(/\{([a-z0-9_]+)\}/gi, (m, n) => (vars && vars[n] != null ? vars[n] : m));
@@ -165,9 +167,11 @@
   }
 
   let observer = null;
+  let started = false;
   function start() {
     const doc = root.document;
-    if (!doc || lang === 'en') return;
+    if (!doc || lang === 'en' || started) return;
+    started = true;
     const info = LANGS[lang];
     doc.documentElement.lang = lang;
     if (info.dir) doc.documentElement.dir = info.dir;
@@ -210,8 +214,11 @@
    * The languages a person may choose: English, those the company has had
    * checked, and (for admins, to review them) the rest that have a list.
    */
-  function choices(checked, isAdmin) {
-    return Object.entries(LANGS).filter(([c]) => c === 'en' || DICT[c]).map(([code, info]) => ({
+  function choices(checked, isAdmin, available) {
+    // available: the languages that have a list (default: the lists loaded here; the ERP
+    // loads only the chosen one, so it says which exist).
+    const has = (c) => (available ? available.includes(c) : !!DICT[c]);
+    return Object.entries(LANGS).filter(([c]) => c === 'en' || has(c)).map(([code, info]) => ({
       code, ...info, checked: code === 'en' || (checked || []).includes(code),
     })).filter((l) => l.checked || isAdmin);
   }
