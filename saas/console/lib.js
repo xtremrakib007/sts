@@ -11,6 +11,10 @@
     apk: 'saas-apk.yml',
     create: 'saas-new-company.yml',
     status: 'saas-status.yml',
+    // Sairah (company #1): its own workflows, with its own keys
+    sairahSite: 'deploy.yaml',
+    sairahBackend: 'firebase-backend-deploy.yml',
+    sairahApk: 'android-apk.yml',
   };
   const MODULES = ['sales', 'erp', 'hr', 'shop'];
   const ID = /^[a-z][a-z0-9-]{2,19}$/;
@@ -23,15 +27,17 @@
     return new TextDecoder().decode(bytes);
   }
 
-  /** One row per company (not Sairah), newest information first. */
+  /** One row per company: Sairah (company #1) first, then locked, payment due, the rest. */
   function rows(tenants, status) {
     const live = {};
     for (const c of (status && status.companies) || []) live[c.id] = c;
-    return (tenants || []).filter((t) => t && t.id && t.id !== 'sairah').map((t) => {
+    return (tenants || []).filter((t) => t && t.id).map((t) => {
       const s = live[t.id] || {};
-      const plan = t.plan || {};
+      const own = t.id === 'sairah';
+      const plan = own ? {} : t.plan || {};
       return {
         id: t.id,
+        own,
         name: (t.company || {}).legalName || t.id,
         short: (t.company || {}).shortName || '',
         country: (t.locale || {}).country || 'MY',
@@ -51,10 +57,11 @@
     }).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
   }
   // Locked first, then payment due, then the rest.
-  const order = (r) => (r.standing === 'suspended' || r.payment === 'suspended' ? 0 : r.standing === 'due' || r.payment === 'due' ? 1 : r.profile === 'setup' ? 3 : 2);
+  const order = (r) => (r.own ? -1 : r.standing === 'suspended' || r.payment === 'suspended' ? 0 : r.standing === 'due' || r.payment === 'due' ? 1 : r.profile === 'setup' ? 3 : 2);
 
   /** The coloured label on a company. */
   function badge(r) {
+    if (r.own) return { text: 'Company #1 · everything included', tone: 'green' };
     if (r.profile === 'setup') return { text: 'Being set up', tone: 'grey' };
     if (r.profile === 'paused' || r.profile === 'closed') return { text: r.profile === 'paused' ? 'Updates paused' : 'Closed', tone: 'grey' };
     if (r.standing === 'suspended' || r.payment === 'suspended') return { text: 'Locked', tone: 'red' };
@@ -64,7 +71,7 @@
   }
 
   /** "12 / 30 staff" (or what is known). */
-  const staffText = (r) => (r.staff == null ? (r.userLimit ? `limit ${r.userLimit} staff` : 'no limit') : `${r.staff} / ${r.userLimit || '∞'} staff`);
+  const staffText = (r) => (r.staff == null ? (r.userLimit ? `limit ${r.userLimit} staff` : 'no limit') : r.userLimit ? `${r.staff} / ${r.userLimit} staff` : `${r.staff} staff`);
 
   /** Workflow inputs for a button, checked; throws a message for the person. */
   function inputs(kind, v) {
@@ -100,6 +107,7 @@
       return out;
     }
     if (kind === 'status') return {};
+    if (kind === 'sairahSite' || kind === 'sairahBackend' || kind === 'sairahApk') return {};
     throw new Error('Unknown action');
   }
 

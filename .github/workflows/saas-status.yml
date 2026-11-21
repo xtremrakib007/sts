@@ -4,7 +4,8 @@
 # (saas/status.js) and keeps the result as status.json on the "saas-status"
 # branch, which the console reads. The branch holds only that file.
 #
-# Secret: SAAS_PLATFORM_SA_KEY.
+# Secrets: SAAS_PLATFORM_SA_KEY (companies), FIREBASE_SERVICE_ACCOUNT_STFM_SALES
+# (Sairah, read only).
 name: "SaaS: status"
 
 on:
@@ -27,13 +28,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Sairah (company #1) is read with its own service account, which needs
+      # "Cloud Datastore Viewer" on its project (see saas/README.md, stage 7).
+      # Signed in first, so the platform account below stays the default.
+      - name: Sign in as Sairah's service account
+        env:
+          SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STFM_SALES }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "Sairah's key is not set: Sairah is left out."; exit 0; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sairah.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sairah.json" --quiet
+          echo "SAIRAH_ACCOUNT=$(node -p 'require(process.argv[1]).client_email' "$RUNNER_TEMP/sairah.json")" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/sairah.json"
       - name: Sign in as the platform service account
         env:
           SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
         run: |
-          if [ -z "$SA_KEY" ]; then echo "SAAS_PLATFORM_SA_KEY is not set: no company numbers to collect."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
+          if [ -z "$SA_KEY" ]; then
+            echo "SAAS_PLATFORM_SA_KEY is not set: other companies are left out."
+            echo "PLATFORM_ACCOUNT=0" >> "$GITHUB_ENV"
+            [ -z "$SAIRAH_ACCOUNT" ] && echo "SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
           printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          rm -f "$RUNNER_TEMP/sa.json"
       - name: Collect
         if: env.SKIP != '1'
         run: node saas/status.js --out "$RUNNER_TEMP/status.json"

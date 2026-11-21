@@ -90,6 +90,9 @@ test('check-in and check-out save the photo link and location; lists show a map 
   const fb = JSON.parse(read('firebase.json'));
   assert.equal(fb.storage.rules, 'storage.rules');
   const wf = read('.github/workflows/firebase-backend-deploy.yml');
-  assert.match(wf, /--only functions,firestore:rules,firestore:indexes \\/, 'functions and Firestore rules deploy without Storage');
-  assert.match(wf, /name: Deploy Storage rules\s+continue-on-error: true\s+run: \|\s+npx --yes firebase-tools@13\.29\.1 deploy --only storage/, 'Storage rules deploy separately and cannot block');
+  assert.match(wf, /node saas\/deploy\.js sairah --only backend/, 'the backend deploys through saas/deploy.js');
+  // saas/deploy.js: functions and Firestore rules first, Storage rules on their own and only a warning
+  const steps = require('../saas/deploy.js').appSteps('stfm-sales', ['backend']);
+  assert.deepEqual(steps.map((x) => x.args[2]), ['functions,firestore:rules,firestore:indexes', 'storage'], 'functions and Firestore rules deploy without Storage');
+  assert.ok(!steps[0].warnOnly && steps[1].warnOnly, 'Storage rules deploy separately and cannot block');
 });

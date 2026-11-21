@@ -2,11 +2,13 @@
 // ═══════════════ SaaS stage 5: every company's live numbers ═══════════════
 //   node saas/status.js [--out status.json] [--dry-run]
 //
-// For each company with a project (saas/tenants/<id>.json, not Sairah):
-// its plan as the app sees it (config/subscription), active staff against
-// the limit, and how many orders it has. The owner console shows this.
-// The "SaaS: status" workflow runs it every day and keeps the result on the
-// saas-status branch. Needs gcloud signed in as the platform service account.
+// For each company with a project (saas/tenants/<id>.json): its plan as the
+// app sees it (config/subscription), active staff against the limit, and how
+// many orders it has. The owner console shows this. The "SaaS: status"
+// workflow runs it every day and keeps the result on the saas-status branch.
+// Needs gcloud signed in as the platform service account. Sairah (company #1)
+// is read with its own service account, when SAIRAH_ACCOUNT names it (an
+// account gcloud is signed in with); without it Sairah is left out.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -30,39 +32,44 @@ function plain(v) {
 const fields = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, plain(v)]));
 
 /** One company's numbers (never throws: errors go into the result). */
-function companyStatus(t, run, today) {
+function companyStatus(t, run, today, account = '') {
   const pid = (t.firebase && t.firebase.app && t.firebase.app.projectId) || '';
   const out = { id: t.id, name: (t.company || {}).legalName || t.id, country: (t.locale || {}).country || 'MY', profileStatus: t.status || '', project: pid };
   if (!pid || !(t.firebase.app.apiKey)) return { ...out, error: 'not set up yet' };
-  const token = String(run('gcloud', ['auth', 'print-access-token']) || '').trim();
+  const token = String(run('gcloud', ['auth', 'print-access-token', ...(account ? [account] : [])]) || '').trim();
   const base = `https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents`;
   const get = (url, body) => run('curl', ['-sS', '-f', ...(body ? ['-X', 'POST', '--data', JSON.stringify(body)] : []), url, '-H', `Authorization: Bearer ${token || '$TOKEN'}`, '-H', 'Content-Type: application/json'], { allowFail: true, json: true });
   const sub = get(`${base}/config/subscription`);
   const plan = Plan.of(sub && sub.fields ? fields(sub.fields) : null);
   const users = [];
   let page = '';
+  let readable = false;
   for (let i = 0; i < 20; i++) {
     const r = get(`${base}/users?pageSize=300&mask.fieldPaths=role&mask.fieldPaths=status&mask.fieldPaths=active&mask.fieldPaths=portalUser${page ? '&pageToken=' + encodeURIComponent(page) : ''}`);
     if (!r) break;
+    readable = true;
     (r.documents || []).forEach((d) => users.push(fields(d.fields)));
     if (!r.nextPageToken) break;
     page = r.nextPageToken;
   }
   const count = get(`${base}:runAggregationQuery`, { structuredAggregationQuery: { aggregations: [{ alias: 'n', count: {} }], structuredQuery: { from: [{ collectionId: 'orders' }] } } });
   const orders = Array.isArray(count) && count[0] && count[0].result ? plain(count[0].result.aggregateFields.n) : null;
+  if (!readable && !sub) return { ...out, error: `could not read its Firestore — give the ${account ? 'Sairah' : 'platform'} service account "Cloud Datastore Viewer" on ${pid}` };
   const standing = Plan.standing(plan, today);
+  const sairah = t.id === 'sairah';
   return {
     ...out,
     plan: { modules: plan.modules, userLimit: plan.userLimit === Infinity ? null : plan.userLimit, status: plan.status, dueDate: plan.dueDate || '', graceDays: plan.graceDays },
     standing: standing.state, lockDay: standing.lastDay || '',
     staff: Plan.staffCount(users), orders,
-    ...(sub ? {} : { warning: 'no plan in the app yet (deploy it, or run "SaaS: set plan")' }),
+    ...(sub || sairah ? {} : { warning: 'no plan in the app yet (deploy it, or run "SaaS: set plan")' }),
   };
 }
 
-function collect({ dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), today = new Date().toISOString().slice(0, 10) } = {}) {
-  const companies = all().filter((t) => t.firebase && t.firebase.app && t.firebase.app.projectId);
-  return { at: new Date().toISOString(), today, companies: companies.map((t) => companyStatus(t, run, today)) };
+function collect({ dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), today = new Date().toISOString().slice(0, 10), sairahAccount = process.env.SAIRAH_ACCOUNT || '', platform = process.env.PLATFORM_ACCOUNT !== '0', tenants = [require('./rebrand.js').loadTenant('sairah'), ...all()] } = {}) {
+  const companies = tenants.filter((t) => t.firebase && t.firebase.app && t.firebase.app.projectId)
+    .filter((t) => (t.id === 'sairah' ? !!sairahAccount : platform));
+  return { at: new Date().toISOString(), today, companies: companies.map((t) => companyStatus(t, run, today, t.id === 'sairah' ? sairahAccount : '')) };
 }
 
 module.exports = { collect, companyStatus, plain, fields };

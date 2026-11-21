@@ -310,7 +310,12 @@ service account was created for Hosting only, so give it these roles once:
    - Cloud Datastore Index Admin
    - Service Usage Consumer
    - Cloud Storage for Firebase Admin (Storage rules)
+   - Cloud Datastore Viewer (optional: lets the SaaS owner console show
+     Sairah's staff and order numbers; read only)
 3. Save, then re-run the workflow from the Actions tab.
+
+Both deploys run `saas/deploy.js` (the same script every SaaS company uses)
+with `--only hosting` or `--only backend`; see saas/README.md, stage 7.
 
 If a deploy would delete a function that is live but no longer in the code,
 the workflow stops instead of deleting it; deploy that change by hand with

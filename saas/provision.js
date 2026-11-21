@@ -74,11 +74,13 @@ function newTenant(id, o) {
 // ───────── Running commands ─────────
 /** Runs a command and returns its output; in dry-run, prints it and returns ''. */
 function makeRunner({ dryRun, log = console.log } = {}) {
-  return (cmd, args, { allowFail, json } = {}) => {
+  // stream: show the command's output as it runs (long builds and deploys).
+  return (cmd, args, { allowFail, json, stream } = {}) => {
     const shown = [cmd, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
     if (dryRun) { log(`  $ ${shown}`); return json ? null : ''; }
     try {
-      const out = execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 20 * 1024 * 1024 });
+      const out = execFileSync(cmd, args, { encoding: 'utf8', stdio: stream ? ['ignore', 'inherit', 'inherit'] : ['ignore', 'pipe', 'pipe'], maxBuffer: 20 * 1024 * 1024 });
+      if (stream) return '';
       return json ? JSON.parse(out) : out;
     } catch (e) {
       if (allowFail) return json ? null : false;

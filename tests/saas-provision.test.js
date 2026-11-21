@@ -105,7 +105,6 @@ test('provision --dry-run prints the commands and changes nothing', () => {
 test('deploy: needs the settings; builds and deploys the app and the shop to the company\'s own projects', () => {
   const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'demo.json'), 'utf8'));
   assert.deepEqual(D.missing({ firebase: { app: { projectId: 'x' }, shop: {} } }, 'app'), ['apiKey', 'webAppId', 'messagingSenderId', 'androidAppId']);
-  assert.throws(() => D.deploy('sairah', { dryRun: true, log: () => {} }), /deploys from this repository/);
   const env = D.shopEnv(t);
   assert.equal(env.NEXT_PUBLIC_FB_PROJECT_ID, 'demo-niaga-shop');
   assert.equal(env.NEXT_PUBLIC_STSB_LOGIN_CODE_URL, 'https://demo-niaga-app.web.app/api/shop-login-code');
@@ -113,10 +112,54 @@ test('deploy: needs the settings; builds and deploys the app and the shop to the
   const shop = path.join(__dirname, '..', '..', 'stfreshmart');
   D.deploy('demo', { dryRun: true, only: fs.existsSync(path.join(shop, 'package.json')) ? undefined : 'app', shopRepo: shop, run: (c, a) => { calls.push([c, ...a].join(' ')); return ''; }, log: () => {} });
   assert.ok(calls.some((c) => c.includes('npm run build')));
-  assert.ok(calls.some((c) => c.includes('deploy --only hosting,functions,firestore,storage --project demo-niaga-app --non-interactive')));
+  assert.ok(calls.some((c) => c.includes('deploy --only hosting --project demo-niaga-app --non-interactive')));
+  assert.ok(calls.some((c) => c.includes('deploy --only functions,firestore:rules,firestore:indexes --project demo-niaga-app --non-interactive')));
+  assert.ok(calls.some((c) => c.includes('deploy --only storage --project demo-niaga-app --non-interactive')));
   assert.ok(!calls.some((c) => c.includes('--force')), 'a deploy never deletes live functions by itself');
   assert.ok(!calls.some((c) => c.includes('stfm-sales') || c.includes('stfreshperak')), 'never Sairah\'s projects');
   if (calls.some((c) => c.includes('demo-niaga-shop'))) assert.ok(calls.some((c) => c.includes('NEXT_PUBLIC_FB_PROJECT_ID="demo-niaga-shop"') && c.includes('next build')));
+});
+
+// ── Stage 7: Sairah through the same deploy script ──
+test('deploy Sairah: this repository as built, its own project, the same steps as today', () => {
+  const run = (calls, fail) => (c, a, o = {}) => { const line = [c, ...a].join(' '); calls.push({ line, o }); return fail && line.includes(fail) ? false : ''; };
+  const hosting = [];
+  D.deploy('sairah', { only: 'hosting', dryRun: true, run: run(hosting), log: () => {} });
+  assert.deepEqual(hosting.map((x) => x.line), [`bash -c cd ${JSON.stringify(path.join(__dirname, '..'))} && npx --yes firebase-tools@13.29.1 deploy --only hosting --project stfm-sales --non-interactive`]);
+  const backend = [];
+  D.deploy('sairah', { only: 'backend', dryRun: true, run: run(backend), log: () => {} });
+  assert.deepEqual(backend.map((x) => x.line.split('&& ')[1]), [
+    'npx --yes firebase-tools@13.29.1 deploy --only functions,firestore:rules,firestore:indexes --project stfm-sales --non-interactive',
+    'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive',
+  ]);
+  for (const x of [...hosting, ...backend]) {
+    assert.doesNotMatch(x.line, /--force|rebrand|npm run build|demo|config\/subscription/, 'no copy, no rebuild, no plan, never deletes functions');
+  }
+  // A Storage problem is a warning, like before; a functions problem stops the deploy
+  const logs = [];
+  D.deploy('sairah', { only: 'backend', run: run([], '--only storage'), log: (m) => logs.push(m) });
+  assert.ok(logs.some((m) => /Storage rules not deployed/.test(m)));
+  assert.throws(() => D.deploy('sairah', { only: 'backend', run: (c, a, o) => { if (a.join(' ').includes('functions')) throw new Error('permission denied'); return ''; }, log: () => {} }), /permission denied/);
+  assert.throws(() => D.deploy('sairah', { only: 'shop', dryRun: true, log: () => {} }), /shop repository's own workflows/);
+  assert.throws(() => D.deploy('sairah', { only: 'hosting', root: '/nonexistent', run: () => '', log: () => {} }), /Build first/);
+  assert.ok(!TN.deployable('all').includes('sairah'), 'never in "deploy all companies"');
+});
+
+test('Sairah\'s workflows: same triggers, secrets and checks; deploy through saas/deploy.js', () => {
+  const wf = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
+  const hosting = wf('firebase-hosting-merge.yml');
+  assert.match(hosting, /on:\n  push:\n    branches: \[main\]\n/);
+  assert.ok(hosting.indexOf('npm run build') < hosting.indexOf('npm test') && hosting.indexOf('npm test') < hosting.indexOf('node saas/deploy.js sairah --only hosting'), 'build → tests → deploy');
+  assert.match(hosting, /secrets\.FIREBASE_SERVICE_ACCOUNT_STFM_SALES/);
+  assert.match(wf('deploy.yaml'), /node saas\/deploy\.js sairah --only hosting/);
+  const backend = wf('firebase-backend-deploy.yml');
+  for (const p of ["'functions/**'", "'firestore.rules'", "'storage.rules'", "'firestore.indexes.json'", "'firebase.json'"]) assert.ok(backend.includes(p), `backend still runs on ${p}`);
+  assert.ok(backend.indexOf('npm test --prefix emulator-tests') < backend.indexOf('node saas/deploy.js sairah --only backend'), 'rules tests before the deploy');
+  for (const f of ['firebase-hosting-merge.yml', 'deploy.yaml', 'firebase-backend-deploy.yml']) {
+    const y = wf(f);
+    assert.doesNotMatch(y, /SAAS_PLATFORM_SA_KEY|action-hosting-deploy|deploy\.js[^\n]*--force|firebase-tools[^\n]*--force/, f);
+    assert.match(y, /rm -f "\$RUNNER_TEMP\/sa\.json"/, `${f}: the key is removed`);
+  }
 });
 
 // ── Stage 3: which companies are deployed on every merge ──
