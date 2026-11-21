@@ -312,6 +312,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
     <div class="topbar">
       <div class="topbar-title" id="topbarTitle">Dashboard</div>
       <span class="topbar-sync" id="topbarSync"></span>
+      <select class="topbar-btn" id="erpLang" aria-label="Language" title="Language" style="display:none;max-width:150px" onchange="window.I18N&&I18N.set(this.value)"></select>
       <button class="topbar-btn" onclick="toggleTheme()" title="Toggle theme">◐</button>
       <button class="topbar-btn primary" id="topbarAction" style="display:none"></button>
     </div>
@@ -648,6 +649,9 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <!-- ══════════════════════════════════════
      FIREBASE + APP LOGIC
 ══════════════════════════════════════ -->
+<!-- Languages (js/i18n.js): the engine always (it does nothing in English), the
+     chosen language's lists (the Sales App's and the ERP's own) only when needed. -->
+<script>(function(){var l='en';try{l=localStorage.getItem('stfm_lang')||'en'}catch(e){}var f=['/vendor/i18n.js'];if(/^[a-z]{2}$/.test(l)&&l!=='en')f.push('/vendor/i18n/'+l+'.js','/vendor/i18n/erp-'+l+'.js');f.forEach(function(s){var e=document.createElement('script');e.src=s;e.async=false;document.head.appendChild(e)})})();</script>
 <script defer src="/vendor/qrcode.js"></script>
 <script defer src="/vendor/countries.js"></script>
 <script defer src="/vendor/plan.js"></script>
@@ -935,6 +939,7 @@ async function showApp() {
   document.getElementById('sbTenantName').textContent = 'STSB Trading';
   buildSidebar();
   if (await _applyPlan()) return;
+  _fillErpLang();
   goPage(MODE_HOME[_appRole] || (_appRole === 'erp' ? 'dashboard' : 'salesDashboard'));
   setTimeout(() => window._hideSplash && window._hideSplash(), 300);
   updateBadges();
@@ -946,6 +951,23 @@ async function showApp() {
 //  No document (Sairah) → everything included, no limit.
 // ═══════════════════════════════════════════
 window.__PLAN = window.Plan ? window.Plan.of(null) : null;
+/** Language picker in the top bar: English and the languages the company turned on
+ *  (Settings → Languages); admins also see the others, marked. Kept in this browser. */
+async function _fillErpLang() {
+  const sel = document.getElementById('erpLang');
+  if (!sel || !window.I18N) return;
+  let langs = [];
+  try { const d = await getDoc(doc(_db, 'config', 'company')); langs = (d.exists() && d.data().languages) || []; } catch (e) { /* English only */ }
+  const admin = _appRole === 'erp' || ['admin', 'super_admin', 'owner'].includes(_user?.role);
+  const list = I18N.choices(langs, admin, APP_LANGS.map((x) => x[0]));
+  // Only once the company has turned a language on (or someone is using one): Sairah's ERP stays as it is.
+  // Admins review languages that are not turned on yet from Settings → Languages.
+  if (!langs.length && I18N.lang === 'en') return;
+  sel.setAttribute('translate', 'no');
+  sel.innerHTML = list.map((l) => `<option value="${l.code}"${l.code === I18N.lang ? ' selected' : ''}>${_esc(l.native)}${l.checked ? '' : ' *'}</option>`).join('');
+  sel.title = list.some((l) => !l.checked) ? 'Language (* = not checked by a native speaker yet; admins only)' : 'Language';
+  sel.style.display = '';
+}
 async function _applyPlan() {
   if (!window.Plan) return false;
   try { const d = await getDoc(doc(_db, 'config', 'subscription')); window.__PLAN = window.Plan.of(d.exists() ? d.data() : null); }
@@ -5793,6 +5815,8 @@ async function settings() {
           <div style="font-size:13px;font-weight:700;margin-bottom:4px">🌐 Sales App languages</div>
           <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Staff choose their language in the Sales App (My Profile). Turn a language on only after a native speaker has checked it; until then only admins see it, to review it.</div>
           ${APP_LANGS.map(([code, label]) => `<label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;margin-right:16px"><input type="checkbox" class="setCoLang" value="${code}" ${(coData.languages || []).includes(code) ? 'checked' : ''}> ${_esc(label)} — checked, show to everyone</label>`).join('')}
+          <div style="margin-top:8px;font-size:12.5px;color:var(--tx2)">Review the ERP in a language:
+            <select class="finp" translate="no" style="display:inline-block;width:auto;padding:4px 8px;margin-left:6px" onchange="window.I18N&&I18N.set(this.value)">${(window.I18N ? I18N.choices([], true, APP_LANGS.map((x) => x[0])) : [{ code: 'en', native: 'English' }]).map((l) => `<option value="${l.code}"${window.I18N && l.code === I18N.lang ? ' selected' : ''}>${_esc(l.native)}</option>`).join('')}</select></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="saveCompanyProfile()">💾 Save Company Profile</button>
