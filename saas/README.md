@@ -178,5 +178,26 @@ Companies sign up and pay by themselves on `https://<project>.web.app/` (the pla
 
 **By hand:** `node saas/plan.js <id> --pay-url https://…` sets a Pay now link yourself; `--pay-url=` removes it.
 
+## Sairah on the same deploy script (stage 7)
+**Deploys:** Sairah Trading (company #1) is deployed by the same script as every company, `saas/deploy.js`. What it deploys and when it deploys stay exactly as before. Sairah is this repository itself, so no copy is made.
+
+| Workflow | When | What runs |
+| --- | --- | --- |
+| Deploy to Firebase Hosting on merge | every merge to `main` | build → tests → `node saas/deploy.js sairah --only hosting` |
+| Deploy Firebase backend on merge | when functions or rules change, or by hand | tests and rules tests → `node saas/deploy.js sairah --only backend` (functions, Firestore rules and indexes, then Storage rules) |
+| Manual Hosting Deploy (fallback) | by hand | `node saas/deploy.js sairah --only hosting` |
+| Android APK | as before | unchanged |
+
+**Keys:** these workflows still sign in with Sairah's own key, `FIREBASE_SERVICE_ACCOUNT_STFM_SALES`. The platform service account never gets access to Sairah's projects, and "SaaS: deploy all companies" never includes Sairah. Sairah's shop still deploys from the shop repository's own workflows.
+
+**Owner console:** Sairah shows at the top of the console as *Company #1 · everything included*. It has no plan or payment. Its buttons start its own workflows:
+- **Deploy site**
+- **Deploy backend**
+- **Android app**
+
+**Sairah's numbers (staff and orders):** "SaaS: status" reads them with Sairah's own key. To allow it, give that service account the **Cloud Datastore Viewer** role on `stfm-sales`, in Google Cloud console → IAM. This is a read-only role. Until then, Sairah's card says the role is missing.
+
 ## Next stages
-7. Sairah onto the same pipeline.
+All seven SaaS stages are done. Possible next steps:
+- translate the admin pages and the ERP;
+- more country payroll packs.

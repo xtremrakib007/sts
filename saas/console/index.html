@@ -106,7 +106,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
 
   async function load() {
     const list = (await gh(`/repos/${repo}/contents/saas/tenants?ref=main`)) || [];
-    const files = list.filter((f) => f.type === 'file' && f.name.endsWith('.json') && f.name !== 'sairah.json');
+    const files = list.filter((f) => f.type === 'file' && f.name.endsWith('.json'));
     const tenants = await Promise.all(files.map(async (f) => { const d = await gh(`/repos/${repo}/contents/${f.path}?ref=main`); try { return JSON.parse(C.decode(d.content)); } catch (e) { return null; } }));
     let status = null;
     try { const s = await gh(`/repos/${repo}/contents/status.json?ref=saas-status`); if (s) status = JSON.parse(C.decode(s.content)); } catch (e) { /* no numbers yet */ }
@@ -126,7 +126,9 @@ dialog h3{margin:0 0 4px;font-size:16px}
       <div class="facts"><div class="fact"><span class="muted">Staff</span><b>${esc(C.staffText(r))}</b></div><div class="fact"><span class="muted">Orders</span><b>${r.orders == null ? '—' : r.orders}</b></div><div class="fact"><span class="muted">Locks after</span><b>${esc(r.lockDay || '—')}</b></div></div>
       <div class="chips">${r.modules.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}</div>
       ${r.error || r.warning ? `<div class="note" style="margin-bottom:10px">⚠️ ${esc(r.error || r.warning)}</div>` : ''}
-      <div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>
+      ${r.own
+        ? `<div class="row"><button class="btn" data-act="sairahSite" data-id="${esc(r.id)}">Deploy site</button><button class="btn" data-act="sairahBackend" data-id="${esc(r.id)}">Deploy backend</button><button class="btn" data-act="sairahApk" data-id="${esc(r.id)}">Android app</button></div>`
+        : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>`}
     </div>`; }).join('') || `<div class="card muted">${all.length ? 'Nothing here.' : 'No companies yet. Press "＋ New company".'}</div>`;
   }
 
@@ -182,6 +184,9 @@ dialog h3{margin:0 0 4px;font-size:16px}
       if (t.dataset.act === 'plan') openPlan(r);
       if (t.dataset.act === 'deploy' && confirm(`Deploy ${r.name}'s app and shop now?`)) await start('deploy', { id: r.id, part: 'all' }, `Deploying ${r.name}…`);
       if (t.dataset.act === 'apk' && confirm(`Build ${r.name}'s Android app?`)) await start('apk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
+      if (t.dataset.act === 'sairahSite' && confirm(`Deploy ${r.name}'s Sales App and ERP site now (from main)?`)) await start('sairahSite', { id: r.id }, `Deploying ${r.name}'s site…`);
+      if (t.dataset.act === 'sairahBackend' && confirm(`Deploy ${r.name}'s functions and rules now (tests run first)?`)) await start('sairahBackend', { id: r.id }, `Deploying ${r.name}'s backend — tests run first`);
+      if (t.dataset.act === 'sairahApk' && confirm(`Build ${r.name}'s Android app?`)) await start('sairahApk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
     } catch (err) { toast(err.message); }
   });
   $('newBtn').onclick = () => { $('newErr').textContent = ''; $('newDlg').showModal(); };
