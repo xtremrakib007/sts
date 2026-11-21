@@ -547,6 +547,40 @@ service cloud.firestore {
       allow write: if isSignedIn() && _isWaSender(ud()) && docId == 'sender';
     }
 
+    // WhatsApp orders (functions/wa-orders.js). What the WhatsApp catalogue
+    // should show is written by Cloud Functions; the sender keeps the
+    // WhatsApp Business catalogue in step and records only its own sync fields.
+    match /waCatalog/{itemId} {
+      allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+      allow update: if isSignedIn() && _isWaSender(ud())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['webProductId', 'webDirty', 'webSyncedAt', 'webError'])
+        && request.resource.data.webDirty == false;
+      allow create, delete: if false;
+    }
+    // Carts and messages customers sent to the sender's number. The sender
+    // only adds them; Cloud Functions turn carts into orders.
+    match /waInbox/{msgId} {
+      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn() && _isWaSender(ud())
+        && msgId.matches('(order|text)_[A-Za-z0-9_-]{1,120}')
+        && request.resource.data.keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines'])
+        && request.resource.data.kind in ['order', 'text'] && request.resource.data.status == 'new'
+        && request.resource.data.from is string && request.resource.data.from.matches('[0-9]{0,15}')
+        && request.resource.data.jid is string && request.resource.data.jid.size() <= 80
+        && request.resource.data.name is string && request.resource.data.name.size() <= 120
+        && (!('lines' in request.resource.data) || (request.resource.data.lines is list && request.resource.data.lines.size() <= 100))
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 300));
+      allow update, delete: if false;
+    }
+    // WhatsApp Cloud API keys: ERP admins enter them, nobody can read them
+    // back in a browser (only Cloud Functions use them).
+    match /stsb_wa_keys/{docId} {
+      allow read: if false;
+      allow create, update: if isStsbERPAdmin() && docId == 'cloud'
+        && request.resource.data.keys().hasOnly(['token', 'appSecret', 'verifyToken', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
     // The ERP's super admin (stsb_users profile) may manage them too.
     match /productMinPrices/{productId} {
       allow read, delete: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());

@@ -19,6 +19,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
 import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor, sendRank, TIME_ZONE } from './lib.js';
+import { startOrders } from './orders.js';
 
 const CFG_FILE = new URL('./config.json', import.meta.url);
 if (!fs.existsSync(CFG_FILE)) { console.error('Missing config.json — copy config.example.json to config.json and fill it in.'); process.exit(1); }
@@ -68,6 +69,7 @@ async function connectWhatsApp() {
     keepAliveIntervalMs: 25000, connectTimeoutMs: 60000, defaultQueryTimeoutMs: 60000,
   });
   sock.ev.on('creds.update', saveCreds);
+  orders.attach(sock);
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && !state.creds.registered && !pairingAsked) {
       pairingAsked = true;
@@ -101,6 +103,9 @@ async function connectWhatsApp() {
   });
 }
 
+// ── WhatsApp orders: carts, messages and the catalogue (orders.js) ──
+const orders = startOrders({ db, getSock: () => sock, isReady: () => waReady, cfg, log });
+
 // ── Queue ──
 const queue = new Map();
 const today = () => myt(new Date()).day;
@@ -130,10 +135,15 @@ async function sendOne(id, m) {
   if (isStale(m.createdAt, new Date(), maxAgeHoursFor(m, cfg.maxAgeHours))) { await updateDoc(ref, { status: 'expired' }); log('Skipped (too old):', id); return false; }
   await updateDoc(ref, { status: 'sending', lockedAt: new Date().toISOString() });
   try {
-    const jid = jidFor(m.to);
-    const [r] = await sock.onWhatsApp(m.to);
-    if (!r || !r.exists) { await updateDoc(ref, { status: 'invalid_number', error: 'not on WhatsApp' }); log('Not on WhatsApp:', m.to, id); return false; }
-    const res = await sock.sendMessage(r.jid || jid, { text: m.text });
+    let target = '';
+    // A reply to someone who just wrote to us: their chat id (may be a privacy id, @lid).
+    if (typeof m.jid === 'string' && /@(s\.whatsapp\.net|lid)$/.test(m.jid)) target = m.jid;
+    else {
+      const [r] = await sock.onWhatsApp(m.to);
+      if (!r || !r.exists) { await updateDoc(ref, { status: 'invalid_number', error: 'not on WhatsApp' }); log('Not on WhatsApp:', m.to, id); return false; }
+      target = r.jid || jidFor(m.to);
+    }
+    const res = await sock.sendMessage(target, { text: m.text });
     await updateDoc(ref, { status: 'sent', sentAt: new Date().toISOString(), waId: (res && res.key && res.key.id) || '' });
     sentToday++; lastError = '';
     log('Sent', m.event, 'to', m.to, '(' + (m.outletName || '') + ')', id);

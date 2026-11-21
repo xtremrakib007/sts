@@ -32,6 +32,7 @@ const USERS = {
   lorry: { role: 'driver', zoneId: 'z1' },
   dic: { role: 'dic', zoneId: 'z1' },
   cashier: { role: 'cashier', zoneId: 'z1' },
+  waSender: { role: 'wa_sender', status: 'active' },
 };
 const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending', items: [{ pid: 'p', price: 20, qty: 1 }],
   subtotal: 20, total: 20, invoiceNo: '', erpStatus: '', ...extra });
@@ -198,6 +199,38 @@ describe('ERP and notifications', () => {
     await assertFails(setDoc(doc(as('owner'), 'config/subscription'), { status: 'active', userLimit: 999 }));
     await assertFails(updateDoc(doc(as('owner'), 'config/subscription'), { status: 'active' }));
     await assertFails(updateDoc(doc(as('admin'), 'config/subscription'), { status: 'active' }));
+  });
+});
+
+describe('WhatsApp orders', () => {
+  const cart = (extra = {}) => ({ kind: 'order', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'Ah Seng', waId: '99', at: '2026-11-21T10:00:00Z', status: 'new',
+    note: '', lines: [{ retailerId: 'RICE-5', waProductId: '7', name: 'Beras', qty: 2 }], ...extra });
+  test('only the sender adds carts and messages, in the expected shape; nobody changes them', async () => {
+    await assertSucceeds(setDoc(doc(as('waSender'), 'waInbox/order_99'), cart()));
+    await assertSucceeds(setDoc(doc(as('waSender'), 'waInbox/text_abc'), { kind: 'text', from: '', jid: '1234@lid', name: '', waId: 'abc', at: 'x', status: 'new' }), 'a message, even from a privacy id');
+    await assertFails(setDoc(doc(as('rep'), 'waInbox/order_1'), cart()), 'a salesman cannot fake a cart');
+    await assertFails(setDoc(doc(as('owner'), 'waInbox/order_2'), cart()), 'nor an admin');
+    await assertFails(setDoc(doc(as('waSender'), 'waInbox/order_3'), cart({ status: 'ordered' })), 'only new ones');
+    await assertFails(setDoc(doc(as('waSender'), 'waInbox/order_4'), cart({ total: 1 })), 'no extra fields (a price)');
+    await assertFails(setDoc(doc(as('waSender'), 'waInbox/hack_5'), cart()), 'id shape');
+    await assertFails(updateDoc(doc(as('waSender'), 'waInbox/order_99'), { status: 'ordered' }));
+    await assertSucceeds(getDoc(doc(as('owner'), 'waInbox/order_99')));
+    await assertFails(getDoc(doc(as('rep'), 'waInbox/order_99')));
+  });
+  test('the catalogue: written by the server; the sender records only its sync fields', async () => {
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'waCatalog/RICE-5'), { retailerId: 'RICE-5', price: 22, available: true, webDirty: true }));
+    await assertSucceeds(getDoc(doc(as('waSender'), 'waCatalog/RICE-5')));
+    await assertSucceeds(updateDoc(doc(as('waSender'), 'waCatalog/RICE-5'), { webProductId: '7', webDirty: false, webSyncedAt: 'now', webError: '' }));
+    await assertFails(updateDoc(doc(as('waSender'), 'waCatalog/RICE-5'), { price: 1, webDirty: false }), 'never the price');
+    await assertFails(setDoc(doc(as('owner'), 'waCatalog/NEW'), { price: 1 }), 'server only');
+    await assertFails(getDoc(doc(as('rep'), 'waCatalog/RICE-5')));
+  });
+  test('Cloud API keys: ERP admins save them, nobody reads them back', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_wa_keys/cloud'), { token: 't', appSecret: 's', verifyToken: 'v', updatedAt: 'now', updatedBy: 'owner' }));
+    await assertFails(getDoc(doc(as('owner'), 'stsb_wa_keys/cloud')));
+    await assertFails(getDoc(doc(as('waSender'), 'stsb_wa_keys/cloud')));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_wa_keys/cloud'), { token: 'mine' }));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_wa_keys/other'), { token: 't' }));
   });
 });
 

@@ -56,6 +56,25 @@ instead**, and enter the code. The sender shows `WhatsApp: connected`.
 ERP → **Settings → 💬 WhatsApp**: switch it on and choose which updates to send.
 The card also shows whether the sender is online and how many messages went out today.
 
+## WhatsApp orders (catalogue and cart)
+With ERP → Settings → 🛍️ WhatsApp orders switched on and the connection set to
+**This WhatsApp sender**, the sender also:
+- **Reads customers' carts:** a customer opens the catalogue, adds to cart and
+  sends it. The cart becomes a Sales Order (WA-…) in the ERP, from the same
+  stock as every other order, and the customer gets a confirmation.
+- **Welcomes people who message without a cart:** they get the welcome
+  message with the catalogue link, at most once a day.
+- **Keeps the catalogue up to date:** this number's WhatsApp Business
+  catalogue follows the ERP's products, prices and stock. Items out of stock
+  are hidden, and products need a photo to appear.
+
+For this the number must be a **WhatsApp Business** app number (free). Prices
+on orders always come from the ERP. If catalogue prices show 1000× too big or
+small, set `catalogPriceFactor` in `config.json` (default 1000).
+
+The official WhatsApp Cloud API (no phone needed, no ban risk) is the other
+connection in the same ERP settings; it does not use this program.
+
 ## Keep it running (Android)
 - Settings → Apps → Termux → Battery → **Unrestricted** (no battery optimisation).
 - Keep the phone on the charger and Wi-Fi.

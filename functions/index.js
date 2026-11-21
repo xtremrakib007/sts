@@ -2074,3 +2074,227 @@ exports.rsposSyncStock = functions.firestore.document(`${erp.erpCol('inventory')
   } catch (e) { console.error('[ERP→RsPOS] stock', e.message); await _rsposStatus({ ok: false, error: e.message }); }
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// WHATSAPP ORDERS — customers browse the WhatsApp catalogue, add to cart
+// and send it; the cart becomes a Sales App order (WA-…, source
+// 'whatsapp') from the same stock as every other channel
+// (functions/wa-orders.js). Settings: stsb_config/waOrders.
+//   'web'   wa-sender keeps the WhatsApp Business app catalogue in step with
+//           waCatalog and writes carts / messages to waInbox.
+//   'cloud' the official WhatsApp Cloud API: catalogue via the Graph API,
+//           carts on waCloudWebhook. Keys in stsb_wa_keys/cloud (ERP admins
+//           write them; no browser can read them back).
+// ═══════════════════════════════════════════════════════════════
+const wao = require('./wa-orders');
+const WAO_CFG = () => db().doc(`${erp.erpCol('config')}/waOrders`);
+const GRAPH = 'https://graph.facebook.com/v21.0';
+
+async function _waoCfg() {
+  const s = await WAO_CFG().get();
+  return wao.waConfig(s.exists ? s.data() : {});
+}
+async function _waoStatus(patch) {
+  await WAO_CFG().set({ status: { at: new Date().toISOString(), ...patch } }, { merge: true });
+}
+async function _waCloudKeys() {
+  const s = await db().doc('stsb_wa_keys/cloud').get();
+  return s.exists ? s.data() : {};
+}
+async function _graph(path, body, token) {
+  const r = await fetch(`${GRAPH}/${path}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`WhatsApp API ${r.status}: ${(j.error && j.error.message) || 'error'}`);
+  return j;
+}
+
+// Brings waCatalog (what the WhatsApp catalogue should show) in line with the
+// given ERP products; changed items go to the Cloud API catalogue too.
+async function _waCatalogPush(cfg, products, removedIds = [], inv = null) {
+  inv = inv || await _inventoryById();
+  const changed = [];
+  for (const p of products) {
+    const item = wao.catalogItem(p, shop.availableStock(p, inv.index, inv.byId), cfg);
+    const ref = db().doc(`waCatalog/${item.retailerId}`);
+    const cur = await ref.get();
+    if (cur.exists && wao.sameItem(cur.data(), item) && !cur.get('removed')) continue;
+    await ref.set({ ...item, removed: false, updatedAt: new Date().toISOString(), webDirty: true }, { merge: true });
+    changed.push(item);
+  }
+  for (const id of removedIds) {
+    const snap = await db().collection('waCatalog').where('erpProductId', '==', String(id)).get();
+    for (const d of snap.docs) {
+      await d.ref.set({ available: false, removed: true, updatedAt: new Date().toISOString(), webDirty: true }, { merge: true });
+      changed.push({ ...d.data(), available: false });
+    }
+  }
+  if (changed.length && wao.usesCloud(cfg) && cfg.cloud.catalogId) {
+    const keys = await _waCloudKeys();
+    if (!keys.token) throw new Error('Enter the WhatsApp Cloud API access token (Settings → WhatsApp orders)');
+    const company = (await db().doc(`${erp.erpCol('config')}/company`).get()).get('name') || '';
+    for (let i = 0; i < changed.length; i += 500) {
+      await _graph(`${cfg.cloud.catalogId}/items_batch`, {
+        item_type: 'PRODUCT_ITEM', requests: changed.slice(i, i + 500).map((it) => wao.cloudBatchRequest(it, company)),
+      }, keys.token);
+    }
+  }
+  return changed.length;
+}
+
+async function _waFullCatalog(cfg, why) {
+  const inv = await _inventoryById();
+  const products = (await db().collection('products').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const ids = new Set(products.map((p) => p.id));
+  const listed = await db().collection('waCatalog').where('removed', '==', false).get();
+  const removed = [...new Set(listed.docs.map((d) => d.get('erpProductId')).filter((id) => id && !ids.has(id)))];
+  const changed = await _waCatalogPush(cfg, products, removed, inv);
+  await _waoStatus({ ok: true, why, products: products.length, changed, error: '' });
+}
+
+// A WhatsApp cart → a Sales App order, once (orders/wa_<WhatsApp order id>).
+async function _waCreateOrder(cfg, { channel, waOrderId, lines, phone, name, note }) {
+  const ref = db().doc(`orders/wa_${String(waOrderId).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200)}`);
+  const existing = await ref.get();
+  if (existing.exists) return { order: existing.data(), unmatched: [], reason: 'already' };
+  const products = (await db().collection('products').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const byRid = Object.fromEntries(products.map((p) => [wao.retailerId(p), p]));
+  const m = shop.matchOutletByPhone(shop.outletPhoneIndex(await _allOutlets()), phone);
+  const outlet = m ? m.outlet : null;
+  let salesman = null;
+  if (m && m.salesmanId) {
+    const r = await db().doc(`users/${m.salesmanId}`).get().catch(() => null);
+    salesman = { id: m.salesmanId, name: r && r.exists ? (r.data().name || '') : '' };
+  }
+  const res = wao.cartToOrder({ channel, waOrderId, lines, phone, name, note, productsByRetailerId: byRid, outlet, salesman, cfg, nowMs: Date.now() });
+  if (!res.order) return res;
+  await ref.create({ ...res.order, createdAt: FieldValue.serverTimestamp() }).catch((e) => { if (e.code !== 6) throw e; });
+  return res;
+}
+
+// A reply through the unofficial sender (waOutbox), like the order updates.
+async function _waWebReply(to, jid, text, kind, orderNo = '') {
+  await db().doc(`waOutbox/wa_${kind}_${String(to || jid).replace(/[^A-Za-z0-9]/g, '')}_${Date.now()}`).create({
+    to: to || '', ...(jid ? { jid } : {}), text, event: kind === 'order' ? 'wa_order' : 'wa_welcome', orderId: '', orderNo, outletId: '', outletName: 'WhatsApp orders',
+    status: 'pending', attempts: 0, createdAt: new Date().toISOString(),
+  });
+}
+// Once a day per number, for anyone who messages without a cart.
+async function _welcomeDue(phone) {
+  const ref = db().doc(`waContacts/${phone}`);
+  const cur = await ref.get();
+  if (!wao.welcomeDue(cur.exists ? cur.get('welcomedAt') : '', Date.now())) return false;
+  await ref.set({ welcomedAt: new Date().toISOString() }, { merge: true });
+  return true;
+}
+
+// Unofficial sender: a cart or a message it received.
+exports.waInboxCreated = functions.firestore.document('waInbox/{msgId}').onCreate(async (snap, ctx) => {
+  const cfg = await _waoCfg();
+  const m = snap.data();
+  if (!wao.usesWeb(cfg)) return snap.ref.update({ status: 'ignored', reason: 'off' });
+  const phone = LOC.phone(m.from) || String(m.from || '').replace(/\D/g, '');
+  try {
+    if (m.kind === 'order') {
+      const res = await _waCreateOrder(cfg, { channel: 'web', waOrderId: m.waId || ctx.params.msgId, lines: m.lines, phone, name: m.name, note: m.note });
+      await snap.ref.update({ status: res.order ? 'ordered' : 'rejected', orderNo: res.order ? res.order.id : '', reason: res.reason || '' });
+      if (res.order && res.reason !== 'already') await _waWebReply(phone, m.jid, wao.orderReply(res.order, res.unmatched), 'order', res.order.id);
+      else if (!res.order) await _waWebReply(phone, m.jid, res.reason === 'not a customer' ? 'Thank you for your message. Please contact us to open an account before ordering.' : 'Sorry, we could not take that order: ' + res.reason + '.', 'order');
+    } else if (await _welcomeDue(phone || String(m.jid || '').replace(/[^A-Za-z0-9]/g, ''))) {
+      await _waWebReply(phone, m.jid, wao.welcomeReply(cfg), 'welcome');
+      await snap.ref.update({ status: 'welcomed' });
+    } else await snap.ref.update({ status: 'seen' });
+  } catch (e) {
+    console.error('[WhatsApp order]', e.message);
+    await snap.ref.update({ status: 'error', reason: e.message });
+  }
+  return null;
+});
+
+// Official Cloud API: Meta calls this for every message to the number.
+exports.waCloudWebhook = functions.https.onRequest(async (req, res) => {
+  const keys = await _waCloudKeys();
+  if (req.method === 'GET') {
+    const ok = req.query['hub.mode'] === 'subscribe' && keys.verifyToken && req.query['hub.verify_token'] === keys.verifyToken;
+    return ok ? res.status(200).send(String(req.query['hub.challenge'] || '')) : res.status(403).send('Forbidden');
+  }
+  if (req.method !== 'POST') return res.status(405).send('');
+  if (!wao.cloudSignatureOk(req.rawBody, req.get('x-hub-signature-256'), keys.appSecret)) return res.status(401).send('Bad signature');
+  const cfg = await _waoCfg();
+  if (!wao.usesCloud(cfg) || !cfg.cloud.phoneNumberId) return res.status(200).send('off');
+  const send = (to, payload) => _graph(`${cfg.cloud.phoneNumberId}/messages`, { messaging_product: 'whatsapp', to, ...payload }, keys.token);
+  for (const m of wao.cloudMessages(req.body)) {
+    try {
+      if (m.kind === 'order') {
+        const r = await _waCreateOrder(cfg, { channel: 'cloud', waOrderId: m.waId, lines: m.lines, phone: m.from, name: m.name, note: m.note });
+        if (r.reason === 'already') continue;
+        const text = r.order ? wao.orderReply(r.order, r.unmatched)
+          : r.reason === 'not a customer' ? 'Thank you for your message. Please contact us to open an account before ordering.' : 'Sorry, we could not take that order: ' + r.reason + '.';
+        await send(m.from, { type: 'text', text: { body: text } });
+      } else if (await _welcomeDue(LOC.phone(m.from) || m.from)) {
+        // "View catalogue" button straight to the catalogue.
+        await send(m.from, { type: 'interactive', interactive: { type: 'catalog_message', body: { text: String(cfg.welcome || wao.DEFAULT_CONFIG.welcome).slice(0, 1024) }, action: { name: 'catalog_message' } } });
+      }
+    } catch (e) {
+      console.error('[WhatsApp Cloud]', e.message);
+      await _waoStatus({ ok: false, error: e.message });
+    }
+  }
+  return res.status(200).send('ok');
+});
+
+exports.waCatalogHourly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
+    const cfg = await _waoCfg();
+    if (!cfg.enabled) return null;
+    try { await _waFullCatalog(cfg, 'hourly'); }
+    catch (e) { console.error('[WhatsApp catalogue]', e.message); await _waoStatus({ ok: false, error: e.message }); }
+    return null;
+  });
+
+exports.waCatalogConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .firestore.document(`${erp.erpCol('config')}/waOrders`).onWrite(async (change) => {
+    const before = wao.waConfig(change.before.exists ? change.before.data() : {});
+    if (!change.after.exists) return null;
+    const after = wao.waConfig(change.after.data());
+    // Tells the unofficial sender whether to take carts / messages and keep the catalogue.
+    await db().doc('waStatus/orders').set({ web: wao.usesWeb(after), at: new Date().toISOString() }, { merge: true });
+    const keys = ['enabled', 'mode', 'markupPct', 'runNowAt'];
+    if (keys.every((k) => JSON.stringify(before[k]) === JSON.stringify(after[k])) && JSON.stringify(before.cloud) === JSON.stringify(after.cloud)) return null;
+    if (!after.enabled) return null;
+    try { await _waFullCatalog(after, change.before.get('runNowAt') !== change.after.get('runNowAt') ? 'manual' : 'settings'); }
+    catch (e) { console.error('[WhatsApp catalogue]', e.message); await _waoStatus({ ok: false, error: e.message }); }
+    return null;
+  });
+
+exports.waCatalogProduct = functions.firestore.document('products/{productId}').onWrite(async (change, ctx) => {
+  const cfg = await _waoCfg();
+  if (!cfg.enabled) return null;
+  try {
+    if (!change.after.exists) await _waCatalogPush(cfg, [], [ctx.params.productId]);
+    else await _waCatalogPush(cfg, [{ id: ctx.params.productId, ...change.after.data() }]);
+  } catch (e) { console.error('[WhatsApp catalogue] product', e.message); await _waoStatus({ ok: false, error: e.message }); }
+  return null;
+});
+
+// In stock / out of stock follows what the ERP can still sell.
+exports.waCatalogStock = functions.firestore.document(`${erp.erpCol('inventory')}/{invId}`).onWrite(async (change) => {
+  const b = change.before.exists ? change.before.data() : {};
+  const a = change.after.exists ? change.after.data() : {};
+  const had = _num(b.qty) - _num(b.reservedQty) >= 1;
+  const has = _num(a.qty) - _num(a.reservedQty) >= 1;
+  if (had === has && a.sku === b.sku && a.name === b.name) return null;
+  const cfg = await _waoCfg();
+  if (!cfg.enabled) return null;
+  try {
+    const found = new Map();
+    for (const v of [a, b]) {
+      if (v.sku) (await db().collection('products').where('sku', '==', v.sku).get()).docs.forEach((d) => found.set(d.id, { id: d.id, ...d.data() }));
+      if (v.name) (await db().collection('products').where('name', '==', v.name).get()).docs.forEach((d) => found.set(d.id, { id: d.id, ...d.data() }));
+    }
+    if (found.size) await _waCatalogPush(cfg, [...found.values()]);
+  } catch (e) { console.error('[WhatsApp catalogue] stock', e.message); await _waoStatus({ ok: false, error: e.message }); }
+  return null;
+});

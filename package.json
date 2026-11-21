@@ -28,7 +28,7 @@
     "test:shop-sso": "node --test tests/shop-sso.test.js",
     "test:delivery-status": "node --test tests/delivery-status.test.js",
     "test:notif-target": "node --test tests/notif-target.test.js",
-    "test:whatsapp": "node --test tests/whatsapp.test.js",
+    "test:whatsapp": "node --test tests/whatsapp.test.js tests/wa-orders.test.js",
     "test:catalogue": "node --test tests/catalogue.test.js",
     "test:stock-levels": "node --test tests/stock-levels.test.js",
     "test:outlet-dupes": "node --test tests/outlet-dupes.test.js",

@@ -42,7 +42,8 @@ export function reconnectDelayMs(failures) {
 }
 
 /** Messages someone is waiting for right now: sent first, day or night. */
-export const isUrgent = (m) => !!m && (m.event === 'test' || m.event === 'login_code');
+// Replies to a customer who just messaged or sent a cart (WhatsApp orders) are urgent too.
+export const isUrgent = (m) => !!m && ['test', 'login_code', 'wa_order', 'wa_welcome'].includes(m.event);
 
 /**
  * Send order among waiting messages: urgent ones, then staff alerts about a
@@ -53,3 +54,52 @@ export const sendRank = (m) => (isUrgent(m) ? 0 : m && m.event === 'new_shop_ord
 
 /** A login code is useless after 10 minutes; other messages after maxAgeHours. */
 export const maxAgeHoursFor = (m, maxAgeHours = 24) => (m && m.event === 'login_code' ? 10 / 60 : maxAgeHours);
+
+// ── WhatsApp orders (orders.js) ──
+
+/** The customer's phone digits for an incoming message, or '' (Baileys 7 may give only a privacy id, @lid). */
+export function senderDigits(key) {
+  const k = key || {};
+  for (const j of [k.remoteJidAlt, k.senderPn, k.remoteJid, k.participantAlt]) {
+    if (typeof j === 'string' && /@s\.whatsapp\.net$/.test(j)) return j.split('@')[0].split(':')[0];
+  }
+  return '';
+}
+
+/** What an incoming message is for the shop: 'order' (a cart), 'text' (anything else from a person) or null (ignore). */
+export function incomingKind(msg) {
+  const k = (msg && msg.key) || {};
+  const jid = String(k.remoteJid || '');
+  if (k.fromMe || !jid || /@(g\.us|broadcast|newsletter)$/.test(jid) || jid === 'status@broadcast') return null;
+  const m = msg.message || {};
+  if (m.orderMessage && m.orderMessage.orderId) return 'order';
+  if (m.protocolMessage || m.reactionMessage || m.senderKeyDistributionMessage) return null;
+  return Object.keys(m).length ? 'text' : null;
+}
+
+/** WhatsApp Business catalogue prices are whole units × factor (1000: RM 12.50 → 12500). */
+export const catalogPrice = (price, factor = 1000) => Math.round(Number(price || 0) * factor);
+
+/**
+ * What to do with one waCatalog item in the WhatsApp Business app catalogue:
+ * 'create', 'update', 'hide', 'delete' or 'skip' (with why).
+ */
+export function catalogAction(item) {
+  if (!item) return { action: 'skip', why: 'missing' };
+  if (item.removed) return item.webProductId ? { action: 'delete' } : { action: 'skip', why: 'removed' };
+  if (!item.webProductId) {
+    if (!item.available) return { action: 'skip', why: 'not for sale' };
+    if (!item.imageUrl) return { action: 'skip', why: 'needs a photo (WhatsApp requires one)' };
+    return { action: 'create' };
+  }
+  return item.available ? { action: 'update' } : { action: 'hide' };
+}
+
+/** The product as Baileys productCreate / productUpdate takes it. */
+export function catalogProduct(item, factor = 1000) {
+  return {
+    name: String(item.name || '').slice(0, 150), retailerId: item.retailerId, description: String(item.description || '').slice(0, 900),
+    price: catalogPrice(item.price, factor), currency: item.currency || 'MYR', isHidden: !item.available,
+    ...(item.imageUrl ? { images: [{ url: item.imageUrl }] } : {}),
+  };
+}
