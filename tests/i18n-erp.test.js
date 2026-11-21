@@ -47,6 +47,15 @@ test('the ERP pages read in each language', () => {
   for (const c of ERP) for (const x of ['Sales Orders', 'Delivery Planner', 'Payroll', 'HR Settings', 'Stock Movements', 'Returns & Credit Notes', 'Company Details', 'Reorder Suggestions']) assert.ok(tr(x, c), `${c}: ${x}`);
 });
 
+test('the ERP dialogs and settings tabs read in each language', () => {
+  const tr = (x, c) => I.translate(x, c);
+  assert.equal(tr('Count reference *', 'ms'), 'Rujukan kiraan *');
+  assert.equal(tr('Update 12 prices', 'bn'), '12টি দাম হালনাগাদ করুন');
+  assert.equal(tr('🧾 RsPOS (outlet till)', 'hi'), '🧾 RsPOS (दुकान का काउंटर)');
+  assert.equal(tr('🛍️ WhatsApp orders — catalogue and cart', 'th'), '🛍️ คำสั่งซื้อทาง WhatsApp — แคตตาล็อกและตะกร้า');
+  assert.equal(tr('Credit 14 days', 'ne'), 'उधारो 14 दिन');
+  assert.equal(tr('. Use a separate number, not your main business WhatsApp.', 'ur'), '. الگ نمبر استعمال کریں، اپنا مرکزی کاروباری WhatsApp نہیں۔');
+});
 test('the picker lists languages that are not loaded yet (the ERP loads only the chosen one)', () => {
   const fresh = require('node:vm');
   const ctx = { console };
