@@ -260,7 +260,7 @@
     'e.g. Pharmacy, Hardware Store...': 'যেমন ফার্মেসি, হার্ডওয়্যার দোকান...', 'e.g. Meeting at 3PM': 'যেমন বিকেল ৩টায় মিটিং', 'e.g. Premium Rice 5kg': 'যেমন প্রিমিয়াম চাল ৫ কেজি',
     'e.g. kg, L, pack, piece': 'যেমন কেজি, লিটার, প্যাকেট, পিস', 'e.g. 5000': 'যেমন 5000', 'e.g. 21': 'যেমন 21', 'e.g. 500000': 'যেমন 500000', 'e.g. 202301012345': 'যেমন 202301012345',
     'Search users': 'ব্যবহারকারী খুঁজুন', 'Search name, email, phone...': 'নাম, ইমেইল, ফোন খুঁজুন...', 'Optional — uploaded to Firebase Storage': 'ঐচ্ছিক — Firebase Storage-এ আপলোড হবে',
-    'Search routes...': 'রুট খুঁজুন...', 'Checked In': 'চেক-ইন করা', 'Checked Out': 'চেক-আউট করা', 'Deliveries': 'ডেলিভারি', 'Zones': 'জোন',
+    'Search routes...': 'রুট খুঁজুন...', 'Checked In': 'চেক-ইন', 'Checked Out': 'চেক-আউট', 'Deliveries': 'ডেলিভারি', 'Zones': 'জোন',
     'Route (optional filter)': 'রুট (ঐচ্ছিক ফিল্টার)', 'Special instructions...': 'বিশেষ নির্দেশনা...', 'Select outlet': 'দোকান বাছুন', 'Next': 'পরবর্তী', 'Previous': 'আগের',
     'Done': 'শেষ', 'Quantity': 'পরিমাণ', 'Price': 'দাম', 'Discount': 'ছাড়', 'Invoice': 'ইনভয়েস', 'Sales': 'বিক্রি', 'Send on WhatsApp': 'হোয়াটসঅ্যাপে পাঠান',
     'Outlet ID or URL': 'দোকানের আইডি বা URL', 'Payment records': 'পেমেন্টের রেকর্ড', 'Set target': 'লক্ষ্য ঠিক করুন',
