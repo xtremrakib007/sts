@@ -1806,3 +1806,271 @@ exports.enforceStaffLimit = functions.firestore.document('users/{uid}')
     await admin.auth().updateUser(ctx.params.uid, { disabled: true }).catch(() => {});
     return null;
   });
+
+// ═══════════════════════════════════════════════════════════════
+// RSPOS LINK — the outlet till (RsPOS, its own Firebase project) sells from
+// the ERP's stock. ERP → RsPOS: products, barcodes, prices and sellable stock
+// into the RsPOS company. RsPOS → ERP: each till sale / refund becomes an ERP
+// stock-ledger movement, once (functions/rspos-link.js). Settings and the
+// last result: stsb_config/rsposLink (ERP → Settings → RsPOS).
+//
+// Like the online shop, no key is stored: the RsPOS project grants this
+// project's functions service account "Cloud Datastore User". RsPOS's own
+// function (RsPOS2/functions/erpLink.js) calls rsposMovement the moment a
+// sale is made; rsposPull picks up anything it missed (offline tills).
+// ═══════════════════════════════════════════════════════════════
+const rspos = require('./rspos-link');
+const RSPOS_CFG = () => db().doc(`${erp.erpCol('config')}/rsposLink`);
+const RSPOS_POSTED = (id) => db().doc(`${erp.erpCol('pos_posted')}/${id}`);
+// The secret RsPOS sends with each call: server-only (no rule opens this collection).
+const RSPOS_SECRET = () => db().doc(`${erp.erpCol('link_secrets')}/rspos`);
+
+async function _rsposCfg() {
+  const s = await RSPOS_CFG().get();
+  return rspos.linkConfig(s.exists ? s.data() : {});
+}
+const _rsposDb = (projectId) => _shopApp(projectId).firestore();
+async function _rsposStatus(patch) {
+  await RSPOS_CFG().set({ status: { at: new Date().toISOString(), ...patch } }, { merge: true });
+}
+
+// The RsPOS branch whose shelf count is the ERP's stock: the setting, else
+// the company's home branch (as RsPOS works it out: its saved choice, else
+// the oldest active branch, else "main").
+async function _rsposBranch(rdb, cfg) {
+  if (cfg.branchId) return cfg.branchId;
+  const c = await rdb.doc(`companies/${cfg.companyId}`).get();
+  if (!c.exists) throw new Error(`RsPOS company "${cfg.companyId}" was not found`);
+  if (c.data().stockHomeBranchId) return c.data().stockHomeBranchId;
+  const ms = (b) => (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0);
+  const active = (await rdb.collection(`companies/${cfg.companyId}/branches`).get()).docs
+    .map((d) => ({ id: d.id, ...d.data() })).filter((b) => b.isActive !== false)
+    .sort((a, b) => ms(a) - ms(b) || String(a.id).localeCompare(String(b.id)));
+  return active.length ? active[0].id : 'main';
+}
+
+// The RsPOS product an ERP product writes to: the one already linked to it,
+// else one the outlet made with the same SKU (taken over), else a new one.
+async function _rsposTarget(col, p) {
+  const linked = await col.where('erpProductId', '==', String(p.id)).limit(1).get();
+  if (!linked.empty) return linked.docs[0];
+  if (String(p.sku || '').trim()) {
+    const same = await col.where('sku', '==', String(p.sku).trim()).limit(1).get();
+    if (!same.empty) return same.docs[0];
+  }
+  return null;
+}
+
+// Writes the given ERP products to RsPOS (only what changed); ERP products
+// that no longer exist are switched off there.
+async function _pushPosProducts(cfg, products, removedIds = [], inv = null) {
+  const rdb = _rsposDb(cfg.projectId);
+  const col = rdb.collection(`companies/${cfg.companyId}/products`);
+  inv = inv || await _inventoryById();
+  const branch = await _rsposBranch(rdb, cfg);
+  let written = 0;
+  for (const p of products) {
+    const invId = rspos.invFor(p, inv.index);
+    const record = invId ? { id: invId, ...inv.byId[invId] } : null;
+    const cur = await _rsposTarget(col, p);
+    const next = rspos.posProduct(p, record, cfg, branch, cur ? cur.data() : null);
+    if (cur && rspos.samePosProduct(cur.data(), next)) continue;
+    const stamp = { updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: 'erp-link' };
+    if (cur) await cur.ref.set({ ...next, ...stamp }, { merge: true });
+    else {
+      await col.doc(rspos.posProductId(p)).set({
+        ...next, ...stamp, companyId: cfg.companyId, createdBy: 'erp-link',
+        createdAt: admin.firestore.FieldValue.serverTimestamp(), taxCategory: 'sales', variants: [],
+      });
+    }
+    written++;
+  }
+  for (const id of removedIds) {
+    const snap = await col.where('erpProductId', '==', String(id)).get();
+    for (const d of snap.docs) { await d.ref.set({ isActive: false, stockQty: 0, branchStock: { [branch]: 0 } }, { merge: true }); written++; }
+  }
+  return written;
+}
+
+// Tells RsPOS it is linked: which ERP to call and the shared secret (in
+// erpLinks/{company}, which only server code can read), and marks the
+// company so its screens say stock is managed in the ERP.
+async function _rsposProvision(cfg, on) {
+  const rdb = _rsposDb(cfg.projectId);
+  let secret = (await RSPOS_SECRET().get()).get('secret');
+  if (on && !secret) {
+    secret = require('crypto').randomBytes(24).toString('hex');
+    await RSPOS_SECRET().set({ secret, createdAt: new Date().toISOString() });
+  }
+  const project = process.env.GCLOUD_PROJECT || (admin.app().options || {}).projectId || '';
+  await rdb.doc(`erpLinks/${cfg.companyId}`).set({
+    enabled: !!on, url: `https://us-central1-${project}.cloudfunctions.net/rsposMovement`,
+    secret: on ? secret : '', erpProject: project, updatedAt: new Date().toISOString(),
+  }, { merge: true });
+  await rdb.doc(`companies/${cfg.companyId}`).set({ erpLinked: !!on, erpLinkedAt: new Date().toISOString() }, { merge: true });
+}
+
+async function _fullPosSync(cfg, why) {
+  const inv = await _inventoryById();
+  const products = (await db().collection('products').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const ids = new Set(products.map((p) => String(p.id)));
+  const rdb = _rsposDb(cfg.projectId);
+  const linked = await rdb.collection(`companies/${cfg.companyId}/products`).where('erpLinked', '==', true).get();
+  const removed = linked.docs.map((d) => d.get('erpProductId')).filter((id) => id && !ids.has(String(id)));
+  const written = await _pushPosProducts(cfg, products, [...new Set(removed)], inv);
+  await _rsposStatus({ ok: true, why, products: products.length, written, error: '' });
+  return written;
+}
+
+// One RsPOS movement → the ERP, exactly once (stsb_pos_posted/<company>_<movement>).
+async function _postPosMovement(cfg, movementId, movement, inv = null) {
+  const id = rspos.postedId(cfg.companyId, movementId);
+  if ((await RSPOS_POSTED(id).get()).exists) return 'already';
+  const rdb = _rsposDb(cfg.projectId);
+  const prod = movement.productId ? await rdb.doc(`companies/${cfg.companyId}/products/${movement.productId}`).get() : null;
+  inv = inv || await _inventoryById();
+  const invId = rspos.invForPosProduct(prod && prod.exists ? prod.data() : null, inv.index, inv.byId);
+  const nowIso = new Date().toISOString();
+  return db().runTransaction(async (tx) => {
+    const done = await tx.get(RSPOS_POSTED(id));
+    if (done.exists) return 'already';
+    const invRef = invId ? db().doc(`${erp.erpCol('inventory')}/${invId}`) : null;
+    const invSnap = invRef ? await tx.get(invRef) : null;
+    const res = rspos.posPosting({
+      movement, movementId, cfg, nowIso,
+      inventory: invSnap && invSnap.exists ? { id: invSnap.id, ...invSnap.data() } : null,
+    });
+    const mark = { movementId, type: movement.type || '', productId: movement.productId || '', saleId: movement.saleId || '', at: nowIso };
+    if (res.skip) { tx.set(RSPOS_POSTED(id), { ...mark, skipped: res.skip }); return 'skipped'; }
+    tx.update(invRef, res.inventoryPatch);
+    tx.set(db().doc(`${erp.erpCol('stock_ledger')}/pos_${id}`), res.entry);
+    tx.set(RSPOS_POSTED(id), { ...mark, posted: true, invId, qty: res.entry.qty });
+    return 'posted';
+  });
+}
+
+// Safety net and offline tills: every RsPOS sale / refund since the last
+// pass (with a minute of overlap; each counts once anyway). The first pass
+// after switching the link on only sets the starting point: sales from
+// before the link are not taken off the ERP's stock.
+async function _pullPosMovements(cfg) {
+  const rdb = _rsposDb(cfg.projectId);
+  const cur = await RSPOS_CFG().get();
+  let cursor = Number(cur.get('cursor')) || 0;
+  if (!cursor) { await RSPOS_CFG().set({ cursor: Date.now() }, { merge: true }); return { posted: 0 }; }
+  const inv = await _inventoryById();
+  const counts = { posted: 0, skipped: 0, already: 0 };
+  for (let page = 0; page < 10; page++) {
+    const snap = await rdb.collection(`companies/${cfg.companyId}/inventoryMovements`)
+      .where('createdAt', '>=', admin.firestore.Timestamp.fromMillis(cursor - 60000))
+      .orderBy('createdAt').limit(400).get();
+    let newest = cursor;
+    for (const d of snap.docs) {
+      const m = d.data();
+      const at = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0;
+      if (at > newest) newest = at;
+      if (!rspos.POS_TYPES[m.type]) continue;
+      counts[await _postPosMovement(cfg, d.id, m, inv)]++;
+    }
+    const moved = newest > cursor;
+    cursor = newest;
+    if (snap.size < 400 || !moved) break;
+  }
+  await RSPOS_CFG().set({ cursor }, { merge: true });
+  if (counts.posted || counts.skipped) await _rsposStatus({ ok: true, why: 'sales', ...counts, error: '' });
+  return counts;
+}
+
+// RsPOS calls this the moment a till sale / refund is saved. The movement is
+// read from RsPOS itself, so the call only says which one to look at.
+exports.rsposMovement = functions.https.onRequest(async (req, res) => {
+  if (req.method !== 'POST') return res.status(405).send('POST only');
+  try {
+    const cfg = await _rsposCfg();
+    if (rspos.linkProblem(cfg)) return res.status(404).json({ error: 'The RsPOS link is off' });
+    const { companyId, movementId } = req.body || {};
+    const secret = (await RSPOS_SECRET().get()).get('secret');
+    if (companyId !== cfg.companyId || !rspos.sameSecret(req.get('x-erp-link-secret'), secret)) return res.status(403).json({ error: 'Not allowed' });
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(movementId || ''))) return res.status(400).json({ error: 'movementId' });
+    const m = await _rsposDb(cfg.projectId).doc(`companies/${cfg.companyId}/inventoryMovements/${movementId}`).get();
+    if (!m.exists) return res.status(404).json({ error: 'No such movement' });
+    if (!rspos.POS_TYPES[m.get('type')]) return res.json({ ok: true, result: 'ignored' });
+    return res.json({ ok: true, result: await _postPosMovement(cfg, movementId, m.data()) });
+  } catch (e) {
+    console.error('[RsPOS→ERP]', e.message);
+    return res.status(500).json({ error: 'Could not post the movement' });
+  }
+});
+
+exports.rsposPull = functions.pubsub.schedule('every 2 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return null;
+  try { await _pullPosMovements(cfg); }
+  catch (e) { console.error('[RsPOS→ERP]', e.message); await _rsposStatus({ ok: false, error: e.message }); }
+  return null;
+});
+
+exports.rsposSyncHourly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
+    const cfg = await _rsposCfg();
+    if (rspos.linkProblem(cfg)) return null;
+    try { await _fullPosSync(cfg, 'hourly'); }
+    catch (e) { console.error('[ERP→RsPOS]', e.message); await _rsposStatus({ ok: false, error: e.message }); }
+    return null;
+  });
+
+// Switching the link on or off, changing its settings, or "Sync now".
+exports.rsposSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .firestore.document(`${erp.erpCol('config')}/rsposLink`).onWrite(async (change) => {
+    const before = rspos.linkConfig(change.before.exists ? change.before.data() : {});
+    const raw = change.after.exists ? change.after.data() : null;
+    if (!raw) return null;
+    const after = rspos.linkConfig(raw);
+    const keys = ['enabled', 'projectId', 'companyId', 'branchId', 'markupPct', 'runNowAt'];
+    if (keys.every((k) => JSON.stringify(before[k]) === JSON.stringify(after[k]))) return null;
+    try {
+      // Switched off, or moved to another company: tell the old one.
+      if (before.enabled && before.companyId && (!after.enabled || before.companyId !== after.companyId || before.projectId !== after.projectId)) {
+        await _rsposProvision(before, false).catch((e) => console.warn('[ERP→RsPOS] unlink', e.message));
+      }
+      const problem = rspos.linkProblem(after);
+      if (problem) { if (problem !== 'off') await _rsposStatus({ ok: false, error: problem }); return null; }
+      // A new company starts counting its sales from now.
+      if (before.companyId !== after.companyId || !before.enabled) await RSPOS_CFG().set({ cursor: Date.now() }, { merge: true });
+      await _rsposProvision(after, true);
+      await _fullPosSync(after, raw.runNowAt !== change.before.get('runNowAt') ? 'manual' : 'settings');
+    } catch (e) {
+      console.error('[ERP→RsPOS]', e.message);
+      await _rsposStatus({ ok: false, error: e.message });
+    }
+    return null;
+  });
+
+exports.rsposSyncProduct = functions.firestore.document('products/{productId}').onWrite(async (change, ctx) => {
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return null;
+  try {
+    if (!change.after.exists) await _pushPosProducts(cfg, [], [ctx.params.productId]);
+    else await _pushPosProducts(cfg, [{ id: ctx.params.productId, ...change.after.data() }]);
+  } catch (e) { console.error('[ERP→RsPOS] product', ctx.params.productId, e.message); await _rsposStatus({ ok: false, error: e.message }); }
+  return null;
+});
+
+// Every reservation, delivery, till sale and stock movement changes what the outlet can sell.
+exports.rsposSyncStock = functions.firestore.document(`${erp.erpCol('inventory')}/{invId}`).onWrite(async (change) => {
+  const b = change.before.exists ? change.before.data() : {};
+  const a = change.after.exists ? change.after.data() : {};
+  const same = Math.floor(_num(a.qty) - _num(a.reservedQty)) === Math.floor(_num(b.qty) - _num(b.reservedQty));
+  if (same && a.sku === b.sku && a.name === b.name && a.barcode === b.barcode && a.avgCost === b.avgCost) return null;
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return null;
+  try {
+    const found = new Map();
+    for (const v of [a, b]) {
+      if (v.sku) (await db().collection('products').where('sku', '==', v.sku).get()).docs.forEach((d) => found.set(d.id, { id: d.id, ...d.data() }));
+      if (v.name) (await db().collection('products').where('name', '==', v.name).get()).docs.forEach((d) => found.set(d.id, { id: d.id, ...d.data() }));
+    }
+    if (found.size) await _pushPosProducts(cfg, [...found.values()]);
+  } catch (e) { console.error('[ERP→RsPOS] stock', e.message); await _rsposStatus({ ok: false, error: e.message }); }
+  return null;
+});

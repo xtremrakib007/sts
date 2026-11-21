@@ -24,7 +24,7 @@
     "test:product-import": "node --test tests/product-import.test.js",
     "test:delivery-report": "node --test tests/delivery-report.test.js",
     "test:customer-portal": "node --test tests/customer-portal.test.js",
-    "test:shop-sync": "node --test tests/shop-sync.test.js",
+    "test:shop-sync": "node --test tests/shop-sync.test.js tests/rspos-link.test.js",
     "test:shop-sso": "node --test tests/shop-sso.test.js",
     "test:delivery-status": "node --test tests/delivery-status.test.js",
     "test:notif-target": "node --test tests/notif-target.test.js",

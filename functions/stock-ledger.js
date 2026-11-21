@@ -25,6 +25,9 @@ const MOVEMENT_TYPES = {
   return_in: {sign: 1, label: 'Customer return', reason: true},
   // Posted only by the order bridge, never requested from the portal.
   sale: {sign: -1, label: 'Delivered to customer', system: true},
+  // Posted only by the RsPOS link (functions/rspos-link.js): the outlet till.
+  pos_sale: {sign: -1, label: 'Sold at outlet (POS)', system: true},
+  pos_refund: {sign: 1, label: 'Outlet refund (POS)', system: true},
 };
 
 const DEFAULT_CONFIG = {approvalValue: 200, allowNegative: false};
