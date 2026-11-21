@@ -51,7 +51,7 @@ test('the picker: English always, a language only when the company checked it (a
   assert.deepEqual(I.choices([], false).map((l) => l.code), ['en']);
   assert.deepEqual(I.choices(['ms'], false).map((l) => l.code), ['en', 'ms']);
   const admin = I.choices([], true);
-  assert.deepEqual(admin.map((l) => [l.code, l.checked]), [['en', true], ...['ms', 'bn', 'hi'].filter((c) => LISTS.includes(c)).map((c) => [c, false])]);
+  assert.deepEqual(admin.map((l) => [l.code, l.checked]), [['en', true], ...['ms', 'bn', 'hi', 'ur', 'ne', 'th'].filter((c) => LISTS.includes(c)).map((c) => [c, false])]);
   assert.deepEqual(I.choices(['bn'], false).map((l) => l.code), ['en', 'bn']);
 });
 
@@ -98,4 +98,10 @@ test('every language has exactly the same entries as Bahasa Melayu, all filled i
   assert.equal(I.translate('📦 New Order', 'bn'), '📦 নতুন অর্ডার');
   assert.equal(I.translate('Annual leave · 2 days', 'hi'), 'वार्षिक छुट्टी · 2 दिन');
   assert.equal(I.translate('Good evening, RAJU 👋', 'bn'), 'শুভ সন্ধ্যা, RAJU 👋');
+});
+
+test('Urdu turns the app right to left; Bengali, Hindi, Nepali and Thai load their script font', () => {
+  assert.equal(I.LANGS.ur.dir, 'rtl');
+  for (const c of ['bn', 'hi', 'ur', 'ne', 'th']) assert.ok(I.LANGS[c].font, c);
+  assert.match(read('js/i18n.js'), /dir === 'rtl'\) nv = nv\.replace\(\/\[←→\]\/g/, 'arrows point the other way');
 });

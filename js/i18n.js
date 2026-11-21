@@ -127,7 +127,9 @@
     const tr = translateLoose(v);
     if (tr == null) { if (I18N.collect && !isDone(v)) missing.add(norm(v)); return; }
     const lead = v.match(/^\s*/)[0], trail = v.match(/\s*$/)[0];
-    const nv = lead + tr + trail;
+    let nv = lead + tr + trail;
+    // Right to left: "← Back" points the other way.
+    if (LANGS[lang].dir === 'rtl') nv = nv.replace(/[←→]/g, (a) => (a === '←' ? '→' : '←'));
     if (nv !== v) node.nodeValue = nv;
   }
   function doEl(el) {
@@ -164,6 +166,10 @@
     const info = LANGS[lang];
     doc.documentElement.lang = lang;
     if (info.dir) doc.documentElement.dir = info.dir;
+    // Longer words must not wrap the small status badges in the top bar.
+    const fit = doc.createElement('style');
+    fit.textContent = '#attPill,.att-pill{white-space:nowrap}';
+    doc.head.appendChild(fit);
     if (info.font && !doc.getElementById('i18nFont')) {
       const l = doc.createElement('link');
       l.id = 'i18nFont'; l.rel = 'stylesheet';
