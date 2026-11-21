@@ -5645,6 +5645,105 @@ window.saveWhatsApp = async function() {
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
+// ── WhatsApp orders (catalogue + cart) ──
+// Settings in stsb_config/waOrders; Cloud API keys in stsb_wa_keys/cloud
+// (write-only from here). functions/wa-orders.js turns carts into WA-… orders.
+const _waoRef = () => doc(_db, C('config'), 'waOrders');
+window.loadWaOrders = async function() {
+  const card = document.getElementById('waoCard'); if (!card) return;
+  let c = {}, items = [];
+  try {
+    const d = await getDoc(_waoRef()); if (d.exists()) c = d.data();
+    items = (await _fsGetDocs(query(collection(_db, 'waCatalog'), limit(1000))).catch(() => ({ docs: [] }))).docs.map((x) => x.data());
+  } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
+  const st = c.status, cl = c.cloud || {}, mode = c.mode || 'web';
+  const live = items.filter((i) => !i.removed);
+  const inStock = live.filter((i) => i.available).length;
+  const webErr = live.filter((i) => i.webError);
+  const project = (_db && _db.app && _db.app.options && _db.app.options.projectId) || 'stfm-sales';
+  card.innerHTML = `
+    <div style="font-size:14px;font-weight:700;margin-bottom:4px">🛍️ WhatsApp orders — catalogue and cart</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:16px">Customers open your WhatsApp catalogue, tap <em>Add to cart</em> and send the cart. It arrives here as a Sales Order (numbers start with WA-), reserves the same stock as every other order and goes to delivery. The customer gets a confirmation on WhatsApp. The catalogue follows your products, prices and stock by itself. Prices on orders always come from this ERP.</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:14px"><input type="checkbox" id="waoOn" ${c.enabled ? 'checked' : ''}> Take orders on WhatsApp</label>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">Connection</label><select class="finp" id="waoMode">
+        <option value="web" ${mode === 'web' ? 'selected' : ''}>This WhatsApp sender (unofficial, free)</option>
+        <option value="cloud" ${mode === 'cloud' ? 'selected' : ''}>Official WhatsApp Cloud API</option>
+        <option value="both" ${mode === 'both' ? 'selected' : ''}>Both (two numbers)</option></select></div>
+      <div class="fgrp"><label class="flbl">Price: markup on Sales App price (%)</label><input class="finp" id="waoMarkup" type="number" min="0" max="500" step="0.5" value="${n_(c.markupPct, 0)}"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:10px"><input type="checkbox" id="waoAnyone" ${c.anyone !== false ? 'checked' : ''} style="margin-top:2px"> <span>Anyone can order. A number that is not one of your outlets becomes a new customer: the order waits as <em>Pending</em> until staff confirm the customer and address. Outlets' orders go on their own account and are confirmed straight away.</span></label>
+    <div class="fgrp"><label class="flbl">Welcome reply (to anyone who messages without a cart, at most once a day)</label><textarea class="finp" id="waoWelcome" rows="3" maxlength="900">${_esc(c.welcome || 'Hello! 👋 Tap the catalogue below, add what you need to the cart and send it to us. We will confirm your order here.')}</textarea></div>
+    <div class="fgrp"><label class="flbl">Catalogue number <span style="font-weight:400;color:var(--tx3)">(the WhatsApp number with the catalogue, e.g. 60123456789; adds a wa.me/c link to the welcome)</span></label><input class="finp" id="waoPhone" value="${_esc(c.catalogPhone || '')}" style="max-width:260px"></div>
+    <details style="margin:6px 0 14px" ${mode !== 'web' ? 'open' : ''}><summary style="cursor:pointer;font-size:13px;font-weight:600">Official WhatsApp Cloud API</summary>
+      <div class="frow" style="margin-top:10px">
+        <div class="fgrp"><label class="flbl">Phone number ID</label><input class="finp" id="waoPhoneId" value="${_esc(cl.phoneNumberId || '')}"></div>
+        <div class="fgrp"><label class="flbl">Catalogue ID (Commerce Manager)</label><input class="finp" id="waoCatalogId" value="${_esc(cl.catalogId || '')}"></div>
+      </div>
+      <div class="frow">
+        <div class="fgrp"><label class="flbl">Access token <span style="font-weight:400;color:var(--tx3)">(blank = keep)</span></label><input class="finp" id="waoToken" type="password" autocomplete="off" placeholder="${c.keysAt ? 'saved — enter to replace' : 'System user token'}"></div>
+        <div class="fgrp"><label class="flbl">App secret <span style="font-weight:400;color:var(--tx3)">(blank = keep)</span></label><input class="finp" id="waoSecret" type="password" autocomplete="off" placeholder="${c.keysAt ? 'saved — enter to replace' : 'Meta app secret'}"></div>
+      </div>
+      <div style="font-size:12px;color:var(--tx3);line-height:1.6">Webhook URL: <code>https://us-central1-${_esc(project)}.cloudfunctions.net/waCloudWebhook</code><br>Verify token: <code>${_esc(c.verifyHint || 'set when you save the keys')}</code> · subscribe to the <strong>messages</strong> field. Keys are saved where no browser can read them back.</div>
+    </details>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="saveWaOrders()">Save</button>
+      <button class="btn btn-ghost" onclick="runWaOrdersNow()">🔄 Update catalogue now</button>
+    </div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:16px;border-top:1px solid var(--bdr);padding-top:12px">
+      Catalogue: ${live.length} products, ${inStock} in stock${webErr.length ? ` · <span style="color:#b45309">${webErr.length} not on the WhatsApp catalogue yet</span> (${_esc([...new Set(webErr.map((i) => i.webError))].slice(0, 2).join('; '))})` : ''}.<br>
+      ${st ? (st.ok === false ? `<span style="color:var(--red)">Problem (${_esc(new Date(st.at).toLocaleString())}): ${_esc(st.error || '')}</span>` : `Last update ${_esc(new Date(st.at).toLocaleString())} (${_esc(st.why || '')}): ${st.changed || 0} changed.`) : 'Not run yet.'}</div>
+    <details style="margin-top:12px;font-size:12px;color:var(--tx2)"><summary style="cursor:pointer;font-weight:600">Setup</summary>
+      <p style="margin:8px 0 4px"><strong>This WhatsApp sender</strong> (unofficial):</p>
+      <ol style="padding-left:18px;line-height:1.6;margin:0">
+        <li>The sender's number must be a <strong>WhatsApp Business</strong> app number (the free Business app, not the normal WhatsApp app).</li>
+        <li>Update the sender on its phone (<code>git pull</code>, then restart <code>start.sh</code>). It then reads customers' carts and messages and keeps the catalogue up to date.</li>
+        <li>Products need a photo to appear in the WhatsApp catalogue.</li>
+      </ol>
+      <p style="margin:8px 0 4px"><strong>Official WhatsApp Cloud API</strong>:</p>
+      <ol style="padding-left:18px;line-height:1.6;margin:0">
+        <li>In Meta Business Manager: a WhatsApp Business Account with a phone number, a catalogue in Commerce Manager connected to that number, and a system user token with <em>whatsapp_business_messaging</em> and <em>catalog_management</em>.</li>
+        <li>In your Meta app → WhatsApp → Configuration: the webhook URL and verify token above, field <strong>messages</strong>.</li>
+        <li>Enter the phone number ID, catalogue ID, token and app secret here, choose the connection and Save.</li>
+      </ol></details>`;
+};
+window.saveWaOrders = async function(silent) {
+  const token = document.getElementById('waoToken').value.trim();
+  const appSecret = document.getElementById('waoSecret').value.trim();
+  const cfg = {
+    enabled: document.getElementById('waoOn').checked,
+    mode: document.getElementById('waoMode').value,
+    markupPct: Math.min(500, Math.max(0, Number(document.getElementById('waoMarkup').value) || 0)),
+    anyone: document.getElementById('waoAnyone').checked,
+    welcome: document.getElementById('waoWelcome').value.trim().slice(0, 900),
+    catalogPhone: document.getElementById('waoPhone').value.replace(/\D/g, ''),
+    cloud: { phoneNumberId: document.getElementById('waoPhoneId').value.trim(), catalogId: document.getElementById('waoCatalogId').value.trim() },
+    updatedBy: uid(), updatedAt: new Date().toISOString(),
+  };
+  try {
+    if (token || appSecret) {
+      const cur = await getDoc(_waoRef()).catch(() => null);
+      const verifyToken = (cur && cur.exists() && cur.data().verifyHint) || Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+      // Write-only: the rules let admins save keys but nobody reads them back here.
+      await setDoc(doc(_db, 'stsb_wa_keys', 'cloud'), { ...(token ? { token } : {}), ...(appSecret ? { appSecret } : {}), verifyToken, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
+      cfg.keysAt = new Date().toISOString();
+      cfg.verifyHint = verifyToken;
+    }
+    await setDoc(_waoRef(), cfg, { merge: true });
+    if (!silent) showToast(cfg.enabled ? 'Saved — WhatsApp orders are on ✓' : 'Saved — WhatsApp orders are off', 'success');
+    setTimeout(() => window.loadWaOrders(), 6000);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); throw e; }
+};
+window.runWaOrdersNow = async function() {
+  if (!document.getElementById('waoOn').checked) { showToast('Tick "Take orders on WhatsApp" first', 'error'); return; }
+  try {
+    await window.saveWaOrders(true);
+    await setDoc(_waoRef(), { runNowAt: new Date().toISOString() }, { merge: true });
+    showToast('Updating the catalogue… the result shows below in a few seconds', 'info');
+    setTimeout(() => window.loadWaOrders(), 8000);
+  } catch (e) {}
+};
+
 // ── RsPOS link (outlet till) ──
 // Saved to stsb_config/rsposLink. Cloud Functions (functions/rspos-link.js)
 // copy products, barcodes, prices and sellable stock to the RsPOS company and
@@ -5835,6 +5934,7 @@ async function settings() {
       ${!window.Plan || window.Plan.has(window.__PLAN, 'shop') ? `<div class="rtab" onclick="switchTab('settShop','settTabs',this);loadShopSync()">🛒 Online shop</div>` : ''}
       <div class="rtab" onclick="switchTab('settRspos','settTabs',this);loadRsposLink()">🧾 RsPOS (outlet till)</div>
       <div class="rtab" onclick="switchTab('settWa','settTabs',this);loadWhatsApp()">💬 WhatsApp</div>
+      <div class="rtab" onclick="switchTab('settWaOrders','settTabs',this);loadWaOrders()">🛍️ WhatsApp orders</div>
     </div>
     <div id="settCompany" style="max-width:900px">
       <div class="card" style="padding:22px">
@@ -5906,6 +6006,7 @@ async function settings() {
     <div id="settShop" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="shopCard">Loading…</div></div>
     <div id="settRspos" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="rsposCard">Loading…</div></div>
     <div id="settWa" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waCard">Loading…</div></div>
+    <div id="settWaOrders" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waoCard">Loading…</div></div>
     <div id="settSystem" style="display:none;max-width:560px">
       <div class="card" style="padding:20px;margin-bottom:14px">
         <div style="font-size:13px;font-weight:700;margin-bottom:6px">⬇️ Past Sales App data</div>

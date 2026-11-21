@@ -7,5 +7,6 @@
   "dailyLimit": 250,
   "minGapSeconds": 8,
   "maxGapSeconds": 20,
-  "maxAgeHours": 24
+  "maxAgeHours": 24,
+  "catalogPriceFactor": 1000
 }
