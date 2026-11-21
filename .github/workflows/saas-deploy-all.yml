@@ -1,0 +1,111 @@
+# SaaS stage 3: keep every company's copy up to date.
+# On every merge to main, each live company (saas/tenants/<id>.json with
+# "status": "ready" or "live", see saas/tenants.js) gets its Sales App + ERP
+# rebuilt and deployed to its own project. Sairah deploys as before, through
+# its own workflows; this one never touches Sairah's projects.
+#
+# The shop repository can trigger the shop part after its own merges by
+# sending a repository_dispatch "shop-updated" (see saas/README.md). By hand:
+# Actions → "SaaS: deploy all companies" → choose app, shop or all.
+#
+# Secrets: SAAS_PLATFORM_SA_KEY, and SAAS_SHOP_REPO_TOKEN for the shop part.
+name: "SaaS: deploy all companies"
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'tests/**'
+      - 'emulator-tests/**'
+      - 'android/**'
+  repository_dispatch:
+    types: [shop-updated]
+  workflow_dispatch:
+    inputs:
+      part:
+        description: What to deploy
+        type: choice
+        options: [app, shop, all]
+        default: app
+      only:
+        description: One company id (blank = every live company)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saas-deploy-all
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.list.outputs.ids }}
+      part: ${{ steps.list.outputs.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          PART_IN: ${{ inputs.part }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          case "$EVENT" in
+            repository_dispatch) part=shop ;;
+            workflow_dispatch) part="$PART_IN" ;;
+            *) part=app ;;
+          esac
+          args=(deployable --part "$part")
+          [ -n "$ONLY" ] && args+=(--only "$ONLY")
+          ids=$(node saas/tenants.js "${args[@]}")
+          echo "Companies to deploy ($part): $ids"
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: list
+    if: needs.list.outputs.ids != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        id: ${{ fromJSON(needs.list.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sts
+      - name: Shop repository
+        if: needs.list.outputs.part != 'app'
+        uses: actions/checkout@v4
+        with:
+          repository: xtremrakib007/stfreshmart
+          token: ${{ secrets.SAAS_SHOP_REPO_TOKEN }}
+          path: stfreshmart
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign in as the platform service account
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set (see saas/README.md)."; exit 1; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Build and deploy
+        working-directory: sts
+        env:
+          ID: ${{ matrix.id }}
+          PART: ${{ needs.list.outputs.part }}
+        run: |
+          only=()
+          [ "$PART" != "all" ] && only=(--only "$PART")
+          node saas/deploy.js "$ID" "${only[@]}" --shop-repo ../stfreshmart --out ../build

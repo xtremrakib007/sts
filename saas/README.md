@@ -80,7 +80,16 @@ node saas/deploy.js rahman               # --only app|shop, --dry-run
 ```
 Every step checks first whether it is already done, so running it again after a failure carries on from where it stopped. `tests/saas-provision.test.js` runs every step against a stand-in for Google Cloud.
 
+## Every company, kept up to date (stage 3)
+
+- **Which companies:** a company is "live" when `saas/tenants/<id>.json` has `"status": "ready"` (provision sets it) or `"live"`, and has its Firebase settings. `node saas/tenants.js deployable` lists them. To stop updates for one, set `"status": "paused"`. The demo company (`"trial"`) is never deployed.
+- **On every merge to main:** **"SaaS: deploy all companies"** rebuilds and deploys each live company's Sales App + ERP to its own project, three at a time. Their Android apps pick the new code up over the air from their own Hosting.
+- **After a merge in the shop repository:** its **"SaaS: update company shops"** workflow asks this repository to deploy every company's shop. It needs the shop repository secret `SAAS_STS_DISPATCH_TOKEN`: a fine-grained token with Contents read and write on this repository.
+- **Android apps:** **"SaaS: Android apps"** builds each live company's own app (its app id, name, icons and Firebase settings). It publishes each as a GitHub Release `apk-<id>-v<version>-<run>`, not marked latest, so Sairah's APK link stays the same.
+  - It runs on native changes (like Sairah's APK workflow) and by hand.
+  - All companies' apps are signed with one platform upload key, from the secrets `SAAS_KEYSTORE_BASE64`, `SAAS_KEYSTORE_PASSWORD`, `SAAS_KEY_ALIAS` and `SAAS_KEY_PASSWORD`. Make that key the same way as Sairah's, but keep it separate. Without the key it builds a debug APK.
+- **Sairah** deploys from this repository through its own workflows, as before. None of the SaaS workflows touch Sairah's projects (`tests/saas-provision.test.js` checks this).
+
 ## Next stages
-3. Deploy every company on each merge; one signed APK per company.
 4. Plans: modules, staff limit, payment due / suspended screens.
 5. Owner console. 6. Self sign-up: Billplz in Malaysia, Stripe elsewhere. 7. Sairah onto the same pipeline.
