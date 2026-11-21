@@ -669,7 +669,9 @@ service cloud.firestore {
 
     match /config/{docId} {
       allow read:  if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()));
-      allow write: if isSignedIn() && _isOwner(ud());
+      // config/subscription is the company's plan (SaaS): only the platform
+      // (Admin SDK, saas/plan.js) writes it, never the company itself.
+      allow write: if isSignedIn() && _isOwner(ud()) && docId != 'subscription';
     }
 
     match /settings/{docId} {

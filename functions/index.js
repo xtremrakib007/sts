@@ -1777,3 +1777,32 @@ exports.discountLogErp = functions.firestore.document(`${require('./erp-sync').e
     const d = ph.erpDiscountDecision(change.before.data(), change.after.data());
     return d ? _logDiscount(`erp_${ctx.params.orderId}_${ctx.eventId}`, { ...d, orderDocId: ctx.params.orderId }) : null;
   });
+
+// ─────────────────────────────────────────────────────────────
+// SaaS: the company's staff limit (functions/plan.js, a copy of js/plan.js).
+// The app checks before adding staff; this is the check it cannot skip.
+// A staff account made beyond config/subscription.userLimit is switched off
+// (status 'over_limit', sign-in disabled). No config/subscription (Sairah):
+// nothing happens.
+// ─────────────────────────────────────────────────────────────
+const plan = require('./plan');
+// Runs when a staff account is made, and when one is switched back on.
+exports.enforceStaffLimit = functions.firestore.document('users/{uid}')
+  .onWrite(async (change, ctx) => {
+    if (!change.after.exists) return null;
+    const snap = change.after;
+    const u = snap.data() || {};
+    const counts = plan.staffCount([u]) === 1;
+    const before = change.before.exists ? plan.staffCount([change.before.data()]) === 1 : false;
+    if (!counts || before) return null; // not staff, or already counted: nothing new
+    const sub = await db().doc('config/subscription').get();
+    if (!sub.exists) return null;
+    const p = plan.of(sub.data());
+    if (p.userLimit === Infinity) return null;
+    // This account has just become active staff: it is the one over the limit.
+    const all = await db().collection('users').get();
+    if (plan.staffCount(all.docs.map((d) => d.data())) <= p.userLimit) return null;
+    await snap.ref.update({ status: 'over_limit', overLimitAt: new Date().toISOString() });
+    await admin.auth().updateUser(ctx.params.uid, { disabled: true }).catch(() => {});
+    return null;
+  });

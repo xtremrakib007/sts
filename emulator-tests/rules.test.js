@@ -192,6 +192,13 @@ describe('ERP and notifications', () => {
     await assertFails(updateDoc(doc(as('admin'), 'config/app'), { vapidKey: 'x' }));
     await assertSucceeds(updateDoc(doc(as('owner'), 'config/app'), { vapidKey: 'x' }));
   });
+  test('the plan (config/subscription): staff read it, nobody in the company can change it', async () => {
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'config/subscription'), { status: 'due', userLimit: 5 }));
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/subscription')));
+    await assertFails(setDoc(doc(as('owner'), 'config/subscription'), { status: 'active', userLimit: 999 }));
+    await assertFails(updateDoc(doc(as('owner'), 'config/subscription'), { status: 'active' }));
+    await assertFails(updateDoc(doc(as('admin'), 'config/subscription'), { status: 'active' }));
+  });
 });
 
 describe('HR & payroll', () => {

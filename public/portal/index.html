@@ -650,6 +650,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 ══════════════════════════════════════ -->
 <script defer src="/vendor/qrcode.js"></script>
 <script defer src="/vendor/countries.js"></script>
+<script defer src="/vendor/plan.js"></script>
 <script defer src="/vendor/invoice-template.js"></script>
 <script defer src="/vendor/advance-core.js"></script>
 <script defer src="/vendor/product-import.js"></script>
@@ -933,10 +934,49 @@ async function showApp() {
   document.getElementById('sbLogoTag').textContent = 'ERP Operations';
   document.getElementById('sbTenantName').textContent = 'STSB Trading';
   buildSidebar();
+  if (await _applyPlan()) return;
   goPage(MODE_HOME[_appRole] || (_appRole === 'erp' ? 'dashboard' : 'salesDashboard'));
   setTimeout(() => window._hideSplash && window._hideSplash(), 300);
   updateBadges();
   startRealtimeSync();
+}
+
+// ═══════════════════════════════════════════
+//  THE COMPANY'S PLAN (SaaS, /vendor/plan.js): config/subscription.
+//  No document (Sairah) → everything included, no limit.
+// ═══════════════════════════════════════════
+window.__PLAN = window.Plan ? window.Plan.of(null) : null;
+async function _applyPlan() {
+  if (!window.Plan) return false;
+  try { const d = await getDoc(doc(_db, 'config', 'subscription')); window.__PLAN = window.Plan.of(d.exists() ? d.data() : null); }
+  catch (e) { window.__PLAN = window.Plan.of(null); }
+  const plan = window.__PLAN;
+  const admin = _appRole === 'erp' || ['admin', 'super_admin', 'owner'].includes(_user?.role);
+  const n = window.Plan.notice(plan, LOC.dayStr(), admin);
+  const block = (title, text) => {
+    const el = document.createElement('div');
+    el.id = 'planNotice';
+    el.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px';
+    el.innerHTML = `<div style="max-width:420px;text-align:center"><div style="font-size:46px;margin-bottom:10px">⏸️</div>
+      <div style="font-size:19px;font-weight:800;margin-bottom:8px">${_esc(title)}</div>
+      <div style="font-size:14px;color:var(--tx2);line-height:1.6;margin-bottom:18px">${_esc(text)}</div>
+      <button class="btn btn-ghost" onclick="doLogout()">🚪 Sign out</button></div>`;
+    document.body.appendChild(el);
+    return true;
+  };
+  if (n && n.kind === 'suspended') return block(n.title, n.text);
+  if (!window.Plan.has(plan, 'erp')) return block('The ERP is not in your plan', 'Your company\'s plan includes the Sales App only. Ask your system provider to add the ERP.');
+  if (n && n.kind === 'due') {
+    const bar = document.createElement('div');
+    bar.id = 'planNotice';
+    bar.style.cssText = 'background:#fef3c7;color:#92400e;border-bottom:1px solid #fcd34d;padding:8px 14px;font-size:12.5px;font-weight:600;text-align:center';
+    bar.textContent = `💳 ${n.title}: ${n.text}`;
+    document.querySelector('.main, #main, main')?.prepend(bar);
+  }
+  // Pages of modules the plan does not include, and their menu headings
+  document.querySelectorAll('.sb-item[data-page]').forEach((el) => { if (!window.Plan.erpPageAllowed(plan, el.dataset.page)) el.remove(); });
+  document.querySelectorAll('.sb-section').forEach((h) => { let nx = h.nextElementSibling; if (!nx || nx.classList.contains('sb-section')) h.remove(); });
+  return false;
 }
 
 // ═══════════════════════════════════════════
@@ -1071,6 +1111,8 @@ const pageConfig = {
 // Storeman, DIC and Cashier may open only their own pages (MODE_PAGES).
 window.goPage = function(page) {
   if (_limited() && !MODE_PAGES[_appRole].includes(page)) page = MODE_HOME[_appRole];
+  // Not in the company's plan (/vendor/plan.js)
+  if (window.Plan && window.__PLAN && !window.Plan.erpPageAllowed(window.__PLAN, page)) page = _limited() ? MODE_HOME[_appRole] : 'dashboard';
   // LHDN e-Invoice is for Malaysian companies only.
   if (!LOC.eInvoice) { document.querySelector('.sb-item[data-page="einvoiceRequests"]')?.remove(); if (page === 'einvoiceRequests') page = 'invoices'; }
   window.__curPage = page;
@@ -5697,7 +5739,7 @@ async function settings() {
       <div class="rtab" onclick="switchTab('settProducts','settTabs',this)">📦 Products</div>
       <div class="rtab" onclick="switchTab('settSystem','settTabs',this)">⚙️ System</div>
       <div class="rtab" onclick="switchTab('settDues','settTabs',this);loadDuesReminder()">🔔 Dues reminder</div>
-      <div class="rtab" onclick="switchTab('settShop','settTabs',this);loadShopSync()">🛒 Online shop</div>
+      ${!window.Plan || window.Plan.has(window.__PLAN, 'shop') ? `<div class="rtab" onclick="switchTab('settShop','settTabs',this);loadShopSync()">🛒 Online shop</div>` : ''}
       <div class="rtab" onclick="switchTab('settWa','settTabs',this);loadWhatsApp()">💬 WhatsApp</div>
     </div>
     <div id="settCompany" style="max-width:900px">

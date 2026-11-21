@@ -164,8 +164,19 @@ function _uimpRead(file){
   };
   r.readAsText(file);
 }
+// The company's plan: how many more staff accounts may be added (js/plan.js).
+async function _planStaffRoom(n){
+  if(!window.Plan||!window.__PLAN||window.__PLAN.userLimit===Infinity)return true;
+  try{
+    const snap=await window.__SF.getDocs(window.__SF.collection(window.__SF.db,'users'));
+    const r=Plan.canAddStaff(window.__PLAN,snap.docs.map(d=>d.data()),n);
+    if(!r.ok){showToast(`Your plan allows ${r.limit} staff accounts (${r.used} in use${r.left?`, ${r.left} left`:''}). Make inactive staff inactive, or ask your system provider for more.`,'error');return false;}
+  }catch(e){/* offline: the server check (functions) still applies */}
+  return true;
+}
 async function _uimpRun(){
   if(!_uimp||!_uimp.people.length)return;
+  if(!(await _planStaffRoom(_uimp.people.length)))return;
   if(!confirm(`Create ${_uimp.people.length} staff account(s)?`))return;
   const btn=document.getElementById('uimpGo');btn.disabled=true;
   const defZone=isOwner()?(document.getElementById('uimpZone')?.value||null):(CU.zoneId||null);
@@ -232,6 +243,7 @@ async function saveUser() {
   const assignedZoneId=isOwner()?(uZoneSel?.value||null):(CU.zoneId||null);
   const assignedZone=allZones.find(z=>z.id===assignedZoneId);
 
+  if(!(await _planStaffRoom(1)))return;
   const saveBtn=document.querySelector('#mUser .btn-primary');
   if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='⏳ Creating...';}
 

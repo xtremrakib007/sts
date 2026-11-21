@@ -1,0 +1,89 @@
+# SaaS stage 4: change a company's plan (modules, staff limit, payment status).
+# Run by hand: Actions → "SaaS: set plan".
+#   Payment due:  status "due" and the due date — admins see a notice; after
+#                 the due date + grace days the app locks by itself.
+#   Paid:         status "active" (clears the due date).
+#   Lock now:     status "suspended".
+# Writes the plan to the company's own Firestore (config/subscription) at
+# once, and opens a pull request with the change to saas/tenants/<id>.json.
+#
+# Secret: SAAS_PLATFORM_SA_KEY.
+name: "SaaS: set plan"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Company id
+        required: true
+      status:
+        description: Payment status
+        type: choice
+        options: [keep, active, due, suspended]
+        default: keep
+      due:
+        description: Payment due date (YYYY-MM-DD), for "due"
+        required: false
+      users:
+        description: Staff accounts allowed (blank = keep)
+        required: false
+      modules:
+        description: Modules, e.g. sales,erp,hr,shop (blank = keep)
+        required: false
+      message:
+        description: A note shown with the payment notice (optional)
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: saas-plan-${{ inputs.id }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign in as the platform service account
+        env:
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set (see saas/README.md)."; exit 1; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+      - name: Set the plan
+        env:
+          ID: ${{ inputs.id }}
+          STATUS: ${{ inputs.status }}
+          DUE: ${{ inputs.due }}
+          USERS: ${{ inputs.users }}
+          MODULES: ${{ inputs.modules }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          args=("$ID")
+          [ "$STATUS" != "keep" ] && args+=(--status "$STATUS")
+          [ -n "$DUE" ] && args+=(--due "$DUE")
+          [ -n "$USERS" ] && args+=(--users "$USERS")
+          [ -n "$MODULES" ] && args+=(--modules "$MODULES")
+          [ -n "$MESSAGE" ] && args+=(--message "$MESSAGE")
+          node saas/plan.js "${args[@]}"
+      - name: Pull request with the profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.id }}
+        run: |
+          if git diff --quiet; then echo "The profile did not change."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="saas/plan-$ID-${{ github.run_number }}"
+          git checkout -b "$branch"
+          git add "saas/tenants/$ID.json"
+          git commit -m "SaaS: $ID's plan changed"
+          git push -u origin "$branch"
+          gh pr create --title "SaaS: $ID's plan" --body "The plan is already live in $ID's app; this keeps saas/tenants/$ID.json in step. Merge it." --base main --head "$branch"
