@@ -1,0 +1,180 @@
+// ═══════════════ SaaS stage 6: the platform's payment and sign-up handlers ═══════════════
+// Runs on the platform project (never a company's or Sairah's). index.js
+// wires these to Cloud Functions; tests/saas-billing.test.js runs them with
+// stand-ins for Firestore, Stripe, Billplz and GitHub.
+//
+// Firestore (platform project):
+//   signups/{id}    the form, status: 'payment' | 'setting_up' | 'done'
+//   companies/{id}  country, provider, plan, period, paidUntil,
+//                   stripeCustomer, stripeSubscription, billplzBillId, billFor
+'use strict';
+const B = require('./billing.js');
+
+/**
+ * deps: { db, http(url, {method, headers, body}) → {status, json}, env, prices, today() }
+ * env:  STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BILLPLZ_API_KEY, BILLPLZ_COLLECTION_ID,
+ *       BILLPLZ_X_SIGNATURE, BILLPLZ_SANDBOX, GITHUB_TOKEN, SAAS_REPO, PUBLIC_URL
+ */
+function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOString().slice(0, 10) }) {
+  // A key the owner has not set up is stored as "not-configured": never use that text as a key.
+  const env = Object.fromEntries(Object.entries(rawEnv || {}).map(([k, v]) => [k, v === 'not-configured' ? '' : v]));
+  const form = (o, pre = '') => Object.entries(o).flatMap(([k, v]) => {
+    const key = pre ? `${pre}[${k}]` : k;
+    return v && typeof v === 'object' ? [form(v, key)] : [`${encodeURIComponent(key)}=${encodeURIComponent(v)}`];
+  }).join('&');
+  const billplzBase = () => (String(env.BILLPLZ_SANDBOX) === 'true' ? 'https://www.billplz-sandbox.com' : 'https://www.billplz.com');
+
+  /** Start a GitHub workflow (the same ones the owner console uses). */
+  async function workflow(file, inputs) {
+    const r = await http(`https://api.github.com/repos/${env.SAAS_REPO}/actions/workflows/${file}/dispatches`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'main', inputs }),
+    });
+    if (r.status >= 300) throw new Error(`GitHub ${file}: ${r.status}`);
+  }
+  const setPlan = (id, v) => workflow('saas-set-plan.yml', { id, status: 'keep', ...v });
+  const newCompany = (s, extra = {}) => workflow('saas-new-company.yml', {
+    id: s.id, name: s.name, short: s.short, country: s.country, plan: s.plan, email: s.email, ...(s.domain ? { domain: s.domain } : {}), ...extra,
+  });
+
+  // ───────── Payment links ─────────
+  async function stripeCheckout(s, q, trialDays) {
+    const body = form({
+      mode: 'subscription',
+      customer_email: s.email,
+      success_url: `${env.PUBLIC_URL}/?done=${s.id}`,
+      cancel_url: `${env.PUBLIC_URL}/?cancelled=${s.id}`,
+      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${q.name} plan — ${s.name}` } } } },
+      metadata: { company: s.id },
+      subscription_data: { metadata: { company: s.id }, ...(trialDays ? { trial_period_days: trialDays } : {}) },
+    });
+    const r = await http('https://api.stripe.com/v1/checkout/sessions', { method: 'POST', headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    if (r.status >= 300 || !r.json || !r.json.url) throw new Error('Stripe: ' + ((r.json && r.json.error && r.json.error.message) || r.status));
+    return { url: r.json.url, session: r.json.id };
+  }
+  async function billplzBill(s, q, dueAt) {
+    const body = form({
+      collection_id: env.BILLPLZ_COLLECTION_ID, email: s.email, mobile: s.phone || '', name: s.name.slice(0, 255),
+      amount: q.minor, due_at: dueAt, description: `${q.name} plan (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
+      callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${env.PUBLIC_URL}/?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
+    });
+    const r = await http(`${billplzBase()}/api/v3/bills`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env.BILLPLZ_API_KEY}:`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    if (r.status >= 300 || !r.json || !r.json.url) throw new Error('Billplz: ' + ((r.json && r.json.error && JSON.stringify(r.json.error.message)) || r.status));
+    return { url: r.json.url, bill: r.json.id };
+  }
+
+  // ───────── Sign-up ─────────
+  /** POST /api/signup — the form; returns where to pay and the app's address.
+   *  Abuse guard: at most SIGNUP_DAILY_LIMIT (default 10) sign-ups a day and 3 per address. */
+  async function signup(body, ip = '') {
+    const s = B.signupInput(body || {}, prices);
+    const key = s.quote.provider === 'stripe' ? env.STRIPE_SECRET_KEY : env.BILLPLZ_API_KEY;
+    if (!key) return { status: 400, json: { error: 'Online sign-up is not open for this country yet — please contact us' } };
+    const reserved = new Set(['sairah', 'demo', 'admin', 'www', 'api', 'test', ...String(env.RESERVED_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)]);
+    if (reserved.has(s.id)) return { status: 409, json: { error: 'That company id is taken — choose another' } };
+    const [taken, takenSignup] = await Promise.all([db.get(`companies/${s.id}`), db.get(`signups/${s.id}`)]);
+    if (taken || (takenSignup && takenSignup.status !== 'payment')) return { status: 409, json: { error: 'That company id is taken — choose another' } };
+    const day = today();
+    const lim = (await db.get(`limits/${day}`)) || { total: 0, ip: {} };
+    const ipKey = String(ip).replace(/[^0-9a-fA-F:.]/g, '').replace(/[.:]/g, '_').slice(0, 60) || 'unknown';
+    if (lim.total >= (Number(env.SIGNUP_DAILY_LIMIT) || 10) || (lim.ip[ipKey] || 0) >= 3) return { status: 429, json: { error: 'Too many sign-ups today — please try again tomorrow or contact us' } };
+    await db.set(`limits/${day}`, { total: lim.total + 1, ip: { ...lim.ip, [ipKey]: (lim.ip[ipKey] || 0) + 1 } });
+
+    const trialDays = Number(prices.trialDays) || 0;
+    const trialEnd = trialDays ? B.addPeriod(day, 'day', trialDays) : '';
+    const q = s.quote;
+    const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays) : await billplzBill(s, q, trialEnd || day);
+    const company = {
+      id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount,
+      paidUntil: trialEnd, trialEnd, payUrl: pay.url, createdAt: new Date().toISOString(),
+      ...(pay.bill ? { billplzBillId: pay.bill, billFor: trialEnd || day } : { stripeSession: pay.session }),
+    };
+    const { quote, ...fields } = s;
+    // Set up now only for a Billplz trial (no card is taken). A Stripe sign-up is set up when
+    // its checkout completes (card saved, trial started); without a trial, when the first payment arrives.
+    const now = q.provider === 'billplz' && trialDays > 0;
+    await db.set(`signups/${s.id}`, { ...fields, ip: ipKey, status: now ? 'setting_up' : 'payment', at: new Date().toISOString() });
+    if (now) {
+      await db.set(`companies/${s.id}`, company);
+      await newCompany(s, { due: trialEnd, pay_url: pay.url });
+    } else {
+      await db.set(`pending/${s.id}`, company);
+    }
+    return { status: 200, json: { ok: true, payUrl: pay.url, trialEnd, appUrl: `https://${s.id}-app.web.app`, provider: q.provider } };
+  }
+
+  /** The company is paid up to `until`: active, the next payment due then. */
+  async function paidUntil(id, until, extra = {}) {
+    await db.update(`companies/${id}`, { paidUntil: until, lastPaidAt: new Date().toISOString(), ...extra });
+    await setPlan(id, { status: 'active', due: until, pay_url: '' });
+  }
+  /** First payment without a trial: now set the company up. */
+  async function startIfPending(id, until) {
+    const p = await db.get(`pending/${id}`);
+    if (!p) return false;
+    const s = await db.get(`signups/${id}`);
+    await db.set(`companies/${id}`, { ...p, paidUntil: until });
+    await db.del(`pending/${id}`);
+    await db.update(`signups/${id}`, { status: 'setting_up' });
+    await newCompany(s, { due: until });
+    return true;
+  }
+
+  // ───────── Billplz (Malaysia) ─────────
+  /** POST /api/billplz — Billplz's callback when a bill is paid. */
+  async function billplzCallback(fields) {
+    if (!B.billplzVerify(fields, env.BILLPLZ_X_SIGNATURE)) return { status: 401, text: 'bad signature' };
+    if (!B.billplzPaid(fields)) return { status: 200, text: 'OK' };
+    const c = (await db.find('companies', 'billplzBillId', fields.id)) || (await db.find('pending', 'billplzBillId', fields.id));
+    if (!c) return { status: 200, text: 'OK (unknown bill)' };
+    if (c.lastBillPaid === fields.id) return { status: 200, text: 'OK (already done)' };
+    const until = B.periodEnd(today(), c.paidUntil, c.period);
+    if (await startIfPending(c.id, until)) { await db.update(`companies/${c.id}`, { lastBillPaid: fields.id }); return { status: 200, text: 'OK' }; }
+    await paidUntil(c.id, until, { lastBillPaid: fields.id });
+    return { status: 200, text: 'OK' };
+  }
+
+  /** Daily: a new Billplz bill for each Malaysian company whose paid period ends within 7 days. */
+  async function renewals() {
+    const soon = B.addPeriod(today(), 'day', 7);
+    const due = (await db.all('companies')).filter((c) => c.provider === 'billplz' && c.paidUntil && c.paidUntil <= soon && c.billFor !== c.paidUntil && c.status !== 'closed');
+    const done = [];
+    for (const c of due) {
+      const s = (await db.get(`signups/${c.id}`)) || { id: c.id, name: c.id, email: c.email };
+      const q = B.quote(prices, c.plan, c.country, c.period);
+      const bill = await billplzBill(s, q, c.paidUntil);
+      await db.update(`companies/${c.id}`, { billplzBillId: bill.bill, billFor: c.paidUntil, payUrl: bill.url });
+      await setPlan(c.id, { due: c.paidUntil, pay_url: bill.url });
+      done.push(c.id);
+    }
+    return done;
+  }
+
+  // ───────── Stripe (everyone else) ─────────
+  /** POST /api/stripe — Stripe's webhook. rawBody is the exact request body. */
+  async function stripeWebhook(rawBody, signature) {
+    if (!B.stripeVerify(rawBody, signature, env.STRIPE_WEBHOOK_SECRET)) return { status: 400, text: 'bad signature' };
+    const a = B.stripeAction(JSON.parse(rawBody));
+    if (!a) return { status: 200, text: 'ignored' };
+    if (a.kind === 'started') {
+      const pending = await db.get(`pending/${a.company}`);
+      if (!pending && !(await db.get(`companies/${a.company}`))) return { status: 200, text: 'OK (unknown company)' };
+      await db.update(`${pending ? 'pending' : 'companies'}/${a.company}`, { stripeCustomer: a.customer, stripeSubscription: a.subscription });
+      // Checkout done (card saved): with a trial, set the company up now; payment is due when it ends.
+      if (pending && pending.trialEnd) await startIfPending(a.company, pending.trialEnd);
+      return { status: 200, text: 'OK' };
+    }
+    if (a.kind === 'paid') {
+      if (await startIfPending(a.company, a.paidUntil)) return { status: 200, text: 'OK' };
+      await paidUntil(a.company, a.paidUntil);
+    }
+    if (a.kind === 'failed') await setPlan(a.company, { status: 'due', due: today(), pay_url: a.payUrl });
+    if (a.kind === 'cancelled') { await db.update(`companies/${a.company}`, { cancelled: true }); await setPlan(a.company, { status: 'active', due: a.until || today() }); }
+    return { status: 200, text: 'OK' };
+  }
+
+  return { signup, billplzCallback, renewals, stripeWebhook, workflow };
+}
+
+module.exports = { create };

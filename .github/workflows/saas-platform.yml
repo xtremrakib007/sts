@@ -1,0 +1,125 @@
+# SaaS stages 5–6: puts the platform online on its own Firebase project —
+# never on a company's or Sairah's project:
+#   https://<project>.web.app/           sign-up page (saas/signup/), when payments are set up
+#   https://<project>.web.app/console/   owner console (saas/console/)
+#   /api/signup, /api/billplz, /api/stripe and a daily Billplz renewal job
+#                                        (saas/platform/functions/)
+# Runs when any of these change, or by hand.
+#
+# Needs: the repository variable SAAS_CONSOLE_PROJECT (the platform project id)
+# and the secret SAAS_PLATFORM_SA_KEY. Without the variable nothing is deployed.
+# Payments (optional; without them only the console goes online):
+#   secrets   BILLPLZ_API_KEY, BILLPLZ_X_SIGNATURE            (Malaysia)
+#             STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET        (other countries)
+#             SAAS_DISPATCH_TOKEN  a GitHub token allowed to run this repository's workflows
+#   variables BILLPLZ_COLLECTION_ID, BILLPLZ_SANDBOX (true while testing),
+#             SIGNUP_DAILY_LIMIT (default 10)
+# See saas/README.md → "Stage 6".
+name: "SaaS: platform"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'saas/console/**'
+      - 'saas/signup/**'
+      - 'saas/platform/**'
+      - 'saas/billing/**'
+      - 'saas/prices.json'
+      - '.github/workflows/saas-platform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saas-platform
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT: ${{ vars.SAAS_CONSOLE_PROJECT }}
+      SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+      BILLPLZ_API_KEY: ${{ secrets.BILLPLZ_API_KEY }}
+      BILLPLZ_X_SIGNATURE: ${{ secrets.BILLPLZ_X_SIGNATURE }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      SAAS_GITHUB_TOKEN: ${{ secrets.SAAS_DISPATCH_TOKEN }}
+      BILLPLZ_COLLECTION_ID: ${{ vars.BILLPLZ_COLLECTION_ID }}
+      BILLPLZ_SANDBOX: ${{ vars.BILLPLZ_SANDBOX }}
+      SIGNUP_DAILY_LIMIT: ${{ vars.SIGNUP_DAILY_LIMIT }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the settings
+        run: |
+          if [ -z "$PROJECT" ]; then echo "Repository variable SAAS_CONSOLE_PROJECT is not set: nothing is deployed (see saas/README.md)."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
+          if [ -z "$SA_KEY" ]; then echo "::error::Secret SAAS_PLATFORM_SA_KEY is not set."; exit 1; fi
+          if [ -n "$SAAS_GITHUB_TOKEN" ] && { [ -n "$STRIPE_SECRET_KEY" ] || [ -n "$BILLPLZ_API_KEY" ]; }; then
+            echo "PAYMENTS=1" >> "$GITHUB_ENV"; echo "Payments are set up: the sign-up page and payment functions go online."
+          else
+            echo "Payments are not set up (SAAS_DISPATCH_TOKEN and a Stripe or Billplz key): only the console goes online."
+          fi
+      - name: Build the site
+        if: env.SKIP != '1'
+        env:
+          CSP: "default-src 'self'; connect-src 'self' https://api.github.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+        run: |
+          d="$RUNNER_TEMP/platform"
+          mkdir -p "$d/site/console"
+          cp saas/console/index.html saas/console/lib.js "$d/site/console/"
+          if [ "$PAYMENTS" = "1" ]; then
+            cp saas/signup/index.html saas/billing/billing.js saas/prices.json "$d/site/"
+            cp -r saas/platform/functions "$d/functions"
+            cp saas/billing/billing.js saas/prices.json "$d/functions/"
+            cp saas/platform/firestore.rules "$d/"
+            {
+              echo "SAAS_REPO=$REPO"
+              echo "PUBLIC_URL=https://$PROJECT.web.app"
+              echo "BILLPLZ_COLLECTION_ID=$BILLPLZ_COLLECTION_ID"
+              echo "BILLPLZ_SANDBOX=${BILLPLZ_SANDBOX:-false}"
+              echo "SIGNUP_DAILY_LIMIT=${SIGNUP_DAILY_LIMIT:-10}"
+            } > "$d/functions/.env"
+            (cd "$d/functions" && npm install --omit=dev --no-audit --no-fund)
+          else
+            printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=console/"><a href="console/">Console</a>\n' > "$d/site/index.html"
+          fi
+          node -e '
+            const pay = process.env.PAYMENTS === "1";
+            const cfg = { hosting: { public: "site", trailingSlash: true,
+              headers: [{ source: "**", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Content-Security-Policy", value: process.env.CSP }] },
+                        { source: "/console/**", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
+              rewrites: pay ? [{ source: "/api/**", function: "api" }] : [] } };
+            if (pay) { cfg.functions = { source: "functions" }; cfg.firestore = { rules: "firestore.rules" }; }
+            require("fs").writeFileSync(process.argv[1], JSON.stringify(cfg, null, 2));
+          ' "$d/firebase.json"
+      - name: Payment keys → the platform's Secret Manager
+        if: env.SKIP != '1' && env.PAYMENTS == '1'
+        run: |
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          cd "$RUNNER_TEMP/platform"
+          for name in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET BILLPLZ_API_KEY BILLPLZ_X_SIGNATURE SAAS_GITHUB_TOKEN; do
+            value="${!name}"
+            [ -z "$value" ] && value="not-configured"
+            printf '%s' "$value" | npx --yes firebase-tools@13.29.1 functions:secrets:set "$name" --data-file=- --project "$PROJECT" --non-interactive --force > /dev/null
+            echo "• $name"
+          done
+      - name: Deploy
+        if: env.SKIP != '1'
+        run: |
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          cd "$RUNNER_TEMP/platform"
+          only="hosting"
+          [ "$PAYMENTS" = "1" ] && only="hosting,functions,firestore"
+          npx --yes firebase-tools@13.29.1 deploy --only "$only" --project "$PROJECT" --non-interactive --force
+          echo "Console:  https://$PROJECT.web.app/console/"
+          [ "$PAYMENTS" = "1" ] && echo "Sign-up:  https://$PROJECT.web.app/" || true
+          [ "$PAYMENTS" = "1" ] && echo "Billplz callback https://$PROJECT.web.app/api/billplz · Stripe webhook https://$PROJECT.web.app/api/stripe" || true

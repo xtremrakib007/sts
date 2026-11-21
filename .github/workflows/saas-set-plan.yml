@@ -4,6 +4,8 @@
 #                 the due date + grace days the app locks by itself.
 #   Paid:         status "active" (clears the due date).
 #   Lock now:     status "suspended".
+#   Pay link:     pay_url — admins get a "Pay now" button (the platform's
+#                 payment functions fill this in by themselves, stage 6).
 # Writes the plan to the company's own Firestore (config/subscription) at
 # once, and opens a pull request with the change to saas/tenants/<id>.json.
 #
@@ -32,6 +34,9 @@ on:
         required: false
       message:
         description: A note shown with the payment notice (optional)
+        required: false
+      pay_url:
+        description: Payment link for the "Pay now" button (https://…; blank = keep, "none" = remove)
         required: false
 
 permissions:
@@ -65,6 +70,7 @@ jobs:
           USERS: ${{ inputs.users }}
           MODULES: ${{ inputs.modules }}
           MESSAGE: ${{ inputs.message }}
+          PAY_URL: ${{ inputs.pay_url }}
         run: |
           args=("$ID")
           [ "$STATUS" != "keep" ] && args+=(--status "$STATUS")
@@ -72,6 +78,8 @@ jobs:
           [ -n "$USERS" ] && args+=(--users "$USERS")
           [ -n "$MODULES" ] && args+=(--modules "$MODULES")
           [ -n "$MESSAGE" ] && args+=(--message "$MESSAGE")
+          [ "$PAY_URL" = "none" ] && args+=("--pay-url=")
+          [ -n "$PAY_URL" ] && [ "$PAY_URL" != "none" ] && args+=("--pay-url=$PAY_URL")
           node saas/plan.js "${args[@]}"
       - name: Pull request with the profile
         env:

@@ -10,7 +10,8 @@
 //     status: 'active' | 'due' | 'suspended',
 //     dueDate: '2026-12-01',                    payment due (status 'due')
 //     graceDays: 7,                             after the due date, then suspended
-//     message: ''                               optional note shown with the notice
+//     message: '',                              optional note shown with the notice
+//     payUrl: 'https://…'                       optional: admins get a "Pay now" button
 //   }
 //
 // No document (Sairah Trading, company #1) means everything is included,
@@ -41,6 +42,7 @@
       dueDate: doc.dueDate || '',
       graceDays: Number.isFinite(Number(doc.graceDays)) ? Number(doc.graceDays) : 7,
       message: String(doc.message || ''),
+      payUrl: /^https:\/\/[^\s"'<>]+$/.test(String(doc.payUrl || '')) ? String(doc.payUrl) : '',
     };
   }
 
@@ -86,15 +88,17 @@
     return { ok: n <= left, used, limit: p.userLimit, left };
   }
 
-  /** The notice to show, or null. Payment notices go to admins only until the app locks. */
+  /** The notice to show, or null. Payment notices go to admins only until the app locks.
+   *  payUrl (admins only, when the plan has one): where the "Pay now" button goes. */
   function notice(plan, today, isAdmin) {
     const s = standing(plan, today);
     const p = plan || of(null);
+    const pay = isAdmin && p.payUrl ? { payUrl: p.payUrl } : {};
     if (s.state === 'suspended') {
-      return { kind: 'suspended', title: 'This account is paused', text: (p.message ? p.message + ' ' : '') + (isAdmin ? 'Payment is overdue. Please pay your subscription to continue — contact your system provider.' : 'Please ask your company\'s admin to contact the system provider.') };
+      return { kind: 'suspended', title: 'This account is paused', text: (p.message ? p.message + ' ' : '') + (isAdmin ? (p.payUrl ? 'Payment is overdue. Pay your subscription to continue.' : 'Payment is overdue. Please pay your subscription to continue — contact your system provider.') : 'Please ask your company\'s admin to contact the system provider.'), ...pay };
     }
     if (s.state === 'due' && isAdmin) {
-      return { kind: 'due', title: 'Subscription payment due', text: `Payment is due${p.dueDate ? ' on ' + p.dueDate : ''}. The app locks after ${s.lastDay || 'the grace period'} if it is not paid.${p.message ? ' ' + p.message : ''}` };
+      return { kind: 'due', title: 'Subscription payment due', text: `Payment is due${p.dueDate ? ' on ' + p.dueDate : ''}. The app locks after ${s.lastDay || 'the grace period'} if it is not paid.${p.message ? ' ' + p.message : ''}`, ...pay };
     }
     return null;
   }

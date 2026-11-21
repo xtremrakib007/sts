@@ -132,7 +132,51 @@ Locked and payment-due companies are listed first.
 
 **Numbers:** **"SaaS: status"** (`saas/status.js`) runs every day and from Refresh numbers. It reads each company's plan, active staff and order count from its own Firestore and keeps them as `status.json` on the `saas-status` branch.
 
-**Putting it online:** add the repository variable **`SAAS_CONSOLE_PROJECT`** = your platform project id, e.g. `saas-control`. Give the platform service account **Firebase Hosting Admin** on that project. **"SaaS: console"** then deploys the page to `https://<project>.web.app` whenever it changes. It is never put on Sairah's or a company's site. Until then you can open `saas/console/index.html` from a computer.
+**Putting it online:** add the repository variable **`SAAS_CONSOLE_PROJECT`** = your platform project id, e.g. `saas-control`. Give the platform service account **Firebase Hosting Admin** on that project. **"SaaS: platform"** then deploys the page to `https://<project>.web.app/console/` whenever it changes. It is never put on Sairah's or a company's site. Until then you can open `saas/console/index.html` from a computer.
+
+## Self sign-up and payments (stage 6)
+Companies sign up and pay by themselves on `https://<project>.web.app/` (the platform project, `saas/signup/`).
+- **Malaysia** pays through **Billplz** (FPX online banking or card, in RM).
+- **Every other country** pays through **Stripe** by card, in SGD or INR where `saas/prices.json` has a price, otherwise USD.
+
+**Plans and prices:** `saas/prices.json`. The trial is 14 days and the grace period 7. The prices in it now are **placeholders**: change them before going live. Each plan sets the modules and the staff limit.
+
+**What happens:**
+1. **Malaysia:** the company is set up straight away. Its first Billplz bill is due on the day the trial ends.
+2. **Other countries:** the company goes to Stripe Checkout. It is set up once its card is saved and the trial has started.
+3. **Setting up** runs **"SaaS: new company"**, which creates the projects and opens a pull request. **You still approve each company by merging that pull request**, then you deploy it ("SaaS: deploy company", or the console).
+4. **A payment arrives:** the plan becomes *active* and is paid up to the end of the period ("SaaS: set plan" runs by itself).
+5. **A Stripe payment fails:** the company's admins see "Payment due" with a **Pay now** button. The app locks after the grace days.
+6. **Each day,** Malaysian companies whose paid period ends within 7 days get a new Billplz bill and a Pay now button.
+
+**Guards:**
+- at most `SIGNUP_DAILY_LIMIT` sign-ups a day (10 by default), and 3 per internet address;
+- reserved ids such as `sairah` cannot be used;
+- Billplz and Stripe messages are checked against their signatures;
+- if a payment provider's keys are not set up, sign-up stays closed for those countries.
+
+**Setting it up (on top of the console's settings):**
+- **Firestore:** create a Firestore database in the platform project. Give the platform service account **Cloud Functions Admin**, **Secret Manager Admin** and **Service Account User** there. The project must be on the Blaze plan.
+- **Repository secrets:**
+  - `SAAS_DISPATCH_TOKEN`: a fine-grained GitHub token for this repository, with *Actions: read and write*.
+  - **Billplz:** `BILLPLZ_API_KEY` and `BILLPLZ_X_SIGNATURE`. In Billplz, turn on X Signature under *Settings → Keys & Integration*.
+  - **Stripe:** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
+- **Repository variables:**
+  - `BILLPLZ_COLLECTION_ID`;
+  - `BILLPLZ_SANDBOX` = `true` while testing;
+  - `SIGNUP_DAILY_LIMIT`, if you want a cap other than 10.
+- **Stripe webhook:** in Stripe, add a webhook to `https://<project>.web.app/api/stripe` for these events:
+  - `checkout.session.completed`
+  - `invoice.paid`
+  - `invoice.payment_failed`
+  - `customer.subscription.deleted`
+
+  Billplz needs no setup: each bill carries its callback address.
+- **Deploy:** run **"SaaS: platform"**. Without the payment keys only the console goes online.
+
+**Testing first:** use Stripe's test keys and the Billplz sandbox (`BILLPLZ_SANDBOX=true`). Use a sandbox collection id too.
+
+**By hand:** `node saas/plan.js <id> --pay-url https://…` sets a Pay now link yourself; `--pay-url=` removes it.
 
 ## Next stages
-6. Self sign-up: Billplz in Malaysia, Stripe elsewhere. 7. Sairah onto the same pipeline.
+7. Sairah onto the same pipeline.
