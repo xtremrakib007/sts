@@ -1,0 +1,118 @@
+# SaaS stage 3: each company's own branded Android app.
+# Builds the company's copy (saas/rebrand.js: its app id, name, icons and
+# Firebase Android settings), signs it with the platform upload key and
+# publishes it as a GitHub Release "apk-<id>-v<version>-<run>".
+#
+# Runs when the native app changes (like android-apk.yml does for Sairah),
+# or by hand: Actions → "SaaS: Android apps" (one company or all live ones).
+# Day-to-day code changes reach the companies' phones over the air from
+# their own Hosting, so a new APK is only needed for native changes.
+#
+# Secrets (optional; without them a debug APK is built):
+#   SAAS_KEYSTORE_BASE64, SAAS_KEYSTORE_PASSWORD, SAAS_KEY_ALIAS, SAAS_KEY_PASSWORD
+name: "SaaS: Android apps"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'saas/tenants/**'
+      - '.github/workflows/saas-apk.yml'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: One company id (blank = every live company)
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: saas-apk
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.list.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: list
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          args=(deployable --part app)
+          [ -n "$ONLY" ] && args+=(--only "$ONLY")
+          ids=$(node saas/tenants.js "${args[@]}")
+          echo "Companies: $ids"
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+
+  apk:
+    needs: list
+    if: needs.list.outputs.ids != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        id: ${{ fromJSON(needs.list.outputs.ids) }}
+    env:
+      ID: ${{ matrix.id }}
+      KEY_B64: ${{ secrets.SAAS_KEYSTORE_BASE64 }}
+      STFM_KEYSTORE_PASSWORD: ${{ secrets.SAAS_KEYSTORE_PASSWORD }}
+      STFM_KEY_ALIAS: ${{ secrets.SAAS_KEY_ALIAS }}
+      STFM_KEY_PASSWORD: ${{ secrets.SAAS_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: The company's copy
+        run: node saas/rebrand.js "$ID" "$RUNNER_TEMP/app"
+      - name: Build web assets and sync Android
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Signing key
+        if: env.KEY_B64 != ''
+        run: |
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/saas.keystore"
+          echo "STFM_KEYSTORE_FILE=$RUNNER_TEMP/saas.keystore" >> "$GITHUB_ENV"
+      - name: Build APK
+        working-directory: ${{ runner.temp }}/app/android
+        run: |
+          chmod +x gradlew
+          name=$(node -e "console.log(require('$RUNNER_TEMP/app/tenant.json').company.shortName)")
+          if [ -n "${STFM_KEYSTORE_FILE:-}" ]; then
+            ./gradlew --no-daemon assembleRelease bundleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$name.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/$name.aab"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/$name-debug.apk"
+          fi
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' "$RUNNER_TEMP/app/android/app/build.gradle")
+          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null)
+          gh release create "apk-$ID-v$version-${{ github.run_number }}" $files \
+            --title "$ID $version (run ${{ github.run_number }})" \
+            --notes "Android app for $ID, built from ${GITHUB_SHA::7}. Install over the existing app; later code updates arrive over the air." \
+            --latest=false

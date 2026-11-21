@@ -118,3 +118,37 @@ test('deploy: needs the settings; builds and deploys the app and the shop to the
   assert.ok(!calls.some((c) => c.includes('stfm-sales') || c.includes('stfreshperak')), 'never Sairah\'s projects');
   if (calls.some((c) => c.includes('demo-niaga-shop'))) assert.ok(calls.some((c) => c.includes('NEXT_PUBLIC_FB_PROJECT_ID="demo-niaga-shop"') && c.includes('next build')));
 });
+
+// ── Stage 3: which companies are deployed on every merge ──
+const TN = require('../saas/tenants.js');
+test('deployable: only live companies with their settings; never Sairah, the demo or paused ones', () => {
+  const ids = ['zzlive-a', 'zzlive-b', 'zzpaused', 'zznoshop'];
+  const write = (id, status, shop = true) => {
+    const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'demo.json'), 'utf8'));
+    t.id = id; t.status = status;
+    for (const k of ['app', 'shop']) t.firebase[k].projectId = `${id}-${k}`;
+    if (!shop) t.firebase.shop = { projectId: `${id}-shop` };
+    fs.writeFileSync(path.join(TENANTS, `${id}.json`), JSON.stringify(t));
+  };
+  try {
+    write('zzlive-a', 'live'); write('zzlive-b', 'ready'); write('zzpaused', 'paused'); write('zznoshop', 'live', false);
+    assert.deepEqual(TN.deployable('all'), ['zzlive-a', 'zzlive-b']);
+    assert.deepEqual(TN.deployable('app'), ['zzlive-a', 'zzlive-b', 'zznoshop'], 'the app part needs only the app settings');
+    assert.deepEqual(TN.deployable('shop'), ['zzlive-a', 'zzlive-b']);
+    assert.deepEqual(TN.deployable('app', 'zzlive-b'), ['zzlive-b']);
+    assert.ok(!TN.all().some((t) => t.id === 'sairah'));
+    assert.ok(!TN.deployable('all').includes('demo'), 'the demo company (trial) is never deployed');
+  } finally { for (const id of ids) fs.rmSync(path.join(TENANTS, `${id}.json`), { force: true }); }
+});
+
+test('the SaaS workflows: inputs through env, never Sairah\'s projects, matrix from the live list', () => {
+  const wf = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
+  for (const f of ['saas-new-company.yml', 'saas-deploy.yml', 'saas-deploy-all.yml', 'saas-apk.yml']) {
+    const y = wf(f);
+    assert.doesNotMatch(y, /run:[^\n]*\$\{\{\s*(inputs|github\.event)\./, `${f}: inputs go through env, not into run lines`);
+    assert.doesNotMatch(y, /stfm-sales|stfreshperak/, `${f}: never Sairah's projects`);
+  }
+  assert.match(wf('saas-deploy-all.yml'), /node saas\/tenants\.js "\$\{args\[@\]\}"/);
+  assert.match(wf('saas-deploy-all.yml'), /fromJSON\(needs\.list\.outputs\.ids\)/);
+  assert.match(wf('saas-apk.yml'), /--latest=false/, 'Sairah\'s APK stays the latest release');
+});
