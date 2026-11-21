@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+// ═══════════════ SaaS stage 2: set up a new company's Firebase projects ═══════════════
+// Each company has two Google Cloud / Firebase projects: one for the Sales
+// App + ERP ("<id>-app") and one for its online shop ("<id>-shop").
+//
+//   node saas/provision.js new <id> --name "Demo Niaga Sdn Bhd" --short DNSB --country BD [--app-id com.demoniaga.sales]
+//        writes saas/tenants/<id>.json (the company's profile) with what is known
+//   node saas/provision.js <id> [--dry-run]
+//        creates both projects, links billing, turns on the services, creates
+//        Firestore, Auth (email + password) and Storage, registers the web and
+//        Android apps, and writes their settings into the profile
+//
+// Every step first checks whether it is already done, so running it again
+// after a failure carries on where it stopped. --dry-run prints the commands
+// without running anything.
+//
+// Needs: gcloud and firebase-tools, signed in as the platform service account
+// (GOOGLE_APPLICATION_CREDENTIALS) with Project Creator and Billing Account
+// User, and SAAS_BILLING_ACCOUNT (e.g. 0X0X0X-0X0X0X-0X0X0X). GitHub Actions
+// runs it for you: Actions → "SaaS: new company" (see saas/README.md).
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const TENANTS = path.join(__dirname, 'tenants');
+const REGION = 'asia-southeast1';
+const FIREBASE = ['npx', '--yes', 'firebase-tools@13.29.1'];
+const APIS = [
+  'firebase.googleapis.com', 'firestore.googleapis.com', 'cloudfunctions.googleapis.com', 'cloudbuild.googleapis.com',
+  'artifactregistry.googleapis.com', 'run.googleapis.com', 'eventarc.googleapis.com', 'pubsub.googleapis.com',
+  'cloudscheduler.googleapis.com', 'secretmanager.googleapis.com', 'identitytoolkit.googleapis.com',
+  'firebasestorage.googleapis.com', 'storage.googleapis.com', 'fcm.googleapis.com', 'firebasehosting.googleapis.com',
+];
+
+/** Lower-case letters, digits and dashes; 3–20 characters (project ids add "-app"/"-shop"). */
+const validId = (id) => /^[a-z][a-z0-9-]{2,19}$/.test(id) && !id.endsWith('-');
+
+// ───────── A new company's profile ─────────
+function newTenant(id, o) {
+  if (!validId(id)) throw new Error('Company id: 3–20 lower-case letters, digits or dashes, starting with a letter (e.g. "demoniaga")');
+  const f = path.join(TENANTS, `${id}.json`);
+  if (fs.existsSync(f)) throw new Error(`saas/tenants/${id}.json already exists`);
+  const name = String(o.name || '').trim();
+  const short = String(o.short || '').trim().toUpperCase();
+  if (!name || !short) throw new Error('--name "Company Sdn Bhd" and --short ABC are needed');
+  const word = name.split(/\s+/)[0];
+  const domain = o.domain || `${id}.com`;
+  const t = {
+    id, status: 'setup',
+    company: { legalName: name, name: name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?|Co\.?,? Ltd\.?)$/i, ''), nameWord: word, shortName: short, shortAliases: [], shopName: `${name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?)$/i, '')} Online`, region: o.region || '', place: o.place || '' },
+    android: { appId: o.appId || `com.${id.replace(/-/g, '')}.sales`, appName: short },
+    firebase: { app: { projectId: `${id}-app` }, shop: { projectId: `${id}-shop` } },
+    domains: { root: domain, sales: `sales.${domain}`, erp: `erp.${domain}`, shop: `www.${domain}`, customerEmail: `customer.${domain}` },
+    modules: ['sales', 'erp', 'hr', 'shop'],
+    plan: { id: o.plan || 'pro', userLimit: Number(o.users) || 30 },
+    invoice: { name: name.toUpperCase(), branchName: '', address: '', phone: '', email: '', chequePayee: name.toUpperCase(), bankAcc: '', bankName: '' },
+    contact: { email: o.email || `admin@${domain}`, address: o.address || '' },
+    locale: { country: (o.country || 'MY').toUpperCase() },
+  };
+  if (!t.company.place) delete t.company.place;
+  if (!t.company.region) delete t.company.region;
+  fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
+  return t;
+}
+
+// ───────── Running commands ─────────
+/** Runs a command and returns its output; in dry-run, prints it and returns ''. */
+function makeRunner({ dryRun, log = console.log } = {}) {
+  return (cmd, args, { allowFail, json } = {}) => {
+    const shown = [cmd, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
+    if (dryRun) { log(`  $ ${shown}`); return json ? null : ''; }
+    try {
+      const out = execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 20 * 1024 * 1024 });
+      return json ? JSON.parse(out) : out;
+    } catch (e) {
+      if (allowFail) return json ? null : false;
+      throw new Error(`${shown}\n${(e.stderr || e.message || '').toString().trim()}`);
+    }
+  };
+}
+
+/** Google REST call with the signed-in account's token (gcloud). */
+function rest(run, method, url, body) {
+  const token = String(run('gcloud', ['auth', 'print-access-token']) || '').trim();
+  const args = ['-sS', '-f', '-X', method, url, '-H', `Authorization: Bearer ${token || '$TOKEN'}`, '-H', 'Content-Type: application/json'];
+  if (body) args.push('--data', JSON.stringify(body));
+  return run('curl', args, { allowFail: true });
+}
+
+// ───────── The steps for one project ─────────
+/**
+ * Set up one Firebase project. kind: 'app' (Sales App + ERP, with the
+ * Android app) or 'shop'. Returns the settings to keep in the profile.
+ */
+function setupProject(t, kind, run, { billing, log = console.log }) {
+  const pid = t.firebase[kind].projectId;
+  const fb = (args, o) => run(FIREBASE[0], [...FIREBASE.slice(1), ...args], o);
+  const label = `${t.company.shortName} ${kind === 'app' ? 'Sales App' : 'Shop'}`;
+  const step = (name) => log(`• ${pid}: ${name}`);
+
+  step('project');
+  if (!run('gcloud', ['projects', 'describe', pid, '--format=value(projectId)'], { allowFail: true })) {
+    run('gcloud', ['projects', 'create', pid, `--name=${label}`.slice(0, 37), ...(process.env.SAAS_FOLDER ? [`--folder=${process.env.SAAS_FOLDER}`] : [])]);
+  }
+  step('billing');
+  run('gcloud', ['billing', 'projects', 'link', pid, `--billing-account=${billing}`]);
+  step('services');
+  run('gcloud', ['services', 'enable', ...APIS, `--project=${pid}`]);
+  step('Firebase');
+  if (!fb(['apps:list', '--project', pid, '--json'], { allowFail: true })) {
+    fb(['projects:addfirebase', pid, '--non-interactive']);
+  }
+  step('Firestore');
+  if (!run('gcloud', ['firestore', 'databases', 'describe', '--database=(default)', `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
+    run('gcloud', ['firestore', 'databases', 'create', `--location=${REGION}`, `--project=${pid}`]);
+  }
+  step('Auth (email + password)');
+  rest(run, 'POST', `https://identitytoolkit.googleapis.com/v2/projects/${pid}/identityPlatform:initializeAuth`);
+  rest(run, 'PATCH', `https://identitytoolkit.googleapis.com/admin/v2/projects/${pid}/config?updateMask=signIn.email`,
+    { signIn: { email: { enabled: true, passwordRequired: true } } });
+  step('Storage');
+  const bucket = `${pid}.firebasestorage.app`;
+  if (!run('gcloud', ['storage', 'buckets', 'describe', `gs://${bucket}`, `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
+    run('gcloud', ['storage', 'buckets', 'create', `gs://${bucket}`, `--location=${REGION}`, `--project=${pid}`, '--uniform-bucket-level-access']);
+  }
+  rest(run, 'POST', `https://firebasestorage.googleapis.com/v1beta/projects/${pid}/buckets/${bucket}:addFirebase`, {});
+
+  step('apps');
+  const apps = fb(['apps:list', '--project', pid, '--json'], { allowFail: true, json: true });
+  const list = (apps && apps.result) || [];
+  const find = (platform) => list.find((a) => a.platform === platform);
+  const appIdOf = (r) => (r && (r.result || r).appId) || '';
+  let web = find('WEB');
+  if (!web) web = { appId: appIdOf(fb(['apps:create', 'WEB', label, '--project', pid, '--json'], { json: true })) };
+  const cfg = (fb(['apps:sdkconfig', 'WEB', web.appId, '--project', pid, '--json'], { json: true }) || {}).result || {};
+  const sdk = cfg.sdkConfig || cfg;
+  const out = {
+    projectId: pid, projectNumber: String(sdk.messagingSenderId || ''), apiKey: sdk.apiKey || '', authDomain: sdk.authDomain || `${pid}.firebaseapp.com`,
+    storageBucket: sdk.storageBucket || bucket, messagingSenderId: String(sdk.messagingSenderId || ''), webAppId: sdk.appId || web.appId || '',
+  };
+  if (sdk.measurementId) out.measurementId = sdk.measurementId;
+  if (kind === 'app') {
+    let android = find('ANDROID');
+    if (!android) android = { appId: appIdOf(fb(['apps:create', 'ANDROID', label, '--package-name', t.android.appId, '--project', pid, '--json'], { json: true })) };
+    const gs = (fb(['apps:sdkconfig', 'ANDROID', android.appId, '--project', pid, '--json'], { json: true }) || {}).result || {};
+    let file = gs.fileContents ? JSON.parse(gs.fileContents) : gs;
+    const client = ((file && file.client) || [])[0] || {};
+    out.androidAppId = android.appId || (client.client_info || {}).mobilesdk_app_id || '';
+    out.androidApiKey = ((client.api_key || [])[0] || {}).current_key || out.apiKey;
+  }
+  return out;
+}
+
+/** Set up both projects and save their settings in the company's profile. */
+function provision(id, { dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), billing = process.env.SAAS_BILLING_ACCOUNT, save = true } = {}) {
+  if (!validId(id) && id !== 'sairah') throw new Error(`Not a company id: "${id}"`);
+  const f = path.join(TENANTS, `${id}.json`);
+  if (!fs.existsSync(f)) throw new Error(`No company profile: saas/tenants/${id}.json (make it with: node saas/provision.js new ${id} --name … --short …)`);
+  if (id === 'sairah') throw new Error('Sairah Trading already has its projects (stfm-sales, stfreshperak)');
+  if (!billing && !dryRun) throw new Error('Set SAAS_BILLING_ACCOUNT to the billing account id (e.g. 0X0X0X-0X0X0X-0X0X0X)');
+  const t = JSON.parse(fs.readFileSync(f, 'utf8'));
+  for (const kind of ['app', 'shop']) {
+    t.firebase[kind] = { ...t.firebase[kind], ...setupProject(t, kind, run, { billing: billing || 'BILLING_ACCOUNT', log }) };
+  }
+  if (t.status === 'setup') t.status = 'ready';
+  if (save && !dryRun) fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
+  log(dryRun ? '\n(dry run: nothing was created)' : `\n✔ ${id}: both projects are ready — saas/tenants/${id}.json has their settings. Next: node saas/deploy.js ${id}`);
+  return t;
+}
+
+module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS };
+
+// ───────── Command line ─────────
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const opts = {};
+  const pos = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      const key = k.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+      opts[key] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true);
+    } else pos.push(a);
+  }
+  try {
+    if (pos[0] === 'new') {
+      const t = newTenant(pos[1], opts);
+      console.log(`✔ saas/tenants/${t.id}.json written. Check it (domains, app id, country), add pictures in saas/tenants/${t.id}/files/ (node saas/icons.js ${t.id}), then: node saas/provision.js ${t.id}`);
+    } else if (pos[0]) {
+      provision(pos[0], { dryRun: !!opts.dryRun });
+    } else {
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com]\n  node saas/provision.js <id> [--dry-run]');
+    }
+  } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
+}

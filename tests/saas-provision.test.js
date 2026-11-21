@@ -1,0 +1,120 @@
+// SaaS stage 2: setting up a new company's Firebase projects (saas/provision.js)
+// and deploying its copy (saas/deploy.js). Commands go to a fake runner.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const P = require('../saas/provision.js');
+const D = require('../saas/deploy.js');
+
+const TENANTS = path.join(__dirname, '..', 'saas', 'tenants');
+const ID = 'zztest-co';
+const cleanup = () => fs.rmSync(path.join(TENANTS, `${ID}.json`), { force: true });
+
+/** A fake gcloud / firebase: nothing exists yet, creating works, apps return their settings. */
+function fakeCloud({ exists = false } = {}) {
+  const calls = [];
+  const run = (cmd, args, o = {}) => {
+    const line = [cmd, ...args].join(' ');
+    calls.push(line);
+    const has = (s) => line.includes(s);
+    if (has('auth print-access-token')) return 'TOKEN';
+    if (has('projects describe') || has('databases describe') || has('buckets describe')) return exists ? 'yes' : (o.allowFail ? false : '');
+    if (has('apps:list')) {
+      const pid = args[args.indexOf('--project') + 1];
+      const list = exists ? [{ platform: 'WEB', appId: `1:111:web:${pid}` }, ...(pid.endsWith('-app') ? [{ platform: 'ANDROID', appId: `1:111:android:${pid}` }] : [])] : [];
+      return o.json ? { result: list } : (exists ? 'list' : false);
+    }
+    if (has('apps:create WEB')) return { result: { appId: `1:111:web:${args[args.indexOf('--project') + 1]}` } };
+    if (has('apps:create ANDROID')) return { result: { appId: `1:111:android:${args[args.indexOf('--project') + 1]}` } };
+    if (has('apps:sdkconfig WEB')) {
+      const pid = args[args.indexOf('--project') + 1];
+      return { result: { sdkConfig: { apiKey: `AIzaKEY-${pid}`, authDomain: `${pid}.firebaseapp.com`, projectId: pid, storageBucket: `${pid}.firebasestorage.app`, messagingSenderId: '111', appId: `1:111:web:${pid}` } } };
+    }
+    if (has('apps:sdkconfig ANDROID')) return { result: { fileContents: JSON.stringify({ client: [{ client_info: { mobilesdk_app_id: '1:111:android:x' }, api_key: [{ current_key: 'AIzaANDROID' }] }] }) } };
+    return o.json ? {} : 'ok';
+  };
+  return { run, calls };
+}
+
+test('a new company profile: valid id, names, domains, country, projects', () => {
+  cleanup();
+  assert.throws(() => P.newTenant('Bad Id', { name: 'X', short: 'X' }), /lower-case/);
+  assert.throws(() => P.newTenant(ID, {}), /--name/);
+  const t = P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'rtl', country: 'bd', domain: 'rahman.com.bd' });
+  try {
+    assert.equal(t.company.name, 'Rahman Traders');
+    assert.equal(t.company.shortName, 'RTL');
+    assert.equal(t.locale.country, 'BD');
+    assert.equal(t.android.appId, 'com.zztestco.sales');
+    assert.deepEqual([t.firebase.app.projectId, t.firebase.shop.projectId], [`${ID}-app`, `${ID}-shop`]);
+    assert.equal(t.domains.erp, 'erp.rahman.com.bd');
+    assert.throws(() => P.newTenant(ID, { name: 'X', short: 'X' }), /already exists/);
+  } finally { cleanup(); }
+});
+
+test('provision: both projects set up in order, settings saved; a second run creates nothing', () => {
+  cleanup();
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD' });
+  try {
+    const { run, calls } = fakeCloud();
+    const t = P.provision(ID, { run, billing: '0X0X0X-0X0X0X-0X0X0X', log: () => {} });
+    const idx = (s) => calls.findIndex((c) => c.includes(s));
+    for (const kind of ['app', 'shop']) {
+      const pid = `${ID}-${kind}`;
+      const order = [`projects create ${pid}`, `billing projects link ${pid}`, `services enable`, `projects:addfirebase ${pid}`, `firestore databases create --location=asia-southeast1 --project=${pid}`,
+        `projects/${pid}/identityPlatform:initializeAuth`, `buckets create gs://${pid}.firebasestorage.app`, `apps:create WEB`].map((s) => calls.findIndex((c) => c.includes(s) && c.includes(pid)));
+      for (let i = 1; i < order.length; i++) assert.ok(order[i] > order[i - 1] && order[i - 1] >= 0, `${kind}: step ${i} in order (${order})`);
+    }
+    assert.ok(idx(`apps:create ANDROID`) >= 0 && calls[idx('apps:create ANDROID')].includes('--package-name com.zztestco.sales'));
+    assert.ok(!calls.some((c) => c.includes('apps:create ANDROID') && c.includes('-shop')), 'no Android app for the shop');
+    assert.ok(calls.some((c) => c.includes('signIn.email') && c.includes('"passwordRequired":true')), 'email + password sign-in on');
+    for (const api of ['firestore.googleapis.com', 'cloudfunctions.googleapis.com', 'cloudscheduler.googleapis.com', 'identitytoolkit.googleapis.com']) assert.ok(calls[idx('services enable')].includes(api), api);
+    const saved = JSON.parse(fs.readFileSync(path.join(TENANTS, `${ID}.json`), 'utf8'));
+    assert.equal(saved.status, 'ready');
+    assert.deepEqual(saved.firebase.app, t.firebase.app);
+    assert.equal(saved.firebase.app.apiKey, `AIzaKEY-${ID}-app`);
+    assert.equal(saved.firebase.app.androidApiKey, 'AIzaANDROID');
+    assert.equal(saved.firebase.shop.webAppId, `1:111:web:${ID}-shop`);
+    assert.deepEqual(D.missing(saved, 'app'), []);
+    // Again: everything exists already
+    const again = fakeCloud({ exists: true });
+    P.provision(ID, { run: again.run, billing: 'B', log: () => {} });
+    assert.ok(!again.calls.some((c) => / projects create | databases create | buckets create |apps:create|addfirebase/.test(c)), 'nothing created twice');
+  } finally { cleanup(); }
+});
+
+test('provision refuses Sairah, a missing profile and a missing billing account', () => {
+  assert.throws(() => P.provision('sairah', { run: () => '', billing: 'B', log: () => {} }), /already has its projects/);
+  assert.throws(() => P.provision('../etc/passwd', { run: () => '', billing: 'B', log: () => {} }), /Not a company id/);
+  assert.throws(() => D.deploy('../x', { dryRun: true, log: () => {} }), /Not a company id/);
+  assert.throws(() => P.provision('nobody-here', { run: () => '', billing: 'B', log: () => {} }), /No company profile/);
+  const was = process.env.SAAS_BILLING_ACCOUNT; delete process.env.SAAS_BILLING_ACCOUNT;
+  try { assert.throws(() => P.provision('demo', { run: () => '', log: () => {} }), /SAAS_BILLING_ACCOUNT/); } finally { if (was) process.env.SAAS_BILLING_ACCOUNT = was; }
+});
+
+test('provision --dry-run prints the commands and changes nothing', () => {
+  const lines = [];
+  const before = fs.readFileSync(path.join(TENANTS, 'demo.json'), 'utf8');
+  P.provision('demo', { dryRun: true, log: (l) => lines.push(l) });
+  assert.equal(fs.readFileSync(path.join(TENANTS, 'demo.json'), 'utf8'), before);
+  assert.ok(lines.some((l) => l.includes('$ gcloud projects create demo-niaga-app')));
+  assert.ok(lines.some((l) => l.includes('dry run')));
+});
+
+test('deploy: needs the settings; builds and deploys the app and the shop to the company\'s own projects', () => {
+  const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'demo.json'), 'utf8'));
+  assert.deepEqual(D.missing({ firebase: { app: { projectId: 'x' }, shop: {} } }, 'app'), ['apiKey', 'webAppId', 'messagingSenderId', 'androidAppId']);
+  assert.throws(() => D.deploy('sairah', { dryRun: true, log: () => {} }), /deploys from this repository/);
+  const env = D.shopEnv(t);
+  assert.equal(env.NEXT_PUBLIC_FB_PROJECT_ID, 'demo-niaga-shop');
+  assert.equal(env.NEXT_PUBLIC_STSB_LOGIN_CODE_URL, 'https://demo-niaga-app.web.app/api/shop-login-code');
+  const calls = [];
+  const shop = path.join(__dirname, '..', '..', 'stfreshmart');
+  D.deploy('demo', { dryRun: true, only: fs.existsSync(path.join(shop, 'package.json')) ? undefined : 'app', shopRepo: shop, run: (c, a) => { calls.push([c, ...a].join(' ')); return ''; }, log: () => {} });
+  assert.ok(calls.some((c) => c.includes('npm run build')));
+  assert.ok(calls.some((c) => c.includes('deploy --only hosting,functions,firestore,storage --project demo-niaga-app --non-interactive')));
+  assert.ok(!calls.some((c) => c.includes('--force')), 'a deploy never deletes live functions by itself');
+  assert.ok(!calls.some((c) => c.includes('stfm-sales') || c.includes('stfreshperak')), 'never Sairah\'s projects');
+  if (calls.some((c) => c.includes('demo-niaga-shop'))) assert.ok(calls.some((c) => c.includes('NEXT_PUBLIC_FB_PROJECT_ID="demo-niaga-shop"') && c.includes('next build')));
+});
