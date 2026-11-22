@@ -92,6 +92,16 @@ function swapText(text, list) {
   return s;
 }
 
+/** The shop's company address and map link (src/lib/company.ts), from the profile; blank when it has none. */
+const isCompanyFile = (rel) => /(^|\/)src\/lib\/company\.ts$/.test(rel);
+function setCompany(rel, text, dst) {
+  if (!isCompanyFile(rel)) return text;
+  const c = dst.company || {};
+  return text
+    .replace(/export const ADDRESS =\s*[^;]*;/, `export const ADDRESS = ${JSON.stringify(c.address || '')};`)
+    .replace(/export const MAP_URL =\s*[^;]*;/, `export const MAP_URL = ${JSON.stringify(/^https:\/\//.test(c.mapUrl || '') ? c.mapUrl : '')};`);
+}
+
 /** The company's country settings, written into countries.js (BUILD). */
 function setCountry(rel, text, dst) {
   if (!isCountryList(rel)) return text;
@@ -199,7 +209,8 @@ function leftovers(text, src, rel, dst) {
   const abroad = dst && (dst.locale || {}).country && dst.locale.country !== ((src.locale || {}).country || 'MY');
   const words = [src.firebase.app.projectId, src.firebase.app.apiKey, src.firebase.app.androidApiKey, src.firebase.app.projectNumber,
     src.firebase.shop.apiKey, src.firebase.shop.projectNumber,
-    src.domains.root, src.firebase.shop.projectId, src.company.legalName, src.company.name, src.company.shopName, src.company.place].filter(Boolean);
+    src.domains.root, src.firebase.shop.projectId, src.company.legalName, src.company.name, src.company.shopName, src.company.place,
+    src.company.address, src.company.mapUrl].filter(Boolean);
   const found = new Set();
   for (const line of text.split('\n')) {
     if (KEEP_LINES.some((re) => re.test(line))) continue;
@@ -241,7 +252,7 @@ function rebrand(id, outDir, opts = {}) {
     if (!TEXT.test(base) || KEEP.some((re) => re.test(rel))) { fs.copyFileSync(from, to); continue; }
     const before = fs.readFileSync(from, 'utf8');
     if (before.includes('\u0000')) { fs.copyFileSync(from, to); continue; }
-    let after = swapCurrency(rel, setCountry(rel, swapText(swapAppId(rel, before, src, dst), list), dst), src, dst);
+    let after = swapCurrency(rel, setCompany(rel, setCountry(rel, swapText(swapAppId(rel, before, src, dst), list), dst), dst), src, dst);
     if (rel === 'js/invoice-template.js') after = invoiceDefaults(after, dst);
     if (rel === 'public/privacy-policy/index.html') after = privacyContact(after, dst);
     fs.writeFileSync(to, after);
@@ -264,7 +275,7 @@ function rebrand(id, outDir, opts = {}) {
   return result;
 }
 
-module.exports = { setCountry, swapCurrency, swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
+module.exports = { setCompany, setCountry, swapCurrency, swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
 
 if (require.main === module) {
   const [id, out, shopRepo] = process.argv.slice(2);

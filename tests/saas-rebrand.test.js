@@ -94,3 +94,24 @@ test('the shop copy too (when the shop repository is next to this one)', { skip:
 test('Sairah stays company #1: its code is the source, nothing but old names would change', () => {
   for (const w of R.swaps(sairah, sairah)) assert.ok(/sairahtrading|^STFM$/.test(w.from), w.from);
 });
+
+test("the shop's address and map link: Sairah's own, another company's or none", () => {
+  const R = require('../saas/rebrand.js');
+  // As the shop's formatter writes it (a long address on its own line).
+  const file = "export const ADDRESS =\n  'Block C & D, Lot 1, Ipoh';\nexport const MAP_URL = 'https://maps.app.goo.gl/x';\n";
+  const other = R.setCompany('src/lib/company.ts', file, { company: { address: 'Jalan Satu, Dhaka', mapUrl: 'https://maps.app.goo.gl/y' } });
+  assert.match(other, /ADDRESS = "Jalan Satu, Dhaka";/);
+  assert.match(other, /MAP_URL = "https:\/\/maps\.app\.goo\.gl\/y";/);
+  assert.doesNotMatch(other, /Block C/);
+  // The shop's real file
+  const shopFile = path.join(ROOT, '..', 'stfreshmart', 'src/lib/company.ts');
+  if (fs.existsSync(shopFile)) assert.doesNotMatch(R.setCompany('src/lib/company.ts', fs.readFileSync(shopFile, 'utf8'), demo), /Menglembu|K9vY6/);
+  const none = R.setCompany('src/lib/company.ts', file, { company: {} });
+  assert.match(none, /ADDRESS = "";/);
+  assert.match(none, /MAP_URL = "";/);
+  assert.match(R.setCompany('src/lib/company.ts', file, { company: { mapUrl: 'javascript:x' } }), /MAP_URL = "";/, 'https only');
+  assert.equal(R.setCompany('src/app/page.tsx', file, { company: {} }), file, 'only that file');
+  const sairah = R.loadTenant('sairah');
+  assert.match(sairah.company.address, /Menglembu/);
+  assert.ok(R.leftovers('Our address: ' + sairah.company.address, sairah, 'x.tsx', R.loadTenant('demo')).length, 'never left in another copy');
+});
