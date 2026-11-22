@@ -77,7 +77,7 @@ jobs:
       - name: Deploy functions, rules and indexes
         run: |
           node saas/deploy.js sairah --only backend \
-          || { echo "::error title=Backend deploy failed::If the log shows 'permission denied' or 'missing permissions', give the service account the roles listed in BUILD-GUIDE.md (Automatic backend deploys)."; exit 1; }
+          || { echo "::error title=Backend deploy failed::If the log shows 'permission denied' or 'missing permissions', give the service account the roles listed in BUILD-GUIDE.md (Automatic backend deploys). A 403 from firebaseextensions.googleapis.com needs the role Firebase Extensions Viewer."; exit 1; }
 
       - name: Remove service account key
         if: always()
