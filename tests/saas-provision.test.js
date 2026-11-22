@@ -113,7 +113,8 @@ test('deploy: needs the settings; builds and deploys the app and the shop to the
   D.deploy('demo', { dryRun: true, only: fs.existsSync(path.join(shop, 'package.json')) ? undefined : 'app', shopRepo: shop, run: (c, a) => { calls.push([c, ...a].join(' ')); return ''; }, log: () => {} });
   assert.ok(calls.some((c) => c.includes('npm run build')));
   assert.ok(calls.some((c) => c.includes('deploy --only hosting --project demo-niaga-app --non-interactive')));
-  assert.ok(calls.some((c) => c.includes('deploy --only functions,firestore:rules,firestore:indexes --project demo-niaga-app --non-interactive')));
+  assert.ok(calls.some((c) => c.includes('deploy --only functions,firestore:rules --project demo-niaga-app --non-interactive')));
+  assert.ok(calls.some((c) => c.includes('deploy --only firestore:indexes --project demo-niaga-app --non-interactive')));
   assert.ok(calls.some((c) => c.includes('deploy --only storage --project demo-niaga-app --non-interactive')));
   assert.ok(!calls.some((c) => c.includes('--force')), 'a deploy never deletes live functions by itself');
   assert.ok(!calls.some((c) => c.includes('stfm-sales') || c.includes('stfreshperak')), 'never Sairah\'s projects');
@@ -129,7 +130,8 @@ test('deploy Sairah: this repository as built, its own project, the same steps a
   const backend = [];
   D.deploy('sairah', { only: 'backend', dryRun: true, run: run(backend), log: () => {} });
   assert.deepEqual(backend.map((x) => x.line.split('&& ')[1]), [
-    'npx --yes firebase-tools@13.29.1 deploy --only functions,firestore:rules,firestore:indexes --project stfm-sales --non-interactive',
+    'npx --yes firebase-tools@13.29.1 deploy --only functions,firestore:rules --project stfm-sales --non-interactive',
+    'npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
     'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive',
   ]);
   for (const x of [...hosting, ...backend]) {

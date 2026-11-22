@@ -54,7 +54,11 @@ function appSteps(projectId, parts) {
   const steps = [];
   if (parts.includes('hosting')) steps.push({ args: ['deploy', '--only', 'hosting', '--project', projectId, '--non-interactive'] });
   if (parts.includes('backend')) {
-    steps.push({ args: ['deploy', '--only', 'functions,firestore:rules,firestore:indexes', '--project', projectId, '--non-interactive'] });
+    steps.push({ args: ['deploy', '--only', 'functions,firestore:rules', '--project', projectId, '--non-interactive'] });
+    // Indexes on their own and only a warning: an index made in the console but
+    // missing from firestore.indexes.json makes firebase-tools ask to delete it
+    // (never done here: no --force), which must not hold back the functions.
+    steps.push({ args: ['deploy', '--only', 'firestore:indexes', '--project', projectId, '--non-interactive'], warnOnly: 'Firestore indexes not deployed — see the log above. If it says an index exists in the project but not in firestore.indexes.json, add that index to the file (npx firebase-tools firestore:indexes --project ' + projectId + ' prints them all). Functions and Firestore rules were deployed.' });
     steps.push({ args: ['deploy', '--only', 'storage', '--project', projectId, '--non-interactive'], warnOnly: 'Storage rules not deployed — see the log above. Functions and Firestore rules were deployed.' });
   }
   return steps;
