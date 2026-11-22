@@ -1342,9 +1342,147 @@ async function _importShopOrders(cfg) {
 
 exports.shopPullOrders = functions.pubsub.schedule('every 2 minutes').timeZone(LOC.timeZone).onRun(async () => {
   const cfg = await _shopCfg();
-  if (!cfg.enabled || cfg.ordersEnabled === false) return null;
-  try { await _importShopOrders(cfg); }
-  catch (e) { console.error('[shop→ERP]', e.message); await _shopStatus({ ok: false, error: e.message }); }
+  if (!cfg.enabled) return null;
+  if (cfg.ordersEnabled !== false) {
+    try { await _importShopOrders(cfg); }
+    catch (e) { console.error('[shop→ERP]', e.message); await _shopStatus({ ok: false, error: e.message }); }
+  }
+  await _importShopExtras(cfg);
+  return null;
+});
+
+// ── The shop's extras (functions/shop-extras.js): stock changes asked for
+// in its admin, its chats and business sign-ups. Fetched with the orders
+// (every 2 minutes, and at once when the shop pings).
+const shx = require('./shop-extras');
+const SHOP_CHATS = () => db().collection('shopChats');
+const SHOP_SIGNUPS = () => db().collection('shopSignups');
+const _iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOString() : new Date().toISOString());
+
+async function _importShopExtras(cfg) {
+  const sdb = _shopDb(cfg.projectId);
+  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups]];
+  for (const [name, run] of parts) {
+    try { await run(sdb); }
+    catch (e) { console.error(`[shop ${name}]`, e.message); await _shopStatus({ ok: false, error: `Shop ${name}: ${e.message}` }).catch(() => {}); }
+  }
+}
+
+// Stock changes for ERP products, asked for in the shop's admin → the ERP's
+// stock requests (posted, or held for approval, by erpStockRequest above);
+// the outcome is written back to the shop.
+async function _importShopStockRequests(sdb) {
+  const nowIso = new Date().toISOString();
+  const fresh = await sdb.collection('erpStockRequests').where('status', '==', 'new').limit(50).get();
+  if (!fresh.empty) {
+    const inv = await _inventoryById();
+    for (const d of fresh.docs) {
+      const r = d.data();
+      const p = r.erpProductId ? await db().doc(`products/${r.erpProductId}`).get() : null;
+      const out = shx.erpStockRequest(r, d.id, shx.invIdFor(p && p.exists ? p.data() : null, inv.index), nowIso);
+      if (out.error) { await d.ref.update({ status: 'failed', error: out.error, erpAt: nowIso }); continue; }
+      const erpId = `shop_${d.id}`;
+      await db().doc(`${erp.erpCol('stock_requests')}/${erpId}`).create(out.request).catch((e) => { if (e.code !== 6) throw e; });
+      await d.ref.update({ status: 'sent', erpRequestId: erpId, erpAt: nowIso });
+    }
+  }
+  // Outcome of those still open (posted, waiting for approval, turned down).
+  const open = await sdb.collection('erpStockRequests').where('status', 'in', ['sent', 'pending_approval']).limit(100).get();
+  for (const d of open.docs) {
+    const e = await db().doc(`${erp.erpCol('stock_requests')}/${d.data().erpRequestId || `shop_${d.id}`}`).get();
+    const patch = shx.shopRequestPatch(e.exists ? e.data() : null);
+    if (patch && patch.status !== d.data().status) await d.ref.update({ ...patch, erpAt: nowIso });
+  }
+}
+
+// Chats → shopChats (with their messages). A customer's new message tells
+// the ERP admins on their phones.
+async function _importShopChats(sdb) {
+  const cur = await SHOP_CFG().get();
+  const since = Number((cur.exists && cur.data().chatsCursorMs) || 0);
+  // A few seconds back: a message written while the last pass ran is not missed.
+  const from = admin.firestore.Timestamp.fromMillis(Math.max(0, since - 10000));
+  const snap = await sdb.collection('chats').where('lastAt', '>', from).orderBy('lastAt').limit(100).get();
+  if (snap.empty) return;
+  const nowIso = new Date().toISOString();
+  let maxMs = since;
+  const news = [];
+  for (const c of snap.docs) {
+    const chat = c.data();
+    maxMs = Math.max(maxMs, chat.lastAt.toMillis());
+    await SHOP_CHATS().doc(c.id).set(shx.chatCopy(chat, nowIso), { merge: true });
+    const msgs = await c.ref.collection('messages').where('at', '>', from).orderBy('at').limit(200).get();
+    for (const m of msgs.docs) {
+      const made = await SHOP_CHATS().doc(c.id).collection('messages').doc(m.id)
+        .create(shx.messageCopy(m.data(), _iso(m.data().at))).then(() => true).catch((e) => { if (e.code !== 6) throw e; return false; });
+      if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${String(m.data().text || '').slice(0, 80)}`);
+    }
+  }
+  await SHOP_CFG().set({ chatsCursorMs: maxMs }, { merge: true });
+  if (news.length) {
+    const tokens = await _getAdminTokens(null);
+    await _sendPush(tokens, '💬 Shop chat', news.length === 1 ? news[0] : `${news.length} new messages. ${news[0]}`,
+      { screen: 'shopChats', type: 'shop_chat' }).catch(() => {});
+  }
+}
+
+// Businesses that signed up on the shop → shopSignups, for an admin to approve
+// (Sales App → Outlets) or turn down.
+async function _importShopSignups(sdb) {
+  const snap = await sdb.collection('signups').where('status', '==', 'new').limit(50).get();
+  if (snap.empty) return;
+  const nowIso = new Date().toISOString();
+  const names = [];
+  for (const d of snap.docs) {
+    await SHOP_SIGNUPS().doc(d.id).create(shx.signupCopy(d.data(), d.id, nowIso)).catch((e) => { if (e.code !== 6) throw e; });
+    await d.ref.update({ status: 'received', receivedAt: nowIso });
+    names.push(d.data().company || d.id);
+  }
+  const tokens = await _getAdminTokens(null);
+  await _sendPush(tokens, '🆕 New business sign-up', `${names.join(', ')} signed up on the online shop. Approve in Outlets.`,
+    { screen: 'outlets', type: 'shop_signup' }).catch(() => {});
+}
+
+// A reply written in the ERP goes to the shop's chat (same message id).
+exports.shopChatReply = functions.firestore.document('shopChats/{chatId}/messages/{msgId}').onCreate(async (snap, ctx) => {
+  const m = snap.data();
+  const reply = shx.replyForShop(m, m.by);
+  if (!reply) return null;
+  const cfg = await _shopCfg();
+  if (!cfg.enabled || !cfg.projectId) { await snap.ref.update({ error: 'The online shop link is off.' }); return null; }
+  const sdb = _shopDb(cfg.projectId);
+  await sdb.doc(`chats/${ctx.params.chatId}/messages/${ctx.params.msgId}`)
+    .create({ ...reply, at: admin.firestore.FieldValue.serverTimestamp() })
+    .catch((e) => { if (e.code !== 6) throw e; });
+  await snap.ref.update({ sentAt: new Date().toISOString() });
+  await SHOP_CHATS().doc(ctx.params.chatId).set({ staffUnread: false, lastText: reply.text.slice(0, 140), lastFrom: 'staff' }, { merge: true });
+  return null;
+});
+
+// An admin approved a sign-up (it is now an outlet) or turned it down: the
+// shop account gets customer prices (linked to the outlet), or the outcome.
+exports.shopSignupDecision = functions.firestore.document('shopSignups/{uid}').onUpdate(async (change, ctx) => {
+  const b = change.before.data(), a = change.after.data();
+  if (a.status === b.status || !['approved', 'rejected'].includes(a.status)) return null;
+  const cfg = await _shopCfg();
+  if (!cfg.enabled || !cfg.projectId) return null;
+  const sdb = _shopDb(cfg.projectId);
+  const nowIso = new Date().toISOString();
+  try {
+    if (a.status === 'approved') {
+      const outlet = a.outletId ? await _outletAnywhere(a.outletId) : null;
+      if (!outlet) throw new Error('the outlet was not found');
+      await _registerShopCustomer(cfg, { ...outlet, id: a.outletId, phone: outlet.phone || a.phone }, nowIso);
+      await sdb.doc(`users/${ctx.params.uid}`).set({ signupPending: false }, { merge: true });
+    }
+    await sdb.doc(`signups/${ctx.params.uid}`).set({
+      status: a.status, decidedAt: nowIso, ...(a.status === 'rejected' ? { reason: String(a.reason || '').slice(0, 300) } : { outletId: a.outletId }),
+    }, { merge: true });
+    await change.after.ref.update({ shopUpdatedAt: nowIso, error: admin.firestore.FieldValue.delete() });
+  } catch (e) {
+    console.error('[shop signup]', ctx.params.uid, e.message);
+    await change.after.ref.update({ error: e.message });
+  }
   return null;
 });
 
@@ -1679,9 +1817,12 @@ exports.shopOrderPingRun = functions.firestore.document(`${erp.erpCol('config')}
   const after = change.after.exists ? change.after.data() : null;
   if (!after || after.requestedAt === before.requestedAt) return null;
   const cfg = await _shopCfg();
-  if (!cfg.enabled || cfg.ordersEnabled === false) return null;
-  try { await _importShopOrders(cfg); }
-  catch (e) { console.error('[shop→ERP] ping', e.message); await _shopStatus({ ok: false, error: e.message }); }
+  if (!cfg.enabled) return null;
+  if (cfg.ordersEnabled !== false) {
+    try { await _importShopOrders(cfg); }
+    catch (e) { console.error('[shop→ERP] ping', e.message); await _shopStatus({ ok: false, error: e.message }); }
+  }
+  await _importShopExtras(cfg);
   return null;
 });
 

@@ -550,6 +550,41 @@ service cloud.firestore {
     // WhatsApp orders (functions/wa-orders.js). What the WhatsApp catalogue
     // should show is written by Cloud Functions; the sender keeps the
     // WhatsApp Business catalogue in step and records only its own sync fields.
+    // The online shop's chats ("Chat with us"), copied here by the shop pull.
+    // ERP admins answer: a reply is a new message from 'staff' that the
+    // shopChatReply function sends to the shop. Copies are server-written.
+    match /shopChats/{chatId} {
+      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+      allow update: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffUnread', 'erpReadAt'])
+        && request.resource.data.staffUnread == false;
+      allow create, delete: if false;
+      match /messages/{msgId} {
+        allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+        allow create: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+          && request.resource.data.keys().hasOnly(['from', 'text', 'by', 'byUid', 'at'])
+          && request.resource.data.from == 'staff'
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && request.resource.data.by is string && request.resource.data.by.size() <= 80;
+        allow update, delete: if false;
+      }
+    }
+    // Businesses that signed up on the online shop, waiting for an admin to
+    // approve them (they become an outlet) or turn them down.
+    match /shopSignups/{uid} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'outletId', 'reason', 'decidedBy', 'decidedByName', 'decidedAt'])
+        && request.resource.data.decidedBy == request.auth.uid
+        && (request.resource.data.status == 'rejected'
+          || (request.resource.data.status == 'approved' && request.resource.data.outletId is string
+            && request.resource.data.outletId.size() > 0));
+      allow create, delete: if false;
+    }
     match /waCatalog/{itemId} {
       allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
       allow update: if isSignedIn() && _isWaSender(ud())

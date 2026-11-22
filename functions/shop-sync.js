@@ -276,6 +276,8 @@ function customerUserDoc(outlet, cur, nowIso) {
     doc.createdAt = nowIso;
     doc.mustChangePassword = true;
   }
+  // A business that signed up on the shop: now an outlet, so customer prices.
+  if (cur && cur.signupPending === true) doc.signupPending = false;
   // The account's own outlet: the link to its customer portal (orders,
   // deliveries, invoices, balance), shown to the customer when logged in.
   const url = portalUrl(outlet.portalToken);
