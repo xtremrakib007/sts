@@ -50,11 +50,27 @@ function missing(t, kind) {
  * No --force anywhere: if a deploy would delete a live function it stops
  * instead, so nothing is removed without a person deciding to.
  */
-function appSteps(projectId, parts) {
+/**
+ * "firestore:rules" plus each of this repository's own functions by name
+ * (functions:<name>). Naming them means the deploy only adds and updates
+ * these: other functions in the same project (such as the STSB-ERP bridge,
+ * deployed from its own folder) are left alone instead of being offered for
+ * deletion, which stopped every deploy.
+ * @param {string} root repository folder
+ * @return {string}
+ */
+function backendTargets(root = ROOT) {
+  const src = fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8');
+  const names = [...new Set([...src.matchAll(/^exports\.([A-Za-z_$][\w$]*)\s*=/gm)].map((m) => m[1]))];
+  if (!names.length) throw new Error('No functions found in functions/index.js');
+  return ['firestore:rules', ...names.map((n) => `functions:${n}`)].join(',');
+}
+
+function appSteps(projectId, parts, root = ROOT) {
   const steps = [];
   if (parts.includes('hosting')) steps.push({ args: ['deploy', '--only', 'hosting', '--project', projectId, '--non-interactive'] });
   if (parts.includes('backend')) {
-    steps.push({ args: ['deploy', '--only', 'functions,firestore:rules', '--project', projectId, '--non-interactive'] });
+    steps.push({ args: ['deploy', '--only', backendTargets(root), '--project', projectId, '--non-interactive'] });
     // Indexes on their own and only a warning: an index made in the console but
     // missing from firestore.indexes.json makes firebase-tools ask to delete it
     // (never done here: no --force), which must not hold back the functions.
@@ -126,7 +142,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps };
+module.exports = { deploy, shopEnv, missing, appSteps, backendTargets };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
