@@ -160,7 +160,24 @@ function outletPrefill(s) {
   };
 }
 
+// ── Photos ──────────────────────────────────────────────────────
+/**
+ * A photo added in the shop to an ERP product that has none: the URL to
+ * give the ERP product ('' when the ERP keeps its own or there is none).
+ * The ERP's photo wins when both have one.
+ * @param {object|null} erpProduct
+ * @param {object|null} shopProduct
+ * @return {string}
+ */
+function photoFromShop(erpProduct, shopProduct) {
+  if (!erpProduct || !shopProduct) return '';
+  if (typeof erpProduct.photo === 'string' && erpProduct.photo.trim()) return '';
+  const url = typeof shopProduct.imageUrl === 'string' ? shopProduct.imageUrl.trim() : '';
+  return /^https:\/\//.test(url) ? url.slice(0, 2000) : '';
+}
+
 module.exports = {
+  photoFromShop,
   SHOP_STOCK_TYPES, invIdFor, erpStockRequest, shopRequestPatch, SHOP_REQUEST_DONE,
   chatCopy, messageCopy, replyForShop, signupCopy, outletPrefill,
 };
