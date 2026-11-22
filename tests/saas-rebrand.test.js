@@ -113,5 +113,10 @@ test("the shop's address and map link: Sairah's own, another company's or none",
   assert.equal(R.setCompany('src/app/page.tsx', file, { company: {} }), file, 'only that file');
   const sairah = R.loadTenant('sairah');
   assert.match(sairah.company.address, /Menglembu/);
+  // The Careers link: each company's own, or none.
+  const jobs = "export const CAREERS_URL = 'https://stjobs.pages.dev';\n";
+  assert.match(R.setCompany('src/lib/company.ts', jobs, sairah), /CAREERS_URL = "https:\/\/stjobs\.pages\.dev";/);
+  assert.match(R.setCompany('src/lib/company.ts', jobs, { company: {} }), /CAREERS_URL = "";/);
+  assert.match(R.setCompany('src/lib/company.ts', jobs, { company: { careersUrl: 'https://jobs.example.com' } }), /CAREERS_URL = "https:\/\/jobs\.example\.com";/);
   assert.ok(R.leftovers('Our address: ' + sairah.company.address, sairah, 'x.tsx', R.loadTenant('demo')).length, 'never left in another copy');
 });
