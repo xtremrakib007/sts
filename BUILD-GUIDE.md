@@ -313,6 +313,8 @@ service account was created for Hosting only, so give it these roles once:
      extensions first; without it: "firebaseextensions.googleapis.com …
      403, The caller does not have permission")
    - Cloud Storage for Firebase Admin (Storage rules)
+   - Cloud Scheduler Admin (the hourly and nightly functions; without it:
+     "lacks IAM permission cloudscheduler.jobs.update")
    - Cloud Datastore Viewer (optional: lets the SaaS owner console show
      Sairah's staff and order numbers; read only)
 3. Save, then re-run the workflow from the Actions tab.
