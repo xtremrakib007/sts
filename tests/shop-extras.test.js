@@ -84,3 +84,18 @@ test('wiring: fetched with the orders; triggers; rules; ERP page; Sales App appr
   assert.match(outlets, /status:'approved',outletId:newRef\.id/);
   assert.match(read('index.html'), /id="shopSignupsSection"/);
 });
+
+test('photos: the shop keeps its own when the ERP has none, and gives it to the ERP; the ERP photo wins', () => {
+  const p = { id: 'p1', sku: 'RICE-5', name: 'Beras', price: 20 };
+  assert.equal('imageUrl' in shop.shopProduct(p, 5, shop.DEFAULT_CONFIG, NOW), false, 'no ERP photo: the shop photo is not erased');
+  assert.equal(shop.shopProduct({ ...p, photo: 'https://erp/x.jpg' }, 5, shop.DEFAULT_CONFIG, NOW).imageUrl, 'https://erp/x.jpg');
+  assert.ok(shop.sameShopProduct({ ...shop.shopProduct(p, 5, shop.DEFAULT_CONFIG, NOW), imageUrl: 'https://shop/a.jpg' }, shop.shopProduct(p, 5, shop.DEFAULT_CONFIG, NOW)));
+  assert.equal(X.photoFromShop({ photo: '' }, { imageUrl: 'https://shop/a.jpg' }), 'https://shop/a.jpg');
+  assert.equal(X.photoFromShop({}, { imageUrl: 'https://shop/a.jpg' }), 'https://shop/a.jpg');
+  assert.equal(X.photoFromShop({ photo: 'https://erp/x.jpg' }, { imageUrl: 'https://shop/a.jpg' }), '', 'the ERP photo wins');
+  assert.equal(X.photoFromShop({ photo: '' }, { imageUrl: 'javascript:alert(1)' }), '');
+  assert.equal(X.photoFromShop(null, { imageUrl: 'https://shop/a.jpg' }), '');
+  const idx = read('functions/index.js');
+  assert.match(idx, /\['photos', _importShopPhotos\]/);
+  assert.match(idx, /where\('photoForErp', '==', true\)/);
+});

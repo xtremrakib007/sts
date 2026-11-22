@@ -1258,7 +1258,14 @@ async function _fullShopSync(cfg, reason) {
     db().collection('products').get(), _inventoryById(),
     sdb.collection('products').where('erpManaged', '==', true).get(),
   ]);
-  const products = prods.docs.map(d => ({ id: d.id, ...d.data() }));
+  // Photos the shop has for ERP products without one (also those added
+  // before the shop told the ERP about new photos).
+  const erpById = Object.fromEntries(prods.docs.map(d => [d.id, d.data()]));
+  for (const d of shopSnap.docs) {
+    if (shx.photoFromShop(erpById[d.data().erpProductId] || null, d.data()) && await _giveErpPhoto(d))
+      erpById[d.data().erpProductId] = { ...erpById[d.data().erpProductId], photo: d.data().imageUrl };
+  }
+  const products = prods.docs.map(d => ({ id: d.id, ...d.data(), ...(erpById[d.id] && erpById[d.id].photo ? { photo: erpById[d.id].photo } : {}) }));
   const ids = new Set(products.map(p => p.id));
   const removed = [...new Set(shopSnap.docs.map(d => d.data().erpProductId).filter(id => id && !ids.has(id)))];
   let changed = await _pushShopProducts(cfg, products, [], inv);
@@ -1361,7 +1368,7 @@ const _iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOStrin
 
 async function _importShopExtras(cfg) {
   const sdb = _shopDb(cfg.projectId);
-  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups]];
+  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos]];
   for (const [name, run] of parts) {
     try { await run(sdb); }
     catch (e) { console.error(`[shop ${name}]`, e.message); await _shopStatus({ ok: false, error: `Shop ${name}: ${e.message}` }).catch(() => {}); }
@@ -1392,6 +1399,27 @@ async function _importShopStockRequests(sdb) {
     const e = await db().doc(`${erp.erpCol('stock_requests')}/${d.data().erpRequestId || `shop_${d.id}`}`).get();
     const patch = shx.shopRequestPatch(e.exists ? e.data() : null);
     if (patch && patch.status !== d.data().status) await d.ref.update({ ...patch, erpAt: nowIso });
+  }
+}
+
+// Photos added in the shop to ERP products (the shop flags them): used when
+// the ERP product has none, so the Sales App, RsPOS and WhatsApp show them.
+async function _giveErpPhoto(shopDoc) {
+  const sp = shopDoc.data();
+  const ref = db().doc(`products/${sp.erpProductId}`);
+  const cur = sp.erpProductId ? await ref.get() : null;
+  const url = shx.photoFromShop(cur && cur.exists ? cur.data() : null, sp);
+  if (url) {
+    await ref.update({ photo: url, photoFrom: 'shop', photoFromShopAt: new Date().toISOString() });
+    console.log(`[shop photo] ${sp.sku} → ERP ${sp.erpProductId}`);
+  }
+  return !!url;
+}
+async function _importShopPhotos(sdb) {
+  const snap = await sdb.collection('products').where('photoForErp', '==', true).limit(50).get();
+  for (const d of snap.docs) {
+    await _giveErpPhoto(d);
+    await d.ref.update({ photoForErp: false });
   }
 }
 

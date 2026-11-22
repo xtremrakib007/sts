@@ -83,7 +83,6 @@ function shopProduct(p, stock, cfg, nowIso) {
     description: String(p.description || '').slice(0, 2000),
     category: String(p.category || 'Other').slice(0, 100),
     unit: String(p.unit || 'PCS').toUpperCase().slice(0, 30),
-    imageUrl: typeof p.photo === 'string' ? p.photo : '',
     retailPrice: price,
     // Cartons on the website (0 = sold by the piece only).
     ctnSize: cartonSize(p),
@@ -96,6 +95,9 @@ function shopProduct(p, stock, cfg, nowIso) {
     erpProductId: String(p.id || ''),
     erpSku: String(p.sku || ''),
     erpSyncedAt: nowIso,
+    // The ERP's photo; without one, a photo added in the shop stays (and is
+    // copied to the ERP: shop-extras.js photoFromShop).
+    ...(typeof p.photo === 'string' && p.photo.trim() ? { imageUrl: p.photo } : {}),
   };
 }
 
