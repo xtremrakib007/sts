@@ -380,3 +380,36 @@ describe('storage', () => {
     await assertFails(uploadBytes(ref(st('admin'), 'random/file.jpg'), jpg(), meta));
   });
 });
+
+describe('online shop chats and sign-ups', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'shopChats/c1'), { name: 'Ah Seng', staffUnread: true, lastText: 'Hi' });
+      await setDoc(doc(d, 'shopChats/c1/messages/m1'), { from: 'customer', text: 'Hi', at: 'x', viaShop: true });
+      await setDoc(doc(d, 'shopSignups/m601'), { company: 'Kedai Baru', status: 'pending', phone: '601' });
+    });
+  });
+  const reply = (over = {}) => ({ from: 'staff', text: 'Yes, in stock.', by: 'Owner', byUid: 'owner', at: '2026-11-22T00:00:00Z', ...over });
+  test('the owner reads chats, replies as staff and marks them read; salesmen cannot', async () => {
+    await assertSucceeds(getDoc(doc(as('owner'), 'shopChats/c1')));
+    await assertSucceeds(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply()));
+    await assertFails(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply({ from: 'customer' })), 'not as the customer');
+    await assertFails(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply({ byUid: 'admin' })), 'as themselves');
+    await assertFails(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply({ viaShop: true })), 'never as a fetched copy');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'shopChats/c1'), { staffUnread: false }));
+    await assertFails(updateDoc(doc(as('owner'), 'shopChats/c1'), { lastText: 'changed' }));
+    await assertFails(getDoc(doc(as('rep'), 'shopChats/c1')));
+    await assertFails(addDoc(collection(as('rep'), 'shopChats/c1/messages'), reply({ byUid: 'rep' })));
+  });
+  test('admins approve a sign-up with its new outlet or turn it down; once', async () => {
+    await assertFails(getDoc(doc(as('rep'), 'shopSignups/m601')));
+    await assertSucceeds(getDoc(doc(as('admin'), 'shopSignups/m601')));
+    const by = { decidedBy: 'admin', decidedByName: 'A', decidedAt: 'x' };
+    await assertFails(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'approved', ...by }), 'approval needs the outlet');
+    await assertFails(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'approved', outletId: 'o1', ...by, decidedBy: 'owner' }));
+    await assertFails(updateDoc(doc(as('rep'), 'shopSignups/m601'), { status: 'rejected', decidedBy: 'rep' }));
+    await assertSucceeds(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'approved', outletId: 'o1', ...by }));
+    await assertFails(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'rejected', reason: 'x', ...by }), 'decided already');
+  });
+});

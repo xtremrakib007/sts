@@ -20,6 +20,6 @@ test('a ping only requests an import, capped per minute', () => {
   assert.doesNotMatch(ping, /_importShopOrders/, 'the import runs in the trigger, not the request');
   const run = src.slice(src.indexOf('exports.shopOrderPingRun'), src.indexOf('// STOCK LEVELS'));
   assert.match(run, /after\.requestedAt === before\.requestedAt/);
-  assert.match(run, /cfg\.ordersEnabled === false/);
-  assert.match(run, /_importShopOrders\(cfg\)/);
+  assert.match(run, /if \(cfg\.ordersEnabled !== false\) \{\s*try \{ await _importShopOrders\(cfg\); \}/, 'orders only when the order link is on');
+  assert.match(run, /await _importShopExtras\(cfg\);/, 'chats, stock changes and sign-ups too');
 });

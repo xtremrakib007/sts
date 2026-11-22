@@ -63,6 +63,7 @@ async function loadOutlets() {
           <button class="btn btn-red btn-xs" onclick="rejectBalance('${o.id}')">✕ Reject</button>
         </div>
       </div>`).join('');
+    _loadShopSignups();
     const outletApvBadge=document.getElementById('outletApvBadge');
     if(outletApvBadge){outletApvBadge.textContent=pending.length;outletApvBadge.style.display=pending.length?'':'none';}
   }
@@ -417,7 +418,66 @@ async function adminAssignRep(outletId) {
   }catch(e){showToast('Error: '+e.message,'error');}
 }
 
+// ── Businesses that signed up on the online shop (shopSignups, fetched by the
+// ERP). Approve = add them as an outlet (the form is filled in from the
+// sign-up); their shop account then gets customer prices. Admins only.
+let _signupForOutlet=null;
+async function _loadShopSignups(){
+  const sec=document.getElementById('shopSignupsSection');
+  if(!sec)return;
+  let list=[];
+  try{
+    const SF=window.__SF;
+    const snap=await SF.getDocs(SF.query(SF.collection(db(),'shopSignups'),SF.where('status','==','pending')));
+    list=snap.docs.map(d=>({id:d.id,...d.data()}));
+  }catch(e){ /* not allowed or offline: nothing to show */ }
+  window._shopSignups=list;
+  sec.style.display=list.length?'':'none';
+  const esc=(v)=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  document.getElementById('shopSignupsList').innerHTML=list.map(x=>`
+      <div class="apv-card">
+        <div class="apv-info">
+          <div class="apv-title"><span translate="no">${esc(x.company)}</span> <span class="bdg bdg-blu" style="margin-left:6px">${esc(x.businessType||'Business')}</span></div>
+          <div class="apv-sub" translate="no">${esc(x.regNo)}${x.taxNo?' · '+esc(x.taxNo):''} · ${esc(x.contact)} · +${esc(x.phone)}${x.email?' · '+esc(x.email):''}</div>
+          <div class="apv-sub" translate="no">${esc([x.address,[x.postcode,x.city].filter(Boolean).join(' '),x.state].filter(Boolean).join(', '))}</div>
+          ${x.note?`<div class="apv-sub" translate="no">“${esc(x.note)}”</div>`:''}
+        </div>
+        <div class="apv-actions">
+          <button class="btn btn-grn btn-xs" onclick="approveShopSignup('${esc(x.id)}')">✓ Add as outlet</button>
+          <button class="btn btn-red btn-xs" onclick="rejectShopSignup('${esc(x.id)}')">✕ Turn down</button>
+        </div>
+      </div>`).join('');
+}
+async function approveShopSignup(id){
+  const x=(window._shopSignups||[]).find(v=>v.id===id);
+  if(!x)return;
+  await openNewOutlet();
+  _signupForOutlet=x;
+  const set=(elId,v)=>{const el=document.getElementById(elId);if(el)el.value=v||'';};
+  set('oName',String(x.company||'').toUpperCase());
+  set('oCon',x.contact);
+  set('oPhn',x.phone?'+'+x.phone:'');
+  set('oROC',x.regNo);
+  set('oAddr',[x.address,[x.postcode,x.city].filter(Boolean).join(' '),x.state].filter(Boolean).join(', '));
+  set('oArea',x.city);
+  document.getElementById('mOutletTitle').textContent='🏪 Add Outlet — shop sign-up';
+  showToast('Choose the category, payment type and route, then save. The signboard photo can be added later.','info');
+}
+async function rejectShopSignup(id){
+  const x=(window._shopSignups||[]).find(v=>v.id===id);
+  if(!x)return;
+  const reason=prompt(`Turn down ${x.company}? Reason (optional):`,'');
+  if(reason===null)return;
+  try{
+    const SF=window.__SF;
+    await SF.updateDoc(SF.doc(db(),'shopSignups',id),{status:'rejected',reason:reason.trim().slice(0,300),decidedBy:CU.uid,decidedByName:CU.name||'',decidedAt:new Date().toISOString()});
+    showToast('Sign-up turned down','warn');
+    _loadShopSignups();
+  }catch(e){showToast('Error: '+e.message,'error');}
+}
+
 async function openNewOutlet() {
+  _signupForOutlet=null;
   // Ensure routes and users are loaded before populating dropdowns
   // try/catch so a Firestore error never silently blocks the modal from opening
   // loadCachedData not needed here — cache is kept fresh by invalidateCache() on writes
@@ -813,7 +873,8 @@ async function saveOutlet() {
     if(!phone){showToast('Phone number is required','error');return;}
     if(!contact){showToast('Contact person name is required','error');return;}
     if(!address){showToast('Address is required — enter lot/unit no and street','error');return;}
-    if(!signboardPhoto){showToast('Signboard photo is required','error');return;}
+    // A business that signed up on the online shop: the photo can come later.
+    if(!signboardPhoto&&!(_signupForOutlet&&!editId)){showToast('Signboard photo is required','error');return;}
 
     const routeEl=document.getElementById('oRoute');
     const routeId=routeEl?routeEl.value:'';
@@ -866,9 +927,19 @@ async function saveOutlet() {
       }
       // Keep legacy openingBalance as 0 for compat
       data.openingBalance=0;data.balanceStatus='none';
-      await sfAdd('outlets',data);
+      const signup=_signupForOutlet;
+      if(signup){data.source='shop_signup';data.shopSignupUid=signup.id;if(signup.email)data.email=signup.email;if(signup.taxNo)data.taxNo=signup.taxNo;}
+      const newRef=await sfAdd('outlets',data);
       const msg=paymentType==='credit'&&!isAdmin()?'Outlet added — credit terms pending admin approval.':'Outlet added';
       showToast(msg,'success');
+      // Approved: the shop account gets customer prices (shopSignupDecision).
+      if(signup&&newRef){
+        _signupForOutlet=null;
+        const SF=window.__SF;
+        await SF.updateDoc(SF.doc(db(),'shopSignups',signup.id),{status:'approved',outletId:newRef.id,decidedBy:CU.uid,decidedByName:CU.name||'',decidedAt:new Date().toISOString()})
+          .then(()=>showToast(`${signup.company} can now order at customer prices on the shop`,'success'))
+          .catch(e=>showToast('Outlet added, but the sign-up could not be marked approved: '+e.message,'error'));
+      }
     }
     closeM('mOutlet');
     await loadCachedData();

@@ -1051,6 +1051,7 @@ function buildSidebar() {
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
+      <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
       <div class="sb-section">Finance</div>
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
@@ -1099,6 +1100,7 @@ const pageConfig = {
   inventory:      {title:'Inventory',       icon:'📦', action:'+ Add Item',         modal:'mInventory', prep:'inventory'},
   stockLedger:    {title:'Stock Movements', icon:'📜'},
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
+  shopChats:      {title:'Shop Chats',      icon:'💬'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1162,6 +1164,7 @@ window.goPage = function(page) {
   const renders = {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
+    shopChats: () => window.shopChats(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -2542,6 +2545,87 @@ window.stockLedger = async function() {
       <div class="card"><div class="twrap"><table id="ledgerTbl"><thead><tr><th>When</th><th>Item</th><th>Movement</th><th style="text-align:right">Qty</th><th style="text-align:right">Balance</th><th class="adm-only" style="text-align:right">Value</th><th>Ref / reason</th><th>By</th></tr></thead>
       <tbody>${_ledgerRows(window.__ledgerRows, true)||'<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No movements yet</td></tr>'}</tbody></table></div></div>`;
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+};
+
+// ═══════════════════════════════════════════
+//  SHOP CHATS — the online shop's "Chat with us" (copied here by the shop
+//  pull; a reply goes back to the customer through shopChatReply).
+// ═══════════════════════════════════════════
+let _chatUnsubs = [];
+const _chatStop = () => { _chatUnsubs.forEach((u) => { try { u(); } catch (e) { /* gone */ } }); _chatUnsubs = []; };
+const _chatWhen = (iso) => String(iso || '').replace('T', ' ').slice(0, 16);
+window.shopChats = function(openId) {
+  _chatStop();
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">Shop Chats</div>
+      <div class="page-sub">Messages from the online shop's “Chat with us” button. Your reply reaches the customer on the shop within seconds; staff can also answer in the shop's Admin → Chats.</div></div></div>
+    <div style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px" class="chat-grid">
+      <div class="card" style="padding:8px;max-height:70vh;overflow:auto" id="chatList"><div style="color:var(--tx3);padding:16px;font-size:13px">Loading…</div></div>
+      <div class="card" style="display:flex;flex-direction:column;min-height:420px" id="chatPane"><div style="margin:auto;color:var(--tx3);font-size:13px">Choose a chat.</div></div>
+    </div>
+    <style>@media(max-width:760px){.chat-grid{grid-template-columns:1fr!important}}</style>`;
+  _chatUnsubs.push(onSnapshot(query(collection(_db, 'shopChats'), orderBy('syncedAt', 'desc'), limit(100)), (snap) => {
+    const el = document.getElementById('chatList');
+    if (!el) { _chatStop(); return; }
+    const unread = snap.docs.filter((d) => d.data().staffUnread).length;
+    const b = document.getElementById('badgeShopChats');
+    if (b) { b.textContent = unread; b.style.display = unread ? '' : 'none'; }
+    el.innerHTML = snap.empty ? '<div style="color:var(--tx3);padding:16px;font-size:13px">No chats yet. They appear here when a customer writes on the online shop.</div>'
+      : snap.docs.map((d) => { const c = d.data(); return `
+        <div onclick="shopChats.open('${d.id}')" style="padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid ${d.id === window.__chatOpen ? 'var(--acc)' : 'var(--bdr)'}">
+          <div style="display:flex;justify-content:space-between;gap:6px"><strong translate="no" style="font-size:13px">${_esc(c.name || 'Customer')}</strong>${c.staffUnread ? '<span style="width:9px;height:9px;border-radius:50%;background:var(--red);flex-shrink:0;margin-top:4px"></span>' : ''}</div>
+          <div translate="no" style="font-size:12px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.lastFrom === 'staff' ? '↩ ' : ''}${_esc(c.lastText || '')}</div>
+          <div style="font-size:10px;color:var(--tx3)">${_esc(_chatWhen(c.syncedAt))}${c.status === 'closed' ? ' · closed' : ''}</div>
+        </div>`; }).join('');
+  }, (e) => { const el = document.getElementById('chatList'); if (el) el.innerHTML = `<div style="color:var(--red);padding:12px">Error: ${_esc(e.message)}</div>`; }));
+  if (openId) window.shopChats.open(openId);
+};
+window.shopChats.open = function(id) {
+  window.__chatOpen = id;
+  // Keep the list's listener (the first); replace the open chat's.
+  _chatUnsubs.slice(1).forEach((u) => { try { u(); } catch (e) { /* gone */ } });
+  _chatUnsubs = _chatUnsubs.slice(0, 1);
+  const pane = document.getElementById('chatPane');
+  if (!pane) return;
+  pane.innerHTML = `<div id="chatHead" style="padding:10px 12px;border-bottom:1px solid var(--bdr)"></div>
+    <div id="chatMsgs" style="flex:1;overflow:auto;padding:12px;max-height:55vh;background:var(--bg2,transparent)"></div>
+    <div style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr)">
+      <textarea id="chatReply" class="finp" rows="2" maxlength="1000" placeholder="Type your reply…" style="flex:1;resize:none" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();shopChats.send()}"></textarea>
+      <button class="btn btn-primary" onclick="shopChats.send()">Send</button></div>`;
+  _chatUnsubs.push(onSnapshot(doc(_db, 'shopChats', id), (d) => {
+    const c = d.data() || {};
+    const wa = String(c.phone || '').replace(/\D/g, '');
+    const h = document.getElementById('chatHead');
+    if (h) h.innerHTML = `<strong translate="no">${_esc(c.name || 'Customer')}</strong>
+      <span translate="no" style="font-size:12px;color:var(--tx3);margin-left:8px">${_esc(c.phone || '')}${c.loggedIn ? ' · logged in' : ''}</span>
+      ${wa.length >= 8 ? `<a class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-left:8px" target="_blank" rel="noopener" href="https://wa.me/${wa}">WhatsApp</a>` : ''}`;
+    if (c.staffUnread) updateDoc(d.ref, { staffUnread: false, erpReadAt: new Date().toISOString() }).catch(() => {});
+  }));
+  _chatUnsubs.push(onSnapshot(query(collection(_db, 'shopChats', id, 'messages'), orderBy('at', 'asc')), (snap) => {
+    const box = document.getElementById('chatMsgs');
+    if (!box) return;
+    box.innerHTML = snap.docs.map((d) => { const m = d.data(); const mine = m.from === 'staff'; return `
+      <div style="display:flex;${mine ? 'justify-content:flex-end' : ''};margin-bottom:6px">
+        <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;white-space:pre-wrap;${mine ? 'background:var(--acc);color:#fff' : 'background:var(--sf2,#f1f5f9)'}">
+          <span translate="no">${_esc(m.text || '')}</span>
+          <div style="font-size:10px;opacity:.7;margin-top:2px">${mine && m.by ? _esc(m.by) + ' · ' : ''}${_esc(_chatWhen(m.at))}${m.error ? ' · ⚠️ ' + _esc(m.error) : ''}</div>
+        </div></div>`; }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
+    box.scrollTop = box.scrollHeight;
+  }));
+  document.querySelectorAll('#chatList > div').forEach((el) => { el.style.borderColor = el.getAttribute('onclick').includes(id) ? 'var(--acc)' : 'var(--bdr)'; });
+};
+window.shopChats.send = async function() {
+  const t = document.getElementById('chatReply');
+  const text = (t?.value || '').trim();
+  if (!text || !window.__chatOpen) return;
+  try {
+    await addDoc(collection(_db, 'shopChats', window.__chatOpen, 'messages'), {
+      from: 'staff', text: text.slice(0, 1000), by: (_user?.name || _user?.email || 'Staff').slice(0, 80),
+      byUid: uid(), at: new Date().toISOString(),
+    });
+    t.value = '';
+  } catch (e) { showToast('Could not send: ' + e.message, 'error'); }
 };
 
 window.stockApprovals = async function() {
