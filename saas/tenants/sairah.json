@@ -11,7 +11,9 @@
     ],
     "shopName": "ST Fresh Mart",
     "region": "Perak",
-    "place": "Perak, Malaysia"
+    "place": "Perak, Malaysia",
+    "address": "Block C & D, Lot 109116, Hala Perusahaan Menglembu 1, Kawasan Perindustrian Menglembu, 31450 Ipoh, Perak, Malaysia",
+    "mapUrl": "https://maps.app.goo.gl/K9vY6uR9eiuAz1Vx8"
   },
   "android": {
     "appId": "com.sairah.stfm",
