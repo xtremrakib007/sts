@@ -99,7 +99,8 @@ function setCompany(rel, text, dst) {
   const c = dst.company || {};
   return text
     .replace(/export const ADDRESS =\s*[^;]*;/, `export const ADDRESS = ${JSON.stringify(c.address || '')};`)
-    .replace(/export const MAP_URL =\s*[^;]*;/, `export const MAP_URL = ${JSON.stringify(/^https:\/\//.test(c.mapUrl || '') ? c.mapUrl : '')};`);
+    .replace(/export const MAP_URL =\s*[^;]*;/, `export const MAP_URL = ${JSON.stringify(/^https:\/\//.test(c.mapUrl || '') ? c.mapUrl : '')};`)
+    .replace(/export const CAREERS_URL =\s*[^;]*;/, `export const CAREERS_URL = ${JSON.stringify(/^https:\/\//.test(c.careersUrl || '') ? c.careersUrl : '')};`);
 }
 
 /** The company's country settings, written into countries.js (BUILD). */

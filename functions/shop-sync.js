@@ -427,6 +427,13 @@ const myDate = (ms) => LOC.dayStr(new Date(ms)); // the company's calendar day
  *   count in that salesman's sales.
  * @return {object}
  */
+/** How the customer said they pay, for the order's notes ('' for older orders). */
+function shopPayment(p) {
+  if (!p || typeof p !== 'object') return '';
+  if (p.method === 'qr') return `Payment: DuitNow QR, ref ${String(p.ref || '').slice(0, 60)} (check it)`;
+  return p.method === 'cod' ? 'Payment: cash on delivery' : '';
+}
+
 function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outlet = null, salesman = null}) {
   const c = o.customer || {};
   const d = o.delivery || {};
@@ -490,7 +497,7 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     date: myDate(created),
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
-      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`].filter(Boolean).join(' · '),
+      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment)].filter(Boolean).join(' · '),
     outletRepId: salesman && salesman.id ? salesman.id : undefined,
     outletRepName: salesman && salesman.name ? salesman.name : undefined,
     repMatchedBy: salesman && salesman.id ? salesman.by : undefined,

@@ -110,6 +110,12 @@ test('a shop order becomes a confirmed Sales App order the ERP stock check can m
   const pickup = S.appOrderFromShop({shopOrderId: 'x', order: {...order, method: 'SELF PICKUP', delivery: {collector: 'Ali', date: '2026-11-01', time: '10:00'}}, nowMs: 0});
   assert.equal(pickup.deliveryAddress, 'Self pickup');
   assert.match(pickup.notes, /Pickup by Ali/);
+  // How the customer pays goes in the notes (older orders have none).
+  assert.doesNotMatch(pickup.notes, /Payment/);
+  const qr = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'qr', ref: 'DN123', status: 'to check'}}, nowMs: 0});
+  assert.match(qr.notes, /Payment: DuitNow QR, ref DN123 \(check it\)/);
+  const cod = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'cod'}}, nowMs: 0});
+  assert.match(cod.notes, /Payment: cash on delivery/);
 });
 
 test('status goes back to the shop in its own steps', () => {
