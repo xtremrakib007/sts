@@ -309,6 +309,9 @@ service account was created for Hosting only, so give it these roles once:
    - Firebase Rules Admin
    - Cloud Datastore Index Admin
    - Service Usage Consumer
+   - Firebase Extensions Viewer (the deploy checks the project's installed
+     extensions first; without it: "firebaseextensions.googleapis.com …
+     403, The caller does not have permission")
    - Cloud Storage for Firebase Admin (Storage rules)
    - Cloud Datastore Viewer (optional: lets the SaaS owner console show
      Sairah's staff and order numbers; read only)
