@@ -75,6 +75,16 @@ function availableStock(p, invIndex, invById) {
  * @param {string} nowIso
  * @return {object}
  */
+/**
+ * A product's barcodes (piece and carton, and any list), digits only.
+ * @param {object} p
+ * @return {string[]}
+ */
+function barcodesOf(p) {
+  const all = [p.barcode, p.singleBarcode, p.ctnBarcode, ...(Array.isArray(p.barcodes) ? p.barcodes : [])];
+  return [...new Set(all.map((b) => String(b || '').replace(/\D/g, '')).filter((b) => b.length >= 6 && b.length <= 20))].slice(0, 10);
+}
+
 function shopProduct(p, stock, cfg, nowIso) {
   const price = guestPrice(p, cfg);
   return {
@@ -94,6 +104,8 @@ function shopProduct(p, stock, cfg, nowIso) {
     erpManaged: true,
     erpProductId: String(p.id || ''),
     erpSku: String(p.sku || ''),
+    // Barcodes for the shop's search and camera scan (digits only).
+    barcodes: barcodesOf(p),
     erpSyncedAt: nowIso,
     // The ERP's photo; without one, a photo added in the shop stays (and is
     // copied to the ERP: shop-extras.js photoFromShop).
@@ -537,6 +549,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 }
 
 module.exports = {
+  barcodesOf,
   guestPrice,
   keepShopPrice,
   DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,

@@ -39,8 +39,10 @@ test('shop product: ERP fields only, hidden without a price, unchanged → no wr
   const doc = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-30T00:00:00Z');
   assert.deepEqual({...doc, erpSyncedAt: 0}, {
     sku: 'TEA-01', name: 'Tea', description: 'Nice', category: 'Drinks', unit: 'PCS', imageUrl: 'data:image/jpeg;base64,xx',
-    retailPrice: 12, ctnSize: 0, ctnPrice: 0, cartonOnly: false, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
+    retailPrice: 12, ctnSize: 0, ctnPrice: 0, cartonOnly: false, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', barcodes: [], erpSyncedAt: 0,
   });
+  // Barcodes travel for the shop's search and scan: digits only, no duplicates.
+  assert.deepEqual(S.barcodesOf({barcode: '955 1234 567890', singleBarcode: '9551234567890', barcodes: ['12', '8888196100017']}), ['9551234567890', '8888196100017']);
   for (const k of ['promoPrice', 'priceSlabs', 'staffPrice', 'purchasePrice']) assert.ok(!(k in doc), `${k} stays the shop's own`);
   assert.equal(S.shopProduct({...p, price: 0}, 5, {markupPct: 0}, '').status, 'hidden');
   const later = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-31T00:00:00Z');
