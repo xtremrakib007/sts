@@ -5599,7 +5599,7 @@ window.runDuesReminderNow = async function() {
 // reports in waStatus/sender.
 const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
-const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['test', '🧪 Test message']]);
+const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
   no_outlet: 'Skipped: outlet not found', opted_out: 'Skipped: outlet opted out', no_mobile: 'Skipped: outlet has no mobile number', no_text: 'Skipped' };
 const WA_STATE = { online: ['🟢', 'Online — sending'], night: ['🌙', 'Online — night hours, messages wait until morning'], connecting: ['🟡', 'Connecting to WhatsApp'], offline: ['🔴', 'Stopped'], logged_out: ['🔴', 'Logged out by WhatsApp — link it again'] };

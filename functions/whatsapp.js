@@ -21,6 +21,8 @@ const DEFAULT_CONFIG = {
   // A website guest has no portal: their updates link to the shop's order
   // tracking page instead (order number + their phone).
   trackBase: 'https://www.stfreshmart.my/track?ref=',
+  // A product page on the shop, for "back in stock" messages.
+  productBase: 'https://www.stfreshmart.my/product?id=',
 };
 
 /**
@@ -101,6 +103,34 @@ function guestContact(order) {
   const c = (order && order.customer) || {};
   if (!order || order.source !== 'shop' || order.outletId || !c.phone) return null;
   return { name: String(c.name || '').trim(), phone: String(c.phone), guest: true };
+}
+
+/**
+ * "Back in stock" messages for the shop's Notify me requests (shop
+ * stockAlerts), as outbox documents keyed by the request, so each request is
+ * messaged once.
+ * @param {object} p
+ * @param {object} p.cfg stsb_config/whatsapp
+ * @param {{id: string, sku: string, name?: string, phone: string}[]} p.alerts
+ * @param {Object<string, string>} p.names Product names by shop SKU.
+ * @param {string} p.now ISO time.
+ * @return {{id: string, alertId: string, doc: object}[]}
+ */
+function backInStockDocs({ cfg, alerts, names, now }) {
+  const conf = { ...DEFAULT_CONFIG, ...(cfg || {}) };
+  if (!conf.enabled) return [];
+  const sign = String(conf.senderName || '').trim() || DEFAULT_CONFIG.senderName;
+  const out = [];
+  for (const a of alerts || []) {
+    const to = normPhone(a.phone);
+    const product = names[a.sku];
+    if (!to || !product) continue;
+    const text = `Hi ${String(a.name || '').trim() || 'there'},\n\n🔔 *${product}* is back in stock.\nOrder now: ${conf.productBase}${encodeURIComponent(a.sku)}\n\n— ${sign}`;
+    out.push({ id: `stock_${String(a.id).replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 200), alertId: a.id,
+      doc: { to, text, event: 'back_in_stock', orderId: '', orderNo: '', outletId: '', outletName: String(a.name || '').slice(0, 80),
+        status: 'pending', attempts: 0, createdAt: now } });
+  }
+  return out;
 }
 
 /** Outbox doc id: one message per order and event, however often it triggers. */
@@ -192,5 +222,6 @@ function staffAlertPlan({ cfg, orderId, order, now }) {
   }));
 }
 
-module.exports = { EVENTS, guestContact, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan,
+module.exports = {
+  backInStockDocs, EVENTS, guestContact, DEFAULT_CONFIG, eventFor, normPhone, buildMessage, outboxId, outboxDoc, outboxPlan,
   STAFF_EVENT, staffAlertNumbers, buildStaffAlert, staffAlertPlan };
