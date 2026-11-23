@@ -158,6 +158,9 @@ test('website guest orders: updates go to the checkout mobile number', () => {
   assert.equal(plan.doc.to, '60123456789');
   assert.match(plan.doc.text, /Hi Aminah/);
   assert.doesNotMatch(plan.doc.text, /portal|balance/i, 'guests have no portal link');
+  assert.doesNotMatch(plan.doc.text, /Track your order/, 'no tracking link without a WEB- order number');
+  const web = W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'shop_x', order: { ...order, id: 'WEB-AB12CD34EF' }, outlet: null });
+  assert.match(web.doc.text, /📦 Track your order:\nhttps:\/\/www\.stfreshmart\.my\/track\?ref=WEB-AB12CD34EF/);
   const c = W2.outboxPlan({ cfg, event: 'cancelled', orderId: 'shop_x', order: { ...order, status: 'Cancelled' }, outlet: null });
   assert.match(c.doc.text, /contact us/);
   // Not a website order, or no number: still nothing.

@@ -18,6 +18,9 @@ const DEFAULT_CONFIG = {
   senderName: 'SAIRAH TRADING SDN BHD',
   events: { confirmed: true, outForDelivery: true, delivered: true, cancelled: true },
   portalBase: 'https://sales.stfreshmart.my/customer?t=',
+  // A website guest has no portal: their updates link to the shop's order
+  // tracking page instead (order number + their phone).
+  trackBase: 'https://www.stfreshmart.my/track?ref=',
 };
 
 /**
@@ -66,7 +69,8 @@ function buildMessage(event, o, ctx) {
   const sign = `\n\n— ${company}`;
   // Every update ends with the customer's portal: their orders, delivery
   // progress, payments and balance.
-  const link = c.portalUrl ? `\n\n📋 Your orders, delivery and balance:\n${c.portalUrl}` : '';
+  const link = c.portalUrl ? `\n\n📋 Your orders, delivery and balance:\n${c.portalUrl}`
+    : c.trackUrl ? `\n\n📦 Track your order:\n${c.trackUrl}` : '';
   if (event === 'confirmed') {
     return `${hi}\n\n✅ Your order *${id}* is confirmed.\nTotal: *${money(o.total)}*${o.deliveryDate ? `\nDelivery date: ${o.deliveryDate}` : ''}\n\nWe will message you when it is on the way.${link}${sign}`;
   }
@@ -127,7 +131,8 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   if (!to) return { doc: null, reason: 'no_mobile', phone: String(outlet.whatsapp || outlet.phone || '') };
   const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
   const name = String(conf.senderName || '').trim() || company || DEFAULT_CONFIG.senderName;
-  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, guest: !!outlet.guest });
+  const trackUrl = !portalUrl && order.source === 'shop' && /^WEB-[A-Z0-9]+$/.test(order.id || '') ? conf.trackBase + encodeURIComponent(order.id) : '';
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, guest: !!outlet.guest });
   if (!text) return { doc: null, reason: 'no_text' };
   return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };
