@@ -406,11 +406,16 @@ function pendingShopReservations(shopOrders) {
  * @param {object} cfg
  * @return {boolean}
  */
+const ONLINE_PAY_WAIT_MS = 2 * 3600 * 1000;
 function shouldImport(o, cfg) {
   if (!cfg.enabled || cfg.ordersEnabled === false) return false;
   if (o.erpOrderId || o.status === 'Cancelled') return false;
   if (!Array.isArray(o.items) || !o.items.length) return false;
   const created = toMillis(o.createdAt);
+  // Paying online: wait for the payment, at most 2 hours (then it comes in
+  // marked to collect on delivery).
+  if (o.payment && o.payment.method === 'online' && o.payment.status !== 'paid'
+    && created && Date.now() - created < ONLINE_PAY_WAIT_MS) return false;
   const since = cfg.ordersSince ? Date.parse(cfg.ordersSince) : 0;
   return !(since && created && created < since);
 }
@@ -443,6 +448,9 @@ const myDate = (ms) => LOC.dayStr(new Date(ms)); // the company's calendar day
 function shopPayment(p) {
   if (!p || typeof p !== 'object') return '';
   if (p.method === 'qr') return `Payment: DuitNow QR, ref ${String(p.ref || '').slice(0, 60)} (check it)`;
+  if (p.method === 'online') return p.status === 'paid'
+    ? `Payment: PAID online (Billplz${p.billId ? ' ' + String(p.billId).slice(0, 40) : ''})`
+    : 'Payment: online payment NOT completed, collect on delivery';
   return p.method === 'cod' ? 'Payment: cash on delivery' : '';
 }
 

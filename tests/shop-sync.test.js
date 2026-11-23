@@ -63,6 +63,15 @@ test('shop orders not yet in the ERP still hold their stock', () => {
   assert.deepEqual(held, {'TEA-01': 5, 'KOPI': 1});
 });
 
+test('import: online payments wait to be paid, at most 2 hours', () => {
+  const cfg = {enabled: true, ordersEnabled: true};
+  const now = new Date().toISOString();
+  const o = {status: 'Pending', items: [{sku: 'A', qty: 1}], createdAt: now, payment: {method: 'online', status: 'awaiting'}};
+  assert.ok(!S.shouldImport(o, cfg), 'waiting for the payment');
+  assert.ok(S.shouldImport({...o, payment: {method: 'online', status: 'paid'}}, cfg), 'paid');
+  assert.ok(S.shouldImport({...o, createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()}, cfg), 'gave up waiting');
+});
+
 test('import: only new, not imported, not cancelled, link and orders switched on', () => {
   const cfg = {enabled: true, ordersEnabled: true, ordersSince: '2026-10-30T00:00:00Z'};
   const o = {status: 'Pending', items: [{sku: 'A', qty: 1}], createdAt: '2026-10-30T05:00:00Z'};
@@ -118,6 +127,10 @@ test('a shop order becomes a confirmed Sales App order the ERP stock check can m
   assert.match(qr.notes, /Payment: DuitNow QR, ref DN123 \(check it\)/);
   const cod = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'cod'}}, nowMs: 0});
   assert.match(cod.notes, /Payment: cash on delivery/);
+  const paid = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'online', status: 'paid', billId: 'B1'}}, nowMs: 0});
+  assert.match(paid.notes, /Payment: PAID online \(Billplz B1\)/);
+  const unpaid = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'online', status: 'awaiting'}}, nowMs: 0});
+  assert.match(unpaid.notes, /NOT completed, collect on delivery/);
   // A website voucher arrives as an approved discount.
   const v = S.appOrderFromShop({shopOrderId: 'x', order: {...order, subtotal: 50, total: 45, discount: {code: 'WELCOME10', amount: 5, label: '10% off'}}, nowMs: 0});
   assert.equal(v.subtotal, 50);
