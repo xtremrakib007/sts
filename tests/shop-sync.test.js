@@ -118,6 +118,13 @@ test('a shop order becomes a confirmed Sales App order the ERP stock check can m
   assert.match(qr.notes, /Payment: DuitNow QR, ref DN123 \(check it\)/);
   const cod = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'cod'}}, nowMs: 0});
   assert.match(cod.notes, /Payment: cash on delivery/);
+  // A website voucher arrives as an approved discount.
+  const v = S.appOrderFromShop({shopOrderId: 'x', order: {...order, subtotal: 50, total: 45, discount: {code: 'WELCOME10', amount: 5, label: '10% off'}}, nowMs: 0});
+  assert.equal(v.subtotal, 50);
+  assert.equal(v.total, 45);
+  assert.deepEqual([v.discount.type, v.discount.code, v.discount.amount, v.discount.status], ['voucher', 'WELCOME10', 5, 'approved']);
+  assert.match(v.notes, /Voucher WELCOME10: -5\.00/);
+  assert.equal(S.appOrderFromShop({shopOrderId: 'x', order, nowMs: 0}).discount, null, 'no voucher, no discount');
 });
 
 test('status goes back to the shop in its own steps', () => {

@@ -485,7 +485,12 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
       qtyDisplay: pcsQty ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`,
       _ctnTotal: r2(ctnQty * ctnPrice), _pcsTotal: r2(pcsQty * price), _lineTotal: r2(ctnQty * ctnPrice + pcsQty * price)};
   });
-  const total = r2(n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
+  // A voucher used on the website comes as an approved discount: the
+  // subtotal is the goods, the total what the customer pays.
+  const disc = o.discount && n(o.discount.amount) > 0 ? o.discount : null;
+  const subtotal = r2(disc ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
+    : n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
+  const total = disc ? r2(Math.max(0, subtotal - n(disc.amount))) : subtotal;
   const when = [d.date, d.time].filter(Boolean).join(' ');
   const created = toMillis(o.createdAt) || nowMs;
   const nowIso = new Date(nowMs).toISOString();
@@ -503,13 +508,14 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     deliveryDate: d.date || undefined,
     items,
     requestedItems: [],
-    subtotal: total,
+    subtotal,
     total,
     payTerms: 'COD',
     date: myDate(created),
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
-      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment)].filter(Boolean).join(' · '),
+      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
+      disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : ''].filter(Boolean).join(' · '),
     outletRepId: salesman && salesman.id ? salesman.id : undefined,
     outletRepName: salesman && salesman.name ? salesman.name : undefined,
     repMatchedBy: salesman && salesman.id ? salesman.by : undefined,
@@ -519,7 +525,10 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     createdByName: 'Online shop', repName: 'Online shop',
     approvedBy: '', approvedByName: 'Online shop', approvedAt: nowIso,
     erpSynced: false, erpHeld: false, creditHold: null,
-    discount: null,
+    discount: disc ? {
+      type: 'voucher', code: String(disc.code || '').slice(0, 30), label: String(disc.label || '').slice(0, 60),
+      amount: r2(n(disc.amount)), status: 'approved', approvedBy: '', approvedByName: 'Online shop voucher', approvedAt: nowIso,
+    } : null,
   });
 }
 
