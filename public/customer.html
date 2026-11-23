@@ -101,6 +101,25 @@
   .msg{background:var(--card);border-radius:20px;box-shadow:var(--shadow);margin-top:-48px;padding:28px 20px;text-align:center;color:var(--tx2)}
   .msg .big{font-size:40px}
   @media (prefers-reduced-motion:reduce){.sk{animation:none}}
+  /* Invoice / statement buttons, the delivery photo, and the printable page */
+  .docs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .doc{border:1px solid var(--bdr);background:var(--card);border-radius:10px;padding:7px 12px;font-size:12.5px;font-weight:700;color:var(--tx2);cursor:pointer}
+  .shade{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+  .shade .box{background:var(--card);border-radius:16px;padding:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
+  .shade img{width:100%;border-radius:10px;display:block}
+  #print{display:none}
+  @media print{
+    body{background:#fff;color:#000}
+    .hero,#app{display:none!important}
+    #print{display:block;font:12px/1.4 Arial,sans-serif;color:#000;padding:0 4mm}
+    #print h1{font-size:18px;margin:0 0 2px} #print h2{font-size:14px;margin:14px 0 6px}
+    #print table{width:100%;border-collapse:collapse;margin-top:6px}
+    #print th,#print td{border-bottom:1px solid #ccc;padding:5px 4px;text-align:left;vertical-align:top}
+    #print td.n,#print th.n{text-align:right;white-space:nowrap}
+    #print .tot td{font-weight:700;border-bottom:0}
+    #print .head{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #000;padding-bottom:8px}
+    #print .muted{color:#555}
+  }
 </style>
 </head>
 <body>
@@ -108,6 +127,7 @@
   <div class="top"><div class="logo"><img src="/logo.png" alt=""></div><div class="co">Sairah Trading Sdn Bhd</div></div>
   <div class="hi">&nbsp;</div><div class="sk" style="height:26px;width:70%;margin-top:6px;opacity:.35"></div>
 </div></div>
+<div id="print"></div>
 <main class="wrap" id="app">
   <div class="bal"><div class="sk" style="height:14px;width:40%"></div><div class="sk" style="height:36px;width:60%;margin-top:10px"></div><div class="sk" style="height:56px;margin-top:16px"></div></div>
 </main>
@@ -127,6 +147,10 @@
       payment: 'Payment', updated: 'Updated', refresh: 'Refresh', private: 'This link is private to your shop — please don’t share it.',
       bad: 'This link is not complete. Ask your salesman to send it again.', offline: 'No connection. Check your internet and try again.',
       tryAgain: 'Try again', items: (n) => n + (n === 1 ? ' item' : ' items'), salesmanIs: 'Your salesman',
+      invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', close: 'Close', receivedBy: 'Received by',
+      printHint: 'Print, or choose “Save as PDF”.', billTo: 'Bill to', date: 'Date', item: 'Item', qty: 'Qty', amount: 'Amount',
+      total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at',
+      noPod: 'No delivery photo for this order.',
     },
     ms: {
       hello: 'Selamat kembali', due: 'Jumlah perlu dibayar', allPaid: 'Semua sudah dibayar — terima kasih!', credit: 'Bayaran pendahuluan',
@@ -141,6 +165,10 @@
       payment: 'Bayaran', updated: 'Dikemas kini', refresh: 'Muat semula', private: 'Pautan ini khas untuk kedai anda — jangan kongsi.',
       bad: 'Pautan ini tidak lengkap. Minta jurujual hantar semula.', offline: 'Tiada sambungan. Semak internet dan cuba lagi.',
       tryAgain: 'Cuba lagi', items: (n) => n + ' barang', salesmanIs: 'Jurujual anda',
+      invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', close: 'Tutup', receivedBy: 'Diterima oleh',
+      printHint: 'Cetak, atau pilih “Simpan sebagai PDF”.', billTo: 'Kepada', date: 'Tarikh', item: 'Barang', qty: 'Kuantiti', amount: 'Jumlah',
+      total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada',
+      noPod: 'Tiada foto penghantaran untuk pesanan ini.',
     },
   };
   const ICON = {
@@ -210,9 +238,10 @@
     const isOpen = open.has(o.number + i);
     const items = o.items.length ? `<button class="more" data-o="${esc(o.number + i)}"><span>${l.items(o.items.length)}</span><span>${isOpen ? l.hideItems + ' ▴' : l.showItems + ' ▾'}</span></button>
       ${isOpen ? `<div class="items">${o.items.map((it) => `<div class="item"><div>${esc(it.name)}<div class="q">× ${esc(it.display || it.qty)}</div></div>${it.amount ? `<div>${rm(it.amount)}</div>` : ''}</div>`).join('')}</div>` : ''}` : '';
+    const docs = o.cancelled ? '' : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}</div>`;
     return `<div class="card"><div class="row1"><div><div class="num">${esc(o.number)}</div><div class="date">${fmtDate(o.date)}</div></div>
       <div><div class="amt">${o.cancelled ? '<s>' + rm(o.total) + '</s>' : rm(o.total)}</div><div style="text-align:right">${chip}</div></div></div>
-      ${progress}${items}</div>`;
+      ${progress}${items}${docs}</div>`;
   }
 
   function empty(e) { return `<div class="card empty"><div class="big">${tab === 'payments' ? '💳' : tab === 'unpaid' ? '🎉' : '🧾'}</div><b>${e[0]}</b>${e[1]}</div>`; }
@@ -250,6 +279,7 @@
           <div class="stat"><b style="font-size:14px">${rm(monthTotal)}</b><span>${l.thisMonth}</span></div>
         </div>
         ${acts.length ? `<div class="acts" style="${acts.length === 1 ? 'grid-template-columns:1fr' : ''}">${acts.join('')}</div>` : ''}
+        <div class="docs"><button class="doc" id="stmtBtn">🖨️ ${l.statement}</button></div>
       </div>
       <div class="tabs">
         <button class="tab ${tab === 'orders' ? 'on' : ''}" data-tab="orders">${l.orders}<span class="n">${d.orders.length}</span></button>
@@ -262,7 +292,63 @@
     app.querySelectorAll('.tab').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); }; });
     app.querySelectorAll('.more').forEach((b) => { b.onclick = () => { const k = b.dataset.o; open.has(k) ? open.delete(k) : open.add(k); render(); }; });
     document.getElementById('refreshBtn').onclick = load;
+    document.getElementById('stmtBtn').onclick = printStatement;
+    app.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = () => printInvoice(d.orders.find((o) => o.number === b.dataset.inv)); });
+    app.querySelectorAll('[data-pod]').forEach((b) => { b.onclick = () => showPod(b.dataset.pod); });
     bindLang();
+  }
+
+  // ── Invoice and statement: a plain printable page (print, or Save as PDF) ──
+  function docHead(title, sub) {
+    const d = data, co = d.company, l = L();
+    const name = co.name && co.name.trim() !== 'Sairah Trading' ? co.name.trim() : COMPANY;
+    return `<div class="head"><div>${co.logo ? `<img src="${esc(co.logo)}" alt="" style="height:44px;margin-bottom:4px">` : ''}<h1>${esc(name)}</h1>${co.phone ? `<div class="muted">${esc(co.phone)}</div>` : ''}</div>
+      <div style="text-align:right"><h1>${esc(title)}</h1><div>${sub}</div></div></div>
+      <h2>${l.billTo}</h2><div><b>${esc(d.outlet.name)}</b>${d.outlet.address ? `<br>${esc(cleanAddress(d.outlet.address))}` : ''}</div>`;
+  }
+  function printNow(html) {
+    const box = document.getElementById('print');
+    box.innerHTML = html;
+    setTimeout(() => window.print(), 50);
+  }
+  function printInvoice(o) {
+    if (!o) return;
+    const l = L();
+    const rows = o.items.map((it) => `<tr><td>${esc(it.name)}</td><td class="n">${esc(it.display || it.qty)}</td><td class="n">${it.amount ? rm(it.amount) : ''}</td></tr>`).join('');
+    printNow(docHead(l.invoice, `${esc(o.number)}<br>${l.date}: ${fmtDate(o.date)}`) + `
+      <table><thead><tr><th>${l.item}</th><th class="n">${l.qty}</th><th class="n">${l.amount}</th></tr></thead><tbody>${rows}
+      <tr class="tot"><td>${l.total}</td><td></td><td class="n">${rm(o.total)}</td></tr>
+      <tr><td>${l.paidSoFar}</td><td></td><td class="n">${rm(Math.max(0, o.total - o.due))}</td></tr>
+      <tr class="tot"><td>${l.balanceDue}</td><td></td><td class="n">${rm(o.due)}</td></tr></tbody></table>
+      <p class="muted" style="margin-top:14px">${l.updated} ${new Date().toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>`);
+  }
+  function printStatement() {
+    const d = data, l = L();
+    const live = d.orders.filter((o) => !o.cancelled);
+    const rows = live.map((o) => `<tr><td>${fmtDate(o.date)}</td><td>${esc(o.number)}</td><td class="n">${rm(o.total)}</td><td class="n">${rm(o.due)}</td></tr>`).join('');
+    const pays = d.payments.map((p) => `<tr><td>${fmtDate(p.date)}</td><td>${esc(p.method || l.payment)}</td><td class="n">${rm(p.amount)}</td></tr>`).join('');
+    printNow(docHead(l.statement, `${l.asAt} ${fmtDate(new Date().toISOString().slice(0, 10))}`) + `
+      ${d.opening ? `<p>${l.opening}: <b>${rm(d.opening)}</b></p>` : ''}
+      <h2>${l.orders}</h2><table><thead><tr><th>${l.date}</th><th>${l.invoice}</th><th class="n">${l.total}</th><th class="n">${l.dueX}</th></tr></thead><tbody>${rows}</tbody></table>
+      ${pays ? `<h2>${l.payments}</h2><table><thead><tr><th>${l.date}</th><th>${l.payment}</th><th class="n">${l.amount}</th></tr></thead><tbody>${pays}</tbody></table>` : ''}
+      <table><tbody><tr class="tot"><td>${l.balanceDue}</td><td class="n">${rm(d.balance)}</td></tr></tbody></table>`);
+  }
+  function showPod(id) {
+    const l = L();
+    const shade = document.createElement('div');
+    shade.className = 'shade';
+    shade.innerHTML = `<div class="box"><div class="sk" style="height:220px"></div></div>`;
+    shade.onclick = (e) => { if (e.target === shade) shade.remove(); };
+    document.body.appendChild(shade);
+    fetch('/api/customer-portal?t=' + encodeURIComponent(t) + '&pod=' + encodeURIComponent(id), {cache: 'no-store'})
+      .then((r) => r.json())
+      .then((p) => {
+        shade.querySelector('.box').innerHTML = (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
+          `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}
+          <button class="refresh" style="margin-top:10px" id="podClose">${l.close}</button>`;
+        document.getElementById('podClose').onclick = () => shade.remove();
+      })
+      .catch(() => { shade.querySelector('.box').innerHTML = `<p>${l.offline}</p>`; });
   }
 
   function bindLang() {

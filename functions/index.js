@@ -1130,6 +1130,22 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
     if (!od) { res.status(404).json({ error: 'This link is not valid any more — ask your salesman for a new one.' }); return; }
     const outlet = od.data();
     zid = zid || outlet._zoneId || outlet.zoneId || null;
+    // One order's delivery photo (?pod=orderDocId): only for this outlet's own order.
+    const pod = String(req.query.pod || '');
+    if (pod) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(pod)) { res.status(400).json({ error: 'Not found.' }); return; }
+      const [ro, zo, proof] = await Promise.all([
+        db().doc(`orders/${pod}`).get(),
+        zid ? db().doc(`zones/${zid}/orders/${pod}`).get().catch(() => null) : null,
+        db().doc(`deliveryProofs/${pod}`).get(),
+      ]);
+      const ord = (ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+      if (!ord || ord.outletId !== od.id || !proof.exists) { res.status(404).json({ error: 'No delivery photo for this order.' }); return; }
+      const p = proof.data();
+      const photo = typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : '';
+      res.json({ photo, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
+      return;
+    }
     const repId = outlet.assignedRepId || outlet.assignedTo || outlet.repId || outlet.createdBy || '';
     // Root and zone copies share ids: merge both, root first.
     const both = async (col) => {

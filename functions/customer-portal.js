@@ -103,6 +103,8 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           step: STATUS_STEP[o.status] != null ? STATUS_STEP[o.status] : -1,
           failed: o.status === 'Failed', partial: !!o.partial,
           cancelled: o.status === 'Cancelled', total: r2(orderValue(o)),
+          // The driver's delivery photo, fetched on its own (?pod=).
+          pod: o.hasProof === true && !!o._docId ? String(o._docId) : '',
           due: ln ? r2(ln.amount - ln.paid) : 0,
           items: (o.deliveredItems || o.items || []).slice(0, 40).map((it) => ({
             name: it.name || '', qty: n(it.qty), display: it.qtyDisplay || '',
