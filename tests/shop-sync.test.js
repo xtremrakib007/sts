@@ -39,8 +39,10 @@ test('shop product: ERP fields only, hidden without a price, unchanged → no wr
   const doc = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-30T00:00:00Z');
   assert.deepEqual({...doc, erpSyncedAt: 0}, {
     sku: 'TEA-01', name: 'Tea', description: 'Nice', category: 'Drinks', unit: 'PCS', imageUrl: 'data:image/jpeg;base64,xx',
-    retailPrice: 12, ctnSize: 0, ctnPrice: 0, cartonOnly: false, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', erpSyncedAt: 0,
+    retailPrice: 12, ctnSize: 0, ctnPrice: 0, cartonOnly: false, stock: 5, status: 'active', erpManaged: true, erpProductId: 'p1', erpSku: 'tea-01', barcodes: [], erpSyncedAt: 0,
   });
+  // Barcodes travel for the shop's search and scan: digits only, no duplicates.
+  assert.deepEqual(S.barcodesOf({barcode: '955 1234 567890', singleBarcode: '9551234567890', barcodes: ['12', '8888196100017']}), ['9551234567890', '8888196100017']);
   for (const k of ['promoPrice', 'priceSlabs', 'staffPrice', 'purchasePrice']) assert.ok(!(k in doc), `${k} stays the shop's own`);
   assert.equal(S.shopProduct({...p, price: 0}, 5, {markupPct: 0}, '').status, 'hidden');
   const later = S.shopProduct(p, 5, {markupPct: 20}, '2026-10-31T00:00:00Z');
@@ -59,6 +61,15 @@ test('shop orders not yet in the ERP still hold their stock', () => {
     {status: 'Pending', stockReserved: false, items: [{sku: 'TEA-01', qty: 50}]},
   ]);
   assert.deepEqual(held, {'TEA-01': 5, 'KOPI': 1});
+});
+
+test('import: online payments wait to be paid, at most 2 hours', () => {
+  const cfg = {enabled: true, ordersEnabled: true};
+  const now = new Date().toISOString();
+  const o = {status: 'Pending', items: [{sku: 'A', qty: 1}], createdAt: now, payment: {method: 'online', status: 'awaiting'}};
+  assert.ok(!S.shouldImport(o, cfg), 'waiting for the payment');
+  assert.ok(S.shouldImport({...o, payment: {method: 'online', status: 'paid'}}, cfg), 'paid');
+  assert.ok(S.shouldImport({...o, createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()}, cfg), 'gave up waiting');
 });
 
 test('import: only new, not imported, not cancelled, link and orders switched on', () => {
@@ -116,6 +127,17 @@ test('a shop order becomes a confirmed Sales App order the ERP stock check can m
   assert.match(qr.notes, /Payment: DuitNow QR, ref DN123 \(check it\)/);
   const cod = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'cod'}}, nowMs: 0});
   assert.match(cod.notes, /Payment: cash on delivery/);
+  const paid = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'online', status: 'paid', billId: 'B1'}}, nowMs: 0});
+  assert.match(paid.notes, /Payment: PAID online \(Billplz B1\)/);
+  const unpaid = S.appOrderFromShop({shopOrderId: 'x', order: {...order, payment: {method: 'online', status: 'awaiting'}}, nowMs: 0});
+  assert.match(unpaid.notes, /NOT completed, collect on delivery/);
+  // A website voucher arrives as an approved discount.
+  const v = S.appOrderFromShop({shopOrderId: 'x', order: {...order, subtotal: 50, total: 45, discount: {code: 'WELCOME10', amount: 5, label: '10% off'}}, nowMs: 0});
+  assert.equal(v.subtotal, 50);
+  assert.equal(v.total, 45);
+  assert.deepEqual([v.discount.type, v.discount.code, v.discount.amount, v.discount.status], ['voucher', 'WELCOME10', 5, 'approved']);
+  assert.match(v.notes, /Voucher WELCOME10: -5\.00/);
+  assert.equal(S.appOrderFromShop({shopOrderId: 'x', order, nowMs: 0}).discount, null, 'no voucher, no discount');
 });
 
 test('status goes back to the shop in its own steps', () => {

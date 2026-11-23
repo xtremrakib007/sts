@@ -61,3 +61,18 @@ test('redesigned page data: address shown once, delivery step, line amounts, sal
   assert.equal(P.buildCustomerPortal({ outlet: {}, orders: [], collections: [] }).salesman, null);
   assert.equal(JSON.stringify(d).includes('secret'), false);
 });
+
+test('orders with a delivery photo say so; the photo is fetched on its own', () => {
+  const P = require('../functions/customer-portal.js');
+  const r = P.buildCustomerPortal({
+    outlet: { name: 'Kedai Ali' },
+    orders: [
+      { _docId: 'd1', id: 'SO-1', status: 'Delivered', total: 10, hasProof: true, items: [] },
+      { _docId: 'd2', id: 'SO-2', status: 'Delivered', total: 5, items: [] },
+    ],
+    collections: [],
+  });
+  assert.deepEqual(r.orders.map((o) => o.pod).sort(), ['', 'd1']);
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'functions', 'index.js'), 'utf8');
+  assert.match(src, /ord\.outletId !== od\.id \|\| !proof\.exists/, 'only the outlet\'s own order');
+});

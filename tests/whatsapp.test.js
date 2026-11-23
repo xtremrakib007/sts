@@ -158,6 +158,9 @@ test('website guest orders: updates go to the checkout mobile number', () => {
   assert.equal(plan.doc.to, '60123456789');
   assert.match(plan.doc.text, /Hi Aminah/);
   assert.doesNotMatch(plan.doc.text, /portal|balance/i, 'guests have no portal link');
+  assert.doesNotMatch(plan.doc.text, /Track your order/, 'no tracking link without a WEB- order number');
+  const web = W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'shop_x', order: { ...order, id: 'WEB-AB12CD34EF' }, outlet: null });
+  assert.match(web.doc.text, /📦 Track your order:\nhttps:\/\/www\.stfreshmart\.my\/track\?ref=WEB-AB12CD34EF/);
   const c = W2.outboxPlan({ cfg, event: 'cancelled', orderId: 'shop_x', order: { ...order, status: 'Cancelled' }, outlet: null });
   assert.match(c.doc.text, /contact us/);
   // Not a website order, or no number: still nothing.
@@ -209,4 +212,21 @@ test('sender: urgent first, then staff alerts, then customer updates', async () 
   assert.equal(L.sendRank({ event: 'confirmed' }), 2);
   assert.equal(L.isUrgent({ event: 'new_shop_order' }), false, 'held at night like other messages');
   assert.match(read('wa-sender/index.js'), /sendRank\(a\[1\]\) - sendRank\(b\[1\]\)/);
+});
+
+test('back in stock: one message per Notify me request, only when WhatsApp is on', () => {
+  const W3 = require('../functions/whatsapp.js');
+  const alerts = [
+    { id: 'a1', sku: 'MILO-1', name: 'Ali', phone: '012-345 6789' },
+    { id: 'a2', sku: 'MILO-1', name: '', phone: '12' },
+    { id: 'a3', sku: 'GONE', name: 'Siti', phone: '0123456780' },
+  ];
+  const names = { 'MILO-1': 'Milo Can 240ml' };
+  assert.deepEqual(W3.backInStockDocs({ cfg: { enabled: false }, alerts, names, now: 't' }), []);
+  const out = W3.backInStockDocs({ cfg: { enabled: true, senderName: 'SAIRAH' }, alerts, names, now: 't' });
+  assert.equal(out.length, 1, 'bad numbers and unknown products are left out');
+  assert.equal(out[0].id, 'stock_a1');
+  assert.equal(out[0].doc.to, '60123456789');
+  assert.equal(out[0].doc.event, 'back_in_stock');
+  assert.match(out[0].doc.text, /Hi Ali,[\s\S]*\*Milo Can 240ml\* is back in stock\.[\s\S]*https:\/\/www\.stfreshmart\.my\/product\?id=MILO-1[\s\S]*— SAIRAH/);
 });

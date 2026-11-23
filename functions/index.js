@@ -1130,6 +1130,22 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
     if (!od) { res.status(404).json({ error: 'This link is not valid any more — ask your salesman for a new one.' }); return; }
     const outlet = od.data();
     zid = zid || outlet._zoneId || outlet.zoneId || null;
+    // One order's delivery photo (?pod=orderDocId): only for this outlet's own order.
+    const pod = String(req.query.pod || '');
+    if (pod) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(pod)) { res.status(400).json({ error: 'Not found.' }); return; }
+      const [ro, zo, proof] = await Promise.all([
+        db().doc(`orders/${pod}`).get(),
+        zid ? db().doc(`zones/${zid}/orders/${pod}`).get().catch(() => null) : null,
+        db().doc(`deliveryProofs/${pod}`).get(),
+      ]);
+      const ord = (ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+      if (!ord || ord.outletId !== od.id || !proof.exists) { res.status(404).json({ error: 'No delivery photo for this order.' }); return; }
+      const p = proof.data();
+      const photo = typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : '';
+      res.json({ photo, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
+      return;
+    }
     const repId = outlet.assignedRepId || outlet.assignedTo || outlet.repId || outlet.createdBy || '';
     // Root and zone copies share ids: merge both, root first.
     const both = async (col) => {
@@ -1216,6 +1232,7 @@ async function _pushShopProducts(cfg, products, removedIds = [], inv = null) {
   inv = inv || await _inventoryById();
   const held = await _shopHeld(sdb, cfg);
   const writes = [];
+  const restocked = {};
   const refs = products.map(p => sdb.doc(`products/${shop.shopSku(p)}`));
   const memberRefs = products.map(p => sdb.doc(`memberPrices/${shop.shopSku(p)}`));
   const wholesaleRefs = products.map(p => sdb.doc(`wholesalePrices/${shop.shopSku(p)}`));
@@ -1230,6 +1247,8 @@ async function _pushShopProducts(cfg, products, removedIds = [], inv = null) {
     // Visitor slabs set in the ERP replace the website's own (withVisitorSlabs).
     const next = shop.withVisitorSlabs(shop.keepShopPrice(shop.shopProduct(p, stock, cfg, nowIso), c), c, p);
     if (!shop.sameShopProduct(c, next)) writes.push([refs[i], next]);
+    // Out of stock on the shop until now: people waiting are told (below).
+    if (c && !(Number(c.stock) > 0) && next.stock > 0) restocked[sku] = next.name || sku;
     // Registered and wholesale customers' price lists (piece, carton, slabs),
     // readable only by those customers. A piece price set on the website stays.
     const lists = shop.priceListDocs(p, cfg);
@@ -1249,7 +1268,31 @@ async function _pushShopProducts(cfg, products, removedIds = [], inv = null) {
     writes.slice(i, i + 400).forEach(([ref, data]) => b.set(ref, data, { merge: true }));
     await b.commit();
   }
+  if (Object.keys(restocked).length) await _sendBackInStock(sdb, restocked);
   return writes.length;
+}
+
+// Shop "Notify me" requests for products just back in stock: queue a
+// WhatsApp message each (once per request) and mark them sent. Waits when
+// WhatsApp is switched off (ERP → Settings → WhatsApp).
+async function _sendBackInStock(sdb, restocked) {
+  try {
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+    if (!cfg.enabled) return;
+    const skus = Object.keys(restocked);
+    const now = new Date().toISOString();
+    for (let i = 0; i < skus.length; i += 30) {
+      const q = await sdb.collection('stockAlerts').where('sku', 'in', skus.slice(i, i + 30)).where('status', '==', 'waiting').limit(300).get();
+      const alerts = q.docs.map((d) => ({ id: d.id, ...d.data() }));
+      for (const m of wa.backInStockDocs({ cfg, alerts, names: restocked, now })) {
+        await db().doc(`waOutbox/${m.id}`).create(m.doc).catch((e) => { if (e.code !== 6) throw e; });
+        await sdb.doc(`stockAlerts/${m.alertId}`).update({ status: 'sent', sentAt: now });
+      }
+    }
+  } catch (e) {
+    console.warn('[shop] back in stock', e.message);
+  }
 }
 
 async function _fullShopSync(cfg, reason) {

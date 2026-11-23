@@ -75,6 +75,16 @@ function availableStock(p, invIndex, invById) {
  * @param {string} nowIso
  * @return {object}
  */
+/**
+ * A product's barcodes (piece and carton, and any list), digits only.
+ * @param {object} p
+ * @return {string[]}
+ */
+function barcodesOf(p) {
+  const all = [p.barcode, p.singleBarcode, p.ctnBarcode, ...(Array.isArray(p.barcodes) ? p.barcodes : [])];
+  return [...new Set(all.map((b) => String(b || '').replace(/\D/g, '')).filter((b) => b.length >= 6 && b.length <= 20))].slice(0, 10);
+}
+
 function shopProduct(p, stock, cfg, nowIso) {
   const price = guestPrice(p, cfg);
   return {
@@ -94,6 +104,8 @@ function shopProduct(p, stock, cfg, nowIso) {
     erpManaged: true,
     erpProductId: String(p.id || ''),
     erpSku: String(p.sku || ''),
+    // Barcodes for the shop's search and camera scan (digits only).
+    barcodes: barcodesOf(p),
     erpSyncedAt: nowIso,
     // The ERP's photo; without one, a photo added in the shop stays (and is
     // copied to the ERP: shop-extras.js photoFromShop).
@@ -394,11 +406,16 @@ function pendingShopReservations(shopOrders) {
  * @param {object} cfg
  * @return {boolean}
  */
+const ONLINE_PAY_WAIT_MS = 2 * 3600 * 1000;
 function shouldImport(o, cfg) {
   if (!cfg.enabled || cfg.ordersEnabled === false) return false;
   if (o.erpOrderId || o.status === 'Cancelled') return false;
   if (!Array.isArray(o.items) || !o.items.length) return false;
   const created = toMillis(o.createdAt);
+  // Paying online: wait for the payment, at most 2 hours (then it comes in
+  // marked to collect on delivery).
+  if (o.payment && o.payment.method === 'online' && o.payment.status !== 'paid'
+    && created && Date.now() - created < ONLINE_PAY_WAIT_MS) return false;
   const since = cfg.ordersSince ? Date.parse(cfg.ordersSince) : 0;
   return !(since && created && created < since);
 }
@@ -431,6 +448,9 @@ const myDate = (ms) => LOC.dayStr(new Date(ms)); // the company's calendar day
 function shopPayment(p) {
   if (!p || typeof p !== 'object') return '';
   if (p.method === 'qr') return `Payment: DuitNow QR, ref ${String(p.ref || '').slice(0, 60)} (check it)`;
+  if (p.method === 'online') return p.status === 'paid'
+    ? `Payment: PAID online (Billplz${p.billId ? ' ' + String(p.billId).slice(0, 40) : ''})`
+    : 'Payment: online payment NOT completed, collect on delivery';
   return p.method === 'cod' ? 'Payment: cash on delivery' : '';
 }
 
@@ -473,7 +493,12 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
       qtyDisplay: pcsQty ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`,
       _ctnTotal: r2(ctnQty * ctnPrice), _pcsTotal: r2(pcsQty * price), _lineTotal: r2(ctnQty * ctnPrice + pcsQty * price)};
   });
-  const total = r2(n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
+  // A voucher used on the website comes as an approved discount: the
+  // subtotal is the goods, the total what the customer pays.
+  const disc = o.discount && n(o.discount.amount) > 0 ? o.discount : null;
+  const subtotal = r2(disc ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
+    : n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
+  const total = disc ? r2(Math.max(0, subtotal - n(disc.amount))) : subtotal;
   const when = [d.date, d.time].filter(Boolean).join(' ');
   const created = toMillis(o.createdAt) || nowMs;
   const nowIso = new Date(nowMs).toISOString();
@@ -491,13 +516,14 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     deliveryDate: d.date || undefined,
     items,
     requestedItems: [],
-    subtotal: total,
+    subtotal,
     total,
     payTerms: 'COD',
     date: myDate(created),
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
-      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment)].filter(Boolean).join(' · '),
+      when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
+      disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : ''].filter(Boolean).join(' · '),
     outletRepId: salesman && salesman.id ? salesman.id : undefined,
     outletRepName: salesman && salesman.name ? salesman.name : undefined,
     repMatchedBy: salesman && salesman.id ? salesman.by : undefined,
@@ -507,7 +533,10 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     createdByName: 'Online shop', repName: 'Online shop',
     approvedBy: '', approvedByName: 'Online shop', approvedAt: nowIso,
     erpSynced: false, erpHeld: false, creditHold: null,
-    discount: null,
+    discount: disc ? {
+      type: 'voucher', code: String(disc.code || '').slice(0, 30), label: String(disc.label || '').slice(0, 60),
+      amount: r2(n(disc.amount)), status: 'approved', approvedBy: '', approvedByName: 'Online shop voucher', approvedAt: nowIso,
+    } : null,
   });
 }
 
@@ -537,6 +566,7 @@ function shopStatusPatch(appOrder, shopOrder) {
 }
 
 module.exports = {
+  barcodesOf,
   guestPrice,
   keepShopPrice,
   DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
