@@ -1473,16 +1473,34 @@ async function _importShopChats(sdb) {
   const since = Number((cur.exists && cur.data().chatsCursorMs) || 0);
   // A few seconds back: a message written while the last pass ran is not missed.
   const from = admin.firestore.Timestamp.fromMillis(Math.max(0, since - 10000));
-  const snap = await sdb.collection('chats').where('lastAt', '>', from).orderBy('lastAt').limit(100).get();
-  if (snap.empty) return;
+  // Chats with a new message (lastAt), and new chats whose latest message was
+  // never stamped (lastAt is set by the shop's chatMessageCreated or, since
+  // then, by the shop page itself).
+  const [byLast, byNew] = await Promise.all([
+    sdb.collection('chats').where('lastAt', '>', from).orderBy('lastAt').limit(100).get(),
+    sdb.collection('chats').where('createdAt', '>', from).orderBy('createdAt').limit(100).get(),
+  ]);
+  const docs = new Map();
+  for (const d of [...byLast.docs, ...byNew.docs]) docs.set(d.id, d);
+  if (!docs.size) return;
   const nowIso = new Date().toISOString();
   let maxMs = since;
   const news = [];
-  for (const c of snap.docs) {
+  for (const c of docs.values()) {
     const chat = c.data();
-    maxMs = Math.max(maxMs, chat.lastAt.toMillis());
-    await SHOP_CHATS().doc(c.id).set(shx.chatCopy(chat, nowIso), { merge: true });
+    const stamp = chat.lastAt || chat.createdAt;
+    if (stamp && typeof stamp.toMillis === 'function') maxMs = Math.max(maxMs, stamp.toMillis());
+    const copy = shx.chatCopy(chat, nowIso);
     const msgs = await c.ref.collection('messages').where('at', '>', from).orderBy('at').limit(200).get();
+    // Not stamped: the latest message fetched stands in for it.
+    const last = msgs.docs.length ? msgs.docs[msgs.docs.length - 1].data() : null;
+    if (!chat.lastAt && last) {
+      copy.lastText = String(last.text || '').slice(0, 140);
+      copy.lastFrom = last.from === 'staff' ? 'staff' : 'customer';
+      copy.staffUnread = last.from !== 'staff';
+      if (last.at && typeof last.at.toMillis === 'function') maxMs = Math.max(maxMs, last.at.toMillis());
+    }
+    await SHOP_CHATS().doc(c.id).set(copy, { merge: true });
     for (const m of msgs.docs) {
       const made = await SHOP_CHATS().doc(c.id).collection('messages').doc(m.id)
         .create(shx.messageCopy(m.data(), _iso(m.data().at))).then(() => true).catch((e) => { if (e.code !== 6) throw e; return false; });
