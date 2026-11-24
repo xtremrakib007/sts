@@ -36,7 +36,8 @@ test('rules: storeman reads orders and stock, packs orders, cannot approve or se
   assert.match(rules, /hasOnly\(\['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'\]\)/);
   assert.match(rules, /requestedByRole == 'storeman'/);
   const approvals = rules.slice(rules.indexOf('match /stsb_stock_requests/'), rules.indexOf('match /stsb_stock_ledger/'));
-  assert.match(approvals, /allow update: if isStsbERPAdmin\(\)/, 'only ERP admins approve');
+  assert.match(approvals, /allow update: if \(isStsbERPAdmin\(\) \|\| isStsbWarehouseMgr\(\)\)[\s\S]*?resource\.data\.requestedBy != request\.auth\.uid/, 'ERP admins and the Warehouse Manager approve, never their own');
+  assert.doesNotMatch(approvals, /allow update: if[^;]*isStsbStoreman/, 'a storeman never approves');
   for (const col of ['stsb_collections', 'stsb_invoices', 'stsb_credit_notes', 'stsb_returns']) {
     const block = rules.slice(rules.indexOf(`match /${col}/`), rules.indexOf('}', rules.indexOf(`match /${col}/`)));
     assert.doesNotMatch(block, /Storeman|isStsbStaff/, `${col} stays admin-only`);
@@ -49,7 +50,7 @@ test('portal: storeman gets the warehouse menu and cost columns are hidden', () 
   const p = read('public/portal/index.html');
   assert.match(p, /store: \['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'\]/, 'warehouse pages plus Staff Chat');
   assert.match(p, /if \(_limited\(\) && !MODE_PAGES\[_appRole\]\.includes\(page\)\) page = MODE_HOME\[_appRole\];/);
-  assert.match(p, /const MODE_HOME = \{ store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' \};/);
+  assert.match(p, /const MODE_HOME = \{ store: 'picking', dic: 'deliveryPlanner', cashier: 'collections'[,}]/);
   // DIC and Cashier don't see costs either
   assert.match(p, /body\.limited-mode \.adm-only/);
   assert.match(p, /body\.store-mode \.adm-only\{display:none!important\}/);

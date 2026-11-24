@@ -270,7 +270,7 @@ test('Catalogue tile opens www.stfreshmart.my inside the app for staff who sell 
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const ui = fs.readFileSync(path.join(__dirname, '..', 'js/ui.js'), 'utf8');
-  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ADMIN,\.\.\.R_SALES,\.\.\.R_DELIV,\.\.\.R_DIC,'storeman'\] \}/);
+  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ADMIN,\.\.\.R_SALES,\.\.\.R_DELIV,\.\.\.R_DIC,'storeman','warehouse_manager'\] \}/);
   assert.match(html, /<div id="pageCatalogue" class="page">[\s\S]*?<iframe id="catalogueFrame"/);
   assert.match(html.match(/frame-src ([^;]+);/)[1], /https:\/\/www\.stfreshmart\.my/, 'CSP lets the page embed the shop');
   assert.match(ui, /const CATALOGUE_URL='https:\/\/www\.stfreshmart\.my\/';/);

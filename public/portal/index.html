@@ -1087,7 +1087,8 @@ window.staffChat = function(openId) {
 function _buildSidebarBase() {
   const nav = document.getElementById('sbNav');
   if (MODE_SECTIONS[_appRole]) {
-    document.body.classList.toggle('limited-mode', true);
+    // Costs stay visible to Finance and the Warehouse Manager; hidden for HR and Support.
+    document.body.classList.toggle('limited-mode', _appRole === 'hr' || _appRole === 'support');
     nav.innerHTML = `<div class="sb-section">${MODE_SECTIONS[_appRole]}</div>` + MODE_PAGES[_appRole].filter(p => p !== 'staffChat').map(p => {
       const c = pageConfig[p] || { title: p, icon: '•' };
       const badge = { waInbox: 'badgeWaInbox', shopChats: 'badgeShopChats' }[p];
