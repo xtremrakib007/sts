@@ -59,6 +59,10 @@ const JS_FILES = [
   'js/delivery-status.js',
   'js/catalogue.js',
   'js/shop-chats.js',                      // Shop Chats for admins / RMs
+  'js/staff-chat-crypto.js',               // Staff chat: end-to-end encryption (tests/staff-chat-crypto.test.js)
+  'js/staff-chat-core.js',                 // Staff chat: keys, chats, groups (emulator-tests/staff-chat.test.js)
+  'js/staff-chat.js',                      // Staff chat screens (also the ERP portal)
+  'js/staff-chat-app.js',
   'js/hr-statutory.js',                    // HR: EPF / SOCSO / EIS / PCB (tests/hr-statutory.test.js)
   'js/hr-rules.js',                        // HR: deduction rules outside Malaysia (tests/hr-rules.test.js)
   'js/hr-payroll.js',                      // HR: payslips (tests/hr-payroll.test.js)
@@ -100,6 +104,9 @@ const VENDOR_FILES = {
   'js/roles.js': 'vendor/roles.js',
   'js/countries.js': 'vendor/countries.js',
   'js/plan.js': 'vendor/plan.js',
+  'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
+  'js/staff-chat-core.js': 'vendor/staff-chat-core.js',
+  'js/staff-chat.js': 'vendor/staff-chat.js',
   'node_modules/html2canvas/dist/html2canvas.min.js': 'vendor/html2canvas.js', // invoice PDF (loaded on use)
   'node_modules/jspdf/dist/jspdf.umd.min.js': 'vendor/jspdf.js',
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
@@ -155,7 +162,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|roles|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

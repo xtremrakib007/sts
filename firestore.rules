@@ -872,6 +872,120 @@ service cloud.firestore {
 
     function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic(); }
 
+    // ── Staff chat: private and group, end-to-end encrypted ──────────────
+    // (js/staff-chat-core.js). The database only holds public keys, wrapped
+    // chat keys and ciphertext; these rules decide who may see and write them.
+    function chatProfile() { return stsbProfile(); }
+    function chatStaff() {
+      return isSignedIn()
+        && chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep',
+             'delivery_man', 'driver', 'dic', 'cashier', 'storeman']
+        && chatProfile().get('status', 'active') == 'active';
+    }
+    function chatManager() {
+      return chatStaff() && chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin'];
+    }
+    // The name and role on someone's chat key are their own (no posing as the boss).
+    function chatOwnName(n) {
+      return n is string && n.size() > 0 && n.size() <= 120
+        && (n == ud().get('name', 'Staff') || n == chatProfile().get('name', 'Staff'));
+    }
+
+    // Everyone's public key: the staff list of the chat.
+    match /chatKeys/{uid} {
+      allow read: if chatStaff();
+      allow create, update: if chatStaff() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['pub', 'fp', 'name', 'role', 'updatedAt'])
+        && request.resource.data.pub is string && request.resource.data.pub.size() <= 200
+        && request.resource.data.fp is string && request.resource.data.fp.size() <= 80
+        && chatOwnName(request.resource.data.name)
+        && request.resource.data.role in [ud().get('role', ''), chatProfile().get('role', '')]
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    // A person's private key, locked with their chat PIN: only they read it.
+    match /chatKeyBackups/{uid} {
+      allow read: if chatStaff() && request.auth.uid == uid;
+      allow create, update: if chatStaff() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'kdf', 'iter', 'salt', 'iv', 'ct', 'pub'])
+        && request.resource.data.iter is int && request.resource.data.iter >= 100000
+        && request.resource.data.ct is string && request.resource.data.ct.size() <= 2000;
+      allow delete: if false;
+    }
+
+    match /staffChats/{chatId} {
+      // A missing chat may be looked up (so a private chat can be started once).
+      allow get: if chatStaff() && (resource == null || request.auth.uid in resource.data.members);
+      allow list: if chatStaff() && request.auth.uid in resource.data.members;
+      allow create: if chatStaff()
+        && request.resource.data.keys().hasOnly(['type', 'name', 'members', 'memberNames', 'createdBy',
+             'createdAt', 'kv', 'locks', 'lastAt', 'readAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.members is list
+        && request.resource.data.members.size() >= 2 && request.resource.data.members.size() <= 200
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.memberNames is map
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.kv == 1
+        && request.resource.data.locks.keys().hasOnly(['v1'])
+        && request.resource.data.readAt == {}
+        && (
+          // Private: exactly two people, the id made from both
+          (request.resource.data.type == 'dm'
+            && request.resource.data.members.size() == 2
+            && request.resource.data.members[0] < request.resource.data.members[1]
+            && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+            && !('name' in request.resource.data))
+          // Group: Admin, Regional Manager or Owner
+          || (request.resource.data.type == 'group' && chatManager()
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60)
+        );
+      allow update: if chatStaff() && request.auth.uid in resource.data.members && (
+          // A member: sends (last message stamp), reads, or gives someone the current key
+          (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastAt', 'lastBy', 'lastByName', 'readAt', 'locks'])
+            && (!('lastAt' in request.resource.data.diff(resource.data).affectedKeys())
+                || (request.resource.data.lastAt == request.time && request.resource.data.lastBy == request.auth.uid))
+            && request.resource.data.readAt.diff(resource.data.readAt).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.locks.diff(resource.data.locks).affectedKeys()
+                 .hasOnly(['v' + string(resource.data.kv)]))
+          // Group managers: name, members, and a new key version
+          || (resource.data.type == 'group' && chatManager()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['name', 'members', 'memberNames', 'kv', 'locks'])
+            && request.resource.data.members is list && request.resource.data.members.size() <= 200
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+            && request.resource.data.kv in [resource.data.kv, resource.data.kv + 1]
+            && request.resource.data.locks.diff(resource.data.locks).affectedKeys()
+                 .hasOnly(['v' + string(request.resource.data.kv)]))
+          // Anyone leaves a group (the others get a new key)
+          || (resource.data.type == 'group'
+            && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'kv', 'locks'])
+            && request.resource.data.kv == resource.data.kv + 1
+            && request.resource.data.locks.diff(resource.data.locks).affectedKeys()
+                 .hasOnly(['v' + string(request.resource.data.kv)]))
+        );
+      allow delete: if false;
+
+      function chatDoc() { return get(/databases/$(database)/documents/staffChats/$(chatId)).data; }
+      match /messages/{msgId} {
+        allow read: if chatStaff() && request.auth.uid in chatDoc().members;
+        allow create: if chatStaff() && request.auth.uid in chatDoc().members
+          && request.resource.data.keys().hasOnly(['by', 'byName', 'at', 'kv', 'iv', 'ct'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.kv == chatDoc().kv
+          && request.resource.data.iv is string && request.resource.data.iv.size() <= 32
+          && request.resource.data.ct is string && request.resource.data.ct.size() <= 24000
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 80;
+        allow update, delete: if false;
+      }
+    }
+
     match /stsb_users/{uid} {
       allow read: if isStsbERPAdmin() || (isSignedIn() && request.auth.uid == uid);
       allow create, update, delete: if isStsbERPAdmin();

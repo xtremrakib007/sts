@@ -90,6 +90,7 @@ const PAGE_META={
   errorLog:{title:'Error Log',sub:'Errors staff hit in the app'},
   dataExport:{title:'Data Export',sub:'Download data as CSV or Excel'},
   shopChats:{title:'Shop Chats',sub:'Messages from the online shop'},
+  staffChat:{title:'Staff Chat',sub:'Private and group chats, end-to-end encrypted'},
 };
 function goPage(pg) {
   if((pg==='users'||pg==='products')&&!isAdmin()){showToast('Access denied','error');return;}
@@ -99,7 +100,7 @@ function goPage(pg) {
   if(window.Plan&&window.__PLAN&&!Plan.appPageAllowed(window.__PLAN,pg)){showToast('Not included in your company\'s plan','error');return;}
   if(pg==='delivery'&&CU.role!=='delivery_man'&&!isAdmin()){showToast('Access denied','error');return;}
   // Zone guard: non-owner without zone can only access zones page + dashboard
-  if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'&&pg!=='catalogue'){
+  if(!isOwner()&&!CU.zoneId&&pg!=='dashboard'&&pg!=='zones'&&pg!=='catalogue'&&pg!=='staffChat'){
     showToast('You have no zone assigned. Contact the Owner.','error');return;
   }
   // ★ Persist last page across accidental exits
@@ -132,6 +133,7 @@ function goPage(pg) {
   if(pg==='mytrips')loadMyTrips();
   if(pg==='catalogue')loadCatalogue();
   if(pg==='shopChats')loadShopChats();
+  if(pg==='staffChat')loadStaffChat();
   // Update zone bar visibility for owner
   _updateOwnerZoneBar(pg);
   // close mobile sidebar

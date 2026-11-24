@@ -118,6 +118,7 @@ async function bootApp() {
     if(isAdmin()) updateDeviceRequestBadge();
     // Shop chats: live unread count for the people who answer them
     try { if (typeof watchShopChatBadge === 'function') watchShopChatBadge(); } catch (e) { console.warn('[ShopChats]', e); }
+    try { if (typeof watchStaffChat === 'function') watchStaffChat(); } catch (e) { console.warn('[StaffChat]', e); }
     // ★ FCM push notification registration
     initFCM().catch(e=>console.warn('[FCM] init failed:',e.message));
 
