@@ -984,6 +984,17 @@
                     <div id="zonesGrid"
                         style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px"></div>
                 </div>
+                <div id="pageStaffChat" class="page">
+                    <div class="page-hdr" style="margin-bottom:10px">
+                        <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
+                        <div class="page-hdr-info">
+                            <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🗨️ Staff Chat
+                                <span id="staffChatBadge" class="device-req-badge" style="display:none">0</span></div>
+                            <div style="font-size:11px;color:var(--tx3)">🔒 Private and group chats, end-to-end encrypted</div>
+                        </div>
+                    </div>
+                    <div id="staffChatRoot"></div>
+                </div>
                 <div id="pageShopChats" class="page">
                     <div class="page-hdr" style="margin-bottom:10px">
                         <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
@@ -2543,6 +2554,10 @@
     <script src="js/delivery-status.js"></script>
     <script src="js/catalogue.js"></script>
     <script src="js/shop-chats.js"></script>
+    <script src="js/staff-chat-crypto.js"></script>
+    <script src="js/staff-chat-core.js"></script>
+    <script src="js/staff-chat.js"></script>
+    <script src="js/staff-chat-app.js"></script>
     <script src="js/advance-core.js"></script>
     <script src="js/advances.js"></script>
     <script src="js/hr-statutory.js"></script>
@@ -2613,6 +2628,7 @@
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL],               module:'hr'     },
+        { page:'staffChat',     ico:'🗨️', lbl:'Staff Chat',      roles:[...R_ALL,'storeman'],    badgeId:'staffChatBadge'  },
         { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
         { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },

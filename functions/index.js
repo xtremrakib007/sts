@@ -1536,6 +1536,21 @@ async function _importShopSignups(sdb) {
 }
 
 // A reply written in the ERP goes to the shop's chat (same message id).
+// Staff chat (end-to-end encrypted): tell the other members there is a new
+// message. The server cannot read it, so the notification never has the text.
+exports.staffChatMessage = functions.firestore.document('staffChats/{chatId}/messages/{msgId}').onCreate(async (snap, ctx) => {
+  const m = snap.data() || {};
+  const chat = (await db().doc(`staffChats/${ctx.params.chatId}`).get()).data();
+  if (!chat || !Array.isArray(chat.members)) return null;
+  const to = chat.members.filter((u) => u && u !== m.by);
+  const tokens = [...new Set((await Promise.all(to.map((u) => _getTokenForUid(u, null)))).flat())];
+  const who = String(m.byName || 'Staff').slice(0, 60);
+  const title = chat.type === 'group' ? `👥 ${String(chat.name || 'Group').slice(0, 60)}` : `💬 ${who}`;
+  const body = chat.type === 'group' ? `${who}: 🔒 New message` : '🔒 New message';
+  await _sendPush(tokens, title, body, { screen: 'staffChat', type: 'staff_chat', chatId: ctx.params.chatId, notifId: `sc-${ctx.params.chatId}` }).catch(() => {});
+  return null;
+});
+
 exports.shopChatReply = functions.firestore.document('shopChats/{chatId}/messages/{msgId}').onCreate(async (snap, ctx) => {
   const m = snap.data();
   const reply = shx.replyForShop(m, m.by);

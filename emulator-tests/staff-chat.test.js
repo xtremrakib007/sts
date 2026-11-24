@@ -1,0 +1,204 @@
+'use strict';
+// Staff chat, end to end in the Firestore emulator: the real chat logic
+// (js/staff-chat-core.js + js/staff-chat-crypto.js) run as several staff
+// members against firestore.rules.
+const { test, before, beforeEach, after, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
+const F = require('firebase/firestore');
+const { doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, orderBy, serverTimestamp, setLogLevel } = F;
+const Core = require('../js/staff-chat-core.js');
+
+setLogLevel('silent');
+const root = path.join(__dirname, '..');
+let env;
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-stfm',
+    firestore: { rules: fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8') },
+  });
+});
+after(() => env.cleanup());
+
+const USERS = {
+  admin: { role: 'admin', name: 'Aminah' },
+  sub: { role: 'sub_admin', name: 'Rahman RM' },
+  rep: { role: 'sales_rep', name: 'Ali' },
+  rep2: { role: 'sales_rep', name: 'Bala' },
+  driver: { role: 'delivery_man', name: 'Chong' },
+  gone: { role: 'sales_rep', name: 'Gone', status: 'inactive' },
+  waSender: { role: 'wa_sender', name: 'WA' },
+};
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [uid, u] of Object.entries(USERS)) await setDoc(doc(d, `users/${uid}`), { status: 'active', ...u });
+    // A warehouse storeman who only has an ERP profile
+    await setDoc(doc(d, 'stsb_users/store'), { role: 'storeman', name: 'Siti Store', status: 'active' });
+  });
+});
+
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const phones = {};
+// One "phone" per person (its own key store), unless a test makes a new one.
+function phone(uid, store) {
+  const mem = store || new Map();
+  const u = USERS[uid] || { role: 'storeman', name: 'Siti Store' };
+  return {
+    fs: F, db: as(uid), me: { uid, name: u.name, role: u.role },
+    keys: { get: async (k) => mem.get(k) || null, set: async (k, v) => { mem.set(k, v); }, del: async (k) => { mem.delete(k); } },
+  };
+}
+async function ready(...uids) {
+  const out = {};
+  for (const u of uids) { out[u] = phones[u] = phone(u); await Core.setupIdentity(out[u], '135790'); }
+  return out;
+}
+async function directory(ctx) {
+  const s = await getDocs(collection(ctx.db, 'chatKeys'));
+  return Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
+}
+const chatOf = async (ctx, id) => { const s = await getDoc(doc(ctx.db, 'staffChats', id)); return { id, ...s.data() }; };
+async function texts(ctx, id) {
+  const chat = await chatOf(ctx, id);
+  const s = await getDocs(query(collection(ctx.db, 'staffChats', id, 'messages'), orderBy('at')));
+  return Promise.all(s.docs.map((m) => Core.readText(ctx, chat, m.data())));
+}
+
+describe('staff chat keys', () => {
+  test('a PIN sets the key up; a new phone needs the PIN; nobody else reads the backup', async () => {
+    const p = phone('rep');
+    assert.equal(await Core.identityState(p), 'new');
+    await Core.setupIdentity(p, '246810');
+    assert.equal(await Core.identityState(p), 'ready');
+    const p2 = phone('rep');
+    assert.equal(await Core.identityState(p2), 'locked', 'new phone');
+    await assert.rejects(Core.restoreIdentity(p2, '246811'), /WRONG_PIN/);
+    await Core.restoreIdentity(p2, '246810');
+    assert.equal(await Core.identityState(p2), 'ready');
+    await Core.changePin(p2, '246810', '11223344');
+    await assert.rejects(Core.restoreIdentity(phone('rep'), '246810'), /WRONG_PIN/);
+    await Core.restoreIdentity(phone('rep'), '11223344');
+
+    await assertSucceeds(getDoc(doc(as('driver'), 'chatKeys/rep')), 'staff list');
+    await assertFails(getDoc(doc(as('admin'), 'chatKeyBackups/rep')), 'not even an admin');
+    await assertFails(getDoc(doc(as('gone'), 'chatKeys/rep')), 'not inactive staff');
+    await assertFails(getDoc(doc(as('waSender'), 'chatKeys/rep')), 'not the WhatsApp sender');
+    const pub = (await getDoc(doc(as('rep'), 'chatKeys/rep'))).data();
+    const mine = { pub: pub.pub, fp: pub.fp, name: 'Ali', role: 'sales_rep', updatedAt: serverTimestamp() };
+    await assertFails(setDoc(doc(as('rep'), 'chatKeys/rep2'), { ...mine, name: 'Bala' }), 'someone else\'s key');
+    await assertFails(setDoc(doc(as('rep'), 'chatKeys/rep'), { ...mine, name: 'Aminah' }), 'posing as the admin');
+    await assertFails(setDoc(doc(as('rep'), 'chatKeys/rep'), { ...mine, role: 'admin' }), 'posing as an admin');
+    await assertSucceeds(setDoc(doc(as('rep'), 'chatKeys/rep'), mine));
+    // ERP-only staff (storeman) can set up too
+    await Core.setupIdentity(phone('store'), '999000');
+  });
+});
+
+describe('private chats', () => {
+  test('two people read each other; nobody else; nothing in plain text', async () => {
+    const p = await ready('rep', 'driver', 'rep2');
+    const dir = await directory(p.rep);
+    const id = await Core.openDm(p.rep, 'driver', dir);
+    assert.equal(id, Core.dmId('rep', 'driver'));
+    assert.equal(await Core.openDm(p.driver, 'rep', dir), id, 'the same chat from either side');
+    await Core.send(p.rep, await chatOf(p.rep, id), 'Ambil 5 ctn Milo di gudang');
+    await Core.send(p.driver, await chatOf(p.driver, id), 'OK');
+    assert.deepEqual(await texts(p.driver, id), ['Ambil 5 ctn Milo di gudang', 'OK']);
+    assert.deepEqual(await texts(p.rep, id), ['Ambil 5 ctn Milo di gudang', 'OK']);
+    const chat = await chatOf(p.rep, id);
+    assert.equal(Core.isUnread(chat, 'rep'), true, 'driver replied');
+    await Core.markRead(p.rep, chat);
+    assert.equal(Core.isUnread(await chatOf(p.rep, id), 'rep'), false);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const raw = JSON.stringify((await getDocs(collection(ctx.firestore(), `staffChats/${id}/messages`))).docs.map((d) => d.data()));
+      assert.ok(!raw.includes('Milo'), 'the database only has ciphertext');
+    });
+    await assertFails(getDoc(doc(as('rep2'), `staffChats/${id}`)));
+    await assertFails(getDocs(collection(as('rep2'), `staffChats/${id}/messages`)));
+    await assertFails(getDocs(collection(as('admin'), `staffChats/${id}/messages`)), 'admins cannot read private chats');
+    const make = (members, cid) => setDoc(doc(as('rep2'), 'staffChats', cid), {
+      type: 'dm', members, memberNames: {}, createdBy: 'rep2', createdAt: serverTimestamp(), kv: 1, locks: { v1: {} }, lastAt: serverTimestamp(), readAt: {},
+    });
+    await assertFails(make(['driver', 'rep'], 'driver_rep'), 'not a chat between two others');
+    await assertFails(make(['rep2', 'driver'], 'rep2_driver'), 'id and members in order');
+    await assertSucceeds(make(['driver', 'rep2'], 'driver_rep2'));
+  });
+
+  test('members cannot forge or wreck: sender, reads, old keys, key version', async () => {
+    const p = await ready('rep', 'driver');
+    const id = await Core.openDm(p.rep, 'driver', await directory(p.rep));
+    const msg = { by: 'rep', byName: 'Ali', at: serverTimestamp(), kv: 1, iv: 'x', ct: 'y' };
+    await assertFails(addDoc(collection(as('rep'), `staffChats/${id}/messages`), { ...msg, by: 'driver' }), 'as someone else');
+    await assertFails(addDoc(collection(as('rep'), `staffChats/${id}/messages`), { ...msg, text: 'plain' }), 'no plain text field');
+    await assertFails(addDoc(collection(as('rep'), `staffChats/${id}/messages`), { ...msg, kv: 0 }), 'current key only');
+    await assertSucceeds(addDoc(collection(as('rep'), `staffChats/${id}/messages`), msg));
+    const ref = doc(as('rep'), 'staffChats', id);
+    await assertFails(updateDoc(ref, { 'readAt.driver': serverTimestamp() }), 'someone else\'s read mark');
+    await assertFails(updateDoc(ref, { lastAt: serverTimestamp(), lastBy: 'driver' }));
+    await assertFails(updateDoc(ref, { members: ['rep', 'rep2'] }));
+    await assertFails(updateDoc(ref, { kv: 2 }));
+    await assertFails(updateDoc(ref, { 'locks.v0': {} }), 'only the current version');
+  });
+});
+
+describe('groups', () => {
+  test('RM makes a group; members chat; removed and leaving members lose new messages', async () => {
+    const p = await ready('sub', 'rep', 'rep2', 'driver');
+    p.store = phones.store = phone('store'); await Core.setupIdentity(p.store, '445566');
+    const dir = await directory(p.sub);
+    await assert.rejects(Core.createGroup(p.rep, 'Reps', ['rep2'], dir), /Only admins and Regional Managers/);
+    await assertFails(setDoc(doc(as('rep'), 'staffChats/g0'), {
+      type: 'group', name: 'Reps', members: ['rep', 'rep2'], memberNames: {}, createdBy: 'rep', createdAt: serverTimestamp(),
+      kv: 1, locks: { v1: {} }, lastAt: serverTimestamp(), readAt: {},
+    }), 'a rep cannot make a group');
+    const id = await Core.createGroup(p.sub, 'Zone 1 team', ['rep', 'rep2', 'driver', 'store'], dir);
+    await Core.send(p.sub, await chatOf(p.sub, id), 'Meeting 8am');
+    for (const u of ['rep', 'rep2', 'driver', 'store']) assert.deepEqual(await texts(p[u], id), ['Meeting 8am'], u);
+    await assertFails(updateDoc(doc(as('rep'), 'staffChats', id), { name: 'Mine' }), 'only managers rename');
+
+    await Core.setMembers(p.sub, await chatOf(p.sub, id), ['sub', 'rep', 'driver', 'store'], dir);
+    let chat = await chatOf(p.sub, id);
+    assert.equal(chat.kv, 2, 'new key after a removal');
+    await assertFails(getDoc(doc(as('rep2'), 'staffChats', id)), 'removed');
+    await Core.send(p.rep, await chatOf(p.rep, id), 'Bala dah keluar');
+    assert.deepEqual(await texts(p.driver, id), ['Meeting 8am', 'Bala dah keluar']);
+    // Even holding the old key, version 1 cannot open version 2 messages
+    const old = await Core.chatKey(p.rep2, { id, locks: chat.locks, kv: 1 }, 1);
+    assert.ok(old.key, 'rep2 still holds the old key');
+    const m2 = (await getDocs(query(collection(as('rep'), `staffChats/${id}/messages`), orderBy('at')))).docs[1].data();
+    assert.equal(m2.kv, 2);
+    assert.equal(chat.locks.v2.rep2, undefined, 'no copy of the new key for rep2');
+
+    await Core.leave(p.rep, await chatOf(p.rep, id), dir);
+    chat = await chatOf(p.sub, id);
+    assert.deepEqual(chat.members.sort(), ['driver', 'store', 'sub']);
+    assert.equal(chat.kv, 3);
+    await assertFails(getDoc(doc(as('rep'), 'staffChats', id)), 'left');
+
+    // Added later: gets the current key (sees messages from now on)
+    await Core.setMembers(p.sub, chat, [...chat.members, 'rep2'], dir);
+    assert.equal((await chatOf(p.sub, id)).kv, 3, 'adding keeps the key');
+    await Core.send(p.store, await chatOf(p.store, id), 'Stock masuk');
+    assert.deepEqual(await texts(p.rep2, id), ['Meeting 8am', null, 'Stock masuk'],
+      'what they had before stays readable; what was sent while they were out stays closed');
+  });
+
+  test('a new phone without the PIN: a new key, and the others hand over the chat key', async () => {
+    const p = await ready('sub', 'driver');
+    const dir = await directory(p.sub);
+    const id = await Core.createGroup(p.sub, 'Lorry', ['driver'], dir);
+    await Core.send(p.sub, await chatOf(p.sub, id), 'Before');
+    const fresh = phone('driver');
+    assert.equal(await Core.identityState(fresh), 'locked');
+    await Core.setupIdentity(fresh, '777888'); // forgot the PIN: reset
+    assert.deepEqual(await texts(fresh, id), [null], 'cannot open yet');
+    assert.equal(await Core.heal(p.sub, await chatOf(p.sub, id), await directory(p.sub)), 1);
+    await Core.send(p.sub, await chatOf(p.sub, id), 'After');
+    assert.deepEqual(await texts(fresh, id), ['Before', 'After'], 'same key version, so earlier messages open too');
+    assert.equal(await Core.heal(p.sub, await chatOf(p.sub, id), await directory(p.sub)), 0, 'nothing left to fix');
+  });
+});

@@ -668,6 +668,9 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
+<script defer src="/vendor/staff-chat-crypto.js"></script>
+<script defer src="/vendor/staff-chat-core.js"></script>
+<script defer src="/vendor/staff-chat.js"></script>
 <script defer src="/vendor/read-excel-file.js"></script>
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
@@ -906,9 +909,9 @@ window.doLogout = async () => {
 // (js/roles.js PORTAL_MODES).
 const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier' };
 const MODE_PAGES = {
-  store: ['picking', 'inventory', 'storeRequests', 'stockLedger'],
-  dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'],
-  cashier: ['collections', 'invoices', 'hrCashPay'],
+  store: ['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
+  dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  cashier: ['collections', 'invoices', 'hrCashPay', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' };
 const _limited = () => !!MODE_PAGES[_appRole];
@@ -1006,7 +1009,45 @@ async function _applyPlan() {
 // ═══════════════════════════════════════════
 //  SIDEBAR BUILDER (role-based)
 // ═══════════════════════════════════════════
+// Every mode's sidebar ends with Staff Chat (end-to-end encrypted, /vendor/staff-chat.js).
 function buildSidebar() {
+  _buildSidebarBase();
+  const nav = document.getElementById('sbNav');
+  if (nav && !nav.querySelector('[data-page="staffChat"]')) nav.insertAdjacentHTML('beforeend', `
+      <div class="sb-section">Team</div>
+      <div class="sb-item" data-page="staffChat" onclick="goPage('staffChat')"><span class="ico">🗨️</span> Staff Chat <span class="sb-badge" id="badgeStaffChat" style="display:none">0</span></div>`);
+  _watchStaffChat();
+}
+let _staffChatKeys = null;
+function _staffChatCtx() {
+  if (!_db || !_user || !window.StaffChatUI) return null;
+  _staffChatKeys = _staffChatKeys || window.StaffChatUI.idbKeyStore();
+  return {
+    fs: { collection, doc, getDoc, getDocs: _fsGetDocs, setDoc, updateDoc, writeBatch, serverTimestamp, query, where, orderBy, limit, onSnapshot },
+    db: _db, me: { uid: _user.uid, name: _user.name || 'Staff', role: _user.role }, keys: _staffChatKeys,
+  };
+}
+function _staffChatBadge(n) {
+  const b = document.getElementById('badgeStaffChat');
+  if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
+}
+function _watchStaffChat() {
+  // The chat scripts load deferred; try again shortly if they are not in yet.
+  if (!window.StaffChatUI) { setTimeout(_watchStaffChat, 500); return; }
+  const ctx = _staffChatCtx();
+  if (ctx) window.StaffChatUI.watch(ctx, _staffChatBadge);
+}
+window.staffChat = function(openId) {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Staff Chat</div>
+    <div class="page-sub">🔒 Private and group chats with staff, end-to-end encrypted: only the people in a chat can read it.</div></div></div>
+    <div id="staffChatRoot"></div>`;
+  const ctx = _staffChatCtx();
+  if (!ctx) { document.getElementById('staffChatRoot').innerHTML = '<div style="color:var(--tx3);padding:24px">Staff chat is loading… open the page again in a moment.</div>'; return; }
+  if (openId) window.StaffChatUI.open(openId);
+  window.StaffChatUI.mount(document.getElementById('staffChatRoot'), ctx, { toast: (m, t) => window.showToast(m, t || 'success') });
+};
+function _buildSidebarBase() {
   const nav = document.getElementById('sbNav');
   document.body.classList.toggle('store-mode', _appRole === 'store');
   document.body.classList.toggle('limited-mode', _appRole === 'dic' || _appRole === 'cashier');
@@ -1101,6 +1142,7 @@ const pageConfig = {
   stockLedger:    {title:'Stock Movements', icon:'📜'},
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
   shopChats:      {title:'Shop Chats',      icon:'💬'},
+  staffChat:      {title:'Staff Chat',      icon:'🗨️'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1165,6 +1207,7 @@ window.goPage = function(page) {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
     shopChats: () => window.shopChats(),
+    staffChat: () => window.staffChat(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
