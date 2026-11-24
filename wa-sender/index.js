@@ -157,9 +157,19 @@ async function sendOne(id, m) {
   }
 }
 
+// While the ERP sends through the official Cloud API, this sender pauses
+// (waStatus/outbox.sender, set from ERP → Settings → WhatsApp).
+let outboxSender = 'web';
+onSnapshot(doc(db, 'waStatus', 'outbox'), (s) => {
+  const next = (s.exists() && s.data().sender) || 'web';
+  if (next !== outboxSender) log(next === 'cloud' ? 'The Cloud API is sending now: this sender is paused.' : 'This sender is sending again.');
+  outboxSender = next;
+}, () => {});
+
 async function worker() {
   for (;;) {
     try {
+      if (outboxSender === 'cloud') { await heartbeat('paused (Cloud API sends)'); await sleep(30000); continue; }
       if (today() !== sentDay) { sentDay = today(); sentToday = 0; }
       if (!waReady || !queue.size) { await sleep(5000); continue; }
       // Shop login codes and ERP test messages go first and ignore night

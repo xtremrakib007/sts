@@ -2492,6 +2492,8 @@ async function _welcomeDue(phone) {
 exports.waInboxCreated = functions.firestore.document('waInbox/{msgId}').onCreate(async (snap, ctx) => {
   const cfg = await _waoCfg();
   const m = snap.data();
+  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : 'text',
+    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid }).catch((e) => console.error('[WhatsApp inbox]', e.message));
   if (!wao.usesWeb(cfg)) return snap.ref.update({ status: 'ignored', reason: 'off' });
   const phone = LOC.phone(m.from) || String(m.from || '').replace(/\D/g, '');
   try {
@@ -2520,6 +2522,15 @@ exports.waCloudWebhook = functions.https.onRequest(async (req, res) => {
   }
   if (req.method !== 'POST') return res.status(405).send('');
   if (!wao.cloudSignatureOk(req.rawBody, req.get('x-hub-signature-256'), keys.appSecret)) return res.status(401).send('Bad signature');
+  // Delivery statuses for messages we sent, and every incoming message into the inbox
+  try {
+    for (const s of wac.cloudStatuses(req.body)) {
+      const q = await db().collection('waOutbox').where('waId', '==', s.id).limit(1).get();
+      if (q.empty) continue;
+      await q.docs[0].ref.update({ deliveryStatus: s.status, [`${s.status}At`]: s.at, ...(s.status === 'failed' ? { status: 'failed', error: s.error } : {}) });
+    }
+    for (const m of wac.cloudInbound(req.body)) await _inboxIn({ from: m.from, name: m.name, text: m.text, type: m.type, mediaId: m.mediaId, fileName: m.fileName, at: m.at, waId: m.id });
+  } catch (e) { console.error('[WhatsApp inbox]', e.message); }
   const cfg = await _waoCfg();
   if (!wao.usesCloud(cfg) || !cfg.cloud.phoneNumberId) return res.status(200).send('off');
   const send = (to, payload) => _graph(`${cfg.cloud.phoneNumberId}/messages`, { messaging_product: 'whatsapp', to, ...payload }, keys.token);
@@ -2826,6 +2837,204 @@ exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }
     await ref.update({ status: 'done', finishedAt: new Date().toISOString(), progress: done });
   } catch (e) {
     await ref.update({ status: 'failed', error: e.message, progress: done });
+  }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
+// WHATSAPP — official Cloud API sender, delivery statuses, consent, inbox,
+// invoice sharing, payment confirmations, campaigns (functions/wa-cloud.js).
+// ERP → Settings → WhatsApp: sender 'web' (wa-sender, the default) or
+// 'cloud' (these functions send; wa-sender pauses via waStatus/outbox).
+// ═══════════════════════════════════════════════════════════════
+const wac = require('./wa-cloud');
+const WA_CFG = () => db().doc(`${erp.erpCol('config')}/whatsapp`);
+// One form for every WhatsApp number (international digits, e.g. 60123456789),
+// so a customer's chat, consent and outlet always match.
+const _pk = (p) => wa.normPhone(p) || String(p || '').replace(/\D/g, '');
+const WA_CONV = (p) => db().doc(`waConversations/${_pk(p)}`);
+const WA_CONTACT = (p) => db().doc(`waContacts/${_pk(p)}`);
+const _waOut = (id, doc) => db().doc(`waOutbox/${String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 200)}`).create({ status: 'pending', attempts: 0, createdAt: new Date().toISOString(), ...doc })
+  .then(() => true, (e) => { if (e.code === 6) return false; throw e; });
+
+// Tell wa-sender whether to send (it pauses while the Cloud API sends).
+exports.waSenderMode = functions.firestore.document(`${erp.erpCol('config')}/whatsapp`).onWrite(async (ch) => {
+  const sender = ch.after.exists && ch.after.data().sender === 'cloud' ? 'cloud' : 'web';
+  await db().doc('waStatus/outbox').set({ sender, at: new Date().toISOString() }, { merge: true });
+  return null;
+});
+
+// Send one outbox message through the Cloud API (claimed once in a transaction).
+async function _cloudSend(ref, cfg) {
+  const claimed = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || !['pending', 'retry'].includes(s.data().status)) return null;
+    tx.update(ref, { status: 'sending', via: 'cloud', lockedAt: new Date().toISOString() });
+    return s.data();
+  });
+  if (!claimed) return null;
+  const m = claimed;
+  const contact = (await WA_CONTACT(m.to).get()).data() || null;
+  const p = wac.cloudPayload(m, { contact, now: Date.now(), cfg });
+  if (p.error) return ref.update({ status: 'failed', error: p.error });
+  const keys = await _waCloudKeys();
+  const phoneId = cfg.cloudPhoneNumberId || ((await _waoCfg()).cloud || {}).phoneNumberId;
+  if (!keys.token || !phoneId) return ref.update({ status: 'failed', error: 'Cloud API not set up (phone number ID and access token)' });
+  let status = 0, code = 0, j = {};
+  try {
+    const r = await fetch(`${GRAPH}/${phoneId}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${keys.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(p.body), signal: AbortSignal.timeout(20000) });
+    status = r.status; j = await r.json().catch(() => ({}));
+    code = (j.error && j.error.code) || 0;
+    if (r.ok) return ref.update({ status: 'sent', sentAt: new Date().toISOString(), waId: (j.messages && j.messages[0] && j.messages[0].id) || '', kindSent: p.body.type, error: '' });
+  } catch (e) { j = { error: { message: e.message } }; }
+  const attempts = (m.attempts || 0) + 1;
+  const error = `WhatsApp API ${status || 'network'}${code ? ' ' + code : ''}: ${(j.error && j.error.message) || 'error'}`.slice(0, 300);
+  const again = wac.retryable(status, code) && attempts < wac.MAX_ATTEMPTS;
+  return ref.update({ status: again ? 'retry' : 'failed', attempts, error, ...(again ? { nextAttemptAt: wac.nextAttemptAt(attempts, Date.now()) } : {}) });
+}
+
+// Every new outbox message: consent check; in cloud mode, send it.
+exports.waOutboxSend = functions.firestore.document('waOutbox/{id}').onCreate(async (snap) => {
+  const m = snap.data();
+  if (m.status !== 'pending') return null;
+  const contact = m.to ? (await WA_CONTACT(m.to).get()).data() : null;
+  if (m.event !== 'consent' && !wac.allowed(m.event, contact, m.outletConsent ? { waPromoConsent: true } : null)) return snap.ref.update({ status: 'opted_out' });
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (cfg.sender !== 'cloud') return null; // wa-sender sends it
+  return _cloudSend(snap.ref, cfg);
+});
+
+// Try again the messages that failed for a passing reason.
+exports.waCloudRetry = functions.pubsub.schedule('every 10 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (cfg.sender !== 'cloud') return null;
+  const now = new Date().toISOString();
+  const due = (await db().collection('waOutbox').where('status', '==', 'retry').limit(100).get()).docs.filter((d) => (d.data().nextAttemptAt || '') <= now);
+  for (const d of due) await _cloudSend(d.ref, cfg).catch((e) => console.error('[WA retry]', d.id, e.message));
+  return null;
+});
+
+// Inbox: an incoming message (from the Cloud API or from wa-sender)
+async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid }) {
+  const key = _pk(from);
+  if (!key) return;
+  const msgId = `in_${String(waId || at).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120)}`;
+  const isNew = await db().runTransaction(async (tx) => {
+    const [c, mm] = await Promise.all([tx.get(WA_CONV(key)), tx.get(WA_CONV(key).collection('messages').doc(msgId))]);
+    if (mm.exists) return false; // the webhook sent it again
+    const cur = c.exists ? c.data() : {};
+    tx.set(WA_CONV(key), { phone: key, name: name || cur.name || '', jid: jid || cur.jid || '', lastAt: at, lastText: String(text || `[${type || 'message'}]`).slice(0, 140),
+      lastDir: 'in', unread: (cur.unread || 0) + 1, status: 'open', ...(c.exists ? {} : { createdAt: at, assignedTo: '' }) }, { merge: true });
+    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '' });
+    return true;
+  });
+  if (!isNew) return;
+  const cmd = wac.consentCommand(text);
+  const consent = cmd === 'promo_off' ? { promoOptOut: true, optIn: false, optOutAt: at } : cmd === 'all_off' ? { allOptOut: true, promoOptOut: true, optIn: false, optOutAt: at }
+    : cmd === 'on' ? { optIn: true, promoOptOut: false, allOptOut: false, optInAt: at } : {};
+  await WA_CONTACT(key).set({ lastInboundAt: at, name: name || '', ...consent }, { merge: true });
+  if (cmd) {
+    const reply = { promo_off: 'You will not get offers from us any more. Order updates still come. Reply START to get offers again.',
+      all_off: 'We will not send you WhatsApp messages any more. Reply START to hear from us again.',
+      on: 'Thank you! You will get our offers on WhatsApp. Reply STOP any time to stop them.' }[cmd];
+    await _waOut(`consent_${key}_${Date.now()}`, { to: key, jid: jid || '', text: reply, event: 'consent', outletName: name || '' });
+  }
+}
+
+// Inbox: sent messages (both senders) and their delivery status
+exports.waOutboxToInbox = functions.firestore.document('waOutbox/{id}').onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  const key = _pk(a.to);
+  if (!key) return null;
+  const msgRef = WA_CONV(key).collection('messages').doc(`out_${ctx.params.id}`);
+  if (a.status === 'sent' && b.status !== 'sent') {
+    const at = a.sentAt || new Date().toISOString();
+    await msgRef.set({ dir: 'out', text: String(a.text || '').slice(0, 4000), event: a.event || '', at, status: 'sent', by: a.byName || (a.by ? 'Staff' : 'Automatic'), outboxId: ctx.params.id, waId: a.waId || '' }, { merge: true });
+    await WA_CONV(key).set({ phone: key, name: a.outletName || '', lastAt: at, lastText: String(a.text || '').slice(0, 140), lastDir: 'out', status: 'open' }, { merge: true });
+  } else if (a.deliveryStatus && a.deliveryStatus !== b.deliveryStatus) {
+    await msgRef.set({ status: a.deliveryStatus }, { merge: true });
+  } else if (['failed', 'opted_out', 'invalid_number', 'expired'].includes(a.status) && a.status !== b.status && a.event === 'reply') {
+    await msgRef.set({ dir: 'out', text: String(a.text || '').slice(0, 4000), at: new Date().toISOString(), status: a.status, error: a.error || '', by: a.byName || 'Staff' }, { merge: true });
+  }
+  return null;
+});
+
+// Inbox and sharing requests from the ERP: replies and invoices
+exports.waRequest = functions.firestore.document(`${erp.erpCol('wa_requests')}/{id}`).onCreate(async (snap, ctx) => {
+  const r = snap.data() || {};
+  try {
+    if (r.kind === 'reply') {
+      const key = _pk(r.phone);
+      const conv = (await WA_CONV(key).get()).data() || {};
+      const text = String(r.text || '').trim().slice(0, 4000);
+      if (!key || !text) throw new Error('A number and a message are needed');
+      await WA_CONV(key).collection('messages').doc(`out_reply_${ctx.params.id}`).set({ dir: 'out', text, at: new Date().toISOString(), status: 'queued', by: r.byName || 'Staff', event: 'reply' });
+      await WA_CONV(key).set({ unread: 0, lastAt: new Date().toISOString(), lastText: text.slice(0, 140), lastDir: 'out' }, { merge: true });
+      await _waOut(`reply_${ctx.params.id}`, { to: key, jid: conv.jid || '', text, event: 'reply', by: r.by || '', byName: r.byName || '', outletName: conv.name || '' });
+    } else if (r.kind === 'invoice') {
+      const inv = (await db().doc(`${erp.erpCol('invoices')}/${r.invoiceId}`).get()).data();
+      if (!inv) throw new Error('Invoice not found');
+      const outlet = inv.outletId ? (await db().doc(`outlets/${inv.outletId}`).get()).data() || {} : {};
+      const to = _pk(r.phone || inv.customerPhone || outlet.phone || outlet.whatsapp);
+      if (!to) throw new Error('No phone number for this customer');
+      let token = outlet.portalToken;
+      if (inv.outletId && !portal.isValidToken(token)) {
+        token = require('crypto').randomBytes(16).toString('hex');
+        await db().doc(`outlets/${inv.outletId}`).update({ portalToken: token, portalCreatedAt: new Date().toISOString(), portalCreatedBy: 'whatsapp' }).catch(() => {});
+      }
+      const bal = inv.balance !== undefined ? inv.balance : inv.status === 'paid' ? 0 : inv.total;
+      const money = (n) => 'RM ' + (Number(n) || 0).toFixed(2);
+      const link = portal.isValidToken(token) ? `\n\n🧾 View and download: ${wa.DEFAULT_CONFIG.portalBase}${token}` : '';
+      const text = `Invoice *${inv.invoiceNo}* · ${inv.date || ''}\nTotal ${money(inv.total)}${bal > 0.005 ? ` · Balance ${money(bal)}${inv.dueDate ? ` (due ${inv.dueDate})` : ''}` : ' · Paid, thank you'}${link}`;
+      await _waOut(`inv_${ctx.params.id}`, { to, text, event: 'invoice', orderId: inv.orderId || '', orderNo: inv.invoiceNo || '', outletId: inv.outletId || '', outletName: inv.customer || '', by: r.by || '', byName: r.byName || '' });
+    } else throw new Error('Unknown request');
+    await snap.ref.update({ status: 'queued' });
+  } catch (e) { await snap.ref.update({ status: 'failed', error: e.message }); }
+  return null;
+});
+
+// "Payment received" to the customer when a payment is accepted
+exports.waPaymentReceived = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (a.status !== 'accepted' || b.status === 'accepted' || !a.outletId) return null;
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (!cfg.enabled || cfg.paymentMessages === false) return null;
+  const outlet = (await db().doc(`outlets/${a.outletId}`).get()).data() || {};
+  const to = _pk(outlet.phone || outlet.whatsapp);
+  if (!to) return null;
+  const link = portal.isValidToken(outlet.portalToken) ? `\n\n📋 Your account: ${wa.DEFAULT_CONFIG.portalBase}${outlet.portalToken}` : '';
+  const text = `Payment received: *RM ${(Number(a.amount) || 0).toFixed(2)}*${a.date ? ' on ' + a.date : ''}${a.ref ? ` (ref ${a.ref})` : ''}. Thank you!${link}\n\n— ${cfg.senderName || 'ST Fresh Mart'}`;
+  await _waOut(`pay_${ctx.params.id}`, { to, text, event: 'payment', outletId: a.outletId, outletName: outlet.name || '' });
+  return null;
+});
+
+// Campaigns: approved ones go out at their time, only to customers who agreed
+exports.waCampaignRun = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('every 10 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const now = new Date().toISOString();
+  const due = (await db().collection(erp.erpCol('wa_campaigns')).where('status', '==', 'approved').get()).docs.filter((d) => (d.data().scheduledAt || '') <= now);
+  for (const d of due) {
+    const go = await db().runTransaction(async (tx) => { const s = await tx.get(d.ref); if (s.data().status !== 'approved') return false; tx.update(d.ref, { status: 'sending', startedAt: now }); return true; });
+    if (!go) continue;
+    const c = d.data();
+    try {
+      const outlets = (await db().collection('outlets').get()).docs.map((x) => ({ id: x.id, v: x.data() }));
+      const lastOrderAt = {};
+      if (c.segment && c.segment.orderedWithinDays) {
+        (await db().collection(erp.erpCol('orders')).get()).docs.forEach((x) => { const o = x.data(); const t = String(o.createdAt || ''); if (o.outletId && t > (lastOrderAt[o.outletId] || '')) lastOrderAt[o.outletId] = t; });
+      }
+      const aud = wac.campaignAudience(outlets, c.segment || {}, lastOrderAt, Date.now());
+      const counts = { audience: aud.length, queued: 0, noPhone: 0, noConsent: 0 };
+      for (const { id, v } of aud) {
+        const to = _pk(v.phone || v.whatsapp);
+        if (!to) { counts.noPhone++; continue; }
+        const contact = (await WA_CONTACT(to).get()).data() || null;
+        if (!wac.allowed('promo', contact, v)) { counts.noConsent++; continue; }
+        const text = `${String(c.text || '').replace(/\{name\}/g, v.contact || v.name || '')}\n\nReply STOP to stop offers.`;
+        if (await _waOut(`camp_${d.id}_${to}`, { to, text, event: 'promo', campaignId: d.id, outletId: id, outletName: v.name || '', outletConsent: v.waPromoConsent === true })) counts.queued++;
+      }
+      await d.ref.update({ status: 'done', finishedAt: new Date().toISOString(), counts });
+    } catch (e) { await d.ref.update({ status: 'failed', error: e.message }); }
   }
   return null;
 });

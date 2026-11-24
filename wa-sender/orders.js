@@ -31,10 +31,15 @@ export function startOrders({ db, getSock, isReady, cfg, log }) {
 
   async function onMessage(msg) {
     const kind = incomingKind(msg);
-    if (!on || !kind) return;
+    // Text messages always reach the ERP inbox; carts only when WhatsApp orders are on.
+    if (!kind || (kind === 'order' && !on)) return;
     const k = msg.key;
     const from = senderDigits(k);
     const base = { kind, from, jid: String(k.remoteJid || ''), name: String(msg.pushName || '').slice(0, 120), waId: String(k.id || ''), at: new Date().toISOString(), status: 'new' };
+    if (kind === 'text') {
+      const mm = msg.message || {};
+      base.note = String(mm.conversation || (mm.extendedTextMessage && mm.extendedTextMessage.text) || (mm.imageMessage && mm.imageMessage.caption) || '').slice(0, 1000);
+    }
     if (kind === 'order') {
       const om = msg.message.orderMessage;
       try {

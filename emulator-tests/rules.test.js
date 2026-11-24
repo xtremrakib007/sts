@@ -503,3 +503,46 @@ describe('accounting', () => {
     await assertFails(setDoc(doc(as('cashier'), 'stsb_expenses/x2'), { amount: 1 }));
   });
 });
+
+describe('WhatsApp inbox, consent, requests, campaigns', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'waConversations/601'), { phone: '601', unread: 2, status: 'open', lastAt: 'x' });
+      await setDoc(doc(d, 'waConversations/601/messages/m1'), { dir: 'in', text: 'Hi' });
+      await setDoc(doc(d, 'stsb_users/support1'), { role: 'support', name: 'Siti', status: 'active' });
+      await setDoc(doc(d, 'stsb_wa_campaigns/c1'), { name: 'Raya', status: 'draft', createdBy: 'owner' });
+    });
+  });
+  test('agents read and handle conversations; messages are the server\'s; others see nothing', async () => {
+    for (const u of ['owner', 'support1']) {
+      await assertSucceeds(getDoc(doc(as(u), 'waConversations/601')));
+      await assertSucceeds(getDoc(doc(as(u), 'waConversations/601/messages/m1')));
+    }
+    await assertSucceeds(updateDoc(doc(as('support1'), 'waConversations/601'), { unread: 0, assignedTo: 'support1', assignedToName: 'Siti' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'waConversations/601'), { status: 'closed' }));
+    await assertFails(updateDoc(doc(as('owner'), 'waConversations/601'), { lastText: 'fake' }));
+    await assertFails(setDoc(doc(as('owner'), 'waConversations/601/messages/m2'), { dir: 'out', text: 'x' }), 'only the server writes messages');
+    for (const u of ['rep', 'cashier', 'admin']) await assertFails(getDoc(doc(as(u), 'waConversations/601')), u);
+    await assertSucceeds(addDoc(collection(as('support1'), 'waConversations/601/notes'), { text: 'Asked about Milo', by: 'support1', byName: 'Siti', at: 'now' }));
+    await assertFails(addDoc(collection(as('support1'), 'waConversations/601/notes'), { text: 'x', by: 'owner', byName: 'O', at: 'now' }), 'own name');
+  });
+  test('replies and invoice sharing are requests in your own name; cashier may share invoices only', async () => {
+    const req = (o = {}) => ({ kind: 'reply', phone: '601', text: 'Yes', by: 'support1', byName: 'Siti', at: 'now', ...o });
+    await assertSucceeds(setDoc(doc(as('support1'), 'stsb_wa_requests/r1'), req()));
+    await assertFails(setDoc(doc(as('support1'), 'stsb_wa_requests/r2'), req({ by: 'owner' })));
+    await assertFails(setDoc(doc(as('support1'), 'stsb_wa_requests/r3'), req({ kind: 'broadcast' })));
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_wa_requests/r4'), req({ by: 'cashier' })), 'cashier cannot chat');
+    await assertSucceeds(setDoc(doc(as('cashier'), 'stsb_wa_requests/r5'), { kind: 'invoice', invoiceId: 'i1', phone: '', by: 'cashier', byName: 'C', at: 'now' }));
+  });
+  test('consent is recorded by an admin in their name; campaigns need approval, sending is the server\'s', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'waContacts/602'), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: 'owner', consentAt: 'now', consentNote: 'form' }));
+    await assertFails(setDoc(doc(as('owner'), 'waContacts/603'), { optIn: true, consentBy: 'someone' }));
+    await assertFails(setDoc(doc(as('support1'), 'waContacts/604'), { optIn: true, consentBy: 'support1' }), 'admins only');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_wa_campaigns/c2'), { name: 'x', status: 'approved', createdBy: 'owner' }), 'starts as a draft');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'approved', approvedBy: 'support1' }), 'approved in your own name');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'approved', approvedBy: 'owner', approvedByName: 'O', approvedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'sending' }), 'sending is the server\'s');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'cancelled' }));
+  });
+});

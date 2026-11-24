@@ -1125,6 +1125,8 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
       <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
+      <div class="sb-item" data-page="waInbox" onclick="goPage('waInbox')"><span class="ico">📱</span> WhatsApp Inbox <span class="sb-badge" id="badgeWaInbox" style="display:none">0</span></div>
+      <div class="sb-item" data-page="waCampaigns" onclick="goPage('waCampaigns')"><span class="ico">📣</span> WhatsApp Campaigns</div>
       <div class="sb-section">Finance</div>
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
@@ -1195,6 +1197,8 @@ const pageConfig = {
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
+  waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
+  waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1266,6 +1270,7 @@ window.goPage = function(page) {
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(),
     stockValue: () => window.stockValue(),
+    waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
@@ -3854,7 +3859,7 @@ function _invRender() {
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${id}')">🧾</button>
             ${(v.orderId||v.linkedOrderId)?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Open order" onclick="viewErpOrder('${_esc(v.orderId||v.linkedOrderId)}')">📋</button>`:''}
-            ${payBtn}${cancelBtns}
+            ${v.status!=='void'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Send this invoice on WhatsApp" onclick="shareInvoiceWa('${id}')">📤</button>`:''}${payBtn}${cancelBtns}
             ${admin && v.status==='void'?`<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Delete this cancelled invoice" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button>`:''}</td>
       </tr>`;
   });
@@ -4501,6 +4506,188 @@ window.frExport = async function() {
   const name = `${window.__frState.tab}-${window.__frState.to}`;
   if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', [], rows);
   await _saveXlsx(rows.map(r => r.map(v => v === '' ? null : v)), name + '.xlsx');
+};
+
+// ═══════════════════════════════════════════
+//  WHATSAPP INBOX & CAMPAIGNS (functions/wa-cloud.js). Messages are written by
+//  the server; staff reply, assign, note and close here.
+// ═══════════════════════════════════════════
+window.shareInvoiceWa = async function(id) {
+  const s = await getDoc(doc(_db, C('invoices'), id)); const v = s.data() || {};
+  const phone = prompt(`Send invoice ${v.invoiceNo || id} on WhatsApp to:`, v.customerPhone || '');
+  if (phone === null) return;
+  try { await addDoc(collection(_db, C('wa_requests')), { kind: 'invoice', invoiceId: id, phone: phone.trim(), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); showToast('Invoice queued for WhatsApp ✓', 'success'); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+let _wiUnsub = [], _wiOpen = '', _wiOutlets = null, _wiStaff = null;
+const _wiStop = (all) => { (all ? _wiUnsub : _wiUnsub.slice(1)).forEach(u => { try { u(); } catch (e) {} }); _wiUnsub = all ? [] : _wiUnsub.slice(0, 1); };
+const _wiTail = p => String(p || '').replace(/\D/g, '').slice(-9);
+async function _wiLoadRefs() {
+  if (!_wiOutlets) {
+    const o = await getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }));
+    _wiOutlets = {}; o.docs.forEach(d => { const v = d.data(); [v.phone, v.whatsapp].filter(Boolean).forEach(p => { _wiOutlets[_wiTail(p)] = { id: d.id, name: v.name || '' }; }); });
+  }
+  if (!_wiStaff) {
+    const u = await getDocs(collection(_db, C('users'))).catch(() => ({ docs: [] }));
+    _wiStaff = u.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ['admin', 'super_admin', 'support', 'cashier'].includes(x.role) || x.isOwner).map(x => ({ id: x.id, name: x.name || x.email || x.id }));
+    if (!_wiStaff.find(x => x.id === uid())) _wiStaff.unshift({ id: uid(), name: _user?.name || 'Me' });
+  }
+}
+window.waInbox = async function(openPhone) {
+  _wiStop(true);
+  const mc = document.getElementById('mainContent');
+  const st = window.__wiState = window.__wiState || { view: 'open', q: '' };
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">WhatsApp Inbox</div><div class="page-sub" id="wiSub">Loading…</div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Name, number or text" value="${_esc(st.q)}" oninput="__wiState.q=this.value;_wiList()">
+      <select class="finp" style="width:auto" onchange="__wiState.view=this.value;_wiList()">${[['open', 'Open'], ['mine', 'Assigned to me'], ['unassigned', 'Not assigned'], ['unread', 'Unread'], ['closed', 'Closed'], ['all', 'All']].map(([k, l]) => `<option value="${k}"${st.view === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <div style="display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:12px" class="wi-grid">
+      <div class="card" style="padding:6px;max-height:72vh;overflow:auto" id="wiList"></div>
+      <div class="card" style="display:flex;flex-direction:column;min-height:460px" id="wiPane"><div style="margin:auto;color:var(--tx3);font-size:13px">Choose a conversation.</div></div></div>
+    <style>@media(max-width:800px){.wi-grid{grid-template-columns:1fr!important}}</style>`;
+  await _wiLoadRefs();
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations'), orderBy('lastAt', 'desc'), limit(300)), snap => {
+    window.__wiConvs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const unread = window.__wiConvs.filter(c => c.unread > 0).length;
+    const b = document.getElementById('badgeWaInbox'); if (b) { b.textContent = unread; b.style.display = unread ? '' : 'none'; }
+    _wiList();
+    if (_wiOpen) _wiHead();
+  }, e => { document.getElementById('wiList').innerHTML = `<div style="color:var(--red);padding:12px">${_esc(e.message)}</div>`; }));
+  if (openPhone) waOpen(openPhone);
+};
+window._wiList = function() {
+  const el = document.getElementById('wiList'); if (!el) return;
+  const st = window.__wiState, all = window.__wiConvs || [], q = st.q.trim().toLowerCase();
+  const who = c => _wiOutlets[_wiTail(c.phone)]?.name || c.outletName || c.name || '+' + c.phone;
+  const list = all.filter(c => (st.view === 'all' || (st.view === 'open' && c.status !== 'closed') || (st.view === 'closed' && c.status === 'closed')
+      || (st.view === 'mine' && c.assignedTo === uid()) || (st.view === 'unassigned' && !c.assignedTo && c.status !== 'closed') || (st.view === 'unread' && c.unread > 0))
+    && (!q || [who(c), c.phone, c.lastText].some(x => String(x || '').toLowerCase().includes(q))));
+  const open = all.filter(c => c.status !== 'closed');
+  const sub = document.getElementById('wiSub');
+  if (sub) sub.textContent = `${open.length} open · ${open.filter(c => !c.assignedTo).length} not assigned · ${all.filter(c => c.unread > 0).length} unread`;
+  el.innerHTML = list.map(c => `<div onclick="waOpen('${c.id}')" style="padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid ${c.id === _wiOpen ? 'var(--acc)' : 'var(--bdr)'}">
+      <div style="display:flex;justify-content:space-between;gap:6px"><strong style="font-size:13px" translate="no">${_esc(who(c))}</strong><span style="font-size:10px;color:var(--tx3)">${_esc(String(c.lastAt || '').replace('T', ' ').slice(5, 16))}</span></div>
+      <div style="font-size:12px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.lastDir === 'out' ? '↩ ' : ''}${_esc(c.lastText || '')}</div>
+      <div style="font-size:10px;color:var(--tx3);display:flex;gap:6px">${c.unread ? `<span class="badge badge-red">${c.unread}</span>` : ''}${c.assignedToName ? '👤 ' + _esc(c.assignedToName) : ''}${c.status === 'closed' ? ' · closed' : ''}</div></div>`).join('')
+    || '<div style="color:var(--tx3);padding:16px;font-size:13px">No conversations here.</div>';
+};
+window.waOpen = function(phone) {
+  _wiOpen = phone; _wiStop(false); _wiList();
+  const pane = document.getElementById('wiPane'); if (!pane) return;
+  pane.innerHTML = `<div id="wiHead" style="padding:10px 12px;border-bottom:1px solid var(--bdr)"></div>
+    <div id="wiMsgs" style="flex:1;overflow:auto;padding:12px;max-height:52vh"></div>
+    <div id="wiNotes" style="display:none;padding:8px 12px;border-top:1px dashed var(--bdr);background:var(--s2);max-height:160px;overflow:auto"></div>
+    <div style="padding:10px;border-top:1px solid var(--bdr)">
+      <div id="wiHint" style="font-size:11px;color:var(--ylw);margin-bottom:4px"></div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap"><select class="finp" style="width:auto;font-size:12px" id="wiQuick" onchange="if(this.value){document.getElementById('wiText').value=this.value;this.value=''}"><option value="">⚡ Quick replies</option></select>
+        <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="waNote()">📝 Internal note</button><button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="document.getElementById('wiNotes').style.display=document.getElementById('wiNotes').style.display==='none'?'':'none'">Notes</button></div>
+      <div style="display:flex;gap:8px"><textarea id="wiText" class="finp" rows="2" maxlength="4000" placeholder="Reply on WhatsApp…" style="flex:1;resize:none" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waReply()}"></textarea>
+        <button class="btn btn-primary" onclick="waReply()">Send</button></div></div>`;
+  getDoc(doc(_db, C('config'), 'waQuickReplies')).then(s => { const items = (s.exists() && s.data().items) || [{ title: 'Thanks', text: 'Thank you! We will get back to you shortly.' }, { title: 'Stock check', text: 'Let me check the stock for you and reply in a moment.' }, { title: 'Order received', text: 'We have received your order and will deliver it soon.' }];
+    const sel = document.getElementById('wiQuick'); if (sel) sel.innerHTML += items.map(x => `<option value="${_esc(x.text)}">${_esc(x.title)}</option>`).join(''); }).catch(() => {});
+  _wiHead();
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations', phone, 'messages'), orderBy('at', 'asc'), limit(300)), snap => {
+    const box = document.getElementById('wiMsgs'); if (!box) return;
+    const tick = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓ read', failed: '⚠️ failed', opted_out: '🚫 opted out', invalid_number: '⚠️ not on WhatsApp' };
+    box.innerHTML = snap.docs.map(d => { const m = d.data(); const out = m.dir === 'out'; return `<div style="display:flex;${out ? 'justify-content:flex-end' : ''};margin-bottom:6px">
+      <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;${out ? 'background:var(--acc);color:#fff' : 'background:var(--s2)'}">${m.mediaId ? `<div style="font-size:11px;opacity:.8">📎 ${_esc(m.type || 'file')}${m.fileName ? ' · ' + _esc(m.fileName) : ''} (open it in WhatsApp)</div>` : ''}<span translate="no" style="white-space:pre-wrap">${_esc(m.text || '')}</span>
+        <div style="font-size:10px;opacity:.75;margin-top:2px">${out ? _esc(m.by || '') + ' · ' : ''}${_esc(String(m.at || '').replace('T', ' ').slice(0, 16))}${out ? ' · ' + (tick[m.status] || _esc(m.status || '')) : ''}${m.error ? ' · ' + _esc(m.error) : ''}</div></div></div>`; }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
+    box.scrollTop = box.scrollHeight;
+    const lastIn = snap.docs.map(d => d.data()).filter(m => m.dir === 'in').pop();
+    const hint = document.getElementById('wiHint');
+    if (hint) hint.textContent = !lastIn || Date.now() - Date.parse(lastIn.at) > 24 * 3600e3 ? 'More than 24 hours since the customer wrote: with the Cloud API this reply goes as your approved template.' : '';
+  }));
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations', phone, 'notes'), orderBy('at', 'asc')), snap => {
+    const el = document.getElementById('wiNotes'); if (!el) return;
+    el.innerHTML = snap.docs.map(d => { const n = d.data(); return `<div style="font-size:12px;margin-bottom:4px">📝 ${_esc(n.text)} <span style="color:var(--tx3);font-size:10px">— ${_esc(n.byName || '')}, ${_esc(String(n.at || '').replace('T', ' ').slice(0, 16))}</span></div>`; }).join('') || '<div style="font-size:12px;color:var(--tx3)">No internal notes.</div>';
+  }));
+  const c = (window.__wiConvs || []).find(x => x.id === phone);
+  if (c && c.unread) updateDoc(doc(_db, 'waConversations', phone), { unread: 0 }).catch(() => {});
+};
+function _wiHead() {
+  const h = document.getElementById('wiHead'); const c = (window.__wiConvs || []).find(x => x.id === _wiOpen); if (!h || !c) return;
+  const ol = _wiOutlets[_wiTail(c.phone)];
+  h.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:0"><strong translate="no">${_esc(ol?.name || c.name || '+' + c.phone)}</strong>
+      <div style="font-size:11px;color:var(--tx3)" translate="no">+${_esc(c.phone)}${ol ? ' · customer' : ' · not matched to a customer'}${c.name && ol ? ' · WhatsApp name ' + _esc(c.name) : ''}</div></div>
+    <select class="finp" style="width:auto;font-size:12px" onchange="waAssign(this.value,this.selectedOptions[0].text)"><option value="">Not assigned</option>${_wiStaff.map(x => `<option value="${_esc(x.id)}"${c.assignedTo === x.id ? ' selected' : ''}>👤 ${_esc(x.name)}</option>`).join('')}</select>
+    <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="waSetStatus('${c.status === 'closed' ? 'open' : 'closed'}')">${c.status === 'closed' ? '↺ Reopen' : '✓ Close'}</button></div>`;
+}
+window.waAssign = (id, name) => updateDoc(doc(_db, 'waConversations', _wiOpen), { assignedTo: id, assignedToName: id ? name.replace(/^👤 /, '') : '' }).catch(e => showToast(e.message, 'error'));
+window.waSetStatus = st => updateDoc(doc(_db, 'waConversations', _wiOpen), { status: st, unread: 0 }).catch(e => showToast(e.message, 'error'));
+window.waReply = async function() {
+  const t = document.getElementById('wiText'); const text = (t.value || '').trim();
+  if (!text || !_wiOpen) return;
+  try { await addDoc(collection(_db, C('wa_requests')), { kind: 'reply', phone: _wiOpen, text, by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); t.value = ''; }
+  catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+};
+window.waNote = async function() {
+  const text = prompt('Internal note (only staff see it):'); if (!text || !text.trim()) return;
+  try { await addDoc(collection(_db, 'waConversations', _wiOpen, 'notes'), { text: text.trim().slice(0, 1000), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); document.getElementById('wiNotes').style.display = ''; }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Campaigns ──
+window.waCampaigns = async function() {
+  _wiStop(true);
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [cs, ob, contacts] = await Promise.all([getDocs(collection(_db, C('wa_campaigns'))), getDocs(query(collection(_db, 'waOutbox'), where('event', '==', 'promo'))).catch(() => ({ docs: [] })), getDocs(collection(_db, 'waContacts')).catch(() => ({ docs: [] }))]);
+    const rep = {};
+    ob.docs.forEach(d => { const m = d.data(); const r = rep[m.campaignId] = rep[m.campaignId] || { sent: 0, delivered: 0, read: 0, failed: 0, waiting: 0 };
+      if (m.deliveryStatus === 'read') r.read++; else if (m.deliveryStatus === 'delivered') r.delivered++; else if (m.status === 'sent') r.sent++; else if (['failed', 'invalid_number', 'opted_out', 'expired'].includes(m.status)) r.failed++; else r.waiting++; });
+    const cons = contacts.docs.map(d => d.data());
+    const list = cs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">WhatsApp Campaigns</div><div class="page-sub">${cons.filter(c => c.optIn).length} customer(s) agreed to offers · ${cons.filter(c => c.promoOptOut || c.allOptOut).length} asked to stop · offers go only to customers who agreed</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="waConsent()">✅ Record consent</button><button class="btn btn-primary" onclick="waNewCampaign()">+ Campaign</button></div></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Campaign</th><th>Who</th><th>When</th><th>Status</th><th>Report</th><th></th></tr></thead><tbody>
+      ${list.map(c => { const r = rep[c.id] || {}; const seg = c.segment || {}; return `<tr><td><strong>${_esc(c.name)}</strong><div style="font-size:11px;color:var(--tx3);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(c.text)}</div></td>
+        <td style="font-size:12px">${[seg.zone && 'zone ' + seg.zone, seg.category, seg.rep && 'one rep', seg.orderedWithinDays && `ordered in ${seg.orderedWithinDays} days`].filter(Boolean).map(_esc).join(' · ') || 'All customers'}</td>
+        <td style="font-size:11px">${_esc(String(c.scheduledAt || '').replace('T', ' ').slice(0, 16))}</td>
+        <td>${badgeStatus(c.status)}${c.approvedByName ? `<div style="font-size:10px;color:var(--tx3)">approved by ${_esc(c.approvedByName)}</div>` : ''}${c.error ? `<div style="font-size:10px;color:var(--red)">${_esc(c.error)}</div>` : ''}</td>
+        <td style="font-size:11px">${c.counts ? `${c.counts.queued} queued · ${c.counts.noConsent} without consent · ${c.counts.noPhone} no number<br>` : ''}${Object.keys(r).length ? `✓ ${r.sent} · ✓✓ ${r.delivered} · read ${r.read} · ⚠️ ${r.failed} · waiting ${r.waiting}` : ''}</td>
+        <td style="white-space:nowrap">${c.status === 'draft' ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="waCampaignSet('${c.id}','approved')">✓ Approve</button>` : ''}${['draft', 'approved'].includes(c.status) ? `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="waCampaignSet('${c.id}','cancelled')">Cancel</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No campaigns yet.</td></tr>'}
+      </tbody></table></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:8px">Customers agree by replying START (or you record their consent); STOP or BERHENTI stops offers at once. Every offer ends with “Reply STOP to stop offers”. With the Cloud API, Meta charges for marketing conversations.</div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.waNewCampaign = async function() {
+  const [z, outs] = await Promise.all([getDocs(collection(_db, 'zones')).catch(() => ({ docs: [] })), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
+  const cats = [...new Set(outs.docs.map(d => d.data().category).filter(Boolean))].sort();
+  const reps = {}; outs.docs.forEach(d => { const v = d.data(); if (v.assignedRepId) reps[v.assignedRepId] = v.assignedRepName || v.assignedRepId; });
+  const soon = new Date(Date.now() + 3600e3); const local = `${_localDate(soon)}T${String(soon.getHours()).padStart(2, '0')}:00`;
+  _stockModal('mCamp', '📣 New campaign', `
+    <div class="fgrp"><label class="flbl">Name *</label><input class="finp" id="cpName" maxlength="80" placeholder="Raya promotion"></div>
+    <div class="fgrp"><label class="flbl">Message * <span style="font-weight:400;color:var(--tx3)">— {name} becomes the customer's name</span></label><textarea class="finp" id="cpText" rows="4" maxlength="900" placeholder="Hi {name}, this week only: Milo 1kg RM 27 per carton…"></textarea></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Zone</label><select class="finp" id="cpZone"><option value="">All zones</option>${z.docs.map(d => `<option value="${d.id}">${_esc(d.data().name || d.id)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Customer category</label><select class="finp" id="cpCat"><option value="">All</option>${cats.map(c => `<option>${_esc(c)}</option>`).join('')}</select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Sales rep's customers</label><select class="finp" id="cpRep"><option value="">All reps</option>${Object.entries(reps).map(([k, n]) => `<option value="${_esc(k)}">${_esc(n)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Ordered in the last … days</label><input class="finp" id="cpDays" type="number" min="0" placeholder="any time"></div></div>
+    <div class="fgrp"><label class="flbl">Send at</label><input class="finp" id="cpAt" type="datetime-local" value="${local}"></div>
+    <div style="font-size:11px;color:var(--tx3)">Saved as a draft. An admin approves it before it goes; only customers who agreed to offers get it.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mCamp')">Cancel</button><button class="btn btn-primary" id="cpSave">Save draft</button>`, true);
+  document.getElementById('cpSave').onclick = async () => {
+    const name = document.getElementById('cpName').value.trim(), text = document.getElementById('cpText').value.trim();
+    if (!name || !text) return showToast('Give the campaign a name and a message', 'warn');
+    const at = document.getElementById('cpAt').value; const days = parseInt(document.getElementById('cpDays').value) || 0;
+    try {
+      await addDoc(collection(_db, C('wa_campaigns')), { name, text, segment: { zone: document.getElementById('cpZone').value, category: document.getElementById('cpCat').value, rep: document.getElementById('cpRep').value, orderedWithinDays: days },
+        scheduledAt: at ? new Date(at).toISOString() : new Date().toISOString(), status: 'draft', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mCamp'); showToast('Draft saved — approve it to send', 'success'); waCampaigns();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.waCampaignSet = async function(id, status) {
+  const s = await getDoc(doc(_db, C('wa_campaigns'), id)); const c = s.data() || {};
+  if (status === 'approved') { const own = c.createdBy === uid() ? '\n\nYou wrote this campaign; approving it is recorded under your name.' : ''; if (!confirm(`Approve “${c.name}”? It goes at ${String(c.scheduledAt || '').replace('T', ' ').slice(0, 16)} to customers who agreed to offers.${own}`)) return; }
+  try { await updateDoc(s.ref, { status, ...(status === 'approved' ? { approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString() } : {}) }); waCampaigns(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.waConsent = async function() {
+  const phone = prompt('Customer WhatsApp number that agreed to receive offers:'); if (!phone) return;
+  const digits = phone.replace(/\D/g, '').replace(/^0/, '60');
+  const note = prompt('How did they agree? (e.g. signed form, told the rep on 24 Nov)') || '';
+  try { await setDoc(doc(_db, 'waContacts', digits), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: uid(), consentAt: new Date().toISOString(), consentNote: note.slice(0, 200) }, { merge: true }); showToast('Consent recorded ✓', 'success'); waCampaigns(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 // ── Business Overview: management figures (PRD §3.1, /vendor/mgmt-dashboard.js) ──
@@ -6670,6 +6857,17 @@ window.loadWhatsApp = async function() {
       <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waStaffOn" ${sa.enabled ? 'checked' : ''}> Send new website order alerts</label>
       <div class="fgrp" style="max-width:360px"><label class="flbl">Staff mobile numbers (up to 5, one per line)</label><textarea class="finp" id="waStaffTo" rows="3" placeholder="0123456789">${_esc((Array.isArray(sa.to) ? sa.to : []).join('\n'))}</textarea></div>
     </div>
+    <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px">📡 How messages are sent</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="radio" name="waSender" value="web" ${c.sender !== 'cloud' ? 'checked' : ''}> WhatsApp sender program (unofficial, free)</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="radio" name="waSender" value="cloud" ${c.sender === 'cloud' ? 'checked' : ''}> Official WhatsApp Cloud API (Meta charges per conversation)</label>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">With the Cloud API the sender program pauses by itself. Replies within 24 hours of the customer's last message go as normal text; anything else uses your approved template, with the message as its one variable. Delivered / read / failed shows on each message, and passing failures are tried again.</div>
+      <div class="frow" style="max-width:640px"><div class="fgrp"><label class="flbl">Cloud API phone number ID</label><input class="finp" id="waCloudPhone" value="${_esc(c.cloudPhoneNumberId || '')}" placeholder="from Meta → WhatsApp → API setup"></div>
+        <div class="fgrp"><label class="flbl">Approved template name</label><input class="finp" id="waTplName" value="${_esc((c.cloudTemplate || {}).name || '')}" placeholder="e.g. business_update"></div>
+        <div class="fgrp" style="max-width:110px"><label class="flbl">Language</label><input class="finp" id="waTplLang" value="${_esc((c.cloudTemplate || {}).lang || 'en')}"></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">The access token stays on the server (WhatsApp orders → Cloud API keys). Template body example: <code>Hello from SAIRAH TRADING: {{1}}</code></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="waPayMsg" ${c.paymentMessages !== false ? 'checked' : ''}> Send “payment received” when a payment is accepted</label>
+    </div>
     <div style="margin:14px 0"><button class="btn btn-primary" onclick="saveWhatsApp()">Save</button> <button class="btn btn-ghost" onclick="loadWhatsApp()">🔄 Refresh</button></div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 Send a test message</div>
@@ -6756,7 +6954,12 @@ window.saveWhatsApp = async function() {
     if (staffTo.length > 5) { showToast('Up to 5 staff numbers', 'error'); return; }
     if (staffOn && !staffTo.length) { showToast('Add at least one staff number for website order alerts', 'error'); return; }
     await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName,
-      staffAlerts: { enabled: staffOn, to: staffTo }, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
+      staffAlerts: { enabled: staffOn, to: staffTo },
+      sender: document.querySelector('input[name="waSender"]:checked')?.value === 'cloud' ? 'cloud' : 'web',
+      cloudPhoneNumberId: (document.getElementById('waCloudPhone')?.value || '').trim(),
+      cloudTemplate: { name: (document.getElementById('waTplName')?.value || '').trim(), lang: (document.getElementById('waTplLang')?.value || 'en').trim() },
+      paymentMessages: !!document.getElementById('waPayMsg')?.checked,
+      updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
     showToast('WhatsApp settings saved ✓', 'success');
     loadWhatsApp();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
