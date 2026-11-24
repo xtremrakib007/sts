@@ -494,6 +494,31 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 </div>
 
 <!-- Collection Modal (Sales App) -->
+<div class="moverlay" id="mInvPay">
+  <div class="modal">
+    <div class="mhead"><div class="mhead-title" id="ipTitle">💳 Payments</div><button class="mclose" onclick="closeModal('mInvPay')">✕</button></div>
+    <div class="mbody">
+      <div id="ipSummary" style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"></div>
+      <div id="ipHistory" style="margin-bottom:12px"></div>
+      <details id="ipAudit" style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12px;color:var(--tx3)">🛡️ Change history</summary><div id="ipAuditBody" style="margin-top:8px"></div></details>
+      <div id="ipForm">
+        <div class="frow">
+          <div class="fgrp"><label class="flbl">Amount received *</label><input class="finp" id="ipAmount" type="number" step="0.01" min="0"></div>
+          <div class="fgrp"><label class="flbl">Method</label><select class="finp" id="ipMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="online">Online / FPX</option></select></div>
+        </div>
+        <div class="frow">
+          <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="ipDate" type="date"></div>
+          <div class="fgrp"><label class="flbl">Reference / cheque no.</label><input class="finp" id="ipRef" maxlength="60"></div>
+        </div>
+        <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="ipNotes" maxlength="200"></div>
+      </div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" onclick="closeModal('mInvPay')">Close</button>
+      <button class="btn btn-primary" id="ipSave" onclick="saveInvPayment()">💳 Record payment</button>
+    </div>
+  </div>
+</div>
 <div class="moverlay" id="mCollection">
   <div class="modal">
     <div class="mhead"><div class="mhead-title">💰 Submit Collection</div><button class="mclose" onclick="closeModal('mCollection')">✕</button></div>
@@ -668,6 +693,11 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
+<script defer src="/vendor/receivables.js"></script>
+<script defer src="/vendor/mgmt-dashboard.js"></script>
+<script defer src="/vendor/sync-monitor.js"></script>
+<script defer src="/vendor/payables.js"></script>
+<script defer src="/vendor/accounting.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
 <script defer src="/vendor/staff-chat.js"></script>
@@ -676,6 +706,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script type="module">
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
@@ -753,7 +784,7 @@ function badgeStatus(s) {
     partially_delivered:'badge-orange', pending_approval:'badge-yellow', posted:'badge-green',
     approved:'badge-green', rejected:'badge-red', processing:'badge-blue',
     dispatched:'badge-blue', delivered:'badge-green', cancelled:'badge-gray',
-    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red',
+    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red', partial:'badge-orange', issued:'badge-blue',
     accepted:'badge-green', active:'badge-green', inactive:'badge-gray',
     suspended:'badge-red', low:'badge-yellow', out:'badge-red',
     discount_pending:'badge-orange', cod:'badge-blue', credit30:'badge-purple',
@@ -907,13 +938,20 @@ window.doLogout = async () => {
 // (users/{uid}); the rules read that profile when there is no stsb_users one,
 // so the portal does the same. Each works in its own set of pages
 // (js/roles.js PORTAL_MODES).
-const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier' };
+const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse' };
 const MODE_PAGES = {
   store: ['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
-  cashier: ['collections', 'invoices', 'hrCashPay', 'staffChat'],
+  cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
+  // PRD roles: pages from js/roles.js PORTAL_MODES
+  finance: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
+  hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  support: ['waInbox', 'shopChats', 'staffChat'],
+  warehouse: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
+// Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
+const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse' };
 const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
@@ -1049,6 +1087,16 @@ window.staffChat = function(openId) {
 };
 function _buildSidebarBase() {
   const nav = document.getElementById('sbNav');
+  if (MODE_SECTIONS[_appRole]) {
+    // Costs stay visible to Finance and the Warehouse Manager; hidden for HR and Support.
+    document.body.classList.toggle('limited-mode', _appRole === 'hr' || _appRole === 'support');
+    nav.innerHTML = `<div class="sb-section">${MODE_SECTIONS[_appRole]}</div>` + MODE_PAGES[_appRole].filter(p => p !== 'staffChat').map(p => {
+      const c = pageConfig[p] || { title: p, icon: '•' };
+      const badge = { waInbox: 'badgeWaInbox', shopChats: 'badgeShopChats' }[p];
+      return `<div class="sb-item" data-page="${p}" onclick="goPage('${p}')"><span class="ico">${c.icon}</span> ${_esc(c.title)}${badge ? ` <span class="sb-badge" id="${badge}" style="display:none">0</span>` : ''}</div>`;
+    }).join('');
+    return;
+  }
   document.body.classList.toggle('store-mode', _appRole === 'store');
   document.body.classList.toggle('limited-mode', _appRole === 'dic' || _appRole === 'cashier');
   if (_appRole === 'dic') {
@@ -1069,6 +1117,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Cashier</div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
+      <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="hrCashPay" onclick="goPage('hrCashPay')"><span class="ico">💵</span> Cash Salaries</div>
     `;
     return;
@@ -1087,15 +1136,19 @@ function _buildSidebarBase() {
     nav.innerHTML = `
       <div class="sb-section">Main</div>
       <div class="sb-item" data-page="dashboard" onclick="goPage('dashboard')"><span class="ico">🏠</span> Dashboard</div>
+      <div class="sb-item" data-page="businessOverview" onclick="goPage('businessOverview')"><span class="ico">📊</span> Business Overview</div>
       <div class="sb-item" data-page="products" onclick="goPage('products')"><span class="ico">🛍️</span> Products</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
       <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
+      <div class="sb-item" data-page="waInbox" onclick="goPage('waInbox')"><span class="ico">📱</span> WhatsApp Inbox <span class="sb-badge" id="badgeWaInbox" style="display:none">0</span></div>
+      <div class="sb-item" data-page="waCampaigns" onclick="goPage('waCampaigns')"><span class="ico">📣</span> WhatsApp Campaigns</div>
       <div class="sb-section">Finance</div>
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
+      <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="staffAdvances" onclick="goPage('staffAdvances')"><span class="ico">💵</span> Staff Advances <span class="sb-badge" id="badgeAdv" style="display:none">0</span></div>
@@ -1114,11 +1167,20 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="hqOrders" onclick="goPage('hqOrders')"><span class="ico">🛒</span> HQ Orders</div>
       <div class="sb-item" data-page="transfers" onclick="goPage('transfers')"><span class="ico">↔️</span> Transfers</div>
       <div class="sb-item" data-page="suppliers" onclick="goPage('suppliers')"><span class="ico">🏭</span> Suppliers</div>
+      <div class="sb-item" data-page="purchaseBills" onclick="goPage('purchaseBills')"><span class="ico">📑</span> Supplier Bills &amp; Payments</div>
+      <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
+      <div class="sb-section">Accounting</div>
+      <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
+      <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
+      <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
+      <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
+      <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
+      <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
   } else {
     nav.innerHTML = `
@@ -1143,6 +1205,18 @@ const pageConfig = {
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
+  receivables:    {title:'Receivables',     icon:'⏳'},
+  auditTrail:     {title:'Audit Trail',     icon:'🛡️'},
+  businessOverview:{title:'Business Overview', icon:'📊'},
+  syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
+  purchaseBills:  {title:'Supplier Bills & Payments', icon:'📑'},
+  stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
+  expenses:       {title:'Expenses',        icon:'🧾'},
+  cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
+  journal:        {title:'Journal',         icon:'📒'},
+  finReports:     {title:'Financial Reports', icon:'📈'},
+  waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
+  waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1208,6 +1282,14 @@ window.goPage = function(page) {
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
+    receivables: () => window.receivables(),
+    auditTrail: () => window.auditTrail(),
+    businessOverview: () => window.businessOverview(),
+    syncMonitor: () => window.syncMonitor(),
+    purchaseBills: () => window.purchaseBills(),
+    stockValue: () => window.stockValue(),
+    waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -1964,14 +2046,6 @@ window.saveInvoice = async function() {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
-window.markInvoicePaid = async function(id) {
-  if (!confirm('Mark invoice as paid?')) return;
-  try {
-    await updateDoc(doc(_db, C('invoices'), id), { status:'paid', paidAt:ts(), updatedAt:ts() });
-    showToast('Invoice marked paid ✓','success');
-    invoices();
-  } catch(e) { showToast('Error: '+e.message,'error'); }
-};
 
 // ═══════════════════════════════════════════
 //  SAVE HELPERS
@@ -2369,7 +2443,7 @@ async function dashboard() {
     }
     mc.innerHTML = `
       <div class="page-title">Welcome back, ${_user?.name?.split(' ')[0]||'Admin'} 👋</div>
-      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · <a href="#" onclick="goPage('businessOverview');return false" style="color:var(--acc)">📊 Business Overview →</a></div>
       ${pendDiscSnap.size>0?`<div class="alert alert-yellow" style="cursor:pointer" onclick="goPage('discounts')"><span>🏷️ <strong>${pendDiscSnap.size}</strong> discount approval${pendDiscSnap.size>1?'s':''} waiting</span><span class="alert-action">Review →</span></div>`:''}
       ${pendCollSnap.size>0?`<div class="alert alert-orange" style="cursor:pointer;background:rgba(249,115,22,.08);border:1px solid rgba(249,115,22,.2);color:var(--ora)" onclick="goPage('collections')"><span>💰 <strong>${pendCollSnap.size}</strong> collection${pendCollSnap.size>1?'s':''} pending acceptance</span><span class="alert-action">Accept →</span></div>`:''}
       <div class="kpi-grid">
@@ -2401,6 +2475,7 @@ const STOCK_TYPES = {
   damage:{label:'Damaged',sign:-1,reason:true}, expiry:{label:'Expired',sign:-1,reason:true},
   count:{label:'Stock count',sign:0,reason:true}, transfer_in:{label:'Transfer in',sign:1},
   transfer_out:{label:'Transfer out',sign:-1}, return_in:{label:'Customer return',sign:1,reason:true},
+  supplier_return:{label:'Returned to supplier',sign:-1,reason:true},
   sale:{label:'Delivered to customer',sign:-1},
   // Posted by the RsPOS link (outlet till), never requested here.
   pos_sale:{label:'Sold at outlet (POS)',sign:-1,system:true}, pos_refund:{label:'Outlet refund (POS)',sign:1,system:true},
@@ -2956,7 +3031,8 @@ window.viewDeliveryProof = async function(appDocId) {
   const p = (await getDoc(doc(_db, 'deliveryProofs', appDocId))).data();
   if (!p) { showToast('No proof recorded', 'info'); return; }
   _stockModal('mProof', `📷 Proof of delivery — ${_esc(p.orderId || '')}`, `
-    ${p.photo ? `<img src="${p.photo}" style="width:100%;border-radius:10px;margin-bottom:10px">` : '<div style="color:var(--tx3);margin-bottom:10px">No photo</div>'}
+    ${p.photo && /^data:image\//.test(p.photo) ? `<img src="${p.photo}" style="width:100%;border-radius:10px;margin-bottom:10px">` : '<div style="color:var(--tx3);margin-bottom:10px">No photo</div>'}
+    ${p.signature && /^data:image\//.test(p.signature) ? `<div style="font-size:11px;color:var(--tx3)">Customer signature</div><img src="${p.signature}" alt="Customer signature" style="width:100%;max-width:360px;background:#fff;border:1px solid var(--bdr);border-radius:8px;margin-bottom:10px">` : ''}
     <div style="font-size:13px;line-height:1.8">
       <div><strong>Outcome:</strong> ${_esc(p.outcome)}</div>
       <div><strong>Received by:</strong> ${_esc(p.receiverName || '—')}</div>
@@ -3782,19 +3858,27 @@ function _invRender() {
   const repOpts = Object.entries(reps).sort((a, b) => a[1].localeCompare(b[1]))
     .map(([k, n]) => `<option value="${_esc(k)}"${st.rep === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
   let rows='',total=0,paid=0;
+  const admin = !_limited();
   list.forEach(({ id, v })=>{
-      if(v.status!=='void'){ total+=v.total||0; if(v.status==='paid')paid+=v.total||0; }
+      const bal = window.Receivables ? window.Receivables.balanceOf(v) : (v.status==='paid'?0:(v.total||0));
+      if(v.status!=='void'){ total+=v.total||0; paid+=(v.total||0)-bal; }
+      const cr = v.cancelRequest || {};
+      const crPending = cr.status === 'pending';
+      const payBtn = !['void'].includes(v.status) ? `<button class="btn ${bal>0.005?'btn-primary':'btn-ghost'}" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Payments" onclick="invPayment('${id}')">💳 ${bal>0.005?'Payment':'Paid'}</button>` : '';
+      const cancelBtns = v.status==='void' ? '' : crPending
+        ? (admin ? `<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="invCancelDecide('${id}',true)">✓ Approve cancel</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="invCancelDecide('${id}',false)">Keep</button>` : '<span style="font-size:11px;color:var(--ylw);margin-left:6px">⏳ Cancel requested</span>')
+        : `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Cancel this invoice (needs approval)" onclick="invCancelRequest('${id}')">✕</button>`;
       rows+=`<tr>
         <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.invoiceNo||id.slice(-6)}</strong></td>
         <td>${v.customer||'—'}${v.repName?`<div style="font-size:10px;color:var(--tx3)">💼 ${_esc(v.repName)}</div>`:''}</td>
-        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}</td>
-        <td>${badgeStatus(v.status||'issued')}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}${v.status!=='void'&&bal>0.005&&bal<(v.total||0)-0.005?`<div style="font-size:10px;color:var(--ylw)">Due ${fmt(bal)}</div>`:''}</td>
+        <td>${badgeStatus(v.status||'issued')}${crPending?`<div style="font-size:10px;color:var(--ylw)" title="${_esc(cr.reason||'')}">Cancel: ${_esc((cr.reason||'').slice(0,40))}</div>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${id}')">🧾</button>
             ${(v.orderId||v.linkedOrderId)?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Open order" onclick="viewErpOrder('${_esc(v.orderId||v.linkedOrderId)}')">📋</button>`:''}
-            ${!['paid','void'].includes(v.status)?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="markInvoicePaid('${id}')">✅ Mark Paid</button>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}
-            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button></td>
+            ${v.status!=='void'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Send this invoice on WhatsApp" onclick="shareInvoiceWa('${id}')">📤</button>`:''}${payBtn}${cancelBtns}
+            ${admin && v.status==='void'?`<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Delete this cancelled invoice" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button>`:''}</td>
       </tr>`;
   });
   const chip = (k, lbl) => `<button class="btn ${st.kind === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="invSetRange('${k}')">${lbl}</button>`;
@@ -3814,6 +3898,1098 @@ function _invRender() {
       <div class="card"><div class="twrap"><table id="invTbl2"><thead><tr><th>Invoice No.</th><th>Customer</th><th>Amount</th><th>Status</th><th>Date</th><th>Due</th><th></th></tr></thead>
       <tbody>${rows||`<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">${empty}</td></tr>`}</tbody></table></div></div>`;
 }
+
+// ── Payments on an invoice ─────────────────────────────────────
+// A payment is a collection for this invoice; the server applies it and
+// updates the invoice's paid amount, balance and status (functions/payments.js).
+let _ipInv = null;
+window.invPayment = async function(id) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    if (!s.exists()) return showToast('Invoice not found', 'error');
+    const v = s.data();
+    _ipInv = { id, ...v };
+    const bal = window.Receivables.balanceOf(v);
+    document.getElementById('ipTitle').textContent = `💳 Payments · ${v.invoiceNo || id}`;
+    const box = (l, val, c) => `<div><div style="font-size:11px;color:var(--tx3)">${l}</div><div style="font-family:'DM Mono',monospace;font-size:16px;${c ? 'color:' + c : ''}">${val}</div></div>`;
+    document.getElementById('ipSummary').innerHTML = box('Customer', _esc(v.customer || '—')) + box('Total', fmt(v.total || 0)) + box('Paid', fmt((v.total || 0) - bal), 'var(--acc)') + box('Balance', fmt(bal), bal > 0.005 ? 'var(--ylw)' : '');
+    document.getElementById('ipForm').style.display = bal > 0.005 && v.status !== 'void' ? '' : 'none';
+    document.getElementById('ipSave').style.display = bal > 0.005 && v.status !== 'void' ? '' : 'none';
+    document.getElementById('ipAmount').value = bal > 0.005 ? bal.toFixed(2) : '';
+    document.getElementById('ipDate').value = _localDate();
+    ['ipRef', 'ipNotes'].forEach(k => document.getElementById(k).value = '');
+    document.getElementById('ipHistory').innerHTML = '<div style="color:var(--tx3);font-size:12px">Loading payments…</div>';
+    openModal('mInvPay');
+    _auditFor('stsb_invoices/' + id, 'ipAudit', 'ipAuditBody');
+    const [a, b] = await Promise.all([
+      getDocs(query(collection(_db, C('collections')), where('allocInvoiceIds', 'array-contains', id))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(_db, C('collections')), where('invoiceId', '==', id))).catch(() => ({ docs: [] })),
+    ]);
+    const seen = new Map();
+    [...a.docs, ...b.docs].forEach(d => seen.set(d.id, d.data()));
+    const rows = [...seen.values()].sort((x, y) => String(x.date || '').localeCompare(String(y.date || ''))).map(c => {
+      const share = (c.allocations || []).filter(x => x.invoiceId === id).reduce((t, x) => t + (x.amount || 0), 0);
+      return `<tr><td style="font-size:11px">${_esc(c.date || '')}</td><td>${_esc(c.method || '—')}${c.ref ? `<div style="font-size:10px;color:var(--tx3)">${_esc(c.ref)}</div>` : ''}</td>
+        <td style="font-size:11px">${_esc(c.repName || c.submittedByName || (c.source === 'erp' ? 'Office' : 'Sales App'))}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${fmt(share || c.amount || 0)}${share && share < (c.amount || 0) - 0.005 ? `<div style="font-size:10px;color:var(--tx3)">of ${fmt(c.amount)}</div>` : ''}</td>
+        <td>${badgeStatus(c.status || 'pending_erp')}</td></tr>`;
+    }).join('');
+    document.getElementById('ipHistory').innerHTML = rows ? `<div class="twrap"><table><thead><tr><th>Date</th><th>Method</th><th>By</th><th style="text-align:right">Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : (v.status === 'paid' && v.paidAmount === undefined ? '<div style="font-size:12px;color:var(--tx3)">Marked paid before payments were recorded.</div>' : '<div style="font-size:12px;color:var(--tx3)">No payments yet.</div>');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.saveInvPayment = async function() {
+  const v = _ipInv; if (!v) return;
+  const bal = window.Receivables.balanceOf(v);
+  const amount = Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100;
+  if (!(amount > 0)) return showToast('Enter the amount received', 'warn');
+  if (amount > bal + 0.005) return showToast(`More than the balance (${fmt(bal)})`, 'warn');
+  const btn = document.getElementById('ipSave'); btn.disabled = true;
+  try {
+    const ref = await addDoc(collection(_db, C('collections')), {
+      invoiceId: v.id, invoiceNo: v.invoiceNo || v.id, outletId: v.outletId || '', customer: v.customer || '', orderRef: v.orderId || v.linkedOrderId || '',
+      amount, method: document.getElementById('ipMethod').value, ref: document.getElementById('ipRef').value.trim(),
+      date: document.getElementById('ipDate').value || _localDate(), notes: document.getElementById('ipNotes').value.trim(),
+      repId: v.repId || '', repName: v.repName || '', submittedBy: uid(), submittedByName: _user?.name || '', source: 'erp',
+      status: 'pending_erp', createdAt: ts(),
+    });
+    // Received at the office: accepted at once (the cashier rules allow pending → accepted).
+    await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid() });
+    closeModal('mInvPay');
+    showToast(`Payment ${fmt(amount)} recorded ✓ — the invoice updates in a few seconds`, 'success');
+    setTimeout(() => { if (window.__curPage === 'invoices') invoices(); if (window.__curPage === 'receivables') receivables(); }, 2500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+};
+
+// ── Cancelling an invoice: requested, then approved by an ERP admin ──
+window.invCancelRequest = async function(id) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    const v = s.data() || {};
+    const bal = window.Receivables.balanceOf(v);
+    if ((v.total || 0) - bal > 0.005) return showToast('This invoice has payments. Make a return / credit note instead of cancelling.', 'warn');
+    const why = prompt(`Ask to cancel invoice ${v.invoiceNo || id}?\n\nAn ERP admin must approve it. Reason (required):`);
+    if (!why || !why.trim()) return;
+    await updateDoc(doc(_db, C('invoices'), id), { cancelRequest: { status: 'pending', reason: why.trim().slice(0, 200), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }, updatedAt: ts() });
+    showToast('Cancellation requested — waiting for approval', 'success');
+    invoices();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.invCancelDecide = async function(id, approve) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    const v = s.data() || {};
+    const cr = v.cancelRequest || {};
+    if (cr.status !== 'pending') return showToast('No cancellation waiting', 'info');
+    const decided = { ...cr, status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString() };
+    if (!approve) { await updateDoc(s.ref, { cancelRequest: decided, updatedAt: ts() }); showToast('Cancellation turned down', 'success'); return invoices(); }
+    const own = cr.by === uid() ? '\n\nYou asked for this yourself; approving it is recorded under your name.' : '';
+    if (!confirm(`Cancel invoice ${v.invoiceNo || id}?\nReason: ${cr.reason}${own}`)) return;
+    if ((v.total || 0) - window.Receivables.balanceOf(v) > 0.005) return showToast('This invoice has payments now. Use a return / credit note.', 'warn');
+    const orderId = v.orderId || v.linkedOrderId || '';
+    const os = orderId ? await getDoc(doc(_db, C('orders'), orderId)) : null;
+    if (os && os.exists() && os.data().status === 'delivered') return showToast('Delivered orders keep their invoice — use a return / credit note', 'warn');
+    await runTransaction(_db, async tx => {
+      tx.update(s.ref, { status: 'void', voidReason: cr.reason, voidedAt: decided.decidedAt, voidedBy: uid(), cancelRequest: decided, updatedAt: ts() });
+      if (os && os.exists() && os.data().invoiceId === id) tx.update(os.ref, { invoiceId: '', invoiceNo: '', invoiceVoided: v.invoiceNo || id, updatedAt: ts() });
+    });
+    showToast(`Invoice ${v.invoiceNo || id} cancelled`, 'warn');
+    invoices();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Purchasing: approve POs, supplier bills, payments, returns (/vendor/payables.js) ──
+window.approveHQOrder = async function(id) {
+  const s = await getDoc(doc(_db, C('hq_orders'), id));
+  const v = s.data() || {};
+  const own = v.createdBy === uid() ? '\n\nYou made this order; approving it is recorded under your name.' : '';
+  if (!confirm(`Approve and place purchase order ${v.ref || id} with ${v.supplier || 'the supplier'}?${own}`)) return;
+  try {
+    await updateDoc(s.ref, { status: 'ordered', approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString(), updatedAt: ts() });
+    showToast('Purchase order approved ✓', 'success'); hqOrders();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+async function _suppliersList() {
+  const s = await getDocs(collection(_db, C('suppliers'))).catch(() => ({ docs: [] }));
+  return s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+const _termDays = t => { const m = String(t || '').match(/(\d+)/); return m ? Number(m[1]) : /cod|cash/i.test(String(t || '')) ? 0 : 30; };
+const _plusDays = (ymd, n) => { const d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return _localDate(d); };
+
+// New bill (optionally from a purchase order's unbilled goods-received notes)
+window.newBill = async function(prefill) {
+  const sups = await _suppliersList();
+  const p = prefill || {};
+  const today = _localDate();
+  const sup = sups.find(x => x.id === p.supplierId) || sups.find(x => x.name === p.supplierName);
+  _stockModal('mBill', '🧾 Supplier bill (purchase invoice)', `
+    ${p.hqRef ? `<div class="alert alert-blue" style="margin-bottom:10px">For purchase order <strong>${_esc(p.hqRef)}</strong> — ${(p.lines || []).length} received line(s)</div>` : ''}
+    <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="blSup" onchange="_billDue()"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}" data-terms="${_esc(x.paymentTerms || '')}"${sup && sup.id === x.id ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Supplier's invoice no. *</label><input class="finp" id="blNo" maxlength="60"></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Bill date</label><input class="finp" id="blDate" type="date" value="${today}" onchange="_billDue()"></div>
+      <div class="fgrp"><label class="flbl">Due date</label><input class="finp" id="blDue" type="date"></div></div>
+    ${(p.lines || []).length ? `<div class="twrap" style="margin-bottom:8px"><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit cost</th><th style="text-align:right">Amount</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${_esc(l.name)}</td><td style="text-align:right">${_qty(l.qty)}</td><td style="text-align:right">${fmt(l.unitCost)}</td><td style="text-align:right">${fmt(l.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="frow"><div class="fgrp"><label class="flbl">Bill total *</label><input class="finp" id="blTotal" type="number" min="0" step="0.01" value="${p.total ? p.total.toFixed(2) : ''}"></div>
+      <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="blNotes" maxlength="200"></div></div>
+    <div style="font-size:11px;color:var(--tx3)">Use the total on the supplier's invoice (including tax and delivery). It can differ from the received value.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mBill')">Cancel</button><button class="btn btn-primary" id="blSave">Save bill</button>`, true);
+  window._billPrefill = p;
+  _billDue();
+  document.getElementById('blSave').onclick = saveBill;
+};
+window._billDue = function() {
+  const o = document.getElementById('blSup')?.selectedOptions[0];
+  const d = document.getElementById('blDate')?.value || _localDate();
+  const due = document.getElementById('blDue');
+  if (due) due.value = _plusDays(d, _termDays(o && o.dataset.terms));
+};
+async function saveBill() {
+  const p = window._billPrefill || {};
+  const supEl = document.getElementById('blSup');
+  const supplierId = supEl.value, supplierName = supEl.selectedOptions[0]?.textContent || '';
+  const billNo = document.getElementById('blNo').value.trim();
+  const total = Math.round((parseFloat(document.getElementById('blTotal').value) || 0) * 100) / 100;
+  if (!supplierId || !billNo || !(total > 0)) return showToast('Choose the supplier, and enter the invoice no. and total', 'warn');
+  const btn = document.getElementById('blSave'); btn.disabled = true;
+  try {
+    const dup = await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId), where('billNo', '==', billNo))).catch(() => ({ size: 0 }));
+    if (dup.size) { btn.disabled = false; return showToast(`Bill ${billNo} from ${supplierName} is already recorded`, 'warn'); }
+    const ref = doc(collection(_db, C('purchase_invoices')));
+    await runTransaction(_db, async tx => {
+      const hq = p.hqOrderId ? await tx.get(doc(_db, C('hq_orders'), p.hqOrderId)) : null;
+      tx.set(ref, { billNo, supplierId, supplierName, hqOrderId: p.hqOrderId || '', hqRef: p.hqRef || '', date: document.getElementById('blDate').value || _localDate(),
+        dueDate: document.getElementById('blDue').value || '', total, lines: p.lines || [], notes: document.getElementById('blNotes').value.trim(),
+        status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      if (hq && hq.exists()) {
+        const grns = (hq.data().grns || []).map(g => (p.grnIdx || []).includes(g.at) ? { ...g, billId: ref.id } : g);
+        tx.update(hq.ref, { grns, updatedAt: ts() });
+      }
+    });
+    closeModal('mBill'); showToast(`Bill ${billNo} saved ✓`, 'success');
+    if (window.__curPage === 'hqOrders') hqOrders(); else purchaseBills();
+  } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
+}
+window.billFromPO = async function(hqId) {
+  const s = await getDoc(doc(_db, C('hq_orders'), hqId));
+  const v = s.data() || {};
+  const grns = (v.grns || []).filter(g => !g.billId);
+  const lines = grns.flatMap(g => Array.isArray(g.lines) ? g.lines : []);
+  const total = lines.reduce((t, l) => t + _n(l.amount), 0);
+  newBill({ hqOrderId: hqId, hqRef: v.ref || hqId.slice(-8), supplierName: v.supplier || '', lines, total, grnIdx: grns.map(g => g.at) });
+};
+
+// Pay a supplier: oldest bills first (or one bill)
+window.paySupplier = async function(supplierId, billId) {
+  const [sups, bills] = await Promise.all([_suppliersList(), getDocs(collection(_db, C('purchase_invoices')))]);
+  const all = bills.docs.map(d => ({ id: d.id, ...d.data() }));
+  const one = billId ? all.find(b => b.id === billId) : null;
+  const sid = supplierId || (one && one.supplierId) || '';
+  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void').reduce((t, b) => t + _n(b.balance), 0) : 0;
+  _stockModal('mSupPay', '💳 Pay supplier', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="spSup"${one ? ' disabled' : ''} onchange="paySupplier(this.value)"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}"${x.id === sid ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="spAmt" type="number" min="0" step="0.01" value="${one ? _n(one.balance).toFixed(2) : owed ? owed.toFixed(2) : ''}"></div></div>
+    <div style="font-size:12px;color:var(--tx3);margin:-4px 0 10px">${one ? `For bill <strong>${_esc(one.billNo)}</strong> (balance ${fmt(one.balance)})` : sid ? `Owed ${fmt(owed)} · paid to the oldest bills first; any extra is kept as an advance` : ''}</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Method</label><select class="finp" id="spMethod"><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="cash">Cash</option></select></div>
+      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="spDate" type="date" value="${_localDate()}"></div></div>
+    <div class="fgrp"><label class="flbl">Reference / cheque no.</label><input class="finp" id="spRef" maxlength="60"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mSupPay')">Cancel</button><button class="btn btn-primary" id="spSave">💳 Record payment</button>`);
+  document.getElementById('spSave').onclick = () => _saveSupplierPayment(sid, one ? one.id : '');
+};
+async function _saveSupplierPayment(supplierId, billId) {
+  const amount = Math.round((parseFloat(document.getElementById('spAmt').value) || 0) * 100) / 100;
+  if (!supplierId || !(amount > 0)) return showToast('Choose the supplier and enter the amount', 'warn');
+  const btn = document.getElementById('spSave'); btn.disabled = true;
+  try {
+    const q = billId ? [doc(_db, C('purchase_invoices'), billId)]
+      : (await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId)))).docs.map(d => d.ref);
+    const payRef = doc(collection(_db, C('supplier_payments')));
+    const res = await runTransaction(_db, async tx => {
+      const snaps = await Promise.all(q.map(r => tx.get(r)));
+      const bills = snaps.filter(x => x.exists()).map(x => ({ id: x.id, ...x.data() }));
+      const { allocations, unapplied } = window.Payables.allocate(amount, bills);
+      if (billId && unapplied > 0.005) throw new Error(`More than the bill's balance`);
+      const supplierName = bills[0]?.supplierName || document.getElementById('spSup').selectedOptions[0]?.textContent || '';
+      tx.set(payRef, { supplierId, supplierName, amount, method: document.getElementById('spMethod').value, date: document.getElementById('spDate').value || _localDate(),
+        ref: document.getElementById('spRef').value.trim(), allocations, unapplied, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      for (const a of allocations) {
+        const b = bills.find(x => x.id === a.billId);
+        const st = window.Payables.billState(b, _n(b.paidAmount) + a.amount, _n(b.returnedAmount));
+        tx.update(doc(_db, C('purchase_invoices'), a.billId), { ...st, updatedAt: ts() });
+      }
+      return { allocations, unapplied };
+    });
+    closeModal('mSupPay');
+    showToast(`Paid ${fmt(amount)} ✓ — ${res.allocations.length} bill(s)${res.unapplied > 0.005 ? `, ${fmt(res.unapplied)} kept as an advance` : ''}`, 'success');
+    if (window.__curPage === 'purchaseBills') purchaseBills(); else if (window.__curPage === 'suppliers') suppliers();
+  } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
+}
+
+// Return goods to a supplier: stock goes out, the bill is reduced (debit note)
+window.returnToSupplier = async function(billId) {
+  const [b, inv] = await Promise.all([getDoc(doc(_db, C('purchase_invoices'), billId)), getDocs(collection(_db, C('inventory')))]);
+  const v = b.data() || {};
+  const items = inv.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, c) => String(a.name || '').localeCompare(String(c.name || '')));
+  const lines = (v.lines || []).length ? v.lines : [{ invId: '', name: '', qty: 0, unitCost: 0 }];
+  _stockModal('mSupRet', `↩️ Return to ${_esc(v.supplierName || 'supplier')} — bill ${_esc(v.billNo || '')}`, `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">The goods leave stock, and the bill's balance goes down by their value (a debit note). Balance now ${fmt(v.balance)}.</div>
+    <div class="twrap"><table><thead><tr><th>Stock item</th><th>Qty back</th><th>Unit cost</th></tr></thead><tbody>${lines.map((l, i) => `<tr>
+      <td><select class="finp sr-item" data-i="${i}" style="padding:6px 8px;min-width:160px"><option value="">—</option>${items.map(x => `<option value="${x.id}"${x.id === l.invId ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></td>
+      <td><input class="finp sr-qty" data-i="${i}" type="number" min="0" step="any" value="0" style="width:80px;padding:6px 8px"></td>
+      <td><input class="finp sr-cost" data-i="${i}" type="number" min="0" step="any" value="${_n(l.unitCost) || ''}" style="width:90px;padding:6px 8px"></td></tr>`).join('')}</tbody></table></div>
+    <div class="fgrp" style="margin-top:8px"><label class="flbl">Reason *</label><input class="finp" id="srReason" placeholder="Damaged on arrival, wrong item, expired…" maxlength="160"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mSupRet')">Cancel</button><button class="btn btn-primary" id="srSave">↩️ Post return</button>`, true);
+  document.getElementById('srSave').onclick = async () => {
+    const reason = document.getElementById('srReason').value.trim();
+    const rl = [...document.querySelectorAll('.sr-item')].map(el => {
+      const i = el.dataset.i, qty = parseFloat(document.querySelector(`.sr-qty[data-i="${i}"]`).value) || 0, unitCost = parseFloat(document.querySelector(`.sr-cost[data-i="${i}"]`).value) || 0;
+      return { invId: el.value, name: el.selectedOptions[0]?.textContent || '', qty, unitCost, amount: Math.round(qty * unitCost * 100) / 100 };
+    }).filter(l => l.invId && l.qty > 0);
+    if (!rl.length || !reason) return showToast('Enter what goes back, and why', 'warn');
+    const amount = Math.round(rl.reduce((t, l) => t + l.amount, 0) * 100) / 100;
+    if (amount > _n(v.balance) + 0.005) return showToast(`Worth ${fmt(amount)}, more than the bill's balance (${fmt(v.balance)})`, 'warn');
+    const btn = document.getElementById('srSave'); btn.disabled = true;
+    try {
+      const retRef = doc(collection(_db, C('supplier_returns')));
+      await runTransaction(_db, async tx => {
+        const cur = await tx.get(b.ref);
+        const bv = cur.data();
+        const st = window.Payables.billState(bv, _n(bv.paidAmount), _n(bv.returnedAmount) + amount);
+        tx.set(retRef, { supplierId: bv.supplierId, supplierName: bv.supplierName, billId, billNo: bv.billNo, date: _localDate(), lines: rl, amount, reason,
+          createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+        tx.update(cur.ref, { ...st, updatedAt: ts() });
+      });
+      await Promise.all(rl.map(l => requestStockMovement({ type: 'supplier_return', invId: l.invId, qty: l.qty, reason, ref: `Return ${v.billNo || ''} · ${v.supplierName || ''}`, supplierReturnId: retRef.id })));
+      closeModal('mSupRet'); showToast(`Return of ${fmt(amount)} posted ✓ — stock going out`, 'success'); purchaseBills();
+    } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
+  };
+};
+
+// One supplier's statement: bills, payments, returns, running balance
+window.supplierStatement = async function(supplierId) {
+  const [s, b, p, r] = await Promise.all([getDoc(doc(_db, C('suppliers'), supplierId)),
+    getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(_db, C('supplier_payments')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(_db, C('supplier_returns')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] }))]);
+  const rows = [
+    ...b.docs.map(d => d.data()).filter(x => x.status !== 'void').map(x => ({ date: x.date, what: `Bill ${x.billNo}${x.hqRef ? ' (PO ' + x.hqRef + ')' : ''}`, plus: _n(x.total) })),
+    ...p.docs.map(d => d.data()).map(x => ({ date: x.date, what: `Payment · ${x.method}${x.ref ? ' ' + x.ref : ''}`, minus: _n(x.amount) })),
+    ...r.docs.map(d => d.data()).map(x => ({ date: x.date, what: `Return (debit note) · bill ${x.billNo} · ${x.reason}`, minus: _n(x.amount) })),
+  ].sort((a, c) => String(a.date).localeCompare(String(c.date)));
+  let run = 0;
+  const body = rows.map(x => { run += (x.plus || 0) - (x.minus || 0); return `<tr><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:12px">${_esc(x.what)}</td><td style="text-align:right">${x.plus ? fmt(x.plus) : ''}</td><td style="text-align:right">${x.minus ? fmt(x.minus) : ''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(run)}</td></tr>`; }).join('');
+  _stockModal('mSupStmt', `📄 ${_esc(s.data()?.name || 'Supplier')} — statement`, body ? `<div class="twrap"><table><thead><tr><th>Date</th><th>What</th><th style="text-align:right">Billed</th><th style="text-align:right">Paid / returned</th><th style="text-align:right">Balance</th></tr></thead><tbody>${body}</tbody></table></div><div style="font-size:12px;margin-top:8px">${run > 0.005 ? `We owe <strong>${fmt(run)}</strong>` : run < -0.005 ? `Advance with the supplier: <strong>${fmt(-run)}</strong>` : 'Nothing owed'}</div>` : '<div style="color:var(--tx3)">No bills or payments yet.</div>',
+    `<button class="btn btn-ghost" onclick="closeModal('mSupStmt')">Close</button><button class="btn btn-primary" onclick="closeModal('mSupStmt');paySupplier('${_esc(supplierId)}')">💳 Pay</button>`, true);
+};
+
+// Supplier Bills & Payments page
+window.purchaseBills = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [b, p] = await Promise.all([getDocs(collection(_db, C('purchase_invoices'))), getDocs(collection(_db, C('supplier_payments'))).catch(() => ({ docs: [] }))]);
+    window.__pbBills = b.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__pbPays = p.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__pbState = window.__pbState || { sup: '', status: 'open', q: '' };
+    _pbRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.pbSet = function(k, v) { window.__pbState[k] = v; _pbRender(); };
+function _pbRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__pbState, bills = window.__pbBills || [];
+  const today = _localDate();
+  // Aging uses the receivables layout: a bill is an "invoice" from the supplier
+  const A = window.Receivables.aging(bills.map(x => ({ id: x.id, v: { invoiceNo: x.billNo, customer: x.supplierName, outletId: x.supplierId, total: x.total, balance: x.balance, status: x.status === 'void' ? 'void' : 'issued', dueDate: x.dueDate, date: x.date } })), { today });
+  const sups = {}; bills.forEach(x => { sups[x.supplierId] = x.supplierName; });
+  const q = st.q.trim().toLowerCase();
+  const list = bills.filter(x => (!st.sup || x.supplierId === st.sup)
+      && (st.status === 'all' || (st.status === 'open' ? x.status !== 'void' && _n(x.balance) > 0.005 : x.status === st.status))
+      && (!q || [x.billNo, x.supplierName, x.hqRef].some(y => String(y || '').toLowerCase().includes(q))))
+    .sort((a, c) => String(a.dueDate || a.date).localeCompare(String(c.dueDate || c.date)));
+  const B = window.Receivables.BUCKETS;
+  const rows = list.map(x => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(x.billNo)}</strong>${x.hqRef ? `<div style="font-size:10px;color:var(--tx3)">PO ${_esc(x.hqRef)}</div>` : ''}</td>
+    <td>${_esc(x.supplierName)}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:11px;color:${x.status !== 'paid' && x.dueDate < today ? 'var(--red)' : 'var(--tx3)'}">${_esc(x.dueDate || '—')}</td>
+    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status)}</td>
+    <td style="white-space:nowrap">${x.status !== 'void' && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
+      <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="supplierStatement('${_esc(x.supplierId)}')">📄</button></td></tr>`).join('');
+  const opt = (pairs, cur) => pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Supplier Bills &amp; Payments</div><div class="page-sub">We owe ${fmt(A.total.all)} on ${A.total.count} bill(s) · ${fmt(A.total.d30 + A.total.d60 + A.total.d90 + A.total.d90p)} overdue</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="paySupplier('')">💳 Pay supplier</button><button class="btn btn-primary" onclick="newBill()">+ New bill</button></div></div>
+    <div class="kpi-grid" style="margin-bottom:12px">${B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('')}</div>
+    <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px">
+      <select class="finp" style="width:auto;min-width:170px" onchange="pbSet('sup',this.value)"><option value="">🏭 All suppliers</option>${opt(Object.entries(sups).sort((a, c) => String(a[1]).localeCompare(String(c[1]))), st.sup)}</select>
+      <select class="finp" style="width:auto" onchange="pbSet('status',this.value)">${opt([['open', 'Still owed'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['all', 'All bills']], st.status)}</select>
+      <input class="finp" style="width:auto;flex:1;min-width:150px" placeholder="Bill no., supplier or PO" value="${_esc(st.q)}" onchange="pbSet('q',this.value)"></div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Date</th><th>Due</th><th style="text-align:right">Total</th><th style="text-align:right">Balance</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No bills here. Record one with + New bill, or 🧾 Bill on a received purchase order.</td></tr>'}</tbody></table></div></div>`;
+}
+
+// Stock value by category, and goods close to expiry
+window.stockValue = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [inv, hq] = await Promise.all([getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, C('hq_orders'))).catch(() => ({ docs: [] }))]);
+    const V = window.Payables.valuation(inv.docs.map(d => ({ id: d.id, v: d.data() })));
+    const days = window.__svDays || 60;
+    const W = window.Payables.expiryWatch(hq.docs.map(d => ({ id: d.id, v: d.data() })), _localDate(), days);
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Stock Value &amp; Expiry</div><div class="page-sub">On hand × average cost · ${V.noCost ? `<span style="color:var(--ylw)">${V.noCost} item(s) in stock have no cost yet</span>` : 'every item in stock has a cost'}</div></div></div>
+      <div class="kpi-grid" style="margin-bottom:12px"><div class="kpi" style="--kpi-color:var(--pur)"><div class="kpi-val">${fmt(V.total)}</div><div class="kpi-lbl">Total stock value</div></div></div>
+      <div class="card" style="margin-bottom:14px"><div class="twrap"><table><thead><tr><th>Category</th><th style="text-align:right">Items</th><th style="text-align:right">Units on hand</th><th style="text-align:right">Value</th><th style="text-align:right">Share</th></tr></thead><tbody>
+        ${V.categories.map(c => `<tr><td>${_esc(c.name)}</td><td style="text-align:right">${c.items}</td><td style="text-align:right">${_qty(c.qty)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(c.value)}</td><td style="text-align:right;color:var(--tx3)">${V.total ? Math.round(c.value / V.total * 1000) / 10 : 0}%</td></tr>`).join('')}</tbody></table></div></div>
+      <div class="card" style="padding:14px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><div style="font-weight:700">⏳ Expiring within</div>
+        <select class="finp" style="width:auto" onchange="window.__svDays=+this.value;stockValue()">${[30, 60, 90, 180].map(n => `<option value="${n}"${n === days ? ' selected' : ''}>${n} days</option>`).join('')}</select>
+        <div style="font-size:11px;color:var(--tx3)">From expiry dates entered when goods were received. Write off expired goods with a stock movement of type “Expired”.</div></div>
+        ${W.length ? `<div class="twrap"><table><thead><tr><th>Item</th><th style="text-align:right">Qty received</th><th>Expiry</th><th>Received</th><th>PO / supplier</th></tr></thead><tbody>${W.map(x => `<tr><td>${_esc(x.name)}</td><td style="text-align:right">${_qty(x.qty)}</td><td style="color:${x.expired ? 'var(--red)' : 'var(--ylw)'}">${_esc(x.expiryDate)}${x.expired ? ' · expired' : ''}</td><td style="font-size:11px">${_esc(x.received)}</td><td style="font-size:12px">${_esc(x.ref)} · ${_esc(x.supplier)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--acc);font-size:13px">Nothing expiring in this time.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+
+// ═══════════════════════════════════════════
+//  ACCOUNTING (/vendor/accounting.js). The server keeps the journal in step
+//  with invoices, payments, stock, bills, expenses and payroll; these pages
+//  read it. Manual entries are requests the server checks before posting.
+// ═══════════════════════════════════════════
+const AC = () => window.Accounting;
+const _acName = a => AC().nameOf(Number(a));
+const _acOpts = (filter, cur) => Object.keys(AC().CHART).map(Number).filter(filter || (() => true))
+  .map(a => `<option value="${a}"${Number(cur) === a ? ' selected' : ''}>${a} · ${_esc(_acName(a))}</option>`).join('');
+async function _journalAll() {
+  const s = await getDocs(collection(_db, C('journal')));
+  return s.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+const _monthStart = () => _localDate().slice(0, 8) + '01';
+
+// ── Expenses ──
+window.expensesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__exState = window.__exState || { from: _monthStart(), to: _localDate() };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(collection(_db, C('expenses')));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const list = all.filter(x => x.date >= st.from && x.date <= st.to).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const live = list.filter(x => x.status !== 'void');
+    const byAcc = {};
+    live.forEach(x => { byAcc[x.account] = (byAcc[x.account] || 0) + _n(x.amount); });
+    const total = live.reduce((t, x) => t + _n(x.amount), 0);
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Expenses</div><div class="page-sub">${live.length} expense(s) · ${fmt(total)} · ${_esc(st.from)} to ${_esc(st.to)}</div></div>
+        <div class="srch-bar"><button class="btn btn-primary" onclick="newExpense()">+ Expense</button></div></div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__exState.from=this.value;expensesPage()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__exState.to=this.value;expensesPage()"></label></div>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,320px);gap:12px" class="ex-grid">
+        <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Paid to / what</th><th>Account</th><th>Paid by</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>
+          ${list.map(x => `<tr style="${x.status === 'void' ? 'opacity:.5;text-decoration:line-through' : ''}"><td style="font-size:11px">${_esc(x.date)}</td><td>${_esc(x.payee || '—')}<div style="font-size:10px;color:var(--tx3)">${_esc(x.description || '')}${x.ref ? ' · ' + _esc(x.ref) : ''}</div></td>
+            <td style="font-size:12px">${_esc(_acName(x.account))}</td><td style="font-size:12px">${_esc(x.method || '')}</td><td style="text-align:right">${fmt(x.amount)}</td>
+            <td>${x.status !== 'void' ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Cancel this expense" onclick="voidExpense('${x.id}')">✕</button>` : `<span style="font-size:10px">${_esc(x.voidReason || '')}</span>`}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No expenses in these dates.</td></tr>'}
+        </tbody></table></div></div>
+        <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">By account</div>${Object.entries(byAcc).sort((a, b) => b[1] - a[1]).map(([a, v]) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${_esc(_acName(a))}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`).join('') || '<div style="color:var(--tx3);font-size:12px">—</div>'}</div>
+      </div><style>@media(max-width:800px){.ex-grid{grid-template-columns:1fr!important}}</style>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.newExpense = function() {
+  _stockModal('mExpense', '🧾 New expense', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="exDate" type="date" value="${_localDate()}"></div>
+      <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="exAmt" type="number" min="0" step="0.01"></div></div>
+    <div class="fgrp"><label class="flbl">Account *</label><select class="finp" id="exAcc">${_acOpts(a => AC().typeOf(a) === 'expense' && a !== 6000 && a !== 6010, 6900)}</select></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Paid to</label><input class="finp" id="exPayee" maxlength="80" placeholder="TNB, landlord, Petronas…"></div>
+      <div class="fgrp"><label class="flbl">Paid by</label><select class="finp" id="exMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="card">Card</option></select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">What for</label><input class="finp" id="exDesc" maxlength="160"></div>
+      <div class="fgrp"><label class="flbl">Receipt / reference no.</label><input class="finp" id="exRef" maxlength="60"></div></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mExpense')">Cancel</button><button class="btn btn-primary" id="exSave">Save expense</button>`);
+  document.getElementById('exSave').onclick = async () => {
+    const amount = Math.round((parseFloat(document.getElementById('exAmt').value) || 0) * 100) / 100;
+    if (!(amount > 0)) return showToast('Enter the amount', 'warn');
+    try {
+      await addDoc(collection(_db, C('expenses')), { date: document.getElementById('exDate').value || _localDate(), amount, account: Number(document.getElementById('exAcc').value),
+        payee: document.getElementById('exPayee').value.trim(), method: document.getElementById('exMethod').value, description: document.getElementById('exDesc').value.trim(),
+        ref: document.getElementById('exRef').value.trim(), status: 'posted', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mExpense'); showToast('Expense saved ✓ — posted to the books', 'success'); expensesPage();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.voidExpense = async function(id) {
+  const why = prompt('Cancel this expense? The books are corrected automatically.\n\nReason:');
+  if (!why) return;
+  try { await updateDoc(doc(_db, C('expenses'), id), { status: 'void', voidReason: why.slice(0, 160), voidedBy: uid(), voidedAt: new Date().toISOString() }); expensesPage(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Cashbook & Bank: running balances, daily cash closing, bank reconciliation ──
+window.cashbook = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__cbState = window.__cbState || { acc: 1000, from: _monthStart(), to: _localDate() };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [J, rec, closes] = await Promise.all([_journalAll(), getDocs(collection(_db, C('bank_recon'))).catch(() => ({ docs: [] })), getDocs(collection(_db, C('day_closes'))).catch(() => ({ docs: [] }))]);
+    window.__cbJournal = J;
+    const recon = new Set(rec.docs.map(d => d.id));
+    const L = AC().ledger(J, st.acc, st.from, st.to);
+    const bank = st.acc === 1010;
+    const unrec = bank ? AC().ledger(J, 1010, '', st.to).rows.filter(r => !recon.has(r.id)) : [];
+    const unrecNet = unrec.reduce((t, r) => t + r.debit - r.credit, 0);
+    const closeRows = closes.docs.map(d => d.data()).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
+    const tab = (a, l) => `<button class="btn ${st.acc === a ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px" onclick="__cbState.acc=${a};cashbook()">${l}</button>`;
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Cashbook &amp; Bank</div><div class="page-sub">${_esc(_acName(st.acc))} · opening ${fmt(L.opening)} · closing ${fmt(L.closing)}</div></div>
+        <div class="srch-bar">${tab(1000, '💵 Cash')}${tab(1010, '🏦 Bank')}</div></div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__cbState.from=this.value;cashbook()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__cbState.to=this.value;cashbook()"></label>
+        ${bank ? '' : `<button class="btn btn-primary" style="margin-left:auto" onclick="dayClose()">🔒 Close the day</button>`}</div>
+      ${bank ? `<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">Bank reconciliation (to ${_esc(st.to)})</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center"><span>Book balance <strong>${fmt(AC().ledger(J, 1010, '', st.to).closing)}</strong></span><span>Not yet on the statement <strong>${fmt(unrecNet)}</strong> (${unrec.length})</span>
+          <label>Statement balance <input class="finp" id="cbStmt" type="number" step="0.01" style="width:140px;display:inline-block" oninput="_cbRecDiff()"></label><span id="cbRecDiff" style="font-weight:700"></span></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Tick each line that appears on the bank statement. Book balance − not yet on the statement should equal the statement balance.</div></div>` : ''}
+      <div class="card"><div class="twrap"><table><thead><tr>${bank ? '<th>On statement</th>' : ''}<th>Date</th><th>Ref</th><th>What</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th style="text-align:right">Balance</th></tr></thead><tbody>
+        <tr style="color:var(--tx3)">${bank ? '<td></td>' : ''}<td colspan="5">Opening balance</td><td style="text-align:right">${fmt(L.opening)}</td></tr>
+        ${L.rows.map(r => `<tr>${bank ? `<td><input type="checkbox" ${recon.has(r.id) ? 'checked' : ''} onchange="cbReconcile('${r.id}',this.checked)"></td>` : ''}<td style="font-size:11px">${_esc(r.date)}</td><td style="font-size:11px;font-family:'DM Mono',monospace">${_esc(r.ref)}</td><td style="font-size:12px">${_esc(r.memo)}</td>
+          <td style="text-align:right;color:var(--acc)">${r.debit ? fmt(r.debit) : ''}</td><td style="text-align:right;color:var(--red)">${r.credit ? fmt(r.credit) : ''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.balance)}</td></tr>`).join('')}
+      </tbody></table></div></div>
+      ${bank ? '' : `<div class="card" style="padding:14px;margin-top:12px"><div style="font-weight:700;margin-bottom:8px">Recent day closings</div>${closeRows.length ? `<div class="twrap"><table><thead><tr><th>Date</th><th style="text-align:right">Books</th><th style="text-align:right">Counted</th><th style="text-align:right">Over / short</th><th>By</th></tr></thead><tbody>${closeRows.map(c => `<tr><td>${_esc(c.date)}</td><td style="text-align:right">${fmt(c.bookCash)}</td><td style="text-align:right">${fmt(c.countedCash)}</td><td style="text-align:right;color:${Math.abs(c.difference) > 0.005 ? 'var(--red)' : 'var(--acc)'}">${fmt(c.difference)}</td><td style="font-size:12px">${_esc(c.byName || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No day closed yet.</div>'}</div>`}`;
+    window._cbRecDiff = () => { const v = parseFloat(document.getElementById('cbStmt').value); const el = document.getElementById('cbRecDiff'); if (!el) return; if (!Number.isFinite(v)) { el.textContent = ''; return; } const d = Math.round((AC().ledger(J, 1010, '', st.to).closing - unrecNet - v) * 100) / 100; el.textContent = Math.abs(d) < 0.005 ? '✅ Reconciled' : `Difference ${fmt(d)}`; el.style.color = Math.abs(d) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.cbReconcile = async function(entryId, on) {
+  try {
+    if (on) await setDoc(doc(_db, C('bank_recon'), entryId), { by: uid(), at: new Date().toISOString() });
+    else await deleteDoc(doc(_db, C('bank_recon'), entryId));
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.dayClose = function() {
+  const J = window.__cbJournal || [];
+  const date = _localDate();
+  const book = AC().ledger(J, 1000, '', date).closing;
+  _stockModal('mDayClose', '🔒 Close the day — cash count', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="dcDate" type="date" value="${date}" onchange="_dcBook()"></div>
+      <div class="fgrp"><label class="flbl">Cash in the books</label><input class="finp" id="dcBook" disabled value="${book.toFixed(2)}"></div></div>
+    <div class="fgrp"><label class="flbl">Cash counted in the drawer / safe *</label><input class="finp" id="dcCount" type="number" step="0.01" oninput="_dcBook()"></div>
+    <div id="dcDiff" style="font-weight:700;margin-bottom:6px"></div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="dcNote" maxlength="160"></div>
+    <div style="font-size:11px;color:var(--tx3)">A difference is posted to “Cash over / short” so the books match the drawer.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mDayClose')">Cancel</button><button class="btn btn-primary" id="dcSave">🔒 Close the day</button>`);
+  window._dcBook = () => { const d = document.getElementById('dcDate').value || date; const b = AC().ledger(J, 1000, '', d).closing; document.getElementById('dcBook').value = b.toFixed(2); const c = parseFloat(document.getElementById('dcCount').value); const el = document.getElementById('dcDiff'); if (!Number.isFinite(c)) { el.textContent = ''; return; } const diff = Math.round((c - b) * 100) / 100; el.textContent = Math.abs(diff) < 0.005 ? '✅ Matches the books' : diff > 0 ? `Over by ${fmt(diff)}` : `Short by ${fmt(-diff)}`; el.style.color = Math.abs(diff) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+  document.getElementById('dcSave').onclick = async () => {
+    const d = document.getElementById('dcDate').value || date;
+    const counted = parseFloat(document.getElementById('dcCount').value);
+    if (!Number.isFinite(counted)) return showToast('Enter the cash counted', 'warn');
+    const bookCash = AC().ledger(J, 1000, '', d).closing, difference = Math.round((counted - bookCash) * 100) / 100;
+    try {
+      const ref = doc(_db, C('day_closes'), d);
+      if ((await getDoc(ref)).exists()) return showToast(`${d} is already closed`, 'warn');
+      await setDoc(ref, { date: d, bookCash, countedCash: counted, difference, note: document.getElementById('dcNote').value.trim(), by: uid(), byName: _user?.name || '', at: new Date().toISOString() });
+      if (Math.abs(difference) >= 0.005) {
+        await addDoc(collection(_db, C('journal_requests')), { date: d, ref: `Day close ${d}`, memo: `Cash ${difference > 0 ? 'over' : 'short'} at day close`,
+          lines: difference > 0 ? [{ account: 1000, debit: difference, credit: 0 }, { account: 6950, debit: 0, credit: difference }] : [{ account: 6950, debit: -difference, credit: 0 }, { account: 1000, debit: 0, credit: -difference }],
+          createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      }
+      closeModal('mDayClose'); showToast(`Day ${d} closed ✓`, 'success'); setTimeout(cashbook, 1500);
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+
+// ── Journal: every entry; manual entries; rebuild from records ──
+window.journalPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__jnState = window.__jnState || { from: _monthStart(), to: _localDate(), q: '' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [J, rb] = await Promise.all([_journalAll(), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null)]);
+    const q = st.q.trim().toLowerCase();
+    const list = J.filter(e => e.date >= st.from && e.date <= st.to && (!q || [e.memo, e.sourceRef, e.sourceType].some(x => String(x || '').toLowerCase().includes(q))))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const r = rb && rb.exists() ? rb.data() : null;
+    const tb = AC().trialBalance(J, st.to);
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Journal</div><div class="page-sub">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${tb.balanced ? '✅ books balance' : '⚠️ books do not balance'} · posted by the system from your records, plus manual entries</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="ledgerRebuild()">↻ Post past records</button><button class="btn btn-primary" onclick="newJournal()">+ Journal entry</button></div></div>
+      ${r ? `<div class="alert alert-blue" style="margin-bottom:10px">Posting past records: <strong>${_esc(r.status)}</strong>${r.progress ? ' · ' + Object.entries(r.progress).map(([k, v]) => `${k} ${v.posted}/${v.records}`).join(', ') : ''}${r.error ? ' · ' + _esc(r.error) : ''}</div>` : ''}
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__jnState.from=this.value;journalPage()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__jnState.to=this.value;journalPage()"></label>
+        <input class="finp" style="width:auto;flex:1;min-width:150px" placeholder="Search memo or reference" value="${_esc(st.q)}" onchange="__jnState.q=this.value;journalPage()"></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th></tr></thead><tbody>
+        ${list.slice(0, 500).map(e => (e.lines || []).map((l, i) => `<tr${i === 0 ? ' style="border-top:2px solid var(--bdr)"' : ''}>${i === 0 ? `<td rowspan="${e.lines.length}" style="font-size:11px;vertical-align:top">${_esc(e.date)}</td><td rowspan="${e.lines.length}" style="font-size:12px;vertical-align:top">${_esc(e.memo)}<div style="font-size:10px;color:var(--tx3)">${e.auto ? '⚙️ ' + _esc(e.sourceType) : '✍️ ' + _esc(e.createdByName || 'manual')}${e.sourceRef ? ' · ' + _esc(e.sourceRef) : ''}</div></td>` : ''}
+          <td style="font-size:12px${l.credit ? ';padding-left:24px' : ''}">${l.account} · ${_esc(_acName(l.account))}</td><td style="text-align:right">${l.debit ? fmt(l.debit) : ''}</td><td style="text-align:right">${l.credit ? fmt(l.credit) : ''}</td></tr>`).join('')).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:30px">No entries in these dates.</td></tr>'}
+      </tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.ledgerRebuild = async function() {
+  if (!confirm('Post all past records (invoices, payments, stock, bills, expenses, payroll) to the books?\n\nOnly what is missing is posted, so it is safe to run again.')) return;
+  try { await setDoc(doc(_db, C('config'), 'ledgerRebuild'), { status: 'requested', requestedBy: uid(), requestedAt: new Date().toISOString() }); showToast('Started — progress shows on this page', 'success'); setTimeout(journalPage, 1500); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+const _JN_TEMPLATES = {
+  blank: { memo: '', lines: [[1010, 'd'], [3000, 'c']] },
+  bank: { memo: 'Cash paid into the bank', lines: [[1010, 'd'], [1000, 'c']] },
+  draw: { memo: 'Cash taken out of the bank', lines: [[1000, 'd'], [1010, 'c']] },
+  capital: { memo: 'Owner puts money in', lines: [[1010, 'd'], [3000, 'c']] },
+  opening: { memo: 'Opening balance', lines: [[1010, 'd'], [3900, 'c']] },
+  charges: { memo: 'Bank charges', lines: [[6500, 'd'], [1010, 'c']] },
+};
+window.newJournal = function(tpl) {
+  const t = _JN_TEMPLATES[tpl || 'blank'];
+  const row = (a, side, i) => `<tr><td><select class="finp jn-acc" data-i="${i}" style="padding:6px 8px">${_acOpts(null, a)}</select></td>
+    <td><input class="finp jn-dr" data-i="${i}" type="number" min="0" step="0.01" style="width:110px;padding:6px 8px" value="" oninput="_jnSum()"${side === 'c' ? ' placeholder="—"' : ''}></td>
+    <td><input class="finp jn-cr" data-i="${i}" type="number" min="0" step="0.01" style="width:110px;padding:6px 8px" value="" oninput="_jnSum()"${side === 'd' ? ' placeholder="—"' : ''}></td></tr>`;
+  _stockModal('mJournal', '📒 Journal entry', `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${Object.entries({ bank: 'Cash → bank', draw: 'Bank → cash', capital: 'Owner capital', opening: 'Opening balance', charges: 'Bank charges' }).map(([k, l]) => `<button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="newJournal('${k}')">${l}</button>`).join('')}</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="jnDate" type="date" value="${_localDate()}"></div>
+      <div class="fgrp"><label class="flbl">Reference</label><input class="finp" id="jnRef" maxlength="60"></div></div>
+    <div class="fgrp"><label class="flbl">What is it *</label><input class="finp" id="jnMemo" maxlength="200" value="${_esc(t.memo)}"></div>
+    <div class="twrap"><table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody id="jnRows">${t.lines.map(([a, s], i) => row(a, s, i)).join('')}</tbody></table></div>
+    <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-top:6px" onclick="document.getElementById('jnRows').insertAdjacentHTML('beforeend', window._jnRow())">+ Line</button>
+    <div id="jnSum" style="font-weight:700;margin-top:8px"></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:4px">Debits and credits must be equal. The server checks it before posting; a posted entry is never changed (make a correcting entry).</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mJournal')">Cancel</button><button class="btn btn-primary" id="jnSave">Post entry</button>`, true);
+  let n = t.lines.length;
+  window._jnRow = () => row(6900, 'd', n++);
+  window._jnLines = () => [...document.querySelectorAll('.jn-acc')].map(el => { const i = el.dataset.i; return { account: Number(el.value), debit: Math.round((parseFloat(document.querySelector(`.jn-dr[data-i="${i}"]`).value) || 0) * 100) / 100, credit: Math.round((parseFloat(document.querySelector(`.jn-cr[data-i="${i}"]`).value) || 0) * 100) / 100 }; }).filter(l => l.debit || l.credit);
+  window._jnSum = () => { const L = window._jnLines(); const d = L.reduce((s, l) => s + l.debit, 0), c = L.reduce((s, l) => s + l.credit, 0); const el = document.getElementById('jnSum'); el.textContent = `Debits ${fmt(d)} · Credits ${fmt(c)}${Math.abs(d - c) < 0.005 && d > 0 ? ' ✅' : ''}`; el.style.color = Math.abs(d - c) < 0.005 && d > 0 ? 'var(--acc)' : 'var(--red)'; };
+  document.getElementById('jnSave').onclick = async () => {
+    const lines = window._jnLines(), memo = document.getElementById('jnMemo').value.trim();
+    if (!memo) return showToast('Say what the entry is', 'warn');
+    if (lines.length < 2 || !AC().balanced(lines) || lines.some(l => l.debit && l.credit)) return showToast('Debits and credits must be equal (one side per line)', 'warn');
+    try {
+      const ref = await addDoc(collection(_db, C('journal_requests')), { date: document.getElementById('jnDate').value || _localDate(), ref: document.getElementById('jnRef').value.trim(), memo, lines,
+        createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mJournal'); showToast('Entry sent — posting…', 'success');
+      setTimeout(async () => { const r = (await getDoc(ref)).data() || {}; if (r.status === 'refused') showToast('Not posted: ' + r.error, 'error'); journalPage(); }, 2500);
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+
+// ── Financial reports ──
+window.finReports = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__frState = window.__frState || { tab: 'pl', from: _monthStart(), to: _localDate(), acc: 1100 };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const J = await _journalAll();
+    window.__frJ = J;
+    _frRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.frSet = function(k, v) { window.__frState[k] = v; _frRender(); };
+function _frRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__frState, J = window.__frJ || [], A = AC();
+  const tabs = [['pl', 'Profit & Loss'], ['bs', 'Balance Sheet'], ['tb', 'Trial Balance'], ['gl', 'General Ledger'], ['cf', 'Cash Flow']];
+  const money = v => `<td style="text-align:right;font-family:'DM Mono',monospace">${fmt(v)}</td>`;
+  const sect = (title, rows, totalLbl, total) => `<tr><td colspan="2" style="font-weight:700;padding-top:14px">${title}</td></tr>${rows.map(r => `<tr><td style="padding-left:18px">${r.account ? r.account + ' · ' : ''}${_esc(r.name)}</td>${money(r.amount)}</tr>`).join('')}${totalLbl ? `<tr style="font-weight:700"><td>${totalLbl}</td>${money(total)}</tr>` : ''}`;
+  let body = '', exportRows = [];
+  if (st.tab === 'pl') {
+    const P = A.profitAndLoss(J, st.from, st.to);
+    body = `<table>${sect('Income', P.income, 'Total income', P.revenue)}${sect('Cost of sales', P.cogs, 'Total cost of sales', P.costOfSales)}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Gross profit</td>${money(P.grossProfit)}</tr>${sect('Operating expenses', P.expenses, 'Total expenses', P.opex)}
+      <tr style="font-weight:800;border-top:2px solid var(--bdr);font-size:15px"><td>Net profit</td>${money(P.netProfit)}</tr></table>`;
+    exportRows = [...P.income.map(r => ['Income', r.account, r.name, r.amount]), ...P.cogs.map(r => ['Cost of sales', r.account, r.name, r.amount]), ...P.expenses.map(r => ['Expenses', r.account, r.name, r.amount]), ['', '', 'Net profit', P.netProfit]];
+  } else if (st.tab === 'bs') {
+    const B = A.balanceSheet(J, st.to);
+    body = `<table>${sect('Assets', B.assets, 'Total assets', B.totalAssets)}${sect('Liabilities', B.liabilities, 'Total liabilities', B.totalLiabilities)}
+      ${sect('Equity', [...B.equity, { name: 'Profit to date (not yet closed)', amount: B.profitToDate }], 'Total equity', B.totalEquity)}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Liabilities + equity</td>${money(B.totalLiabilities + B.totalEquity)}</tr></table>
+      <div style="margin-top:8px;font-size:12px;color:${B.balanced ? 'var(--acc)' : 'var(--red)'}">${B.balanced ? '✅ Assets equal liabilities plus equity' : '⚠️ Does not balance — run “Post past records” on the Journal page'}</div>`;
+    exportRows = [...B.assets.map(r => ['Assets', r.account, r.name, r.amount]), ...B.liabilities.map(r => ['Liabilities', r.account, r.name, r.amount]), ...B.equity.map(r => ['Equity', r.account, r.name, r.amount]), ['Equity', '', 'Profit to date', B.profitToDate]];
+  } else if (st.tab === 'tb') {
+    const T = A.trialBalance(J, st.to);
+    body = `<table><thead><tr><th>Account</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th></tr></thead><tbody>${T.rows.map(r => `<tr><td>${r.account} · ${_esc(r.name)}</td>${money(r.debit)}${money(r.credit)}</tr>`).join('')}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Total ${T.balanced ? '✅' : '⚠️'}</td>${money(T.debit)}${money(T.credit)}</tr></tbody></table>`;
+    exportRows = T.rows.map(r => [r.account, r.name, r.debit, r.credit]);
+  } else if (st.tab === 'gl') {
+    const G = A.ledger(J, st.acc, st.from, st.to);
+    body = `<div style="margin-bottom:8px"><select class="finp" style="width:auto" onchange="frSet('acc',+this.value)">${_acOpts(null, st.acc)}</select></div>
+      <table><thead><tr><th>Date</th><th>Ref</th><th>What</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th><th style="text-align:right">Balance</th></tr></thead><tbody>
+      <tr style="color:var(--tx3)"><td colspan="5">Opening balance</td>${money(G.opening)}</tr>${G.rows.map(r => `<tr><td style="font-size:11px">${_esc(r.date)}</td><td style="font-size:11px">${_esc(r.ref)}</td><td style="font-size:12px">${_esc(r.memo)}</td><td style="text-align:right">${r.debit ? fmt(r.debit) : ''}</td><td style="text-align:right">${r.credit ? fmt(r.credit) : ''}</td>${money(r.balance)}</tr>`).join('')}</tbody></table>`;
+    exportRows = G.rows.map(r => [r.date, r.ref, r.memo, r.debit, r.credit, r.balance]);
+  } else {
+    const F = A.cashFlow(J, st.from, st.to);
+    const grp = (t, g) => { const rows = Object.entries(g); const tot = rows.reduce((s, [, v]) => s + v, 0); return `<tr><td colspan="2" style="font-weight:700;padding-top:12px">${t}</td></tr>${rows.map(([n, v]) => `<tr><td style="padding-left:18px">${_esc(n)}</td>${money(v)}</tr>`).join('')}<tr style="font-weight:700"><td>Net ${t.toLowerCase()}</td>${money(tot)}</tr>`; };
+    body = `<table><tr><td>Cash and bank at the start</td>${money(F.opening)}</tr>${grp('Operating', F.operating)}${grp('Investing', F.investing)}${grp('Financing', F.financing)}
+      <tr style="font-weight:800;border-top:2px solid var(--bdr)"><td>Cash and bank at the end</td>${money(F.closing)}</tr></table>`;
+    exportRows = [['Opening', '', F.opening], ...['operating', 'investing', 'financing'].flatMap(k => Object.entries(F[k]).map(([n, v]) => [k, n, v])), ['Closing', '', F.closing]];
+  }
+  window.__frExport = exportRows;
+  const asAt = st.tab === 'bs' || st.tab === 'tb';
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Financial Reports</div><div class="page-sub">From the journal (double entry) · ${asAt ? 'as at ' + _esc(st.to) : _esc(st.from) + ' to ' + _esc(st.to)}</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="frExport()">⬇️ Excel</button></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${tabs.map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="frSet('tab','${k}')">${l}</button>`).join('')}
+      ${asAt ? '' : `<label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="frSet('from',this.value)"></label>`}
+      <label style="font-size:12px;color:var(--tx3)">${asAt ? 'As at' : 'To'} <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="frSet('to',this.value)"></label></div>
+    <div class="card" style="padding:14px"><div class="twrap">${body}</div></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:8px">Built from posted journal entries. Before relying on them, post past records (Journal → Post past records), enter opening balances, and check the bank and cash against their statements.</div>`;
+}
+window.frExport = async function() {
+  const rows = window.__frExport || [];
+  const name = `${window.__frState.tab}-${window.__frState.to}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', [], rows);
+  await _saveXlsx(rows.map(r => r.map(v => v === '' ? null : v)), name + '.xlsx');
+};
+
+// ═══════════════════════════════════════════
+//  WHATSAPP INBOX & CAMPAIGNS (functions/wa-cloud.js). Messages are written by
+//  the server; staff reply, assign, note and close here.
+// ═══════════════════════════════════════════
+window.shareInvoiceWa = async function(id) {
+  const s = await getDoc(doc(_db, C('invoices'), id)); const v = s.data() || {};
+  const phone = prompt(`Send invoice ${v.invoiceNo || id} on WhatsApp to:`, v.customerPhone || '');
+  if (phone === null) return;
+  try { await addDoc(collection(_db, C('wa_requests')), { kind: 'invoice', invoiceId: id, phone: phone.trim(), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); showToast('Invoice queued for WhatsApp ✓', 'success'); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+let _wiUnsub = [], _wiOpen = '', _wiOutlets = null, _wiStaff = null;
+const _wiStop = (all) => { (all ? _wiUnsub : _wiUnsub.slice(1)).forEach(u => { try { u(); } catch (e) {} }); _wiUnsub = all ? [] : _wiUnsub.slice(0, 1); };
+const _wiTail = p => String(p || '').replace(/\D/g, '').slice(-9);
+async function _wiLoadRefs() {
+  if (!_wiOutlets) {
+    const o = await getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }));
+    _wiOutlets = {}; o.docs.forEach(d => { const v = d.data(); [v.phone, v.whatsapp].filter(Boolean).forEach(p => { _wiOutlets[_wiTail(p)] = { id: d.id, name: v.name || '' }; }); });
+  }
+  if (!_wiStaff) {
+    const u = await getDocs(collection(_db, C('users'))).catch(() => ({ docs: [] }));
+    _wiStaff = u.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ['admin', 'super_admin', 'support', 'cashier'].includes(x.role) || x.isOwner).map(x => ({ id: x.id, name: x.name || x.email || x.id }));
+    if (!_wiStaff.find(x => x.id === uid())) _wiStaff.unshift({ id: uid(), name: _user?.name || 'Me' });
+  }
+}
+window.waInbox = async function(openPhone) {
+  _wiStop(true);
+  const mc = document.getElementById('mainContent');
+  const st = window.__wiState = window.__wiState || { view: 'open', q: '' };
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">WhatsApp Inbox</div><div class="page-sub" id="wiSub">Loading…</div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Name, number or text" value="${_esc(st.q)}" oninput="__wiState.q=this.value;_wiList()">
+      <select class="finp" style="width:auto" onchange="__wiState.view=this.value;_wiList()">${[['open', 'Open'], ['mine', 'Assigned to me'], ['unassigned', 'Not assigned'], ['unread', 'Unread'], ['closed', 'Closed'], ['all', 'All']].map(([k, l]) => `<option value="${k}"${st.view === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <div style="display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:12px" class="wi-grid">
+      <div class="card" style="padding:6px;max-height:72vh;overflow:auto" id="wiList"></div>
+      <div class="card" style="display:flex;flex-direction:column;min-height:460px" id="wiPane"><div style="margin:auto;color:var(--tx3);font-size:13px">Choose a conversation.</div></div></div>
+    <style>@media(max-width:800px){.wi-grid{grid-template-columns:1fr!important}}</style>`;
+  await _wiLoadRefs();
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations'), orderBy('lastAt', 'desc'), limit(300)), snap => {
+    window.__wiConvs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const unread = window.__wiConvs.filter(c => c.unread > 0).length;
+    const b = document.getElementById('badgeWaInbox'); if (b) { b.textContent = unread; b.style.display = unread ? '' : 'none'; }
+    _wiList();
+    if (_wiOpen) _wiHead();
+  }, e => { document.getElementById('wiList').innerHTML = `<div style="color:var(--red);padding:12px">${_esc(e.message)}</div>`; }));
+  if (openPhone) waOpen(openPhone);
+};
+window._wiList = function() {
+  const el = document.getElementById('wiList'); if (!el) return;
+  const st = window.__wiState, all = window.__wiConvs || [], q = st.q.trim().toLowerCase();
+  const who = c => _wiOutlets[_wiTail(c.phone)]?.name || c.outletName || c.name || '+' + c.phone;
+  const list = all.filter(c => (st.view === 'all' || (st.view === 'open' && c.status !== 'closed') || (st.view === 'closed' && c.status === 'closed')
+      || (st.view === 'mine' && c.assignedTo === uid()) || (st.view === 'unassigned' && !c.assignedTo && c.status !== 'closed') || (st.view === 'unread' && c.unread > 0))
+    && (!q || [who(c), c.phone, c.lastText].some(x => String(x || '').toLowerCase().includes(q))));
+  const open = all.filter(c => c.status !== 'closed');
+  const sub = document.getElementById('wiSub');
+  if (sub) sub.textContent = `${open.length} open · ${open.filter(c => !c.assignedTo).length} not assigned · ${all.filter(c => c.unread > 0).length} unread`;
+  el.innerHTML = list.map(c => `<div onclick="waOpen('${c.id}')" style="padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid ${c.id === _wiOpen ? 'var(--acc)' : 'var(--bdr)'}">
+      <div style="display:flex;justify-content:space-between;gap:6px"><strong style="font-size:13px" translate="no">${_esc(who(c))}</strong><span style="font-size:10px;color:var(--tx3)">${_esc(String(c.lastAt || '').replace('T', ' ').slice(5, 16))}</span></div>
+      <div style="font-size:12px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.lastDir === 'out' ? '↩ ' : ''}${_esc(c.lastText || '')}</div>
+      <div style="font-size:10px;color:var(--tx3);display:flex;gap:6px">${c.unread ? `<span class="badge badge-red">${c.unread}</span>` : ''}${c.assignedToName ? '👤 ' + _esc(c.assignedToName) : ''}${c.status === 'closed' ? ' · closed' : ''}</div></div>`).join('')
+    || '<div style="color:var(--tx3);padding:16px;font-size:13px">No conversations here.</div>';
+};
+window.waOpen = function(phone) {
+  _wiOpen = phone; _wiStop(false); _wiList();
+  const pane = document.getElementById('wiPane'); if (!pane) return;
+  pane.innerHTML = `<div id="wiHead" style="padding:10px 12px;border-bottom:1px solid var(--bdr)"></div>
+    <div id="wiMsgs" style="flex:1;overflow:auto;padding:12px;max-height:52vh"></div>
+    <div id="wiNotes" style="display:none;padding:8px 12px;border-top:1px dashed var(--bdr);background:var(--s2);max-height:160px;overflow:auto"></div>
+    <div style="padding:10px;border-top:1px solid var(--bdr)">
+      <div id="wiHint" style="font-size:11px;color:var(--ylw);margin-bottom:4px"></div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap"><select class="finp" style="width:auto;font-size:12px" id="wiQuick" onchange="if(this.value){document.getElementById('wiText').value=this.value;this.value=''}"><option value="">⚡ Quick replies</option></select>
+        <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="waNote()">📝 Internal note</button><button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="document.getElementById('wiNotes').style.display=document.getElementById('wiNotes').style.display==='none'?'':'none'">Notes</button></div>
+      <div style="display:flex;gap:8px"><textarea id="wiText" class="finp" rows="2" maxlength="4000" placeholder="Reply on WhatsApp…" style="flex:1;resize:none" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();waReply()}"></textarea>
+        <button class="btn btn-primary" onclick="waReply()">Send</button></div></div>`;
+  getDoc(doc(_db, C('config'), 'waQuickReplies')).then(s => { const items = (s.exists() && s.data().items) || [{ title: 'Thanks', text: 'Thank you! We will get back to you shortly.' }, { title: 'Stock check', text: 'Let me check the stock for you and reply in a moment.' }, { title: 'Order received', text: 'We have received your order and will deliver it soon.' }];
+    const sel = document.getElementById('wiQuick'); if (sel) sel.innerHTML += items.map(x => `<option value="${_esc(x.text)}">${_esc(x.title)}</option>`).join(''); }).catch(() => {});
+  _wiHead();
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations', phone, 'messages'), orderBy('at', 'asc'), limit(300)), snap => {
+    const box = document.getElementById('wiMsgs'); if (!box) return;
+    const tick = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓ read', failed: '⚠️ failed', opted_out: '🚫 opted out', invalid_number: '⚠️ not on WhatsApp' };
+    box.innerHTML = snap.docs.map(d => { const m = d.data(); const out = m.dir === 'out'; return `<div style="display:flex;${out ? 'justify-content:flex-end' : ''};margin-bottom:6px">
+      <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;${out ? 'background:var(--acc);color:#fff' : 'background:var(--s2)'}">${m.mediaId ? `<div style="font-size:11px;opacity:.8">📎 ${_esc(m.type || 'file')}${m.fileName ? ' · ' + _esc(m.fileName) : ''} (open it in WhatsApp)</div>` : ''}<span translate="no" style="white-space:pre-wrap">${_esc(m.text || '')}</span>
+        <div style="font-size:10px;opacity:.75;margin-top:2px">${out ? _esc(m.by || '') + ' · ' : ''}${_esc(String(m.at || '').replace('T', ' ').slice(0, 16))}${out ? ' · ' + (tick[m.status] || _esc(m.status || '')) : ''}${m.error ? ' · ' + _esc(m.error) : ''}</div></div></div>`; }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
+    box.scrollTop = box.scrollHeight;
+    const lastIn = snap.docs.map(d => d.data()).filter(m => m.dir === 'in').pop();
+    const hint = document.getElementById('wiHint');
+    if (hint) hint.textContent = !lastIn || Date.now() - Date.parse(lastIn.at) > 24 * 3600e3 ? 'More than 24 hours since the customer wrote: with the Cloud API this reply goes as your approved template.' : '';
+  }));
+  _wiUnsub.push(onSnapshot(query(collection(_db, 'waConversations', phone, 'notes'), orderBy('at', 'asc')), snap => {
+    const el = document.getElementById('wiNotes'); if (!el) return;
+    el.innerHTML = snap.docs.map(d => { const n = d.data(); return `<div style="font-size:12px;margin-bottom:4px">📝 ${_esc(n.text)} <span style="color:var(--tx3);font-size:10px">— ${_esc(n.byName || '')}, ${_esc(String(n.at || '').replace('T', ' ').slice(0, 16))}</span></div>`; }).join('') || '<div style="font-size:12px;color:var(--tx3)">No internal notes.</div>';
+  }));
+  const c = (window.__wiConvs || []).find(x => x.id === phone);
+  if (c && c.unread) updateDoc(doc(_db, 'waConversations', phone), { unread: 0 }).catch(() => {});
+};
+function _wiHead() {
+  const h = document.getElementById('wiHead'); const c = (window.__wiConvs || []).find(x => x.id === _wiOpen); if (!h || !c) return;
+  const ol = _wiOutlets[_wiTail(c.phone)];
+  h.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:0"><strong translate="no">${_esc(ol?.name || c.name || '+' + c.phone)}</strong>
+      <div style="font-size:11px;color:var(--tx3)" translate="no">+${_esc(c.phone)}${ol ? ' · customer' : ' · not matched to a customer'}${c.name && ol ? ' · WhatsApp name ' + _esc(c.name) : ''}</div></div>
+    <select class="finp" style="width:auto;font-size:12px" onchange="waAssign(this.value,this.selectedOptions[0].text)"><option value="">Not assigned</option>${_wiStaff.map(x => `<option value="${_esc(x.id)}"${c.assignedTo === x.id ? ' selected' : ''}>👤 ${_esc(x.name)}</option>`).join('')}</select>
+    <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="waSetStatus('${c.status === 'closed' ? 'open' : 'closed'}')">${c.status === 'closed' ? '↺ Reopen' : '✓ Close'}</button></div>`;
+}
+window.waAssign = (id, name) => updateDoc(doc(_db, 'waConversations', _wiOpen), { assignedTo: id, assignedToName: id ? name.replace(/^👤 /, '') : '' }).catch(e => showToast(e.message, 'error'));
+window.waSetStatus = st => updateDoc(doc(_db, 'waConversations', _wiOpen), { status: st, unread: 0 }).catch(e => showToast(e.message, 'error'));
+window.waReply = async function() {
+  const t = document.getElementById('wiText'); const text = (t.value || '').trim();
+  if (!text || !_wiOpen) return;
+  try { await addDoc(collection(_db, C('wa_requests')), { kind: 'reply', phone: _wiOpen, text, by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); t.value = ''; }
+  catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+};
+window.waNote = async function() {
+  const text = prompt('Internal note (only staff see it):'); if (!text || !text.trim()) return;
+  try { await addDoc(collection(_db, 'waConversations', _wiOpen, 'notes'), { text: text.trim().slice(0, 1000), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }); document.getElementById('wiNotes').style.display = ''; }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Campaigns ──
+window.waCampaigns = async function() {
+  _wiStop(true);
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [cs, ob, contacts] = await Promise.all([getDocs(collection(_db, C('wa_campaigns'))), getDocs(query(collection(_db, 'waOutbox'), where('event', '==', 'promo'))).catch(() => ({ docs: [] })), getDocs(collection(_db, 'waContacts')).catch(() => ({ docs: [] }))]);
+    const rep = {};
+    ob.docs.forEach(d => { const m = d.data(); const r = rep[m.campaignId] = rep[m.campaignId] || { sent: 0, delivered: 0, read: 0, failed: 0, waiting: 0 };
+      if (m.deliveryStatus === 'read') r.read++; else if (m.deliveryStatus === 'delivered') r.delivered++; else if (m.status === 'sent') r.sent++; else if (['failed', 'invalid_number', 'opted_out', 'expired'].includes(m.status)) r.failed++; else r.waiting++; });
+    const cons = contacts.docs.map(d => d.data());
+    const list = cs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">WhatsApp Campaigns</div><div class="page-sub">${cons.filter(c => c.optIn).length} customer(s) agreed to offers · ${cons.filter(c => c.promoOptOut || c.allOptOut).length} asked to stop · offers go only to customers who agreed</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="waConsent()">✅ Record consent</button><button class="btn btn-primary" onclick="waNewCampaign()">+ Campaign</button></div></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Campaign</th><th>Who</th><th>When</th><th>Status</th><th>Report</th><th></th></tr></thead><tbody>
+      ${list.map(c => { const r = rep[c.id] || {}; const seg = c.segment || {}; return `<tr><td><strong>${_esc(c.name)}</strong><div style="font-size:11px;color:var(--tx3);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(c.text)}</div></td>
+        <td style="font-size:12px">${[seg.zone && 'zone ' + seg.zone, seg.category, seg.rep && 'one rep', seg.orderedWithinDays && `ordered in ${seg.orderedWithinDays} days`].filter(Boolean).map(_esc).join(' · ') || 'All customers'}</td>
+        <td style="font-size:11px">${_esc(String(c.scheduledAt || '').replace('T', ' ').slice(0, 16))}</td>
+        <td>${badgeStatus(c.status)}${c.approvedByName ? `<div style="font-size:10px;color:var(--tx3)">approved by ${_esc(c.approvedByName)}</div>` : ''}${c.error ? `<div style="font-size:10px;color:var(--red)">${_esc(c.error)}</div>` : ''}</td>
+        <td style="font-size:11px">${c.counts ? `${c.counts.queued} queued · ${c.counts.noConsent} without consent · ${c.counts.noPhone} no number<br>` : ''}${Object.keys(r).length ? `✓ ${r.sent} · ✓✓ ${r.delivered} · read ${r.read} · ⚠️ ${r.failed} · waiting ${r.waiting}` : ''}</td>
+        <td style="white-space:nowrap">${c.status === 'draft' ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="waCampaignSet('${c.id}','approved')">✓ Approve</button>` : ''}${['draft', 'approved'].includes(c.status) ? `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="waCampaignSet('${c.id}','cancelled')">Cancel</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No campaigns yet.</td></tr>'}
+      </tbody></table></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:8px">Customers agree by replying START (or you record their consent); STOP or BERHENTI stops offers at once. Every offer ends with “Reply STOP to stop offers”. With the Cloud API, Meta charges for marketing conversations.</div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.waNewCampaign = async function() {
+  const [z, outs] = await Promise.all([getDocs(collection(_db, 'zones')).catch(() => ({ docs: [] })), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
+  const cats = [...new Set(outs.docs.map(d => d.data().category).filter(Boolean))].sort();
+  const reps = {}; outs.docs.forEach(d => { const v = d.data(); if (v.assignedRepId) reps[v.assignedRepId] = v.assignedRepName || v.assignedRepId; });
+  const soon = new Date(Date.now() + 3600e3); const local = `${_localDate(soon)}T${String(soon.getHours()).padStart(2, '0')}:00`;
+  _stockModal('mCamp', '📣 New campaign', `
+    <div class="fgrp"><label class="flbl">Name *</label><input class="finp" id="cpName" maxlength="80" placeholder="Raya promotion"></div>
+    <div class="fgrp"><label class="flbl">Message * <span style="font-weight:400;color:var(--tx3)">— {name} becomes the customer's name</span></label><textarea class="finp" id="cpText" rows="4" maxlength="900" placeholder="Hi {name}, this week only: Milo 1kg RM 27 per carton…"></textarea></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Zone</label><select class="finp" id="cpZone"><option value="">All zones</option>${z.docs.map(d => `<option value="${d.id}">${_esc(d.data().name || d.id)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Customer category</label><select class="finp" id="cpCat"><option value="">All</option>${cats.map(c => `<option>${_esc(c)}</option>`).join('')}</select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Sales rep's customers</label><select class="finp" id="cpRep"><option value="">All reps</option>${Object.entries(reps).map(([k, n]) => `<option value="${_esc(k)}">${_esc(n)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Ordered in the last … days</label><input class="finp" id="cpDays" type="number" min="0" placeholder="any time"></div></div>
+    <div class="fgrp"><label class="flbl">Send at</label><input class="finp" id="cpAt" type="datetime-local" value="${local}"></div>
+    <div style="font-size:11px;color:var(--tx3)">Saved as a draft. An admin approves it before it goes; only customers who agreed to offers get it.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mCamp')">Cancel</button><button class="btn btn-primary" id="cpSave">Save draft</button>`, true);
+  document.getElementById('cpSave').onclick = async () => {
+    const name = document.getElementById('cpName').value.trim(), text = document.getElementById('cpText').value.trim();
+    if (!name || !text) return showToast('Give the campaign a name and a message', 'warn');
+    const at = document.getElementById('cpAt').value; const days = parseInt(document.getElementById('cpDays').value) || 0;
+    try {
+      await addDoc(collection(_db, C('wa_campaigns')), { name, text, segment: { zone: document.getElementById('cpZone').value, category: document.getElementById('cpCat').value, rep: document.getElementById('cpRep').value, orderedWithinDays: days },
+        scheduledAt: at ? new Date(at).toISOString() : new Date().toISOString(), status: 'draft', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mCamp'); showToast('Draft saved — approve it to send', 'success'); waCampaigns();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.waCampaignSet = async function(id, status) {
+  const s = await getDoc(doc(_db, C('wa_campaigns'), id)); const c = s.data() || {};
+  if (status === 'approved') { const own = c.createdBy === uid() ? '\n\nYou wrote this campaign; approving it is recorded under your name.' : ''; if (!confirm(`Approve “${c.name}”? It goes at ${String(c.scheduledAt || '').replace('T', ' ').slice(0, 16)} to customers who agreed to offers.${own}`)) return; }
+  try { await updateDoc(s.ref, { status, ...(status === 'approved' ? { approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString() } : {}) }); waCampaigns(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.waConsent = async function() {
+  const phone = prompt('Customer WhatsApp number that agreed to receive offers:'); if (!phone) return;
+  const digits = phone.replace(/\D/g, '').replace(/^0/, '60');
+  const note = prompt('How did they agree? (e.g. signed form, told the rep on 24 Nov)') || '';
+  try { await setDoc(doc(_db, 'waContacts', digits), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: uid(), consentAt: new Date().toISOString(), consentNote: note.slice(0, 200) }, { merge: true }); showToast('Consent recorded ✓', 'success'); waCampaigns(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Business Overview: management figures (PRD §3.1, /vendor/mgmt-dashboard.js) ──
+// Everything is worked out from invoices, payments, credit notes, orders and
+// the stock file each time the page opens; nothing is a stored counter.
+const _dayOf = t => !t ? '' : typeof t === 'string' ? (/^\d{4}-\d{2}-\d{2}$/.test(t) ? t : _localDate(t)) : _localDate(t);
+window.businessOverview = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the figures…</div>';
+  const none = () => ({ docs: [] });
+  try {
+    const [inv, col, cn, ord, stock, outs, zones, pay, exp] = await Promise.all([
+      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('collections'))).catch(none),
+      getDocs(collection(_db, C('credit_notes'))).catch(none), getDocs(collection(_db, C('orders'))).catch(none),
+      getDocs(collection(_db, C('inventory'))).catch(none), getDocs(collection(_db, 'outlets')).catch(none),
+      getDocs(collection(_db, 'zones')).catch(none),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(none), getDocs(collection(_db, C('expenses'))).catch(none),
+    ]);
+    const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
+    window.__boData = {
+      invoices: pick(inv), collections: pick(col),
+      creditNotes: cn.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) })),
+      orders: ord.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().createdAt) })),
+      inventory: pick(stock),
+      outlets: Object.fromEntries(outs.docs.map(d => [d.id, { zoneId: d.data().zoneId || '', name: d.data().name || '' }])),
+      zones: Object.fromEntries(zones.docs.map(d => [d.id, d.data().name || d.id])),
+      payables: pick(pay).filter(({ v }) => v.status !== 'void'), expenses: pick(exp).filter(({ v }) => v.status !== 'void'),
+    };
+    window.__boState = window.__boState || { kind: 'today', ...window.MgmtDashboard.period('today', _localDate()), rep: '', outlet: '', category: '', zone: '' };
+    _boRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.boRange = function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); _boRender(); };
+window.boSet = function(k, v) { const st = window.__boState; st[k] = v; if (k === 'from' || k === 'to') st.kind = ''; _boRender(); };
+function _boRender() {
+  const mc = document.getElementById('mainContent');
+  const D = window.__boData, st = window.__boState;
+  if (st.from > st.to) [st.from, st.to] = [st.to, st.from];
+  const R = window.MgmtDashboard.summarize(D, { ...st, today: _localDate() });
+  const opt = (pairs, cur, all) => `<option value="">${all}</option>` + pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  const reps = {}, custs = {}, cats = new Set();
+  D.invoices.forEach(({ v }) => { if (v.repId) reps[v.repId] = v.repName || 'Rep'; if (v.outletId) custs[v.outletId] = v.customer || D.outlets[v.outletId]?.name || v.outletId; });
+  D.inventory.forEach(({ v }) => { if (v.category) cats.add(v.category); });
+  const zoneIds = [...new Set(Object.values(D.outlets).map(o => o.zoneId).filter(Boolean))];
+  const sort = o => Object.entries(o).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const chip = (k, l) => `<button class="btn ${st.kind === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="boRange('${k}')">${l}</button>`;
+  const chg = (v) => v === null || v === undefined ? '<span style="color:var(--tx3)">no earlier sales</span>' : `<span style="color:${v >= 0 ? 'var(--acc)' : 'var(--red)'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+  const tile = (lbl, val, sub, color, page) => `<div class="kpi" style="--kpi-color:${color || 'var(--acc)'}${page ? ';cursor:pointer' : ''}"${page ? ` onclick="goPage('${page}')"` : ''}><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const sect = (t) => `<div style="font-family:'Syne',sans-serif;font-size:13px;font-weight:700;margin:18px 0 8px;color:var(--tx2)">${t}</div>`;
+  const sp = R.sales, pr = R.profit;
+  const later = (what) => `<span style="color:var(--tx3);font-size:13px;font-weight:500;line-height:1.3;display:block">${what}</span>`;
+  const topTable = (title, rows, cols) => `<div class="card" style="padding:14px;min-width:0"><div style="font-weight:700;margin-bottom:8px">${title}</div>${rows.length ? `<div class="twrap"><table><tbody>${rows.map((r, i) => `<tr><td style="color:var(--tx3);width:18px">${i + 1}</td>${cols(r)}</tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No sales in this period.</div>'}</div>`;
+  const label = st.from === st.to ? st.from : `${st.from} to ${st.to}`;
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">Business Overview</div><div class="page-sub">${_esc(label)} · compared with ${_esc(R.previous.from === R.previous.to ? R.previous.from : R.previous.from + ' to ' + R.previous.to)} · worked out from invoices, payments and stock records</div></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('week', 'This week')}${chip('month', 'This month')}${chip('prevMonth', 'Last month')}
+      <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="boSet('from',this.value)"></label>
+      <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="boSet('to',this.value)"></label>
+    </div>
+    <div class="card" style="padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px">
+      <select class="finp" style="width:auto;min-width:150px" onchange="boSet('rep',this.value)">${opt(sort(reps), st.rep, '💼 All sales reps')}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
+      <select class="finp" style="width:auto;min-width:150px;max-width:240px" onchange="boSet('outlet',this.value)">${opt(sort(custs), st.outlet, '🏪 All customers')}</select>
+      <select class="finp" style="width:auto;min-width:150px" onchange="boSet('category',this.value)">${opt([...cats].sort().map(c => [c, c]), st.category, '🏷️ All categories')}</select>
+      <select class="finp" style="width:auto;min-width:130px" onchange="boSet('zone',this.value)">${opt(zoneIds.map(z => [z, D.zones[z] || z]), st.zone, '🗂️ All zones')}</select>
+    </div>
+    ${sect('Sales')}
+    <div class="kpi-grid">
+      ${tile('Gross sales', fmt(sp.gross), `${sp.count} invoice(s)`)}
+      ${tile('Net sales', fmt(sp.net), `${chg(sp.growth)} vs ${fmt(sp.prevNet)}`)}
+      ${tile('Discounts given', fmt(sp.discount), '', 'var(--ylw)')}
+      ${tile('Returns (credit notes)', fmt(sp.creditNotes), st.category ? 'not split by category' : '', 'var(--ora)', 'returns')}
+      ${tile('This month so far', fmt(R.month.now), `${chg(R.month.growth)} vs same days last month (${fmt(R.month.lastSameDays)})`, 'var(--blu)')}
+      ${tile('Last month in full', fmt(R.month.lastFull), '', 'var(--blu)')}
+    </div>
+    ${sect('Money')}
+    <div class="kpi-grid">
+      ${tile('Payments collected', fmt(R.collected), 'accepted, in the period', 'var(--acc)', 'collections')}
+      ${tile('Customers owe (now)', fmt(R.receivable), `${fmt(R.overdue)} overdue`, R.overdue > 0 ? 'var(--red)' : 'var(--acc)', 'receivables')}
+      ${tile('We owe suppliers (now)', D.payables.length ? fmt(R.payable) : later('starts with purchase invoices'), '', 'var(--ora)')}
+      ${tile('Operating expenses', D.expenses.length ? fmt(R.expenses) : later('starts with accounting'), '', 'var(--ora)')}
+    </div>
+    ${sect('Profit (estimate)')}
+    <div class="kpi-grid">
+      ${tile('Cost of goods sold', fmt(pr.cost), pr.costCoverage !== null ? `${pr.costCoverage}% of lines have a cost` : '', 'var(--tx3)')}
+      ${tile('Gross profit', fmt(pr.gross), pr.margin !== null ? `${pr.margin}% margin` : '', pr.gross >= 0 ? 'var(--acc)' : 'var(--red)')}
+      ${tile('Net profit', D.expenses.length ? fmt(pr.net) : later('needs expenses (accounting)'), 'gross profit − expenses', 'var(--acc)')}
+    </div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:4px">Cost uses each product's average cost in the stock file. Lines without a cost count as zero cost, so profit is overstated until every product has one.</div>
+    ${sect('Orders and stock')}
+    <div class="kpi-grid">
+      ${tile('Orders placed', R.orders.inPeriod, 'in the period', 'var(--blu)', 'salesOrders')}
+      ${tile('Waiting for approval', R.orders.pending, 'now', R.orders.pending ? 'var(--ylw)' : 'var(--acc)', 'salesOrders')}
+      ${tile('Waiting for delivery', R.orders.pendingDeliveries, 'now', 'var(--blu)', 'dispatch')}
+      ${tile('Stock value', fmt(R.stock.value), 'at average cost', 'var(--pur)', 'inventory')}
+      ${tile('Low stock', R.stock.low.length, R.stock.low.slice(0, 3).map(x => _esc(x.name)).join(', '), R.stock.low.length ? 'var(--red)' : 'var(--acc)', 'reorder')}
+    </div>
+    ${sect('Best performers')}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+      ${topTable('💼 Sales reps', R.top.reps, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${r.count} invoice(s) · collected ${fmt(r.collected)}</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.net)}</td>`)}
+      ${topTable('📦 Products', R.top.products, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${_qty(r.qty)} sold</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.amount)}</td>`)}
+      ${topTable('🏪 Customers', R.top.customers, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${r.count} invoice(s)</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.net)}</td>`)}
+    </div>`;
+}
+
+// ── Sync Monitor: did everything reach the ERP? (/vendor/sync-monitor.js) ──
+window.syncMonitor = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Checking…</div>';
+  const none = () => ({ docs: [] });
+  try {
+    const since = new Date(Date.now() - 14 * 864e5).toISOString();
+    const [ao, eo, ac, ec, shop, rspos, wao, dues, errs] = await Promise.all([
+      getDocs(collection(_db, 'orders')).catch(none), getDocs(collection(_db, C('orders'))).catch(none),
+      getDocs(collection(_db, 'collections')).catch(none), getDocs(collection(_db, C('collections'))).catch(none),
+      getDoc(doc(_db, C('config'), 'shopSync')).catch(() => null), getDoc(doc(_db, C('config'), 'rsposLink')).catch(() => null),
+      getDoc(doc(_db, C('config'), 'waOrders')).catch(() => null), getDoc(doc(_db, C('config'), 'duesReminder')).catch(() => null),
+      getDocs(query(collection(_db, 'error_log'), orderBy('timestamp', 'desc'), limit(15))).catch(none),
+    ]);
+    const now = Date.now(), M = window.SyncMonitor;
+    const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
+    const mo = M.missing(pick(ao), new Set(eo.docs.map(d => d.id)), { now, kind: 'order' });
+    const mcol = M.missing(pick(ac), new Set(ec.docs.map(d => d.id)), { now, kind: 'collection' });
+    const data = s => (s && s.exists() ? s.data() : null);
+    const links = [
+      ['🛒 Online shop', data(shop), (data(shop) || {}).enabled !== false && data(shop) ? '' : 'Off in Settings'],
+      ['🧾 RsPOS (outlet tills)', data(rspos), ''], ['💬 WhatsApp orders', data(wao), ''],
+      ['⏰ Payment reminders', data(dues) && data(dues).lastRun ? { at: data(dues).lastRun.at, ok: !data(dues).lastRun.error, error: data(dues).lastRun.error } : null, ''],
+    ].map(([name, cfg, note]) => {
+      const st = cfg && cfg.status !== undefined ? cfg.status : cfg;
+      const h = M.health(st && st.at ? st : null, now, name.includes('reminders') ? 30 : 6);
+      const color = { ok: 'var(--acc)', warn: 'var(--ylw)', error: 'var(--red)', off: 'var(--tx3)' }[h.level];
+      return `<div class="card" style="padding:12px 14px;border-left:3px solid ${color}"><div style="font-weight:700">${name}</div>
+        <div style="font-size:12px;color:${color};margin-top:4px">${h.level === 'ok' ? '✅' : h.level === 'error' ? '❌' : h.level === 'warn' ? '⚠️' : '○'} ${_esc(note || h.text)}</div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:2px">${st && st.at ? 'Last run ' + _esc(String(st.at).replace('T', ' ').slice(0, 16)) : ''}</div></div>`;
+    }).join('');
+    const list = (rows, kind) => rows.length ? `<div class="twrap"><table><thead><tr><th>${kind}</th><th>Made</th><th>By</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows.slice(0, 50).map(r => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(r.ref)}</td><td style="font-size:11px">${_esc(new Date(r.at).toLocaleString(LOC.locale))}</td><td style="font-size:12px">${_esc(r.who)}</td><td style="text-align:right">${fmt(r.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--acc);font-size:13px">✅ Everything from the last 14 days has arrived.</div>';
+    const errRows = errs.docs.map(d => d.data()).map(e => `<tr><td style="font-size:11px;white-space:nowrap">${_esc(String(e.ts_client || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:12px">${_esc(e.userName || '')}</td><td style="font-size:12px">${_esc(String(e.message || '').slice(0, 160))}</td></tr>`).join('');
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Sync Monitor</div><div class="page-sub">Links to other systems, and Sales App work that has not reached the ERP (orders waiting for discount, credit or price approval are left out on purpose)</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="syncMonitor()">🔄 Check again</button></div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:16px">${links}</div>
+      <div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:8px">📦 Sales App orders not in the ERP${mo.length ? ` <span class="badge badge-red">${mo.length}</span>` : ''}</div>${list(mo, 'Order')}</div>
+      <div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:8px">💰 Sales App collections not in the ERP${mcol.length ? ` <span class="badge badge-red">${mcol.length}</span>` : ''}</div>${list(mcol, 'Collection')}</div>
+      ${mo.length || mcol.length ? `<div class="alert alert-yellow" style="margin-bottom:12px">To send them again, run <strong>Settings → Import past Sales App data</strong>. It skips everything already in the ERP, so nothing is copied twice. <button class="btn btn-primary" style="padding:4px 10px;font-size:12px;margin-left:8px" onclick="startBackfill()">Send missing now</button><span id="backfillStatus" style="margin-left:8px;font-size:12px"></span></div>` : ''}
+      <div class="card" style="padding:14px;margin-bottom:12px" id="bkCard"></div>
+      <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">🐞 Latest app errors</div>${errRows ? `<div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>Error</th></tr></thead><tbody>${errRows}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">None recorded.</div>'}</div>`;
+    _backupCard();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+// Nightly Firestore backup to a Cloud Storage bucket (docs/OPERATIONS.md)
+async function _backupCard() {
+  const el = document.getElementById('bkCard'); if (!el) return;
+  const b = (await getDoc(doc(_db, C('config'), 'backup')).catch(() => null))?.data() || {};
+  const r = b.lastRun || null;
+  el.innerHTML = `<div style="font-weight:700;margin-bottom:6px">💾 Backups</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Every night at 02:30 the whole database is copied to a Cloud Storage bucket. Setting up the bucket and restoring: docs/OPERATIONS.md in the sts repository.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkOn" ${b.enabled ? 'checked' : ''}> Nightly backup</label>
+      <input class="finp" id="bkBucket" style="width:auto;min-width:220px" placeholder="bucket name, e.g. stfm-sales-backups" value="${_esc(b.bucket || '')}">
+      <button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="saveBackup()">Save</button><button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="saveBackup(true)">Back up now</button></div>
+    <div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
+}
+window.saveBackup = async function(now) {
+  const bucket = (document.getElementById('bkBucket').value || '').trim().replace(/^gs:\/\//, '').replace(/\/.*$/, '');
+  try {
+    await setDoc(doc(_db, C('config'), 'backup'), { enabled: !!document.getElementById('bkOn').checked, bucket, updatedAt: new Date().toISOString(), updatedBy: uid(), ...(now ? { runNowAt: new Date().toISOString() } : {}) }, { merge: true });
+    showToast(now ? 'Backup started — the result shows here in a minute' : 'Backup settings saved ✓', 'success'); setTimeout(_backupCard, now ? 20000 : 500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Audit trail (server-written, functions/audit.js) ─────────────
+const _AUD_KIND = { product: 'Product', zone_price: 'Zone price', min_price: 'Minimum price', erp_product: 'ERP product', invoice: 'Invoice',
+  erp_order: 'Order (ERP)', order: 'Order (app)', stock: 'Stock movement', stock_request: 'Stock request', payment: 'Payment',
+  credit_note: 'Credit note', purchase_order: 'Purchase order', supplier_bill: 'Supplier bill', supplier_payment: 'Supplier payment', supplier_return: 'Return to supplier', expense: 'Expense', journal_entry: 'Journal entry', day_close: 'Day close', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
+const _AUD_SRC = { erp: 'ERP', sales_app: 'Sales App', website: 'Website', whatsapp: 'WhatsApp', server: 'Automatic' };
+function _audChanges(ch) {
+  const keys = Object.keys(ch || {});
+  const fmtV = v => v === null || v === undefined || v === '' ? '—' : _esc(String(v));
+  const row = k => `<div style="font-size:11px"><span style="color:var(--tx3)">${_esc(k)}:</span> ${fmtV(ch[k].from)} → <strong>${fmtV(ch[k].to)}</strong></div>`;
+  if (keys.length <= 3) return keys.map(row).join('');
+  return keys.slice(0, 2).map(row).join('') + `<details><summary style="cursor:pointer;font-size:11px;color:var(--tx3)">+${keys.length - 2} more</summary>${keys.slice(2).map(row).join('')}</details>`;
+}
+function _audRow(e, withRecord) {
+  const at = e.at && e.at.toDate ? e.at.toDate() : new Date(e.eventTime || 0);
+  return `<tr><td style="font-size:11px;white-space:nowrap">${_localDate(at)}<div style="color:var(--tx3)">${at.toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div></td>
+    <td style="font-size:12px">${e.byName ? _esc(e.byName) : e.by ? `<span style="font-family:'DM Mono',monospace;font-size:10px">${_esc(e.by.slice(0, 10))}…</span>` : e.source === 'server' ? 'System' : '<span style="color:var(--tx3)">not recorded</span>'}${e.byRole ? `<div style="font-size:10px;color:var(--tx3)">${_esc(e.byRole)}</div>` : ''}</td>
+    <td><span class="badge badge-gray">${_AUD_SRC[e.source] || _esc(e.source || '')}</span></td>
+    ${withRecord ? `<td style="font-size:12px">${_AUD_KIND[e.kind] || _esc(e.kind)}<div style="font-family:'DM Mono',monospace;font-size:11px">${_esc(e.ref || e.docId)}</div></td>` : ''}
+    <td style="font-size:12px">${_esc(e.action || '')}</td><td>${_audChanges(e.changes)}</td></tr>`;
+}
+async function _auditFor(docPath, wrapId, bodyId) {
+  const wrap = document.getElementById(wrapId), body = document.getElementById(bodyId);
+  if (!wrap || !body) return;
+  try {
+    const snap = await getDocs(query(collection(_db, 'audit_trail'), where('docPath', '==', docPath)));
+    const rows = snap.docs.map(d => d.data()).sort((a, b) => String(b.eventTime || '').localeCompare(String(a.eventTime || '')));
+    wrap.style.display = '';
+    body.innerHTML = rows.length ? `<div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>From</th><th>What</th><th>Changes</th></tr></thead><tbody>${rows.map(e => _audRow(e, false)).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3)">No changes recorded yet.</div>';
+  } catch (e) { wrap.style.display = 'none'; } // only the owner and ERP admins may read it
+}
+window.auditTrail = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__audState = window.__audState || { from: _localDate(), to: _localDate(), kind: '', q: '' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const from = new Date(st.from + 'T00:00:00'), to = new Date(st.to + 'T00:00:00'); to.setDate(to.getDate() + 1);
+    const snap = await getDocs(query(collection(_db, 'audit_trail'), where('at', '>=', Timestamp.fromDate(from)), where('at', '<', Timestamp.fromDate(to)), orderBy('at', 'desc'), limit(1000)));
+    window.__audRows = snap.docs.map(d => d.data());
+    _audRender(snap.size >= 1000);
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.audSet = function(k, v, reload) { window.__audState[k] = v; if (reload) window.auditTrail(); else _audRender(); };
+function _audRender(capped) {
+  const mc = document.getElementById('mainContent');
+  const st = window.__audState;
+  const q = st.q.trim().toLowerCase();
+  const rows = (window.__audRows || []).filter(e => (!st.kind || e.kind === st.kind)
+    && (!q || [e.ref, e.docId, e.byName, e.by, e.action].some(x => String(x || '').toLowerCase().includes(q))));
+  const kinds = Object.entries(_AUD_KIND).map(([k, l]) => `<option value="${k}"${st.kind === k ? ' selected' : ''}>${l}</option>`).join('');
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Audit Trail</div><div class="page-sub">${rows.length} change(s) · recorded by the server; nobody can edit or delete them${capped ? ' · showing the latest 1000, narrow the dates to see more' : ''}</div></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="audSet('from',this.value,true)"></label>
+      <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="audSet('to',this.value,true)"></label>
+      <select class="finp" style="width:auto" onchange="audSet('kind',this.value)"><option value="">Everything</option>${kinds}</select>
+      <input class="finp" style="width:auto;flex:1;min-width:160px" placeholder="Search record, person or action" value="${_esc(st.q)}" onchange="audSet('q',this.value)">
+    </div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>From</th><th>Record</th><th>What</th><th>Changes</th></tr></thead>
+    <tbody>${rows.map(e => _audRow(e, true)).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No changes recorded for these dates.</td></tr>'}</tbody></table></div></div>`;
+}
+
+// ── Receivables: open invoices by customer, aged by days past due ──
+async function receivables() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
+    window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
+    // Customer groups (several outlets, one owner): set on the outlet in the Sales App
+    window.__rcvGroups = Object.fromEntries(outs.docs.filter(d => d.data().customerGroup).map(d => [d.id, d.data().customerGroup]));
+    _rcvRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+window.receivables = receivables;
+window.rcvSet = function(k, val) { window.__rcvState[k] = val; _rcvRender(); };
+window.rcvToggle = function(key) { const st = window.__rcvState; st.open = st.open === key ? '' : key; _rcvRender(); };
+function _rcvRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '', byGroup: false };
+  const groups = window.__rcvGroups || {};
+  const all = st.byGroup ? (window.__rcvDocs || []).map(({ id, v }) => groups[v.outletId]
+      ? { id, v: { ...v, outletId: 'grp:' + groups[v.outletId], customer: '👥 ' + groups[v.outletId] } } : { id, v }) : (window.__rcvDocs || []);
+  const A = window.Receivables.aging(all, { today: _localDate(), rep: st.rep, q: st.q });
+  window.__rcvAging = A;
+  const reps = {};
+  all.forEach(({ v }) => { if (v.repId) reps[v.repId] = v.repName || 'Rep'; });
+  const repOpts = Object.entries(reps).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${_esc(k)}"${st.rep === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  const B = window.Receivables.BUCKETS;
+  const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
+  const rows = A.customers.map(c => {
+    const open = st.open === c.key;
+    const inv = open ? `<tr><td colspan="${B.length + 2}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button></td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
+      ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
+      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td></tr>${inv}`;
+  }).join('');
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">Receivables</div><div class="page-sub">${A.total.count} open invoice(s) · ${A.customers.length} customer(s) · Outstanding ${fmt(A.total.all)}</div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Customer or invoice no." value="${_esc(st.q)}" onchange="rcvSet('q',this.value)">
+      <select class="finp" style="width:auto;min-width:160px" onchange="rcvSet('rep',this.value)"><option value="">💼 All sales reps</option>${repOpts}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
+      ${Object.keys(window.__rcvGroups || {}).length ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${st.byGroup ? 'checked' : ''} onchange="rcvSet('byGroup',this.checked)"> Add up customer groups</label>` : ''}
+      <button class="btn btn-ghost" onclick="rcvExport()">⬇️ Excel</button></div></div>
+    <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="${B.length + 2}" style="text-align:center;color:var(--tx3);padding:30px">Nothing outstanding 🎉</td></tr>`}</tbody></table></div></div>`;
+}
+window.rcvExport = async function() {
+  const A = window.__rcvAging; if (!A) return;
+  const label = Object.fromEntries(window.Receivables.BUCKETS.map(b => [b.key, b.label]));
+  const header = ['Customer', 'Invoice', 'Date', 'Due', 'Days late', 'Age', 'Sales rep', 'Total', 'Paid', 'Balance'];
+  const rows = [];
+  A.customers.forEach(c => c.invoices.forEach(i => rows.push([c.name, i.no, i.date, i.due, i.daysLate, label[i.bucket], i.rep, i.total, i.paid, i.balance])));
+  const name = `receivables-${_localDate()}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' ? null : v))], name + '.xlsx');
+};
 
 async function collections() {
   const mc = document.getElementById('mainContent');
@@ -4258,12 +5434,17 @@ async function suppliers() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('suppliers')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const [snap, billSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('suppliers')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]})),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(()=>({docs:[]})),
+    ]);
+    const bal = window.Payables ? window.Payables.supplierBalances(billSnap.docs.map(d => ({ id: d.id, ...d.data() })), _localDate()) : {};
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
+      const b = bal[d.id] || bal['name:' + v.name] || { outstanding: 0, overdue: 0 };
       rows+=`<tr>
-        <td><strong>${v.name}</strong></td>
+        <td><strong>${v.name}</strong><div style="font-size:11px;color:${b.outstanding ? (b.overdue ? 'var(--red)' : 'var(--ylw)') : 'var(--tx3)'}">${b.outstanding ? 'Owed ' + fmt(b.outstanding) + (b.overdue ? ' · ' + fmt(b.overdue) + ' overdue' : '') : 'Nothing owed'} · <a href="#" onclick="supplierStatement('${d.id}');return false">Statement</a></div></td>
         <td>${v.phone||'—'}</td><td>${v.email||'—'}</td>
         <td>${v.paymentTerms||'—'}</td>
         <td>${badgeStatus(v.status||'active')}</td>
@@ -5720,6 +6901,17 @@ window.loadWhatsApp = async function() {
       <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="checkbox" id="waStaffOn" ${sa.enabled ? 'checked' : ''}> Send new website order alerts</label>
       <div class="fgrp" style="max-width:360px"><label class="flbl">Staff mobile numbers (up to 5, one per line)</label><textarea class="finp" id="waStaffTo" rows="3" placeholder="0123456789">${_esc((Array.isArray(sa.to) ? sa.to : []).join('\n'))}</textarea></div>
     </div>
+    <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-top:12px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px">📡 How messages are sent</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="radio" name="waSender" value="web" ${c.sender !== 'cloud' ? 'checked' : ''}> WhatsApp sender program (unofficial, free)</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px"><input type="radio" name="waSender" value="cloud" ${c.sender === 'cloud' ? 'checked' : ''}> Official WhatsApp Cloud API (Meta charges per conversation)</label>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">With the Cloud API the sender program pauses by itself. Replies within 24 hours of the customer's last message go as normal text; anything else uses your approved template, with the message as its one variable. Delivered / read / failed shows on each message, and passing failures are tried again.</div>
+      <div class="frow" style="max-width:640px"><div class="fgrp"><label class="flbl">Cloud API phone number ID</label><input class="finp" id="waCloudPhone" value="${_esc(c.cloudPhoneNumberId || '')}" placeholder="from Meta → WhatsApp → API setup"></div>
+        <div class="fgrp"><label class="flbl">Approved template name</label><input class="finp" id="waTplName" value="${_esc((c.cloudTemplate || {}).name || '')}" placeholder="e.g. business_update"></div>
+        <div class="fgrp" style="max-width:110px"><label class="flbl">Language</label><input class="finp" id="waTplLang" value="${_esc((c.cloudTemplate || {}).lang || 'en')}"></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">The access token stays on the server (WhatsApp orders → Cloud API keys). Template body example: <code>Hello from SAIRAH TRADING: {{1}}</code></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="waPayMsg" ${c.paymentMessages !== false ? 'checked' : ''}> Send “payment received” when a payment is accepted</label>
+    </div>
     <div style="margin:14px 0"><button class="btn btn-primary" onclick="saveWhatsApp()">Save</button> <button class="btn btn-ghost" onclick="loadWhatsApp()">🔄 Refresh</button></div>
     <div style="border-top:1px solid var(--bdr);padding-top:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 Send a test message</div>
@@ -5806,7 +6998,12 @@ window.saveWhatsApp = async function() {
     if (staffTo.length > 5) { showToast('Up to 5 staff numbers', 'error'); return; }
     if (staffOn && !staffTo.length) { showToast('Add at least one staff number for website order alerts', 'error'); return; }
     await setDoc(doc(_db, C('config'), 'whatsapp'), { enabled: !!document.getElementById('waOn')?.checked, events, senderName,
-      staffAlerts: { enabled: staffOn, to: staffTo }, updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
+      staffAlerts: { enabled: staffOn, to: staffTo },
+      sender: document.querySelector('input[name="waSender"]:checked')?.value === 'cloud' ? 'cloud' : 'web',
+      cloudPhoneNumberId: (document.getElementById('waCloudPhone')?.value || '').trim(),
+      cloudTemplate: { name: (document.getElementById('waTplName')?.value || '').trim(), lang: (document.getElementById('waTplLang')?.value || 'en').trim() },
+      paymentMessages: !!document.getElementById('waPayMsg')?.checked,
+      updatedAt: new Date().toISOString(), updatedBy: uid() }, { merge: true });
     showToast('WhatsApp settings saved ✓', 'success');
     loadWhatsApp();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
@@ -6061,6 +7258,12 @@ window.ERP = {
   db: () => _db, C, uid, user: () => _user, fmt, esc: _esc, today: () => _localDate(),
   fs: { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, writeBatch },
   modal: _stockModal, updateBadges: () => updateBadges(),
+  // Files (employee documents): Firebase Storage of the same project
+  storage: {
+    put: (path, file) => _stUpload(_stRef(getStorage(_db.app), path), file, { contentType: file.type || 'application/octet-stream' }),
+    url: (path) => _stUrl(_stRef(getStorage(_db.app), path)),
+    del: (path) => _stDel(_stRef(getStorage(_db.app), path)),
+  },
 };
 // Keep the import status line live on Sales Orders and Settings.
 const _origGoPageForBackfill = window.goPage;
@@ -6901,9 +8104,9 @@ async function hqOrders() {
         <td>${badgeStatus(v.status||'ordered')}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.expectedDelivery||fmtDate(v.createdAt)}</td>
         <td style="white-space:nowrap">
-          ${v.status==='draft'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="viewHQDraft('${d.id}')">👁 View</button><button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="setStatus('hq_orders','${d.id}','ordered','hqOrders')">✅ Place order</button>`:''}
+          ${v.status==='draft'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="viewHQDraft('${d.id}')">👁 View</button><button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="approveHQOrder('${d.id}')">✅ Place order</button>`:''}
           ${['ordered','partially_received'].includes(v.status||'ordered')?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="openGRN('${d.id}')">📥 Receive Goods</button>`:''}
-          ${v.status==='received'?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px" onclick="setStatus('hq_orders','${d.id}','paid','hqOrders')">💳 Mark Paid</button>`:''}
+          ${['received','partially_received'].includes(v.status)&&(v.grns||[]).some(g=>!g.billId)?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Record the supplier's invoice for what was received" onclick="billFromPO('${d.id}')">🧾 Bill</button>`:''}${v.approvedByName?`<div style="font-size:10px;color:var(--tx3)">Approved by ${_esc(v.approvedByName)}</div>`:''}
           <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('hq_orders','${d.id}','hqOrders')">🗑</button>
         </td>
       </tr>`;
@@ -7007,7 +8210,7 @@ window.viewHQDraft = async function(id) {
       <td style="text-align:right">${_qty(it.qty)} ${_esc(it.unit || '')}${_n(it.cartons) ? `<div style="font-size:10px;color:var(--tx3)">${_qty(it.cartons)} ctn</div>` : ''}</td>
       <td style="text-align:right">${_n(it.unitCost) ? fmt(_n(it.unitCost) * _n(it.qty)) : '—'}</td></tr>`).join('')}</tbody></table></div>
     <div style="font-size:11px;color:var(--tx3);margin-top:8px">${_esc(v.notes || '')}</div>`,
-    `<button class="btn btn-ghost" onclick="closeModal('mHQDraft')">Close</button><button class="btn btn-primary" onclick="closeModal('mHQDraft');setStatus('hq_orders','${id}','ordered','hqOrders')">✅ Place order</button>`, true);
+    `<button class="btn btn-ghost" onclick="closeModal('mHQDraft')">Close</button><button class="btn btn-primary" onclick="closeModal('mHQDraft');approveHQOrder('${id}')">✅ Place order</button>`, true);
 };
 
 window.openHQOrderModal = async function() {
@@ -7164,12 +8367,13 @@ window.openGRN = async function(hqId) {
       <td><select class="finp grn-item" data-i="${i}" style="padding:6px 8px;min-width:150px"><option value="">— not stocked —</option>${items.map(x=>`<option value="${x.id}"${match&&match.id===x.id?' selected':''}>${_esc(x.name)}${x.sku?' ('+_esc(x.sku)+')':''}</option>`).join('')}</select></td>
       <td><input class="finp grn-qty" data-i="${i}" type="number" min="0" step="any" value="${left}" style="width:90px;padding:6px 8px"></td>
       <td><input class="finp grn-cost" data-i="${i}" type="number" min="0" step="any" value="${match?(_n(match.costPrice)||''):''}" style="width:90px;padding:6px 8px"></td>
+      <td><input class="finp grn-exp" data-i="${i}" type="date" style="width:140px;padding:6px 8px" title="Expiry date (if the goods have one)"></td>
     </tr>`;
   }).join('');
   _stockModal('mGRN', `📥 Receive goods — ${_esc(v.ref||hqId.slice(-8))}`, `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Supplier: <strong style="color:var(--tx)">${_esc(v.supplier||'—')}</strong>. Enter what actually arrived; anything short stays open for a later delivery.</div>
     <div class="frow"><div class="fgrp"><label class="flbl">Delivery note / invoice no.</label><input class="finp" id="grnRef" placeholder="DO-12345"></div></div>
-    <div class="twrap"><table><thead><tr><th>Ordered item</th><th>Stock item</th><th>Received qty</th><th>Unit cost (RM)</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+    <div class="twrap"><table><thead><tr><th>Ordered item</th><th>Stock item</th><th>Received qty</th><th>Unit cost (RM)</th><th>Expiry date</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mGRN')">Cancel</button><button class="btn btn-primary" onclick="saveGRN('${hqId}')">Post receipt</button>`, true);
 };
 
@@ -7178,13 +8382,14 @@ window.saveGRN = async function(hqId) {
   const v = hq.data();
   const items = (v.items||[]).map(x => ({ ...x }));
   const dn = document.getElementById('grnRef').value.trim();
-  const posts = [];
+  const posts = [], lines = [];
   items.forEach((it, i) => {
     const invId = document.querySelector(`.grn-item[data-i="${i}"]`).value;
     const qty = parseFloat(document.querySelector(`.grn-qty[data-i="${i}"]`).value) || 0;
     if (!invId || qty <= 0) return;
     const unitCost = parseFloat(document.querySelector(`.grn-cost[data-i="${i}"]`).value) || 0;
     posts.push({ type:'receipt', invId, qty, unitCost, ref: [v.ref||hqId.slice(-8), dn].filter(Boolean).join(' · '), hqOrderId: hqId });
+    lines.push({ invId, name: it.product || '', qty, unitCost, amount: Math.round(qty * unitCost * 100) / 100, expiryDate: document.querySelector(`.grn-exp[data-i="${i}"]`)?.value || '' });
     it.receivedQty = _n(it.receivedQty) + qty;
     it.invId = invId;
   });
@@ -7195,7 +8400,7 @@ window.saveGRN = async function(hqId) {
     await updateDoc(doc(_db, C('hq_orders'), hqId), {
       items, status: complete ? 'received' : 'partially_received',
       receivedAt: ts(), receivedBy: uid(),
-      grns: [...(v.grns||[]), { at: new Date().toISOString(), by: uid(), ref: dn, lines: posts.length }],
+      grns: [...(v.grns||[]), { at: new Date().toISOString(), by: uid(), ref: dn, lines, billId: '' }],
     });
     closeModal('mGRN');
     showToast(`${posts.length} line(s) received ✓ — stock posting`,'success');

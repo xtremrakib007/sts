@@ -46,6 +46,23 @@ service firebase.storage {
       allow delete: if isAdmin() && profile().get('role', '') != 'sub_admin';
     }
 
+    // Employee documents (ERP → HR → Employees → Documents): HR Managers and the owner only.
+    function erpProfile() {
+      return firestore.exists(/databases/(default)/documents/stsb_users/$(request.auth.uid))
+        ? firestore.get(/databases/(default)/documents/stsb_users/$(request.auth.uid)).data : profile();
+    }
+    function isHrStaff() {
+      let p = erpProfile();
+      return signedIn() && p.get('status', 'active') == 'active'
+        && (p.get('role', '') in ['super_admin', 'hr_manager'] || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true));
+    }
+    match /hr_docs/{emp}/{file} {
+      allow read, delete: if isHrStaff();
+      allow create: if isHrStaff() && resource == null && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
+      allow update: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

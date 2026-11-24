@@ -213,6 +213,37 @@
     i[2].checked = p.epf; i[3].checked = p.socso; i[4].checked = p.pcb;
   };
   window.hrAddAlw = () => document.getElementById('hrAlwList').insertAdjacentHTML('beforeend', alwRow({}));
+  // Employee documents (Firebase Storage hr_docs/{employee}/…; list kept on the employee)
+  window.hrDocUpload = async () => {
+    const id = window.__hrEditId; const f = document.getElementById('hrDocFile')?.files[0];
+    if (!id || !f) { toast('Choose a file first', 'error'); return; }
+    if (f.size > 10 * 1024 * 1024) { toast('Up to 10 MB', 'error'); return; }
+    const safe = f.name.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+    const path = `hr_docs/${id}/${Date.now()}_${safe}`;
+    try {
+      await window.ERP.storage.put(path, f);
+      const e = (await F().getDoc(dref('hr_employees', id))).data() || {};
+      const docs = [...(e.docs || []), { name: f.name.slice(0, 120), path, type: document.getElementById('hrDocType').value, size: f.size, at: nowIso(), by: by().uid }];
+      await F().updateDoc(dref('hr_employees', id), { docs });
+      (window.__hrEmps || []).forEach((x) => { if (x.uid === id) x.docs = docs; });
+      toast('Document saved ✓', 'success'); window.hrEditEmp(id); setTimeout(() => window.hrEmpSec('docs'), 50);
+    } catch (err) { toast('Could not upload: ' + err.message, 'error'); }
+  };
+  window.hrDocOpen = async (i) => {
+    const e = (window.__hrEmps || []).find((x) => x.uid === window.__hrEditId) || {};
+    const d = (e.docs || [])[i]; if (!d) return;
+    try { window.open(await window.ERP.storage.url(d.path), '_blank', 'noopener'); } catch (err) { toast('Could not open: ' + err.message, 'error'); }
+  };
+  window.hrDocRemove = async (i) => {
+    const id = window.__hrEditId; const e = (window.__hrEmps || []).find((x) => x.uid === id) || {};
+    const d = (e.docs || [])[i]; if (!d || !confirm(`Delete ${d.name}?`)) return;
+    try {
+      await window.ERP.storage.del(d.path).catch(() => {});
+      const docs = (e.docs || []).filter((_, k) => k !== i);
+      await F().updateDoc(dref('hr_employees', id), { docs }); e.docs = docs;
+      window.hrEditEmp(id); setTimeout(() => window.hrEmpSec('docs'), 50);
+    } catch (err) { toast('Error: ' + err.message, 'error'); }
+  };
   window.hrEmpSec = (k) => {
     document.querySelectorAll('#mHrEmp .hr-sec').forEach((s) => { s.style.display = s.dataset.sec === k ? '' : 'none'; });
     document.querySelectorAll('#mHrEmp .hr-sectab').forEach((s) => s.classList.toggle('active', s.dataset.sec === k));
@@ -229,7 +260,7 @@
     window.__hrEditId = id || '';
     const yr = Number(today().slice(0, 4));
     const rulesMode = RULES(cfg);
-    const secs = [['personal', 'Personal'], ['job', 'Job'], ['pay', 'Pay'], ['bank', 'Bank'], ['statutory', rulesMode ? 'Deductions' : 'EPF / SOCSO / Tax'], ['leave', 'Leave']];
+    const secs = [['personal', 'Personal'], ['job', 'Job'], ['pay', 'Pay'], ['bank', 'Bank'], ['statutory', rulesMode ? 'Deductions' : 'EPF / SOCSO / Tax'], ['leave', 'Leave'], ['docs', 'Documents']];
     const ruleList = ((cfg.rules || {}).contributions || []).filter((c) => !c.off);
     const ex = e.exempt || [];
     const body = `
@@ -246,7 +277,16 @@
       <div class="hr-sec" data-sec="job" style="display:none">
         <div class="frow">${field('Position', inp('hrEPos', e.position))}${field('Department', inp('hrEDept', e.department))}</div>
         <div class="frow">${field('Joined on', inp('hrEJoin', e.joinDate, 'date'))}${field('Employment', `<select class="finp" id="hrEType">${sel(e.employmentType || 'permanent', [['permanent', 'Permanent'], ['contract', 'Contract'], ['probation', 'Probation'], ['part_time', 'Part time']])}</select>`)}</div>
-        <div class="frow">${field('Status', `<select class="finp" id="hrEStatus">${sel(e.status || 'active', [['active', 'Working'], ['left', 'Left']])}</select>`)}${field('Last day (if left)', inp('hrELeave', e.leaveDate, 'date'))}</div>
+        <div class="frow">${field('Status', `<select class="finp" id="hrEStatus">${sel(e.status || 'active', [['active', 'Working'], ['notice', 'Serving notice'], ['left', 'Left']])}</select>`)}${field('Last day (if left)', inp('hrELeave', e.leaveDate, 'date'))}</div>
+        <div class="frow">${field('Leaving: how', `<select class="finp" id="hrEExitType">${sel((e.exit || {}).type || 'resigned', [['resigned', 'Resigned'], ['terminated', 'Ended by the company'], ['contract_end', 'End of contract'], ['retired', 'Retired'], ['other', 'Other']])}</select>`)}${field('Notice given on', inp('hrENotice', (e.exit || {}).noticeDate, 'date'))}</div>
+        ${field('Reason / notes (if leaving)', inp('hrEExitWhy', (e.exit || {}).reason))}
+      </div>
+      <div class="hr-sec" data-sec="docs" style="display:none">
+        ${window.__hrEditId ? `<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Contracts, IC / passport copies, certificates, warning letters, resignation letters… (PDF or photo, up to 10 MB). Only HR and the owner can open them.</div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><select class="finp" id="hrDocType" style="width:auto">${sel('contract', [['contract', 'Contract'], ['id', 'IC / passport'], ['certificate', 'Certificate'], ['letter', 'Letter'], ['resignation', 'Resignation letter'], ['other', 'Other']])}</select>
+            <input type="file" id="hrDocFile" accept="application/pdf,image/*" style="font-size:12px"><button class="btn btn-ghost" type="button" onclick="hrDocUpload()">⬆️ Upload</button></div>
+          <div id="hrDocList">${(e.docs || []).map((d, i) => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bdr);font-size:12px"><span class="badge badge-gray">${esc(d.type || '')}</span><span style="flex:1">${esc(d.name)}</span><span style="color:var(--tx3)">${esc(String(d.at || '').slice(0, 10))}</span><button class="btn btn-ghost" type="button" style="padding:2px 8px;font-size:11px" onclick="hrDocOpen(${i})">Open</button><button class="btn btn-danger" type="button" style="padding:2px 8px;font-size:11px" onclick="hrDocRemove(${i})">✕</button></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">No documents yet.</div>'}</div>`
+          : '<div style="font-size:12px;color:var(--tx3)">Save the employee first, then add documents here.</div>'}
       </div>
       <div class="hr-sec" data-sec="pay" style="display:none">
         <div class="frow">${field('Paid', `<select class="finp" id="hrEPayType" onchange="hrPayPreview()">${sel(p.type || 'monthly', [['monthly', 'Monthly salary'], ['daily', 'Daily rate']])}</select>`)}${field('Rate (RM)', inp('hrERate', p.rate || '', 'number', 'step="0.01" min="0" oninput="hrPayPreview()"'), 'Basic salary a month, or pay a day.')}</div>
@@ -356,6 +396,7 @@
       emergency: { name: val('hrEEmName').trim(), phone: val('hrEEmPhone').trim() },
       position: val('hrEPos').trim(), department: val('hrEDept').trim(), joinDate: val('hrEJoin'), employmentType: val('hrEType'),
       status: val('hrEStatus'), leaveDate: val('hrELeave'),
+      exit: val('hrEStatus') === 'active' ? null : { type: val('hrEExitType'), reason: val('hrEExitWhy').trim(), noticeDate: val('hrENotice'), recordedAt: (old.exit && old.exit.recordedAt) || nowIso(), recordedBy: (old.exit && old.exit.recordedBy) || by().uid },
       pay: { type: val('hrEPayType'), rate: num(val('hrERate')), normalHours: num(val('hrEHours')) || 8, allowances: alw, sundayPay: sundayPayOf(),
         commission: val('hrECmBasis') ? { basis: val('hrECmBasis'), pct: num(val('hrECmPct')), slabs } : null },
       payMethod: val('hrEPayBy'), bank: { name: val('hrEBank').trim(), account: val('hrEAcc').replace(/\s+/g, ''), holder: val('hrEHolder').trim() },

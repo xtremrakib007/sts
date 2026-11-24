@@ -245,13 +245,24 @@ async function _withZoneOnlyDocs(colName, rootDocs, getter, constraints = []) {
 const _SERVER_WAIT_MS = 4000;
 let _queuedWrites = 0;
 const _isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
-async function _settleWrite(promise, what) {
+// Saved-offline work the server later refused: listed under "Sync status"
+// (tap the banner) with Retry while the app is open, kept on the phone
+// (without the data) so the person still sees it after a restart.
+let _syncFailed = [];
+try { _syncFailed = JSON.parse(localStorage.getItem('stfm_syncFailed') || '[]').slice(-50); } catch (e) { _syncFailed = []; }
+const _saveSyncFailed = () => { try { localStorage.setItem('stfm_syncFailed', JSON.stringify(_syncFailed.map(({ retry, ...x }) => x).slice(-50))); } catch (e) {} };
+function _addSyncFailed(what, err, retry) {
+  _syncFailed.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), what, error: String(err && err.message || err).slice(0, 200), at: new Date().toISOString(), retry });
+  _saveSyncFailed(); _renderNetBanner();
+}
+async function _settleWrite(promise, what, retry) {
   let queued = false;
   const watched = promise.then(
     () => { if (queued) { _queuedWrites = Math.max(0, _queuedWrites - 1); _renderNetBanner(true); } },
     e => {
       if (!queued) throw e;
-      _queuedWrites = Math.max(0, _queuedWrites - 1); _renderNetBanner();
+      _queuedWrites = Math.max(0, _queuedWrites - 1);
+      _addSyncFailed(what, e, retry);
       showToast(`⚠️ ${what} saved offline was refused by the server: ${e.message}`, 'error');
       console.warn('[offline] queued write refused:', what, e);
     });
@@ -274,6 +285,14 @@ function _renderNetBanner(justSent) {
     document.body.appendChild(el);
   }
   const off = _isOffline();
+  el.onclick = () => { if (typeof openSyncStatus === 'function') openSyncStatus(); };
+  el.style.cursor = 'pointer';
+  if (!off && !_queuedWrites && _syncFailed.length) {
+    clearTimeout(_netSentTimer);
+    el.style.display = ''; el.style.background = '#7f1d1d'; el.style.color = '#fff';
+    el.textContent = `⚠️ ${_syncFailed.length} change${_syncFailed.length === 1 ? ' was' : 's were'} not saved — tap to see`;
+    return;
+  }
   if (off || _queuedWrites > 0) {
     clearTimeout(_netSentTimer);
     el.style.display = ''; el.style.background = off ? '#7c2d12' : '#1e3a8a'; el.style.color = '#fff';
@@ -303,7 +322,7 @@ async function sfAdd(colName, data) {
     const main = SF.setDoc(ref, zData);
     SF.setDoc(rootDocRef(colName, ref.id), {...zData, _zoneId: oz, _zoneName: _zoneName(oz)})
       .catch(e => console.warn('[mirror] owner addDoc root failed:', e.message));
-    await _settleWrite(main, _what(colName));
+    await _settleWrite(main, _what(colName), () => sfAdd(colName, data));
     invalidateCache();
     return ref;
   }
@@ -313,7 +332,7 @@ async function sfAdd(colName, data) {
     SF.setDoc(rootDocRef(colName, ref.id), {...data, _zoneId: CU.zoneId, _zoneName: _zoneName(CU.zoneId)})
       .catch(e => console.warn('[mirror] addDoc root failed:', e.message));
   }
-  await _settleWrite(main, _what(colName));
+  await _settleWrite(main, _what(colName), () => sfAdd(colName, data));
   invalidateCache();
   return ref;
 }
@@ -353,7 +372,7 @@ async function sfUpdate(colName, docId, data) {
       window.__SF.setDoc(rootDocRef(colName, docId), {...data, _zoneId: CU.zoneId}, {merge: true})
         .catch(e2 => console.warn('[mirror] updateDoc root failed:', e2.message)));
   }
-  await _settleWrite(main, _what(colName));
+  await _settleWrite(main, _what(colName), () => sfUpdate(colName, docId, data));
   invalidateCache();
 }
 
@@ -429,4 +448,41 @@ function seesZone() { return isAdmin() || (CU && ['dic','cashier'].includes(CU.r
 function isDriver() { return CU && CU.role==='driver'; }
 function isOwner() { return CU && CU.role==='admin' && CU.isOwner===true; }
 
-
+// ── Sync status: what is waiting to be sent, and what the server refused ──
+function openSyncStatus() {
+  if (typeof document === 'undefined') return;
+  document.getElementById('mSyncStatus')?.remove();
+  const el = document.createElement('div');
+  el.className = 'moverlay'; el.id = 'mSyncStatus';
+  const off = _isOffline();
+  const rows = _syncFailed.slice().reverse().map(f => `<div style="border:1px solid var(--bdr);border-radius:10px;padding:10px;margin-bottom:8px">
+      <div style="font-weight:600">${escH(f.what)}</div>
+      <div style="font-size:12px;color:var(--red);margin:3px 0">${escH(f.error)}</div>
+      <div style="font-size:11px;color:var(--tx3)">${escH(String(f.at).replace('T', ' ').slice(0, 16))}</div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        ${f.retry ? `<button class="btn btn-primary btn-sm" onclick="retrySyncFailed('${f.id}')">↻ Try again</button>` : '<span style="font-size:11px;color:var(--tx3)">Enter it again if it is still needed.</span>'}
+        <button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="dismissSyncFailed('${f.id}')">Dismiss</button></div></div>`).join('');
+  el.innerHTML = `<div class="modal"><div class="mhdr"><div class="mttl">☁️ Sync status</div><button class="mcls" onclick="closeM('mSyncStatus')">✕</button></div>
+    <div class="mbody">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <span class="bdg ${off ? 'bdg-red' : 'bdg-grn'}">${off ? '📴 Offline' : '📶 Online'}</span>
+        <span class="bdg ${_queuedWrites ? 'bdg-ylw' : 'bdg-grn'}">${_queuedWrites ? `⏳ ${_queuedWrites} waiting to send` : '✅ Nothing waiting'}</span>
+        <span class="bdg ${_syncFailed.length ? 'bdg-red' : 'bdg-grn'}">${_syncFailed.length ? `⚠️ ${_syncFailed.length} not saved` : '✅ Nothing refused'}</span>
+      </div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Work done offline stays on this phone and is sent by itself when you are back online. Each record has its own number, so sending again never makes a copy.</div>
+      ${rows || '<div style="text-align:center;color:var(--tx3);padding:16px">All your work has reached the office.</div>'}
+    </div></div>`;
+  document.body.appendChild(el);
+  openM('mSyncStatus');
+}
+async function retrySyncFailed(id) {
+  const f = _syncFailed.find(x => x.id === id);
+  if (!f || !f.retry) return;
+  _syncFailed = _syncFailed.filter(x => x.id !== id); _saveSyncFailed();
+  try { await f.retry(); showToast(`${f.what} sent ✓`, 'success'); }
+  catch (e) { _addSyncFailed(f.what, e, f.retry); showToast(`Still refused: ${e.message}`, 'error'); }
+  _renderNetBanner(); openSyncStatus();
+}
+function dismissSyncFailed(id) {
+  _syncFailed = _syncFailed.filter(x => x.id !== id); _saveSyncFailed(); _renderNetBanner(); openSyncStatus();
+}

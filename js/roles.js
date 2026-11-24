@@ -25,6 +25,10 @@
     dic: { label: 'Distribution In-charge', short: 'DIC', icon: '🗓️', color: 'var(--ylw)' },
     cashier: { label: 'Cashier', short: 'Cashier', icon: '💳', color: 'var(--ylw)' },
     storeman: { label: 'Storeman', short: 'Store', icon: '📦', color: 'var(--ylw)' },
+    finance: { label: 'Finance', short: 'Finance', icon: '📊', color: 'var(--blu)' },
+    hr_manager: { label: 'HR Manager', short: 'HR', icon: '🧑‍💼', color: 'var(--pur)' },
+    support: { label: 'Support Agent', short: 'Support', icon: '🎧', color: 'var(--blu)' },
+    warehouse_manager: { label: 'Warehouse Manager', short: 'WM', icon: '🏬', color: 'var(--ylw)' },
     super_admin: { label: 'Owner / Super Admin', short: 'Owner', icon: '👑', color: 'var(--acc)' },
   };
 
@@ -37,12 +41,20 @@
     storeman: { mode: 'store', pages: ['picking', 'inventory', 'storeRequests', 'stockLedger'], home: 'picking' },
     dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
     cashier: { mode: 'cashier', pages: ['collections', 'invoices', 'hrCashPay'], home: 'collections' },
+    finance: { mode: 'finance', pages: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'], home: 'receivables' },
+    hr_manager: { mode: 'hr', pages: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'hrEmployees' },
+    support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
+    warehouse_manager: { mode: 'warehouse', pages: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'], home: 'inventory' },
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). */
   const APP_PAGES = {
     driver: ['attendance', 'mytrips', 'advances', 'myhr'],
     dic: ['attendance', 'deliveries', 'outlets', 'advances', 'myhr', 'catalogue'],
     cashier: ['attendance', 'collection', 'advances', 'myhr'],
+    finance: ['attendance', 'advances', 'myhr'],
+    hr_manager: ['attendance', 'advances', 'myhr'],
+    support: ['attendance', 'advances', 'myhr'],
+    warehouse_manager: ['attendance', 'advances', 'myhr', 'catalogue'],
   };
 
   const label = (role, opts = {}) => {
@@ -56,7 +68,7 @@
 
   /** Roles this person may create or give: admin any staff role, RM their zone's staff roles. */
   function assignable(creatorRole, isOwner) {
-    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'sub_admin', 'admin'];
+    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager', 'sub_admin', 'admin'];
     if (creatorRole === 'sub_admin') return ZONE_STAFF.slice();
     return [];
   }

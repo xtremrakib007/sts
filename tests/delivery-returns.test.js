@@ -55,7 +55,7 @@ test('rules: returns approved by a different admin, credit notes and proofs serv
   const ret = rules.slice(rules.indexOf('match /stsb_returns/'), rules.indexOf('match /stsb_credit_notes/'));
   assert.match(ret, /resource\.data\.requestedBy != request\.auth\.uid/);
   assert.match(ret, /!\('amount' in request\.resource\.data\)/, 'the client cannot set the credit amount');
-  assert.match(rules, /match \/stsb_credit_notes\/\{cnId\} \{\s*allow read: if isStsbERPAdmin\(\);\s*allow write: if false;/);
+  assert.match(rules, /match \/stsb_credit_notes\/\{cnId\} \{\s*allow read: if isStsbFinanceAdmin\(\);\s*allow write: if false;/, "ERP admins and Finance read; only the server writes");
   const pod = rules.slice(rules.indexOf('match /deliveryProofs/'), rules.indexOf('match /audit_log/'));
   assert.match(pod, /allow update, delete: if false/);
   assert.match(pod, /deliveredBy == request\.auth\.uid/);

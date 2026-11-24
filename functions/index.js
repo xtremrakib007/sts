@@ -1143,7 +1143,8 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       if (!ord || ord.outletId !== od.id || !proof.exists) { res.status(404).json({ error: 'No delivery photo for this order.' }); return; }
       const p = proof.data();
       const photo = typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : '';
-      res.json({ photo, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
+      const signature = typeof p.signature === 'string' && p.signature.startsWith('data:image/') ? p.signature : '';
+      res.json({ photo, signature, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
       return;
     }
     const repId = outlet.assignedRepId || outlet.assignedTo || outlet.repId || outlet.createdBy || '';
@@ -1542,7 +1543,7 @@ async function _importShopSignups(sdb) {
 // firestore.rules: the ERP profile in stsb_users wins over users). Staff
 // cannot read each other's profiles, so the chat's "New chat" list comes from
 // here; people who have not opened Staff Chat yet can be invited.
-const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman'];
+const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager'];
 function _chatEntry(d) {
   if (!d || !_CHAT_ROLES.includes(d.role) || (d.status === undefined ? 'active' : d.status) !== 'active') return null;
   return { name: String(d.name || 'Staff').slice(0, 80), role: d.role };
@@ -2491,6 +2492,8 @@ async function _welcomeDue(phone) {
 exports.waInboxCreated = functions.firestore.document('waInbox/{msgId}').onCreate(async (snap, ctx) => {
   const cfg = await _waoCfg();
   const m = snap.data();
+  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : 'text',
+    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid }).catch((e) => console.error('[WhatsApp inbox]', e.message));
   if (!wao.usesWeb(cfg)) return snap.ref.update({ status: 'ignored', reason: 'off' });
   const phone = LOC.phone(m.from) || String(m.from || '').replace(/\D/g, '');
   try {
@@ -2519,6 +2522,15 @@ exports.waCloudWebhook = functions.https.onRequest(async (req, res) => {
   }
   if (req.method !== 'POST') return res.status(405).send('');
   if (!wao.cloudSignatureOk(req.rawBody, req.get('x-hub-signature-256'), keys.appSecret)) return res.status(401).send('Bad signature');
+  // Delivery statuses for messages we sent, and every incoming message into the inbox
+  try {
+    for (const s of wac.cloudStatuses(req.body)) {
+      const q = await db().collection('waOutbox').where('waId', '==', s.id).limit(1).get();
+      if (q.empty) continue;
+      await q.docs[0].ref.update({ deliveryStatus: s.status, [`${s.status}At`]: s.at, ...(s.status === 'failed' ? { status: 'failed', error: s.error } : {}) });
+    }
+    for (const m of wac.cloudInbound(req.body)) await _inboxIn({ from: m.from, name: m.name, text: m.text, type: m.type, mediaId: m.mediaId, fileName: m.fileName, at: m.at, waId: m.id });
+  } catch (e) { console.error('[WhatsApp inbox]', e.message); }
   const cfg = await _waoCfg();
   if (!wao.usesCloud(cfg) || !cfg.cloud.phoneNumberId) return res.status(200).send('off');
   const send = (to, payload) => _graph(`${cfg.cloud.phoneNumberId}/messages`, { messaging_product: 'whatsapp', to, ...payload }, keys.token);
@@ -2594,4 +2606,462 @@ exports.waCatalogStock = functions.firestore.document(`${erp.erpCol('inventory')
     if (found.size) await _waCatalogPush(cfg, [...found.values()]);
   } catch (e) { console.error('[WhatsApp catalogue] stock', e.message); await _waoStatus({ ok: false, error: e.message }); }
   return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
+// INVOICE PAYMENTS — an accepted collection pays invoices
+// (functions/payments.js). Its own invoice, its order's invoice, or the
+// outlet's oldest open invoices; the invoice's paid amount, balance and
+// status are recalculated from every accepted collection in one transaction.
+// ═══════════════════════════════════════════════════════════════
+const pay = require('./payments');
+const _invCol = () => db().collection(erp.erpCol('invoices'));
+const _collCol = () => db().collection(erp.erpCol('collections'));
+const _payLive = (c) => !!(c && c.status === 'accepted' && !c._deleted);
+
+async function _allocatedNow(tx, invoiceId) {
+  const q = await tx.get(_collCol().where('allocInvoiceIds', 'array-contains', invoiceId));
+  return pay.allocatedTo(invoiceId, q.docs.map((d) => d.data()));
+}
+function _invoicePatch(inv, allocated, nowIso) {
+  const st = pay.invoiceState(inv, allocated);
+  return { paidAmount: st.paidAmount, balance: st.balance, status: st.status, legacyPaid: st.legacyPaid,
+    ...(st.status === 'paid' && inv.status !== 'paid' ? { paidAt: nowIso } : {}), updatedAt: nowIso };
+}
+
+async function _allocateCollection(ref) {
+  const nowIso = new Date().toISOString();
+  await db().runTransaction(async (tx) => {
+    const cs = await tx.get(ref);
+    const c = cs.data();
+    if (!_payLive(c) || c.allocatedAt) return;
+    let invDocs = [];
+    let orderInvoice = '';
+    if (!c.invoiceId && c.orderRef) {
+      const o = await tx.get(db().doc(`${erp.erpCol('orders')}/${c.orderRef}`));
+      orderInvoice = o.exists ? (o.data().invoiceId || '') : '';
+    }
+    const target = c.invoiceId || orderInvoice;
+    if (target) {
+      const s = await tx.get(_invCol().doc(target));
+      if (s.exists) invDocs = [s];
+    } else if (c.outletId) {
+      invDocs = (await tx.get(_invCol().where('outletId', '==', c.outletId))).docs;
+    }
+    const open = invDocs.map((s) => ({ id: s.id, ...s.data() })).filter(pay.isOpen);
+    const paidNow = {};
+    for (const inv of open) paidNow[inv.id] = await _allocatedNow(tx, inv.id);
+    const cand = open.map((inv) => ({ ...inv, balance: pay.invoiceState(inv, paidNow[inv.id]).balance }))
+      .filter((x) => x.balance > 0.005).sort(pay.oldestFirst);
+    const { allocations, unapplied } = pay.allocate(c.amount, cand);
+    tx.update(ref, { allocations, allocInvoiceIds: allocations.map((a) => a.invoiceId), unapplied, allocatedAt: nowIso });
+    for (const a of allocations) {
+      const inv = open.find((i) => i.id === a.invoiceId);
+      tx.update(_invCol().doc(a.invoiceId), _invoicePatch(inv, paidNow[a.invoiceId] + a.amount, nowIso));
+    }
+  });
+}
+
+async function _recomputeInvoices(ids) {
+  const nowIso = new Date().toISOString();
+  for (const id of [...new Set(ids || [])]) {
+    await db().runTransaction(async (tx) => {
+      const s = await tx.get(_invCol().doc(id));
+      if (!s.exists) return;
+      const allocated = await _allocatedNow(tx, id);
+      tx.update(s.ref, _invoicePatch(s.data(), allocated, nowIso));
+    });
+  }
+}
+
+exports.applyCollectionToInvoices = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite(async (ch) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  if (_payLive(after) && !after.allocatedAt) return _allocateCollection(ch.after.ref);
+  // Stopped counting (rejected, deleted) or counts again: recalculate its invoices.
+  if (_payLive(after) !== _payLive(before)) {
+    const ids = [...((after && after.allocInvoiceIds) || []), ...((before && before.allocInvoiceIds) || [])];
+    if (ids.length) return _recomputeInvoices(ids);
+  }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
+// AUDIT TRAIL — critical changes recorded by the server (functions/audit.js):
+// prices, invoices, orders, stock, payments, credit notes, credit limits,
+// salaries, user roles and settings. audit_trail/{eventId}: one entry per
+// change, written once (a retried event cannot add a second), never by a
+// browser, readable by the owner and ERP admins only.
+// ═══════════════════════════════════════════════════════════════
+const audit = require('./audit');
+async function _auditWho(uid, cache) {
+  if (!uid) return { name: '', role: '' };
+  if (cache.has(uid)) return cache.get(uid);
+  const [s, u] = await Promise.all([db().doc(`stsb_users/${uid}`).get().catch(() => null), db().doc(`users/${uid}`).get().catch(() => null)]);
+  const d = (s && s.exists ? s.data() : null) || (u && u.exists ? u.data() : null) || {};
+  const who = { name: String(d.name || d.email || '').slice(0, 80), role: d.role || '' };
+  cache.set(uid, who);
+  return who;
+}
+// One named export per watched collection (the deploy lists exports by name).
+function _auditTrigger(name) {
+  const w = audit.WATCH.find((x) => x.name === name);
+  return functions.firestore.document(w.path).onWrite(async (ch, ctx) => {
+    const before = ch.before.exists ? ch.before.data() : null;
+    const after = ch.after.exists ? ch.after.data() : null;
+    const path = (ch.after.exists ? ch.after.ref : ch.before.ref).path;
+    const e = audit.entry(w, path, ctx.params.id, before, after);
+    if (!e) return null;
+    const who = await _auditWho(e.by, new Map());
+    await db().doc(`audit_trail/${ctx.eventId}`).create({
+      ...e, byName: who.name, byRole: who.role, zoneId: ctx.params.zone || (after || before || {}).zoneId || null,
+      at: FieldValue.serverTimestamp(), eventTime: ctx.timestamp || new Date().toISOString(),
+    }).catch((err) => { if (err.code !== 6) throw err; }); // 6 = already recorded (retry)
+    return null;
+  });
+}
+exports.auditTrailProducts = _auditTrigger('Products');
+exports.auditTrailZonePrices = _auditTrigger('ZonePrices');
+exports.auditTrailMinPrices = _auditTrigger('MinPrices');
+exports.auditTrailErpProducts = _auditTrigger('ErpProducts');
+exports.auditTrailInvoices = _auditTrigger('Invoices');
+exports.auditTrailErpOrders = _auditTrigger('ErpOrders');
+exports.auditTrailOrders = _auditTrigger('Orders');
+exports.auditTrailStockLedger = _auditTrigger('StockLedger');
+exports.auditTrailStockRequests = _auditTrigger('StockRequests');
+exports.auditTrailPayments = _auditTrigger('Payments');
+exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');
+exports.auditTrailPurchaseOrders = _auditTrigger('PurchaseOrders');
+exports.auditTrailSupplierBills = _auditTrigger('SupplierBills');
+exports.auditTrailSupplierPayments = _auditTrigger('SupplierPayments');
+exports.auditTrailSupplierReturns = _auditTrigger('SupplierReturns');
+exports.auditTrailExpenses = _auditTrigger('Expenses');
+exports.auditTrailJournalEntries = _auditTrigger('JournalEntries');
+exports.auditTrailDayCloses = _auditTrigger('DayCloses');
+exports.auditTrailOutlets = _auditTrigger('Outlets');
+exports.auditTrailEmployees = _auditTrigger('Employees');
+exports.auditTrailUsers = _auditTrigger('Users');
+exports.auditTrailErpUsers = _auditTrigger('ErpUsers');
+exports.auditTrailSettings = _auditTrigger('Settings');
+
+// ═══════════════════════════════════════════════════════════════
+// ACCOUNTING — the journal kept in step with the business records
+// (functions/accounting.js). Each record has one source key; the server
+// posts only the difference between what it should have posted and what is
+// already in stsb_journal, as a new entry, in one transaction. The journal
+// is never edited; corrections are dated the day they happen. Manual
+// entries go through stsb_journal_requests (checked: balanced, known
+// accounts). stsb_config/ledgerRebuild posts every existing record once.
+// ═══════════════════════════════════════════════════════════════
+const acc = require('./accounting');
+const _JOURNAL = () => db().collection(erp.erpCol('journal'));
+const _todayLocal = () => dues.localParts(new Date()).day;
+
+async function _postLedger(kind, key, data) {
+  const want = acc.postingsFor(kind, data);
+  return db().runTransaction(async (tx) => {
+    const posted = await tx.get(_JOURNAL().where('sourceKey', '==', key));
+    const delta = acc.journalDelta(posted.docs.flatMap((d) => d.data().lines || []), want.lines);
+    if (!delta.length) return 0;
+    if (!acc.balanced(delta)) throw new Error(`Unbalanced posting for ${key}`);
+    const correction = posted.size > 0;
+    tx.set(_JOURNAL().doc(), {
+      date: (!correction && want.date) || _todayLocal(), sourceType: kind, sourceKey: key, sourceRef: want.ref || '',
+      memo: (correction ? 'Correction · ' : '') + (want.memo || ''), lines: delta,
+      accounts: [...new Set(delta.map((l) => l.account))], total: delta.reduce((s, l) => s + l.debit, 0),
+      auto: true, createdAt: new Date().toISOString(),
+    });
+    return 1;
+  });
+}
+function _ledgerTrigger(path, kind, createOnly) {
+  const fn = (snapOrChange, ctx) => {
+    const data = createOnly ? snapOrChange.data() : (snapOrChange.after.exists ? snapOrChange.after.data() : null);
+    return _postLedger(kind, `${kind}:${ctx.params.id}`, data);
+  };
+  const d = functions.firestore.document(path);
+  return createOnly ? d.onCreate(fn) : d.onWrite(fn);
+}
+exports.ledgerFromInvoices = _ledgerTrigger(`${erp.erpCol('invoices')}/{id}`, 'invoice');
+exports.ledgerFromCollections = _ledgerTrigger(`${erp.erpCol('collections')}/{id}`, 'collection');
+exports.ledgerFromCreditNotes = _ledgerTrigger(`${erp.erpCol('credit_notes')}/{id}`, 'credit_note');
+exports.ledgerFromStock = _ledgerTrigger(`${erp.erpCol('stock_ledger')}/{id}`, 'stock', true);
+exports.ledgerFromSupplierBills = _ledgerTrigger(`${erp.erpCol('purchase_invoices')}/{id}`, 'supplier_bill');
+exports.ledgerFromSupplierPayments = _ledgerTrigger(`${erp.erpCol('supplier_payments')}/{id}`, 'supplier_payment');
+exports.ledgerFromSupplierReturns = _ledgerTrigger(`${erp.erpCol('supplier_returns')}/{id}`, 'supplier_return');
+exports.ledgerFromExpenses = _ledgerTrigger(`${erp.erpCol('expenses')}/{id}`, 'expense');
+exports.ledgerFromPayslips = _ledgerTrigger(`${erp.erpCol('hr_payslips')}/{id}`, 'payslip');
+exports.ledgerFromAdvances = _ledgerTrigger(`${erp.erpCol('staff_advances')}/{id}`, 'staff_advance');
+
+// Manual journal entries (opening balances, bank transfers, corrections)
+exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate(async (snap, ctx) => {
+  const r = snap.data() || {};
+  const lines = (Array.isArray(r.lines) ? r.lines : []).map((l) => ({ account: Number(l.account), debit: Math.round((Number(l.debit) || 0) * 100) / 100, credit: Math.round((Number(l.credit) || 0) * 100) / 100 }))
+    .filter((l) => l.debit > 0 || l.credit > 0);
+  const known = (a) => !!acc.CHART[a] || (r.customAccounts || []).includes(a);
+  let error = '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ''))) error = 'A date is needed.';
+  else if (lines.length < 2) error = 'At least two lines are needed.';
+  else if (lines.some((l) => !Number.isInteger(l.account) || (!known(l.account) && !(l.account >= 1000 && l.account <= 6999)))) error = 'An account number is not in the chart.';
+  else if (lines.some((l) => l.debit > 0 && l.credit > 0)) error = 'A line is either a debit or a credit.';
+  else if (!acc.balanced(lines)) error = 'Debits and credits must be equal.';
+  if (error) { await snap.ref.update({ status: 'refused', error }); return null; }
+  const ref = _JOURNAL().doc(`manual_${ctx.params.id}`);
+  await db().runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return;
+    tx.set(ref, { date: r.date, sourceType: 'manual', sourceKey: `manual:${ctx.params.id}`, sourceRef: String(r.ref || '').slice(0, 60),
+      memo: String(r.memo || 'Journal entry').slice(0, 200), lines, accounts: [...new Set(lines.map((l) => l.account))],
+      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString() });
+    tx.update(snap.ref, { status: 'posted', journalId: ref.id });
+  });
+  return null;
+});
+
+// Post every existing record once (safe to run again: only differences are posted)
+exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }).firestore.document(`${erp.erpCol('config')}/ledgerRebuild`).onWrite(async (ch) => {
+  if (!ch.after.exists || ch.after.data().status !== 'requested') return null;
+  const ref = ch.after.ref;
+  const sources = [['invoices', 'invoice'], ['collections', 'collection'], ['credit_notes', 'credit_note'], ['stock_ledger', 'stock'],
+    ['purchase_invoices', 'supplier_bill'], ['supplier_payments', 'supplier_payment'], ['supplier_returns', 'supplier_return'],
+    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance']];
+  const done = {};
+  try {
+    await ref.update({ status: 'running', startedAt: new Date().toISOString() });
+    for (const [col, kind] of sources) {
+      const snap = await db().collection(erp.erpCol(col)).get();
+      let n = 0;
+      for (const d of snap.docs) n += await _postLedger(kind, `${kind}:${d.id}`, d.data());
+      done[col] = { records: snap.size, posted: n };
+      await ref.update({ progress: done });
+    }
+    await ref.update({ status: 'done', finishedAt: new Date().toISOString(), progress: done });
+  } catch (e) {
+    await ref.update({ status: 'failed', error: e.message, progress: done });
+  }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
+// WHATSAPP — official Cloud API sender, delivery statuses, consent, inbox,
+// invoice sharing, payment confirmations, campaigns (functions/wa-cloud.js).
+// ERP → Settings → WhatsApp: sender 'web' (wa-sender, the default) or
+// 'cloud' (these functions send; wa-sender pauses via waStatus/outbox).
+// ═══════════════════════════════════════════════════════════════
+const wac = require('./wa-cloud');
+const WA_CFG = () => db().doc(`${erp.erpCol('config')}/whatsapp`);
+// One form for every WhatsApp number (international digits, e.g. 60123456789),
+// so a customer's chat, consent and outlet always match.
+const _pk = (p) => wa.normPhone(p) || String(p || '').replace(/\D/g, '');
+const WA_CONV = (p) => db().doc(`waConversations/${_pk(p)}`);
+const WA_CONTACT = (p) => db().doc(`waContacts/${_pk(p)}`);
+const _waOut = (id, doc) => db().doc(`waOutbox/${String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 200)}`).create({ status: 'pending', attempts: 0, createdAt: new Date().toISOString(), ...doc })
+  .then(() => true, (e) => { if (e.code === 6) return false; throw e; });
+
+// Tell wa-sender whether to send (it pauses while the Cloud API sends).
+exports.waSenderMode = functions.firestore.document(`${erp.erpCol('config')}/whatsapp`).onWrite(async (ch) => {
+  const sender = ch.after.exists && ch.after.data().sender === 'cloud' ? 'cloud' : 'web';
+  await db().doc('waStatus/outbox').set({ sender, at: new Date().toISOString() }, { merge: true });
+  return null;
+});
+
+// Send one outbox message through the Cloud API (claimed once in a transaction).
+async function _cloudSend(ref, cfg) {
+  const claimed = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || !['pending', 'retry'].includes(s.data().status)) return null;
+    tx.update(ref, { status: 'sending', via: 'cloud', lockedAt: new Date().toISOString() });
+    return s.data();
+  });
+  if (!claimed) return null;
+  const m = claimed;
+  const contact = (await WA_CONTACT(m.to).get()).data() || null;
+  const p = wac.cloudPayload(m, { contact, now: Date.now(), cfg });
+  if (p.error) return ref.update({ status: 'failed', error: p.error });
+  const keys = await _waCloudKeys();
+  const phoneId = cfg.cloudPhoneNumberId || ((await _waoCfg()).cloud || {}).phoneNumberId;
+  if (!keys.token || !phoneId) return ref.update({ status: 'failed', error: 'Cloud API not set up (phone number ID and access token)' });
+  let status = 0, code = 0, j = {};
+  try {
+    const r = await fetch(`${GRAPH}/${phoneId}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${keys.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(p.body), signal: AbortSignal.timeout(20000) });
+    status = r.status; j = await r.json().catch(() => ({}));
+    code = (j.error && j.error.code) || 0;
+    if (r.ok) return ref.update({ status: 'sent', sentAt: new Date().toISOString(), waId: (j.messages && j.messages[0] && j.messages[0].id) || '', kindSent: p.body.type, error: '' });
+  } catch (e) { j = { error: { message: e.message } }; }
+  const attempts = (m.attempts || 0) + 1;
+  const error = `WhatsApp API ${status || 'network'}${code ? ' ' + code : ''}: ${(j.error && j.error.message) || 'error'}`.slice(0, 300);
+  const again = wac.retryable(status, code) && attempts < wac.MAX_ATTEMPTS;
+  return ref.update({ status: again ? 'retry' : 'failed', attempts, error, ...(again ? { nextAttemptAt: wac.nextAttemptAt(attempts, Date.now()) } : {}) });
+}
+
+// Every new outbox message: consent check; in cloud mode, send it.
+exports.waOutboxSend = functions.firestore.document('waOutbox/{id}').onCreate(async (snap) => {
+  const m = snap.data();
+  if (m.status !== 'pending') return null;
+  const contact = m.to ? (await WA_CONTACT(m.to).get()).data() : null;
+  if (m.event !== 'consent' && !wac.allowed(m.event, contact, m.outletConsent ? { waPromoConsent: true } : null)) return snap.ref.update({ status: 'opted_out' });
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (cfg.sender !== 'cloud') return null; // wa-sender sends it
+  return _cloudSend(snap.ref, cfg);
+});
+
+// Try again the messages that failed for a passing reason.
+exports.waCloudRetry = functions.pubsub.schedule('every 10 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (cfg.sender !== 'cloud') return null;
+  const now = new Date().toISOString();
+  const due = (await db().collection('waOutbox').where('status', '==', 'retry').limit(100).get()).docs.filter((d) => (d.data().nextAttemptAt || '') <= now);
+  for (const d of due) await _cloudSend(d.ref, cfg).catch((e) => console.error('[WA retry]', d.id, e.message));
+  return null;
+});
+
+// Inbox: an incoming message (from the Cloud API or from wa-sender)
+async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid }) {
+  const key = _pk(from);
+  if (!key) return;
+  const msgId = `in_${String(waId || at).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120)}`;
+  const isNew = await db().runTransaction(async (tx) => {
+    const [c, mm] = await Promise.all([tx.get(WA_CONV(key)), tx.get(WA_CONV(key).collection('messages').doc(msgId))]);
+    if (mm.exists) return false; // the webhook sent it again
+    const cur = c.exists ? c.data() : {};
+    tx.set(WA_CONV(key), { phone: key, name: name || cur.name || '', jid: jid || cur.jid || '', lastAt: at, lastText: String(text || `[${type || 'message'}]`).slice(0, 140),
+      lastDir: 'in', unread: (cur.unread || 0) + 1, status: 'open', ...(c.exists ? {} : { createdAt: at, assignedTo: '' }) }, { merge: true });
+    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '' });
+    return true;
+  });
+  if (!isNew) return;
+  const cmd = wac.consentCommand(text);
+  const consent = cmd === 'promo_off' ? { promoOptOut: true, optIn: false, optOutAt: at } : cmd === 'all_off' ? { allOptOut: true, promoOptOut: true, optIn: false, optOutAt: at }
+    : cmd === 'on' ? { optIn: true, promoOptOut: false, allOptOut: false, optInAt: at } : {};
+  await WA_CONTACT(key).set({ lastInboundAt: at, name: name || '', ...consent }, { merge: true });
+  if (cmd) {
+    const reply = { promo_off: 'You will not get offers from us any more. Order updates still come. Reply START to get offers again.',
+      all_off: 'We will not send you WhatsApp messages any more. Reply START to hear from us again.',
+      on: 'Thank you! You will get our offers on WhatsApp. Reply STOP any time to stop them.' }[cmd];
+    await _waOut(`consent_${key}_${Date.now()}`, { to: key, jid: jid || '', text: reply, event: 'consent', outletName: name || '' });
+  }
+}
+
+// Inbox: sent messages (both senders) and their delivery status
+exports.waOutboxToInbox = functions.firestore.document('waOutbox/{id}').onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  const key = _pk(a.to);
+  if (!key) return null;
+  const msgRef = WA_CONV(key).collection('messages').doc(`out_${ctx.params.id}`);
+  if (a.status === 'sent' && b.status !== 'sent') {
+    const at = a.sentAt || new Date().toISOString();
+    await msgRef.set({ dir: 'out', text: String(a.text || '').slice(0, 4000), event: a.event || '', at, status: 'sent', by: a.byName || (a.by ? 'Staff' : 'Automatic'), outboxId: ctx.params.id, waId: a.waId || '' }, { merge: true });
+    await WA_CONV(key).set({ phone: key, name: a.outletName || '', lastAt: at, lastText: String(a.text || '').slice(0, 140), lastDir: 'out', status: 'open' }, { merge: true });
+  } else if (a.deliveryStatus && a.deliveryStatus !== b.deliveryStatus) {
+    await msgRef.set({ status: a.deliveryStatus }, { merge: true });
+  } else if (['failed', 'opted_out', 'invalid_number', 'expired'].includes(a.status) && a.status !== b.status && a.event === 'reply') {
+    await msgRef.set({ dir: 'out', text: String(a.text || '').slice(0, 4000), at: new Date().toISOString(), status: a.status, error: a.error || '', by: a.byName || 'Staff' }, { merge: true });
+  }
+  return null;
+});
+
+// Inbox and sharing requests from the ERP: replies and invoices
+exports.waRequest = functions.firestore.document(`${erp.erpCol('wa_requests')}/{id}`).onCreate(async (snap, ctx) => {
+  const r = snap.data() || {};
+  try {
+    if (r.kind === 'reply') {
+      const key = _pk(r.phone);
+      const conv = (await WA_CONV(key).get()).data() || {};
+      const text = String(r.text || '').trim().slice(0, 4000);
+      if (!key || !text) throw new Error('A number and a message are needed');
+      await WA_CONV(key).collection('messages').doc(`out_reply_${ctx.params.id}`).set({ dir: 'out', text, at: new Date().toISOString(), status: 'queued', by: r.byName || 'Staff', event: 'reply' });
+      await WA_CONV(key).set({ unread: 0, lastAt: new Date().toISOString(), lastText: text.slice(0, 140), lastDir: 'out' }, { merge: true });
+      await _waOut(`reply_${ctx.params.id}`, { to: key, jid: conv.jid || '', text, event: 'reply', by: r.by || '', byName: r.byName || '', outletName: conv.name || '' });
+    } else if (r.kind === 'invoice') {
+      const inv = (await db().doc(`${erp.erpCol('invoices')}/${r.invoiceId}`).get()).data();
+      if (!inv) throw new Error('Invoice not found');
+      const outlet = inv.outletId ? (await db().doc(`outlets/${inv.outletId}`).get()).data() || {} : {};
+      const to = _pk(r.phone || inv.customerPhone || outlet.phone || outlet.whatsapp);
+      if (!to) throw new Error('No phone number for this customer');
+      let token = outlet.portalToken;
+      if (inv.outletId && !portal.isValidToken(token)) {
+        token = require('crypto').randomBytes(16).toString('hex');
+        await db().doc(`outlets/${inv.outletId}`).update({ portalToken: token, portalCreatedAt: new Date().toISOString(), portalCreatedBy: 'whatsapp' }).catch(() => {});
+      }
+      const bal = inv.balance !== undefined ? inv.balance : inv.status === 'paid' ? 0 : inv.total;
+      const money = (n) => 'RM ' + (Number(n) || 0).toFixed(2);
+      const link = portal.isValidToken(token) ? `\n\n🧾 View and download: ${wa.DEFAULT_CONFIG.portalBase}${token}` : '';
+      const text = `Invoice *${inv.invoiceNo}* · ${inv.date || ''}\nTotal ${money(inv.total)}${bal > 0.005 ? ` · Balance ${money(bal)}${inv.dueDate ? ` (due ${inv.dueDate})` : ''}` : ' · Paid, thank you'}${link}`;
+      await _waOut(`inv_${ctx.params.id}`, { to, text, event: 'invoice', orderId: inv.orderId || '', orderNo: inv.invoiceNo || '', outletId: inv.outletId || '', outletName: inv.customer || '', by: r.by || '', byName: r.byName || '' });
+    } else throw new Error('Unknown request');
+    await snap.ref.update({ status: 'queued' });
+  } catch (e) { await snap.ref.update({ status: 'failed', error: e.message }); }
+  return null;
+});
+
+// "Payment received" to the customer when a payment is accepted
+exports.waPaymentReceived = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (a.status !== 'accepted' || b.status === 'accepted' || !a.outletId) return null;
+  const cfg = (await WA_CFG().get()).data() || {};
+  if (!cfg.enabled || cfg.paymentMessages === false) return null;
+  const outlet = (await db().doc(`outlets/${a.outletId}`).get()).data() || {};
+  const to = _pk(outlet.phone || outlet.whatsapp);
+  if (!to) return null;
+  const link = portal.isValidToken(outlet.portalToken) ? `\n\n📋 Your account: ${wa.DEFAULT_CONFIG.portalBase}${outlet.portalToken}` : '';
+  const text = `Payment received: *RM ${(Number(a.amount) || 0).toFixed(2)}*${a.date ? ' on ' + a.date : ''}${a.ref ? ` (ref ${a.ref})` : ''}. Thank you!${link}\n\n— ${cfg.senderName || 'ST Fresh Mart'}`;
+  await _waOut(`pay_${ctx.params.id}`, { to, text, event: 'payment', outletId: a.outletId, outletName: outlet.name || '' });
+  return null;
+});
+
+// Campaigns: approved ones go out at their time, only to customers who agreed
+exports.waCampaignRun = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('every 10 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const now = new Date().toISOString();
+  const due = (await db().collection(erp.erpCol('wa_campaigns')).where('status', '==', 'approved').get()).docs.filter((d) => (d.data().scheduledAt || '') <= now);
+  for (const d of due) {
+    const go = await db().runTransaction(async (tx) => { const s = await tx.get(d.ref); if (s.data().status !== 'approved') return false; tx.update(d.ref, { status: 'sending', startedAt: now }); return true; });
+    if (!go) continue;
+    const c = d.data();
+    try {
+      const outlets = (await db().collection('outlets').get()).docs.map((x) => ({ id: x.id, v: x.data() }));
+      const lastOrderAt = {};
+      if (c.segment && c.segment.orderedWithinDays) {
+        (await db().collection(erp.erpCol('orders')).get()).docs.forEach((x) => { const o = x.data(); const t = String(o.createdAt || ''); if (o.outletId && t > (lastOrderAt[o.outletId] || '')) lastOrderAt[o.outletId] = t; });
+      }
+      const aud = wac.campaignAudience(outlets, c.segment || {}, lastOrderAt, Date.now());
+      const counts = { audience: aud.length, queued: 0, noPhone: 0, noConsent: 0 };
+      for (const { id, v } of aud) {
+        const to = _pk(v.phone || v.whatsapp);
+        if (!to) { counts.noPhone++; continue; }
+        const contact = (await WA_CONTACT(to).get()).data() || null;
+        if (!wac.allowed('promo', contact, v)) { counts.noConsent++; continue; }
+        const text = `${String(c.text || '').replace(/\{name\}/g, v.contact || v.name || '')}\n\nReply STOP to stop offers.`;
+        if (await _waOut(`camp_${d.id}_${to}`, { to, text, event: 'promo', campaignId: d.id, outletId: id, outletName: v.name || '', outletConsent: v.waPromoConsent === true })) counts.queued++;
+      }
+      await d.ref.update({ status: 'done', finishedAt: new Date().toISOString(), counts });
+    } catch (e) { await d.ref.update({ status: 'failed', error: e.message }); }
+  }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
+// BACKUPS — a full Firestore export every night to a Cloud Storage bucket
+// (stsb_config/backup: { enabled, bucket }), and on demand (runNowAt).
+// Setup and restore: docs/OPERATIONS.md.
+// ═══════════════════════════════════════════════════════════════
+const BACKUP_CFG = () => db().doc(`${erp.erpCol('config')}/backup`);
+async function _runBackup(reason) {
+  const cfg = (await BACKUP_CFG().get()).data() || {};
+  if (!cfg.enabled || !/^[a-z0-9][a-z0-9._-]{1,220}$/.test(String(cfg.bucket || ''))) return null;
+  const project = process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+  const prefix = `gs://${cfg.bucket}/firestore/${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  try {
+    const client = new (require('@google-cloud/firestore').v1.FirestoreAdminClient)();
+    const [op] = await client.exportDocuments({ name: client.databasePath(project, '(default)'), outputUriPrefix: prefix, collectionIds: [] });
+    await BACKUP_CFG().set({ lastRun: { at: new Date().toISOString(), reason, ok: true, to: prefix, operation: op.name || '' } }, { merge: true });
+  } catch (e) {
+    console.error('[backup]', e.message);
+    await BACKUP_CFG().set({ lastRun: { at: new Date().toISOString(), reason, ok: false, error: e.message.slice(0, 300) } }, { merge: true });
+  }
+  return null;
+}
+exports.firestoreBackupDaily = functions.pubsub.schedule('every day 02:30').timeZone(LOC.timeZone).onRun(() => _runBackup('daily'));
+exports.firestoreBackupNow = functions.firestore.document(`${erp.erpCol('config')}/backup`).onWrite((ch) => {
+  const a = ch.after.exists ? ch.after.data() : {}, b = ch.before.exists ? ch.before.data() : {};
+  return a.runNowAt && a.runNowAt !== b.runNowAt ? _runBackup('manual') : null;
 });

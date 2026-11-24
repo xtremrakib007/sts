@@ -33,6 +33,10 @@ const USERS = {
   dic: { role: 'dic', zoneId: 'z1' },
   cashier: { role: 'cashier', zoneId: 'z1' },
   waSender: { role: 'wa_sender', status: 'active' },
+  finance: { role: 'finance' },
+  hrm: { role: 'hr_manager' },
+  wm: { role: 'warehouse_manager' },
+  supp: { role: 'support' },
 };
 const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending', items: [{ pid: 'p', price: 20, qty: 1 }],
   subtotal: 20, total: 20, invoiceNo: '', erpStatus: '', ...extra });
@@ -329,6 +333,20 @@ describe('new roles: Regional Manager, DIC, Cashier, Driver', () => {
     await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { status: 'paid', paidAt: 'now', updatedAt: 'now' }));
     await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { total: 0 }));
     await assertFails(deleteDoc(doc(as('cashier'), 'stsb_invoices/i1')));
+    // Records a payment on an invoice: a collection, created waiting, then accepted
+    const pay = { invoiceId: 'i1', amount: 20, method: 'cash', source: 'erp', status: 'pending_erp', submittedBy: 'cashier' };
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_collections/p9'), { ...pay, submittedBy: 'admin' }), 'in their own name');
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_collections/p9'), { ...pay, status: 'accepted' }), 'not accepted straight away');
+    await assertSucceeds(setDoc(doc(as('cashier'), 'stsb_collections/p9'), pay));
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_collections/p9'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'cashier' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_collections/p9'), { allocations: [] }), 'the server applies it');
+    // Asks for a cancellation; cannot approve it or cancel directly
+    const cr = (o = {}) => ({ cancelRequest: { status: 'pending', reason: 'Wrong customer', by: 'cashier', byName: 'C', at: 'now', ...o }, updatedAt: 'now' });
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ by: 'admin' })), 'in their own name');
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ status: 'approved' })));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { ...cr(), status: 'void' }), 'cannot cancel directly');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr()));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ reason: 'again' })), 'one request at a time');
     await assertSucceeds(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry')));
     await assertFails(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_rep')), 'bank-paid salaries are not the cashier\'s');
     await assertFails(updateDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry'), { net: 9 }));
@@ -420,5 +438,174 @@ describe('online shop chats and sign-ups', () => {
     await assertFails(updateDoc(doc(as('rep'), 'shopSignups/m601'), { status: 'rejected', decidedBy: 'rep' }));
     await assertSucceeds(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'approved', outletId: 'o1', ...by }));
     await assertFails(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'rejected', reason: 'x', ...by }), 'decided already');
+  });
+});
+
+describe('audit trail', () => {
+  test('only the owner reads it; nobody writes or deletes it', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'audit_trail/e1'), { kind: 'invoice', action: 'update', by: 'admin' });
+    });
+    await assertSucceeds(getDoc(doc(as('owner'), 'audit_trail/e1')));
+    for (const u of ['admin', 'sub', 'rep', 'cashier']) await assertFails(getDoc(doc(as(u), 'audit_trail/e1')), u);
+    await assertFails(setDoc(doc(as('owner'), 'audit_trail/e2'), { kind: 'x' }), 'not even the owner writes it');
+    await assertFails(updateDoc(doc(as('owner'), 'audit_trail/e1'), { action: 'nothing' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'audit_trail/e1')));
+  });
+});
+
+describe('favourites and delivery proof signature', () => {
+  test('each person keeps only their own favourites', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'userPrefs/rep'), { favProducts: ['p1', 'p2'], updatedAt: 'now' }));
+    await assertSucceeds(getDoc(doc(as('rep'), 'userPrefs/rep')));
+    await assertFails(getDoc(doc(as('rep2'), 'userPrefs/rep')));
+    await assertFails(setDoc(doc(as('rep2'), 'userPrefs/rep'), { favProducts: [], updatedAt: 'now' }));
+    await assertFails(setDoc(doc(as('rep'), 'userPrefs/rep'), { favProducts: [], role: 'admin' }), 'nothing else in it');
+  });
+  test('a delivery proof may carry a small signature image', async () => {
+    const proof = (o = {}) => ({ orderId: 'O1', outcome: 'full', receiverName: 'Ah Seng', photo: '', deliveredBy: 'driver', at: 'now', ...o });
+    await assertSucceeds(setDoc(doc(as('driver'), 'deliveryProofs/o1'), proof({ signature: 'data:image/jpeg;base64,' + 'A'.repeat(5000) })));
+    await assertFails(setDoc(doc(as('driver'), 'deliveryProofs/o2'), proof({ signature: 'data:image/jpeg;base64,' + 'A'.repeat(120000) })), 'too big');
+    await assertFails(setDoc(doc(as('driver'), 'deliveryProofs/o3'), proof({ deliveredBy: 'rep' })), 'in their own name');
+  });
+});
+
+describe('supplier bills, payments and returns', () => {
+  test('ERP admins only; payments and returns can never be changed', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_purchase_invoices/b1'), { billNo: 'NS-1', total: 100, balance: 100, status: 'unpaid' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_purchase_invoices/b1'), { balance: 40, status: 'partial' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_purchase_invoices/b1')), 'bills are kept');
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_payments/p1'), { amount: 60 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_supplier_payments/p1'), { amount: 6 }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_supplier_payments/p1')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_returns/r1'), { amount: 10 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_supplier_returns/r1'), { amount: 1 }));
+    for (const u of ['admin', 'cashier', 'rep', 'dic']) await assertFails(getDoc(doc(as(u), 'stsb_purchase_invoices/b1')), u);
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_supplier_payments/p2'), { amount: 1 }));
+  });
+});
+
+describe('accounting', () => {
+  test('only the server writes the journal; manual entries are requests in your own name', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'stsb_journal/e1'), { date: '2026-11-24', lines: [] }); });
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_journal/e1')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal/e2'), { date: '2026-11-24', lines: [] }), 'not even the owner');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_journal/e1'), { lines: [{ account: 1010, debit: 1, credit: 0 }] }));
+    for (const u of ['admin', 'cashier', 'rep']) await assertFails(getDoc(doc(as(u), 'stsb_journal/e1')), u);
+    const req = { date: '2026-11-24', ref: '', memo: 'Capital', lines: [{ account: 1010, debit: 5, credit: 0 }, { account: 3000, debit: 0, credit: 5 }], createdBy: 'owner', createdByName: 'O', createdAt: 'now' };
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_journal_requests/r1'), req));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal_requests/r2'), { ...req, createdBy: 'admin' }), 'own name');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal_requests/r3'), { ...req, status: 'posted' }), 'no status from a browser');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_journal_requests/r1'), { memo: 'x' }));
+  });
+  test('expenses are cancelled, not deleted; a closed day stays closed', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_expenses/x1'), { amount: 10, account: 6200, status: 'posted' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_expenses/x1'), { status: 'void' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_expenses/x1')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_day_closes/2026-11-24'), { bookCash: 10, countedCash: 10 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_day_closes/2026-11-24'), { countedCash: 99 }));
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_expenses/x2'), { amount: 1 }));
+  });
+});
+
+describe('WhatsApp inbox, consent, requests, campaigns', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'waConversations/601'), { phone: '601', unread: 2, status: 'open', lastAt: 'x' });
+      await setDoc(doc(d, 'waConversations/601/messages/m1'), { dir: 'in', text: 'Hi' });
+      await setDoc(doc(d, 'stsb_users/support1'), { role: 'support', name: 'Siti', status: 'active' });
+      await setDoc(doc(d, 'stsb_wa_campaigns/c1'), { name: 'Raya', status: 'draft', createdBy: 'owner' });
+    });
+  });
+  test('agents read and handle conversations; messages are the server\'s; others see nothing', async () => {
+    for (const u of ['owner', 'support1']) {
+      await assertSucceeds(getDoc(doc(as(u), 'waConversations/601')));
+      await assertSucceeds(getDoc(doc(as(u), 'waConversations/601/messages/m1')));
+    }
+    await assertSucceeds(updateDoc(doc(as('support1'), 'waConversations/601'), { unread: 0, assignedTo: 'support1', assignedToName: 'Siti' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'waConversations/601'), { status: 'closed' }));
+    await assertFails(updateDoc(doc(as('owner'), 'waConversations/601'), { lastText: 'fake' }));
+    await assertFails(setDoc(doc(as('owner'), 'waConversations/601/messages/m2'), { dir: 'out', text: 'x' }), 'only the server writes messages');
+    for (const u of ['rep', 'cashier', 'admin']) await assertFails(getDoc(doc(as(u), 'waConversations/601')), u);
+    await assertSucceeds(addDoc(collection(as('support1'), 'waConversations/601/notes'), { text: 'Asked about Milo', by: 'support1', byName: 'Siti', at: 'now' }));
+    await assertFails(addDoc(collection(as('support1'), 'waConversations/601/notes'), { text: 'x', by: 'owner', byName: 'O', at: 'now' }), 'own name');
+  });
+  test('replies and invoice sharing are requests in your own name; cashier may share invoices only', async () => {
+    const req = (o = {}) => ({ kind: 'reply', phone: '601', text: 'Yes', by: 'support1', byName: 'Siti', at: 'now', ...o });
+    await assertSucceeds(setDoc(doc(as('support1'), 'stsb_wa_requests/r1'), req()));
+    await assertFails(setDoc(doc(as('support1'), 'stsb_wa_requests/r2'), req({ by: 'owner' })));
+    await assertFails(setDoc(doc(as('support1'), 'stsb_wa_requests/r3'), req({ kind: 'broadcast' })));
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_wa_requests/r4'), req({ by: 'cashier' })), 'cashier cannot chat');
+    await assertSucceeds(setDoc(doc(as('cashier'), 'stsb_wa_requests/r5'), { kind: 'invoice', invoiceId: 'i1', phone: '', by: 'cashier', byName: 'C', at: 'now' }));
+  });
+  test('consent is recorded by an admin in their name; campaigns need approval, sending is the server\'s', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'waContacts/602'), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: 'owner', consentAt: 'now', consentNote: 'form' }));
+    await assertFails(setDoc(doc(as('owner'), 'waContacts/603'), { optIn: true, consentBy: 'someone' }));
+    await assertFails(setDoc(doc(as('support1'), 'waContacts/604'), { optIn: true, consentBy: 'support1' }), 'admins only');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_wa_campaigns/c2'), { name: 'x', status: 'approved', createdBy: 'owner' }), 'starts as a draft');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'approved', approvedBy: 'support1' }), 'approved in your own name');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'approved', approvedBy: 'owner', approvedByName: 'O', approvedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'sending' }), 'sending is the server\'s');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'cancelled' }));
+  });
+});
+
+describe('PRD roles: Finance, HR Manager, Warehouse Manager, Support', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_invoices/f1'), { invoiceNo: 'INV-1', total: 50, status: 'issued' });
+      await setDoc(doc(d, 'stsb_hr_employees/e1'), { name: 'Ali', basic: 2000 });
+      await setDoc(doc(d, 'stsb_stock_requests/s1'), { type: 'damage', status: 'pending_approval', requestedBy: 'owner', qty: 5 });
+      await setDoc(doc(d, 'stsb_stock_requests/s2'), { type: 'damage', status: 'pending_approval', requestedBy: 'wm', qty: 5 });
+      await setDoc(doc(d, 'stsb_hq_orders/po1'), { status: 'ordered', items: [] });
+      await setDoc(doc(d, 'stsb_journal/j1'), { date: '2026-11-24', lines: [] });
+      await setDoc(doc(d, 'shopChats/c9'), { name: 'Cust' });
+    });
+  });
+  test('Finance: money pages, not HR; cancellation only as a request', async () => {
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_invoices/f1')));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_journal/j1')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_collections/fp1'), { invoiceId: 'f1', amount: 10, status: 'accepted', submittedBy: 'finance' }));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_expenses/x1'), { amount: 5, account: 6200, status: 'posted' }));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { cancelRequest: { status: 'pending', reason: 'x', by: 'finance' }, updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { status: 'void' }), 'approving stays with ERP admins');
+    await assertFails(getDoc(doc(as('finance'), 'stsb_hr_employees/e1')));
+    await assertFails(getDoc(doc(as('finance'), 'audit_trail/a')), 'audit is the owner\'s');
+  });
+  test('HR Manager: HR records, not money', async () => {
+    await assertSucceeds(getDoc(doc(as('hrm'), 'stsb_hr_employees/e1')));
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_hr_employees/e1'), { basic: 2100 }));
+    await assertSucceeds(setDoc(doc(as('hrm'), 'stsb_hr_payroll/2026-11'), { status: 'draft' }));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_invoices/f1')));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_journal/j1')));
+  });
+  test('Warehouse Manager: approves others\' stock changes, receives goods; no money', async () => {
+    await assertSucceeds(getDoc(doc(as('wm'), 'stsb_stock_requests/s1')));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_stock_requests/s1'), { status: 'approved', approvedBy: 'wm', approvedByName: 'W', decidedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_requests/s2'), { status: 'approved', approvedBy: 'wm', approvedByName: 'W', decidedAt: 'now' }), 'not their own');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_hq_orders/po1'), { status: 'received', receivedAt: 'now', receivedBy: 'wm', grns: [], items: [] }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_hq_orders/po1'), { supplier: 'Other' }));
+    await assertFails(getDoc(doc(as('wm'), 'stsb_invoices/f1')));
+  });
+  test('Support: customer chats, nothing else', async () => {
+    await assertSucceeds(getDoc(doc(as('supp'), 'shopChats/c9')));
+    await assertFails(getDoc(doc(as('supp'), 'stsb_invoices/f1')));
+    await assertFails(getDoc(doc(as('supp'), 'stsb_hr_employees/e1')));
+  });
+});
+
+describe('employee documents (storage)', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  const pdf = { contentType: 'application/pdf' };
+  test('HR Manager and the owner upload, open and delete; nobody else', async () => {
+    await assertSucceeds(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(3000), pdf));
+    await assertSucceeds(uploadBytes(ref(st('owner'), 'hr_docs/e1/ic.pdf'), new Uint8Array(3000), pdf));
+    await assertSucceeds(getBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
+    for (const u of ['admin', 'rep', 'finance', 'cashier']) await assertFails(getBytes(ref(st(u), 'hr_docs/e1/contract.pdf')), u);
+    await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/x.exe'), new Uint8Array(10), { contentType: 'application/octet-stream' }), 'PDF or photo only');
+    await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(10), pdf), 'no replacing');
+    await assertSucceeds(deleteObject(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
   });
 });

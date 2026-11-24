@@ -222,13 +222,13 @@ async function startDelivery(ordDocId) {
 const FAIL_REASONS=['Customer not available','Shop closed','Customer refused','Wrong address','Payment not ready','Other'];
 const PAY_METHODS={cash:'💵 Cash',cheque:'🧾 Cheque',online:'🏦 Online',pending:'⏳ Not paid'};
 const PAY_MODE={cash:'Cash',cheque:'Cheque',online:'Online Transfer'}; // collection "mode", as in the Collection page
-let _podPhoto='', _cdOrder=null;
+let _podPhoto='', _cdOrder=null, _cdSigned=false;
 
 async function openCompleteDelivery(ordDocId) {
   const snap=await window.__SF.getDoc(docRef('orders',ordDocId));
   if(!snap.exists()){showToast('Order not found','error');return;}
   const o=snap.data();
-  _podPhoto=''; _cdOrder=o;
+  _podPhoto=''; _cdOrder=o; _cdSigned=false;
   const credit=o.payTerms&&!/^(cod|cash)$/i.test(String(o.payTerms));
   document.getElementById('mCompleteDelivery')?.remove();
   const el=document.createElement('div');
@@ -266,6 +266,10 @@ async function openCompleteDelivery(ordDocId) {
         <input type="file" accept="image/*" capture="environment" id="cdPhotoInp" onchange="_cdPhoto(this)" style="font-size:12px">
         <img id="cdPhotoPrev" style="display:none;margin-top:8px;max-width:100%;max-height:160px;border-radius:8px">
       </div>
+      <div class="fgrp" id="cdSigWrap"><label class="flbl">Customer signature <button type="button" class="btn btn-ghost btn-xs" style="float:right" onclick="_cdSigClear()">Clear</button></label>
+        <canvas id="cdSig" width="600" height="200" style="width:100%;height:130px;background:#fff;border:1px dashed var(--bdr);border-radius:8px;touch-action:none"></canvas>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">The customer signs with a finger.</div>
+      </div>
       <div style="font-size:11px;color:var(--tx3)">${typeof _userLat==='number'&&_userLat?'📍 Your location will be attached':'📍 Location unavailable — turn on GPS for proof of location'}</div>
     </div>
     <div class="mfoot"><button class="btn btn-ghost" onclick="closeM('mCompleteDelivery')">Cancel</button><button class="btn btn-primary" id="cdSave" onclick="saveCompleteDelivery('${ordDocId}')">Save</button></div></div>`;
@@ -273,6 +277,7 @@ async function openCompleteDelivery(ordDocId) {
   _cdDue(true);
   _cdPayM();
   openM('mCompleteDelivery');
+  setTimeout(_cdSigInit,0);
 }
 
 // Value of what is being handed over: the order total, or for a partial
@@ -313,6 +318,7 @@ function _cdOutcome() {
   document.getElementById('cdFailed').style.display=v==='failed'?'':'none';
   document.getElementById('cdReceiverLbl').textContent=v==='failed'?'Spoke to':'Received by *';
   document.getElementById('cdPay').style.display=v==='failed'?'none':'';
+  const sw=document.getElementById('cdSigWrap'); if(sw) sw.style.display=v==='failed'?'none':'';
   _cdDue();
 }
 
@@ -373,10 +379,11 @@ async function saveCompleteDelivery(ordDocId) {
   const btn=document.getElementById('cdSave'); if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try {
     const hasGps=typeof _userLat==='number'&&_userLat&&typeof _userLng==='number';
-    if(_podPhoto||receiver||hasGps){
+    const signature=_cdSigned&&outcome!=='failed'?_cdSigData():'';
+    if(_podPhoto||receiver||hasGps||signature){
       await window.__SF.setDoc(window.__SF.doc(window.__SF.db,'deliveryProofs',ordDocId),{
         orderId:o.id||ordDocId, outcome, receiverName:receiver, note,
-        photo:_podPhoto||'', lat:hasGps?_userLat:null, lng:hasGps?_userLng:null,
+        photo:_podPhoto||'', signature, lat:hasGps?_userLat:null, lng:hasGps?_userLng:null,
         deliveredBy:CU.uid, deliveredByName:CU.name, at:now,
       });
       patch.hasProof=true;
@@ -460,4 +467,29 @@ async function loadMyTrips() {
       <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${done.length}</div><div class="cs-l">Delivered today</div></div></div>
     ${days.length ? days.map(d => `<div style="font-weight:700;margin:12px 0 6px">${d < today ? '⚠️ ' : ''}${d === today ? 'Today' : fmtD(d)} · ${byDay[d].length} stop(s)</div>${byDay[d].map(stop).join('')}`).join('')
       : '<div style="text-align:center;padding:40px 20px;color:var(--tx3)">No trips assigned to you.<br>The Distribution In-charge assigns trips in the ERP.</div>'}`;
+}
+
+// ── Customer signature on delivery (stored with the delivery proof) ──
+// A finger-drawn signature on a white canvas, saved as a small JPEG.
+function _cdSigInit(){
+  const c=document.getElementById('cdSig'); if(!c||c.__wired) return;
+  c.__wired=true;
+  const g=c.getContext('2d');
+  g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  g.lineWidth=3; g.lineCap='round'; g.lineJoin='round'; g.strokeStyle='#111';
+  let down=false;
+  const at=e=>{const r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];};
+  c.addEventListener('pointerdown',e=>{down=true;c.setPointerCapture(e.pointerId);const [x,y]=at(e);g.beginPath();g.moveTo(x,y);});
+  c.addEventListener('pointermove',e=>{if(!down)return;const [x,y]=at(e);g.lineTo(x,y);g.stroke();_cdSigned=true;});
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>c.addEventListener(t,()=>{down=false;}));
+}
+function _cdSigClear(){
+  const c=document.getElementById('cdSig'); if(!c) return;
+  const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); _cdSigned=false;
+}
+function _cdSigData(){
+  const c=document.getElementById('cdSig'); if(!c) return '';
+  let d=c.toDataURL('image/jpeg',0.7);
+  if(d.length>90000) d=c.toDataURL('image/jpeg',0.4);
+  return d.length<95000?d:'';
 }

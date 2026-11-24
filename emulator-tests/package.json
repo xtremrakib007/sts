@@ -3,7 +3,9 @@
   "private": true,
   "description": "Firestore and Storage security rules tested in the Firebase emulators.",
   "scripts": {
-    "test": "firebase emulators:exec --project demo-stfm --config ../firebase.json --only firestore,storage \"node --test --test-concurrency=1 rules.test.js staff-chat.test.js\""
+    "test": "firebase emulators:exec --project demo-stfm --config ../firebase.json --only firestore,storage \"node --test --test-concurrency=1 rules.test.js staff-chat.test.js\"",
+    "test:functions": "firebase emulators:exec --project demo-stfm --config ../firebase.json --only firestore,functions \"node functions-payments.js\"",
+    "test:whatsapp": "firebase emulators:exec --project demo-stfm --config ../firebase.json --only firestore,functions,pubsub \"node functions-whatsapp.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

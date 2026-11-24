@@ -1,8 +1,18 @@
 // ═══════════════ QR SCANNER ═══════════════
 let _qrStream=null;
 let _qrInterval=null;
+// 'outlet' (outlet QR → new order) or 'product' (product barcode → order screen)
+let _qrMode='outlet';
+const _QR_TEXT={
+  outlet:{title:'📷 Scan Outlet QR',hint:'Point the camera at an outlet QR code to auto-open the order form',manual:'Or enter QR/outlet code manually:',ph:'Outlet ID or URL',scan:'Scanning — point at outlet QR code'},
+  product:{title:'📷 Scan Product Barcode',hint:'Point the camera at the barcode on the product or carton',manual:'Or type the barcode / SKU:',ph:'Barcode or SKU',scan:'Scanning — point at the barcode'},
+};
 
-function openQRScanner() {
+function openQRScanner(mode) {
+  _qrMode=mode==='product'?'product':'outlet';
+  const t=_QR_TEXT[_qrMode];
+  const set=(id,v,prop='textContent')=>{const el=document.getElementById(id);if(el)el[prop]=v;};
+  set('qrTitle',t.title);set('qrHint',t.hint);set('qrManualLbl',t.manual);set('qrManualCode',t.ph,'placeholder');
   openM('mQRScan');
   document.getElementById('qrManualCode').value='';
   document.getElementById('qrScanStatus').textContent='Starting camera…';
@@ -15,10 +25,11 @@ async function _startQRCamera() {
     const vid=document.getElementById('qrVideo');
     vid.srcObject=_qrStream;
     await vid.play();
-    document.getElementById('qrScanStatus').textContent='Scanning — point at outlet QR code';
+    document.getElementById('qrScanStatus').textContent=_QR_TEXT[_qrMode].scan;
     // Poll frames for QR decode using BarcodeDetector if available
     if('BarcodeDetector' in window){
-      const bd=new BarcodeDetector({formats:['qr_code']});
+      const formats=_qrMode==='product'?['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code']:['qr_code'];
+      const bd=new BarcodeDetector({formats});
       _qrInterval=setInterval(async()=>{
         try{
           const codes=await bd.detect(vid);
@@ -45,12 +56,13 @@ function closeQRScanner() {
 
 function handleQRManual() {
   const raw=document.getElementById('qrManualCode').value.trim();
-  if(!raw){showToast('Enter an outlet code or URL','warn');return;}
+  if(!raw){showToast(_qrMode==='product'?'Enter a barcode':'Enter an outlet code or URL','warn');return;}
   closeQRScanner();
   _handleQRResult(raw);
 }
 
 function _handleQRResult(raw) {
+  if(_qrMode==='product'){ if(typeof ocScanResult==='function') ocScanResult(raw); return; }
   // Handle full URL ?oc=ID or plain outlet ID
   let outletId=raw;
   try {
