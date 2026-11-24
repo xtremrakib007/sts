@@ -449,7 +449,25 @@ async function _updateAppOrder(docId, zoneId, data, patch) {
 // A per-order ledger (stsb_stock_moves) records what was already applied,
 // so retries, the root+zone double trigger and item edits only ever move
 // the difference.
-async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
+// Warehouses (stsb_warehouses): an order takes stock from the warehouse set
+// on it (warehouseId), else the warehouse serving its zone, else main.
+let _whCache = null, _whCacheAt = 0;
+async function _warehouses() {
+  if (_whCache && Date.now() - _whCacheAt < 60000) return _whCache;
+  const snap = await db().collection(erp.erpCol('warehouses')).get();
+  _whCache = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  _whCacheAt = Date.now();
+  return _whCache;
+}
+async function _orderWarehouse(order, zoneId) {
+  if (order && order.warehouseId) return sl.whOf(order.warehouseId);
+  const z = zoneId || (order && (order.zoneId || order._zoneId)) || '';
+  if (!z) return sl.MAIN_WH;
+  const w = (await _warehouses().catch(() => [])).find((x) => x.active !== false && Array.isArray(x.zoneIds) && x.zoneIds.includes(z));
+  return w ? w.id : sl.MAIN_WH;
+}
+
+async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehouseId = sl.MAIN_WH) {
   const { lines, unmatched } = ctl.orderStockLines(items, await _inventoryIndex());
   const ledgerRef = db().doc(`${erp.erpCol('stock_moves')}/${ordId}`);
   const erpOrderRef = db().doc(`${erp.erpCol('orders')}/${ordId}`);
@@ -458,6 +476,8 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
     const cur = led.exists ? led.data() : {};
     if (erp.isStaleEvent(led.exists ? cur : null, eventTime)) return null;
     const desired = ctl.desiredStock(status, lines, cur);
+    // Stock already taken stays with the warehouse it came from.
+    const wh = Object.keys(cur.deducted || {}).length && cur.warehouseId ? cur.warehouseId : sl.whOf(warehouseId);
     const deltas = ctl.stockDeltas(cur, desired);
     const invRefs = Object.keys(deltas).map(id => db().doc(`${erp.erpCol('inventory')}/${id}`));
     const invSnaps = invRefs.length ? await tx.getAll(...invRefs) : [];
@@ -475,13 +495,15 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
         updatedAt: nowIso,
       };
       if (d.qty) {
+        const byWh = sl.warehousePatch(v, wh, d.qty);
+        if (byWh) patch.byWarehouse = byWh;
         // Deliveries leave the warehouse, so they are recorded even if the
         // book stock was already short (that shows up as negative stock).
         const cost = _num(v.avgCost) || _num(v.costPrice);
         patch.lastMovementAt = nowIso;
         tx.set(db().doc(`${erp.erpCol('stock_ledger')}/${ordId}_${snap.id}_${Date.parse(eventTime)}`), {
           invId: snap.id, sku: v.sku || '', name: v.name || '',
-          type: 'sale', label: sl.MOVEMENT_TYPES.sale.label,
+          type: 'sale', label: sl.MOVEMENT_TYPES.sale.label, warehouseId: wh,
           qty: d.qty, qtyBefore: _num(v.qty), qtyAfter: _num(v.qty) + d.qty,
           unitCost: cost, value: Math.round(d.qty * cost * 100) / 100, avgCostAfter: cost,
           ref: ordId, reason: '', requestedBy: 'system', at: nowIso,
@@ -492,7 +514,7 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
     const deducted = Object.keys(desired.deducted).length > 0;
     tx.set(ledgerRef, {
       orderId: ordId, status: status || 'Deleted',
-      reserved: desired.reserved, deducted: desired.deducted, unmatched,
+      reserved: desired.reserved, deducted: desired.deducted, unmatched, warehouseId: wh,
       updatedAt: nowIso, _srcEventTime: eventTime,
     });
     if (erpOrder.exists) tx.update(erpOrderRef, { stockDeducted: deducted });
@@ -544,7 +566,32 @@ async function _priceCheck(order, zid, trustAdmins = true) {
     if (p.exists) products[id] = p.data();
     if (o && o.exists) overrides[id] = o.data();
   }));
-  return pc.checkOrderPrices(order, products, overrides);
+  // The outlet's price lists: their lower prices are allowed (never below the minimum).
+  const customer = await _customerPrices(order.outletId, ids.filter((id) => products[id])
+    .map((id) => ({ id, ...products[id], ...(overrides[id] && overrides[id].price != null ? { price: overrides[id].price } : {}) })));
+  return pc.checkOrderPrices(order, products, overrides, customer);
+}
+
+// ── Customer price lists (js/price-lists.js, stsb_price_lists) ──
+const PL = require('./price-lists');
+async function _priceListsOf(outletId) {
+  if (!outletId) return [];
+  const snap = await db().collection(erp.erpCol('price_lists')).where('outletIds', 'array-contains', String(outletId)).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(PL.isActive);
+}
+async function _minPrices(ids) {
+  const out = {};
+  const refs = ids.map((id) => db().doc(`productMinPrices/${id}`));
+  for (let i = 0; i < refs.length; i += 300) {
+    (await db().getAll(...refs.slice(i, i + 300))).forEach((d) => { if (d.exists && Number(d.get('minPrice')) > 0) out[d.id] = Number(d.get('minPrice')); });
+  }
+  return out;
+}
+/** productId → the outlet's list price, for products a list makes cheaper. */
+async function _customerPrices(outletId, products, lists = null) {
+  const mine = lists || await _priceListsOf(outletId);
+  if (!mine.length || !products.length) return {};
+  return PL.pricesFor(mine, outletId, products, await _minPrices(products.map((p) => p.id)));
 }
 
 async function _bridgeOrder(change, ctx, zoneId) {
@@ -557,7 +604,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
   if (!after) {
     const ordId = erp.erpOrderId(before, docId);
     try {
-      await _reconcileStock(null, before.items, ordId, eventTime, nowIso);
+      await _reconcileStock(null, before.items, ordId, eventTime, nowIso, await _orderWarehouse(before, zoneId));
     } catch (e) { console.error(`[stock] ${ordId} release failed:`, e.message); }
     const ref = db().doc(`${erp.erpCol('orders')}/${ordId}`);
     await db().runTransaction(async (tx) => {
@@ -583,7 +630,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
   const stockItems = after.status === 'Delivered' && Array.isArray(after.deliveredItems) ? after.deliveredItems : after.items;
   if (stockRelevant) {
     try {
-      const res = await _reconcileStock(after.status, stockItems, ordId, eventTime, nowIso);
+      const res = await _reconcileStock(after.status, stockItems, ordId, eventTime, nowIso, await _orderWarehouse(after, zid));
       if (res) {
         stockDeducted = res.deducted;
         const patch = {};
@@ -907,13 +954,16 @@ exports.erpReturn = functions.firestore
       const invIds = [...new Set(back.map(l => l.invId).filter(Boolean))];
       const invSnaps = invIds.length ? await tx.getAll(...invIds.map(id => db().doc(`${erp.erpCol('inventory')}/${id}`))) : [];
       const invState = Object.fromEntries(invSnaps.filter(x => x.exists).map(x => [x.id, x.data()]));
+      // Resellable goods go back into the warehouse the order was delivered from.
+      const moves = await tx.get(db().doc(`${erp.erpCol('stock_moves')}/${ret.orderId}`));
+      const backWh = moves.exists ? sl.whOf(moves.get('warehouseId')) : sl.MAIN_WH;
 
       const n = _num(counter.exists ? counter.data().creditNote : 0) + 1;
       const cnNo = rt.creditNoteNumber(n);
       back.forEach((l, i) => {
         if (!l.invId || !invState[l.invId]) return;
         const posting = sl.computePosting({
-          request: { type: 'return_in', invId: l.invId, qty: l.qty, reason: cur.reason, ref: `${cnNo} · ${ret.orderId}`,
+          request: { type: 'return_in', invId: l.invId, qty: l.qty, reason: cur.reason, ref: `${cnNo} · ${ret.orderId}`, warehouseId: backWh,
                      requestedBy: cur.requestedBy, requestedByName: cur.requestedByName, approvedBy: cur.approvedBy },
           inventory: invState[l.invId], nowIso,
         });
@@ -921,7 +971,7 @@ exports.erpReturn = functions.firestore
         tx.set(db().doc(`${erp.erpCol('stock_ledger')}/${ctx.params.retId}_${i}`), { ...posting.entry, returnId: ctx.params.retId });
       });
       Object.entries(invState).forEach(([id, v]) => {
-        tx.update(db().doc(`${erp.erpCol('inventory')}/${id}`), { qty: v.qty, avgCost: v.avgCost, lastMovementAt: nowIso, updatedAt: nowIso });
+        tx.update(db().doc(`${erp.erpCol('inventory')}/${id}`), { qty: v.qty, avgCost: v.avgCost, lastMovementAt: nowIso, updatedAt: nowIso, ...(v.byWarehouse ? { byWarehouse: v.byWarehouse } : {}) });
       });
 
       tx.set(counterRef, { creditNote: n }, { merge: true });
@@ -1314,9 +1364,77 @@ async function _fullShopSync(cfg, reason) {
   const removed = [...new Set(shopSnap.docs.map(d => d.data().erpProductId).filter(id => id && !ids.has(id)))];
   let changed = await _pushShopProducts(cfg, products, [], inv);
   for (let i = 0; i < removed.length; i += 30) changed += await _pushShopProducts(cfg, [], removed.slice(i, i + 30), inv);
+  changed += await _pushCustomerPrices(cfg, null, products);
   await _shopStatus({ ok: true, reason, products: products.length, changed, hidden: removed.length, error: '' });
   return changed;
 }
+
+// Customer price lists → the website: customerPrices/{outlet}__{sku}
+// ({outletId, sku, price, ctnPrice, listName}), read only by that outlet's
+// shop account; checkout (createOrder) charges the lowest price. Only
+// products a list makes cheaper get a doc; the rest are removed.
+const _cpId = (outletId, sku) => `${String(outletId).replace(/[^A-Za-z0-9_-]/g, '_')}__${sku}`.slice(0, 1400);
+async function _pushCustomerPrices(cfg, outletIds = null, onlyProducts = null) {
+  const lists = (await db().collection(erp.erpCol('price_lists')).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const outlets = outletIds || [...new Set(lists.filter(PL.isActive).flatMap((l) => (l.outletIds || []).map(String)))];
+  if (!outlets.length) return 0;
+  const products = onlyProducts || (await db().collection('products').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const skus = new Set(products.map((p) => shop.shopSku(p)));
+  const mins = await _minPrices(products.map((p) => p.id));
+  const zoneCache = {};
+  const zoned = async (zid) => {
+    if (!zid) return products;
+    if (!zoneCache[zid]) {
+      const ov = Object.fromEntries((await db().collection(`zones/${zid}/productOverrides`).get()).docs.map((d) => [d.id, d.data()]));
+      zoneCache[zid] = products.map((p) => (ov[p.id] && ov[p.id].price != null ? { ...p, price: ov[p.id].price } : p));
+    }
+    return zoneCache[zid];
+  };
+  const sdb = _shopDb(cfg.projectId);
+  const nowIso = new Date().toISOString();
+  let writes = 0;
+  for (const outletId of outlets) {
+    const outlet = await _loadOutlet(outletId, '');
+    const prods = await zoned(outlet.zoneId || outlet._zoneId || '');
+    const want = PL.pricesFor(lists, outletId, prods, mins);
+    const desired = {};
+    for (const p of prods) {
+      const cp = want[p.id];
+      if (!cp) continue;
+      const sku = shop.shopSku(p);
+      desired[_cpId(outletId, sku)] = { outletId: String(outletId), sku, price: cp.price, ctnPrice: cp.ctnPrice, listName: cp.listName };
+    }
+    const cur = await sdb.collection('customerPrices').where('outletId', '==', String(outletId)).get();
+    const batch = [];
+    const have = new Set();
+    cur.docs.forEach((d) => {
+      have.add(d.id);
+      const x = d.data();
+      if (onlyProducts && !skus.has(x.sku)) return;
+      const w = desired[d.id];
+      if (!w) batch.push([d.ref, null]);
+      else if (w.price !== x.price || w.ctnPrice !== x.ctnPrice || w.listName !== x.listName) batch.push([d.ref, { ...w, updatedAt: nowIso }]);
+    });
+    for (const [id, w] of Object.entries(desired)) if (!have.has(id)) batch.push([sdb.doc(`customerPrices/${id}`), { ...w, updatedAt: nowIso }]);
+    for (let i = 0; i < batch.length; i += 400) {
+      const b = sdb.batch();
+      batch.slice(i, i + 400).forEach(([ref, data]) => (data ? b.set(ref, data) : b.delete(ref)));
+      await b.commit();
+    }
+    writes += batch.length;
+  }
+  return writes;
+}
+
+// A price list changed: the website prices of the outlets on it (before and after).
+exports.shopSyncPriceList = functions.firestore.document(`${erp.erpCol('price_lists')}/{listId}`).onWrite(async (change) => {
+  const cfg = await _shopCfg();
+  if (!cfg.enabled) return null;
+  const ids = new Set([...((change.before.exists && change.before.get('outletIds')) || []), ...((change.after.exists && change.after.get('outletIds')) || [])].map(String));
+  try { if (ids.size) await _pushCustomerPrices(cfg, [...ids]); }
+  catch (e) { console.error('[ERP→shop] price list', e.message); await _shopStatus({ ok: false, error: `Price list: ${e.message}` }); }
+  return null;
+});
 
 // Shop orders → Sales App orders. Idempotent: the app order id is fixed per
 // shop order, and the shop order is marked only after the app order exists.
@@ -1794,6 +1912,12 @@ exports.shopSyncProduct = functions.firestore.document('products/{productId}').o
   try {
     if (!change.after.exists) await _pushShopProducts(cfg, [], [ctx.params.productId]);
     else await _pushShopProducts(cfg, [{ id: ctx.params.productId, ...change.after.data() }]);
+    // A new price or category changes what the price lists give.
+    const b = change.before.exists ? change.before.data() : {};
+    const a = change.after.exists ? change.after.data() : null;
+    if (a && (b.price !== a.price || b.ctnPrice !== a.ctnPrice || b.ctnSize !== a.ctnSize || b.category !== a.category || b.sku !== a.sku)) {
+      await _pushCustomerPrices(cfg, null, [{ id: ctx.params.productId, ...a }]);
+    }
   } catch (e) { console.error('[ERP→shop] product', ctx.params.productId, e.message); await _shopStatus({ ok: false, error: e.message }); }
   return null;
 });
@@ -2466,7 +2590,19 @@ async function _waCreateOrder(cfg, { channel, waOrderId, lines, phone, name, not
     const r = await db().doc(`users/${m.salesmanId}`).get().catch(() => null);
     salesman = { id: m.salesmanId, name: r && r.exists ? (r.data().name || '') : '' };
   }
-  const res = wao.cartToOrder({ channel, waOrderId, lines, phone, name, note, productsByRetailerId: byRid, outlet, salesman, cfg, nowMs: Date.now() });
+  // The outlet's own price list, when it is lower (its zone price is the normal price).
+  let customerPrices = {};
+  if (outlet) {
+    const want = new Set((lines || []).map((l) => String(l.retailerId || '').trim().toUpperCase()));
+    let inCart = products.filter((p) => want.has(wao.retailerId(p)));
+    const zid = outlet.zoneId || outlet._zoneId;
+    if (zid && inCart.length) {
+      const ov = await db().getAll(...inCart.map((p) => db().doc(`zones/${zid}/productOverrides/${p.id}`)));
+      inCart = inCart.map((p, i) => (ov[i].exists && ov[i].get('price') != null ? { ...p, price: ov[i].get('price') } : p));
+    }
+    customerPrices = await _customerPrices(outlet.id, inCart).catch((e) => { console.warn('[WhatsApp order] price list', e.message); return {}; });
+  }
+  const res = wao.cartToOrder({ channel, waOrderId, lines, phone, name, note, productsByRetailerId: byRid, outlet, salesman, cfg, customerPrices, nowMs: Date.now() });
   if (!res.order) return res;
   await ref.create({ ...res.order, createdAt: FieldValue.serverTimestamp() }).catch((e) => { if (e.code !== 6) throw e; });
   return res;
@@ -2492,8 +2628,8 @@ async function _welcomeDue(phone) {
 exports.waInboxCreated = functions.firestore.document('waInbox/{msgId}').onCreate(async (snap, ctx) => {
   const cfg = await _waoCfg();
   const m = snap.data();
-  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : 'text',
-    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid }).catch((e) => console.error('[WhatsApp inbox]', e.message));
+  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : (m.mediaType || 'text'),
+    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid, mediaPath: m.mediaPath || '', mime: m.mime || '', fileName: m.fileName || '' }).catch((e) => console.error('[WhatsApp inbox]', e.message));
   if (!wao.usesWeb(cfg)) return snap.ref.update({ status: 'ignored', reason: 'off' });
   const phone = LOC.phone(m.from) || String(m.from || '').replace(/\D/g, '');
   try {
@@ -2728,6 +2864,7 @@ exports.auditTrailInvoices = _auditTrigger('Invoices');
 exports.auditTrailErpOrders = _auditTrigger('ErpOrders');
 exports.auditTrailOrders = _auditTrigger('Orders');
 exports.auditTrailStockLedger = _auditTrigger('StockLedger');
+exports.auditTrailWarehouses = _auditTrigger('Warehouses');
 exports.auditTrailStockRequests = _auditTrigger('StockRequests');
 exports.auditTrailPayments = _auditTrigger('Payments');
 exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');
@@ -2738,6 +2875,7 @@ exports.auditTrailSupplierReturns = _auditTrigger('SupplierReturns');
 exports.auditTrailExpenses = _auditTrigger('Expenses');
 exports.auditTrailJournalEntries = _auditTrigger('JournalEntries');
 exports.auditTrailDayCloses = _auditTrigger('DayCloses');
+exports.auditTrailPriceLists = _auditTrigger('PriceLists');
 exports.auditTrailOutlets = _auditTrigger('Outlets');
 exports.auditTrailEmployees = _auditTrigger('Employees');
 exports.auditTrailUsers = _auditTrigger('Users');
@@ -2916,7 +3054,7 @@ exports.waCloudRetry = functions.pubsub.schedule('every 10 minutes').timeZone(LO
 });
 
 // Inbox: an incoming message (from the Cloud API or from wa-sender)
-async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid }) {
+async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid, mediaPath, mime }) {
   const key = _pk(from);
   if (!key) return;
   const msgId = `in_${String(waId || at).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120)}`;
@@ -2926,10 +3064,13 @@ async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, j
     const cur = c.exists ? c.data() : {};
     tx.set(WA_CONV(key), { phone: key, name: name || cur.name || '', jid: jid || cur.jid || '', lastAt: at, lastText: String(text || `[${type || 'message'}]`).slice(0, 140),
       lastDir: 'in', unread: (cur.unread || 0) + 1, status: 'open', ...(c.exists ? {} : { createdAt: at, assignedTo: '' }) }, { merge: true });
-    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '' });
+    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '',
+      ...(mediaPath ? { mediaPath, mime: mime || '' } : {}) });
     return true;
   });
   if (!isNew) return;
+  // Cloud API: fetch the photo / file from Meta into Storage for the inbox
+  if (mediaId && !mediaPath) await _cloudMedia(mediaId, key, msgId).catch((e) => console.error('[WhatsApp media]', e.message));
   const cmd = wac.consentCommand(text);
   const consent = cmd === 'promo_off' ? { promoOptOut: true, optIn: false, optOutAt: at } : cmd === 'all_off' ? { allOptOut: true, promoOptOut: true, optIn: false, optOutAt: at }
     : cmd === 'on' ? { optIn: true, promoOptOut: false, allOptOut: false, optInAt: at } : {};
@@ -2940,6 +3081,27 @@ async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, j
       on: 'Thank you! You will get our offers on WhatsApp. Reply STOP any time to stop them.' }[cmd];
     await _waOut(`consent_${key}_${Date.now()}`, { to: key, jid: jid || '', text: reply, event: 'consent', outletName: name || '' });
   }
+}
+
+// A file sent to the business number (Cloud API): Meta keeps it for a short
+// time only, so it is copied to Storage wa_media/{phone}/{message}.{ext}.
+const MEDIA_MAX = 20 * 1024 * 1024;
+async function _cloudMedia(mediaId, key, msgId) {
+  const ref = WA_CONV(key).collection('messages').doc(msgId);
+  const keys = await _waCloudKeys();
+  if (!keys.token) { await ref.set({ mediaError: 'Cloud API token not set' }, { merge: true }); return; }
+  const auth = { Authorization: `Bearer ${keys.token}` };
+  const info = await (await fetch(`${GRAPH}/${encodeURIComponent(mediaId)}`, { headers: auth, signal: AbortSignal.timeout(20000) })).json();
+  if (!info || !info.url) throw new Error((info && info.error && info.error.message) || 'no media url');
+  if (Number(info.file_size) > MEDIA_MAX) { await ref.set({ mediaError: 'File larger than 20 MB: open it in WhatsApp' }, { merge: true }); return; }
+  const r = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`download ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  const mime = String(info.mime_type || 'application/octet-stream').split(';')[0];
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'video/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[mime] || 'bin';
+  const path = `wa_media/${key}/${msgId}.${ext}`;
+  await admin.storage().bucket().file(path).save(buf, { contentType: mime, resumable: false });
+  await ref.set({ mediaPath: path, mime }, { merge: true });
 }
 
 // Inbox: sent messages (both senders) and their delivery status

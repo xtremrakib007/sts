@@ -38,6 +38,11 @@ const outbox = async (id) => (await db.doc(`waOutbox/${id}`).get()).data();
   check('inbox: the same message sent twice is kept once', (await db.collection('waConversations/60123456789/messages').get()).size === 1 && (await db.doc('waConversations/60123456789').get()).data().unread === 1, null);
   check('contact: last message time kept (24-hour window)', !!(await db.doc('waContacts/60123456789').get()).data().lastInboundAt, null);
 
+  // 1b. A photo through the sender program reaches the inbox with its file
+  await db.doc('waInbox/text_PHOTO1').set({ kind: 'text', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'Ah Seng', waId: 'PHOTO1', at: new Date().toISOString(), status: 'new', note: 'Rosak', mediaPath: 'wa_media/60123456789/PHOTO1.jpg', mime: 'image/jpeg', mediaType: 'image' });
+  const ph = await until(async () => (await db.doc('waConversations/60123456789/messages/in_PHOTO1').get()).data());
+  check('inbox: a photo from the sender program shows with its file', ph && ph.mediaPath === 'wa_media/60123456789/PHOTO1.jpg' && ph.mime === 'image/jpeg' && ph.type === 'image' && ph.text === 'Rosak', ph);
+
   // 2. Staff reply → outbox (web sender) → shown as sent once wa-sender sends it
   await db.collection('stsb_wa_requests').doc('r1').set({ kind: 'reply', phone: '60123456789', text: 'Yes, 40 cartons.', by: 'u1', byName: 'Aminah', at: new Date().toISOString() });
   const rep = await until(async () => outbox('reply_r1'));
@@ -81,6 +86,29 @@ const outbox = async (id) => (await db.doc(`waOutbox/${id}`).get()).data();
     const q = (await db.collection('waOutbox').where('campaignId', '==', 'c1').get()).docs.map((d) => d.data());
     check('campaign: Bala (said START) and Chong (consent on file) only; Ah Seng said STOP', camp.counts.queued === 2 && camp.counts.noConsent === 1 && q.every((m) => /Reply STOP/.test(m.text)) && q.some((m) => /Hi Kedai Bala/.test(m.text)), { counts: camp.counts, to: q.map((m) => m.to) });
   }
+
+  // 5b. A WhatsApp cart from an outlet on a price list: its own lower price
+  await db.doc('stsb_config/waOrders').set({ enabled: true, mode: 'web', markupPct: 10 });
+  await db.doc('products/rice').set({ name: 'Rice 5kg', sku: 'RICE5', category: 'Grocery', price: 20, unit: 'pcs' });
+  await db.doc('products/oil').set({ name: 'Oil 1L', sku: 'OIL1', category: 'Grocery', price: 10, unit: 'pcs' });
+  await db.doc('productMinPrices/oil').set({ minPrice: 9.5 });
+  await db.doc('stsb_price_lists/gold').set({ name: 'Gold', active: true, outletIds: ['o2'], items: { rice: { price: 17 } }, rules: [{ category: '', pct: 20 }] });
+  await db.doc('waInbox/order_CART1').set({ kind: 'order', from: '60198765432', jid: '60198765432@s.whatsapp.net', name: 'Bala', waId: 'CART1', at: new Date().toISOString(), status: 'new',
+    lines: [{ retailerId: 'RICE5', qty: 2 }, { retailerId: 'OIL1', qty: 1 }] });
+  const wo = await until(async () => (await db.doc('orders/wa_CART1').get()).data(), 20000);
+  const px = wo && Object.fromEntries(wo.items.map((i) => [i.pid, i.price]));
+  check('WhatsApp order: list price 17 (not 22), 20% off oil held at its minimum 9.5', px && px.rice === 17 && px.oil === 9.5 && wo.total === 43.5 && wo.items[0].priceList === 'Gold', wo && wo.items);
+  // The Sales App price check accepts the list price (no price hold), and still holds a lower one
+  const synced = await until(async () => { const o = (await db.doc('orders/wa_CART1').get()).data(); return (o.erpSynced || o.erpHeld || o.priceHold) && o; }, 20000);
+  check('price check: the list price is not held', synced && !synced.priceHold, synced && synced.priceHold);
+  await db.doc('orders/rep_LOW').set({ id: 'ORD-LOW', outletId: 'o2', zoneId: 'z1', createdBy: 'nobody', status: 'Pending', date: '2026-11-24',
+    items: [{ pid: 'rice', name: 'Rice 5kg', price: 16, qty: 1, _lineTotal: 16 }], subtotal: 16, total: 16 });
+  const low = await until(async () => { const o = (await db.doc('orders/rep_LOW').get()).data(); return o.priceHold && o; }, 20000);
+  check('price check: below the list price is held', low && low.priceHold.status === 'pending' && low.priceHold.expectedSubtotal === 17, low && low.priceHold);
+  await db.doc('waInbox/order_CART2').set({ kind: 'order', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'Ah Seng', waId: 'CART2', at: new Date().toISOString(), status: 'new',
+    lines: [{ retailerId: 'RICE5', qty: 1 }] });
+  const wo2 = await until(async () => (await db.doc('orders/wa_CART2').get()).data(), 20000);
+  check('WhatsApp order: an outlet on no list pays the WhatsApp price', wo2 && wo2.items[0].price === 22, wo2 && wo2.items);
 
   // 6. Cloud mode: the server sends; when Meta can't be reached it tries again later
   await db.doc('stsb_config/whatsapp').set({ sender: 'cloud', cloudPhoneNumberId: '123', cloudTemplate: { name: 'business_update', lang: 'en' } }, { merge: true });

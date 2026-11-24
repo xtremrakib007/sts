@@ -56,6 +56,18 @@ service firebase.storage {
       return signedIn() && p.get('status', 'active') == 'active'
         && (p.get('role', '') in ['super_admin', 'hr_manager'] || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true));
     }
+    // WhatsApp photos and files sent to the business number (ERP → WhatsApp
+    // Inbox). The sender program uploads them; ERP admins and Support open them.
+    function isWaAgent() {
+      let p = erpProfile();
+      return signedIn() && p.get('status', 'active') == 'active'
+        && (p.get('role', '') in ['super_admin', 'support'] || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true));
+    }
+    match /wa_media/{phone}/{file} {
+      allow read: if isWaAgent();
+      allow create: if signedIn() && profile().get('role', '') == 'wa_sender' && resource == null && request.resource.size < 16 * 1024 * 1024;
+      allow update, delete: if false;
+    }
     match /hr_docs/{emp}/{file} {
       allow read, delete: if isHrStaff();
       allow create: if isHrStaff() && resource == null && request.resource.size < 10 * 1024 * 1024

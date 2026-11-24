@@ -93,7 +93,7 @@ const inv = (id) => db.doc(`stsb_invoices/${id}`).get().then((s) => s.data());
   const before = J.filter((e) => e.sourceKey === 'invoice:INV-3').length;
   await db.doc('stsb_invoices/INV-3').update({ status: 'void' });
   const corr = await until(async () => { const j = (await journal()).filter((e) => e.sourceKey === 'invoice:INV-3'); return j.length > before && j; });
-  check('void: one correcting entry reverses the sale', corr && A.netByAccount(corr.flatMap((e) => e.lines))[4000] === 0 && /Correction/.test(corr[corr.length - 1].memo), corr);
+  check('void: one correcting entry reverses the sale', corr && A.netByAccount(corr.flatMap((e) => e.lines))[4000] === 0 && corr.filter((e) => /Correction/.test(e.memo)).length === 1, corr);
   // 11. Manual entries: checked by the server
   await db.doc('stsb_journal_requests/m1').set({ date: '2026-11-24', memo: 'Bad', lines: [{ account: 1010, debit: 100, credit: 0 }, { account: 3000, debit: 0, credit: 90 }], createdBy: 'u2' });
   await db.doc('stsb_journal_requests/m2').set({ date: '2026-11-24', memo: 'Owner capital', lines: [{ account: 1010, debit: 5000, credit: 0 }, { account: 3000, debit: 0, credit: 5000 }], createdBy: 'u2' });

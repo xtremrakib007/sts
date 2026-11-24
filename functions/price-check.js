@@ -24,15 +24,25 @@ function catalogPrice(product, override) {
   return {price, ctnPrice, ctnSize: size};
 }
 
+// The customer's price list, when it is lower (piece and carton separately).
+function withCustomer(cat, cp) {
+  if (!cp) return cat;
+  return {...cat,
+    price: num(cp.price) > 0 ? Math.min(cat.price, num(cp.price)) : cat.price,
+    ctnPrice: num(cp.ctnPrice) > 0 ? Math.min(cat.ctnPrice, num(cp.ctnPrice)) : cat.ctnPrice};
+}
+
 const linePid = (it) => it.pid || it.productId || '';
 
 /**
  * @param {object} order the new app order
  * @param {object} products productId → product doc data
  * @param {object} overrides productId → zone override ({price}) or undefined
+ * @param {object} [customer] productId → the customer's price-list price
+ *   ({price, ctnPrice}, functions/price-lists.js); the lower price counts
  * @return {{ok: boolean, issues: object[], expectedSubtotal: number, fixedItems: object[]}}
  */
-function checkOrderPrices(order, products, overrides = {}) {
+function checkOrderPrices(order, products, overrides = {}, customer = {}) {
   const issues = [];
   const fixedItems = [];
   let expected = 0;
@@ -46,7 +56,7 @@ function checkOrderPrices(order, products, overrides = {}) {
       fixedItems.push(it);
       return;
     }
-    const cat = catalogPrice(p, overrides[pid]);
+    const cat = withCustomer(catalogPrice(p, overrides[pid]), customer && customer[pid]);
     const ctnQty = Math.max(0, num(it.ctnQty));
     const pcsQty = Math.max(0, num(it.pcsQty));
     const split = has(it.ctnQty) || has(it.pcsQty);
@@ -99,4 +109,4 @@ function itemsChanged(before, after) {
 
 const isPriceHeld = (o) => !!(o && o.priceHold && o.priceHold.status === 'pending');
 
-module.exports = {catalogPrice, checkOrderPrices, itemsChanged, isPriceHeld};
+module.exports = {catalogPrice, withCustomer, checkOrderPrices, itemsChanged, isPriceHeld};

@@ -4,7 +4,7 @@ const { test, before, beforeEach, after, describe } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, setLogLevel } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, query, where, setLogLevel } = require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
 
 setLogLevel('silent'); // denied writes are expected; keep the SDK quiet
@@ -607,5 +607,88 @@ describe('employee documents (storage)', () => {
     await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/x.exe'), new Uint8Array(10), { contentType: 'application/octet-stream' }), 'PDF or photo only');
     await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(10), pdf), 'no replacing');
     await assertSucceeds(deleteObject(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
+  });
+});
+
+describe('WhatsApp files (storage)', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  test('the sender program uploads; the owner and Support open; nobody changes them', async () => {
+    const jpg = { contentType: 'image/jpeg' };
+    await assertSucceeds(uploadBytes(ref(st('waSender'), 'wa_media/60123456789/ABC123.jpg'), new Uint8Array(2000), jpg));
+    await assertFails(uploadBytes(ref(st('waSender'), 'wa_media/60123456789/ABC123.jpg'), new Uint8Array(10), jpg), 'no replacing');
+    await assertFails(uploadBytes(ref(st('rep'), 'wa_media/60123456789/X.jpg'), new Uint8Array(10), jpg), 'only the sender program uploads');
+    await assertSucceeds(getBytes(ref(st('owner'), 'wa_media/60123456789/ABC123.jpg')));
+    await assertSucceeds(getBytes(ref(st('supp'), 'wa_media/60123456789/ABC123.jpg')));
+    for (const u of ['rep', 'admin', 'finance']) await assertFails(getBytes(ref(st(u), 'wa_media/60123456789/ABC123.jpg')), u);
+    await assertFails(deleteObject(ref(st('owner'), 'wa_media/60123456789/ABC123.jpg')));
+  });
+  test('the sender program records the file on the incoming message (and only a wa_media path)', async () => {
+    const base = { kind: 'text', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'A', waId: 'ABC', at: 'now', status: 'new', note: '' };
+    await assertSucceeds(setDoc(doc(as('waSender'), 'waInbox/text_ABC'), { ...base, mediaPath: 'wa_media/60123456789/ABC.jpg', mime: 'image/jpeg', fileName: '', mediaType: 'image' }));
+    await assertFails(setDoc(doc(as('waSender'), 'waInbox/text_DEF'), { ...base, waId: 'DEF', mediaPath: 'hr_docs/e1/contract.pdf' }), 'not another folder');
+  });
+});
+
+describe('customer price lists', () => {
+  const list = (by, extra = {}) => ({ name: 'Gold', active: true, outletIds: ['o1'], items: { p: { price: 18 } }, rules: [{ category: '', pct: 5 }],
+    notes: '', createdBy: by, createdAt: 'now', updatedBy: by, updatedAt: 'now', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'stsb_price_lists/l1'), list('owner')); });
+  });
+  test('the owner and Finance create and change them, stamped with their own id', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_price_lists/l2'), list('owner')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_price_lists/l3'), list('finance')));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_price_lists/l1'), { outletIds: ['o1', 'o2'], updatedBy: 'finance', updatedAt: 'later' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_price_lists/l1'), { outletIds: [], updatedBy: 'owner' }), 'someone else\'s stamp');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_price_lists/l4'), list('owner', { hack: 1 })), 'unknown field');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_price_lists/l4'), list('owner', { name: '' })), 'no name');
+    await assertSucceeds(deleteDoc(doc(as('finance'), 'stsb_price_lists/l1')));
+  });
+  test('admins, reps and other roles cannot change them; order takers read them', async () => {
+    for (const u of ['admin', 'sub', 'rep', 'cashier', 'wm', 'hrm', 'supp']) {
+      await assertFails(setDoc(doc(as(u), 'stsb_price_lists/x'), list(u)), u);
+      await assertFails(updateDoc(doc(as(u), 'stsb_price_lists/l1'), { name: 'Mine', updatedBy: u }), u);
+      await assertFails(deleteDoc(doc(as(u), 'stsb_price_lists/l1')), u);
+    }
+    for (const u of ['rep', 'admin', 'sub', 'finance', 'owner', 'wm', 'cashier']) await assertSucceeds(getDoc(doc(as(u), 'stsb_price_lists/l1')), u);
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'stsb_price_lists'), where('outletIds', 'array-contains', 'o1'))));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_price_lists/l1')));
+  });
+  test('Finance sees products, outlets and minimum prices for the lists, but cannot change them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'productMinPrices/p'), { minPrice: 5 });
+      await setDoc(doc(d, 'products/p'), { name: 'P', price: 10 });
+      await setDoc(doc(d, 'outlets/o1'), { name: 'Kedai' });
+    });
+    for (const p of ['productMinPrices/p', 'products/p', 'outlets/o1']) await assertSucceeds(getDoc(doc(as('finance'), p)), p);
+    await assertFails(setDoc(doc(as('finance'), 'productMinPrices/p'), { minPrice: 1, updatedBy: 'finance' }));
+    await assertFails(updateDoc(doc(as('finance'), 'products/p'), { price: 1, updatedBy: 'finance' }));
+    await assertFails(getDoc(doc(as('hrm'), 'productMinPrices/p')));
+  });
+});
+
+describe('warehouses', () => {
+  const wh = (by, extra = {}) => ({ name: 'KL store', code: 'KL', address: '', active: true, zoneIds: ['z1'], notes: '', createdAt: 'now', updatedAt: 'now', updatedBy: by, ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'stsb_warehouses/kl'), wh('owner'));
+      await setDoc(doc(ctx.firestore(), 'stsb_inventory/i1'), { name: 'Rice', qty: 10, byWarehouse: { kl: 4 } });
+    });
+  });
+  test('the owner and the Warehouse Manager set them up; switched off, never deleted', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_warehouses/pg'), wh('owner')));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_warehouses/kl'), { active: false, updatedBy: 'wm' }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_warehouses/kl'), { active: false, updatedBy: 'owner' }));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_warehouses/x'), wh('owner', { stock: 5 })));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_warehouses/kl')));
+    for (const u of ['admin', 'rep', 'finance', 'hrm', 'cashier']) await assertFails(setDoc(doc(as(u), 'stsb_warehouses/y'), wh(u)), u);
+    for (const u of ['owner', 'wm', 'finance', 'cashier']) await assertSucceeds(getDoc(doc(as(u), 'stsb_warehouses/kl')), u);
+    await assertFails(getDoc(doc(as('rep'), 'stsb_warehouses/kl')));
+  });
+  test('stock per warehouse is changed only by the server', async () => {
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_inventory/i1'), { byWarehouse: { kl: 10 } }));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_inventory/i2'), { name: 'New', qty: 0, byWarehouse: { kl: 5 } }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_inventory/i1'), { minStock: 3 }));
   });
 });

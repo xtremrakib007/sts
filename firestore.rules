@@ -476,6 +476,8 @@ service cloud.firestore {
     match /outlets/{outletId} {
       allow read: if isSignedIn() && (
           _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDic(ud()) || _isCashier(ud())
+          // Finance: customer names on receivables, and who is on a price list
+          || isStsbFinance()
           // Portal: read all outlets (so they can pick delivery address etc.)
           || isPortalUser()
         );
@@ -518,7 +520,8 @@ service cloud.firestore {
     match /products/{productId} {
       // Portal users can read the product catalogue
       // Delivery men see it too (the in-app Catalogue is for every role).
-      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser());
+      // Finance reads it for the customer price lists.
+      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser() || isStsbFinance());
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
       allow delete: if isSignedIn() && _isAdmin(ud());
@@ -652,7 +655,8 @@ service cloud.firestore {
       allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
       allow create: if isSignedIn() && _isWaSender(ud())
         && msgId.matches('(order|text)_[A-Za-z0-9_-]{1,120}')
-        && request.resource.data.keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines'])
+        && request.resource.data.keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines', 'mediaPath', 'mime', 'fileName', 'mediaType', 'mediaError'])
+        && (!('mediaPath' in request.resource.data) || (request.resource.data.mediaPath is string && request.resource.data.mediaPath.matches('wa_media/[0-9A-Za-z_-]+/[A-Za-z0-9_-]+[.][A-Za-z0-9]{1,5}')))
         && request.resource.data.kind in ['order', 'text'] && request.resource.data.status == 'new'
         && request.resource.data.from is string && request.resource.data.from.matches('[0-9]{0,15}')
         && request.resource.data.jid is string && request.resource.data.jid.size() <= 80
@@ -674,6 +678,8 @@ service cloud.firestore {
     match /productMinPrices/{productId} {
       allow read, delete: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
       allow create, update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin()) && _priceStamped(['minPrice']);
+      // Finance sees them (price lists never go below them) but cannot change them.
+      allow read: if isStsbFinance();
     }
 
     // Written only by the Cloud Functions; admins read them (costs, minimum prices).
@@ -1136,6 +1142,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Warehouses (functions/stock-ledger.js): stock per warehouse lives on
+    // the inventory record (byWarehouse) and only the server changes it.
+    // The owner and the Warehouse Manager set warehouses up.
+    match /stsb_warehouses/{whId} {
+      allow read: if isStsbStaff() || isStsbFinanceAdmin() || isStsbCashier();
+      allow create, update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && request.resource.data.keys().hasOnly(['name', 'code', 'address', 'active', 'zoneIds', 'notes', 'createdAt', 'updatedAt', 'updatedBy'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('updatedBy', '') == request.auth.uid;
+      // A warehouse is switched off, not deleted (its stock and history stay).
+      allow delete: if false;
+    }
+
     match /stsb_inventory/{itemId} {
       allow read: if isStsbStaff();
       allow delete: if isStsbERPAdmin();
@@ -1143,10 +1162,11 @@ service cloud.firestore {
         && request.resource.data.get('qty', 0) == 0
         && request.resource.data.get('reservedQty', 0) == 0
         && !('reservations' in request.resource.data)
-        && !('avgCost' in request.resource.data);
+        && !('avgCost' in request.resource.data)
+        && !('byWarehouse' in request.resource.data);
       allow update: if isStsbERPAdmin()
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt']);
+             .hasAny(['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt', 'byWarehouse']);
     }
 
     // Stock movement requests: created by an ERP admin as themselves, then
@@ -1163,7 +1183,7 @@ service cloud.firestore {
         && request.resource.data.status == 'requested'
         && request.resource.data.requestedBy == request.auth.uid
         && request.resource.data.requestedByRole == 'storeman'
-        && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in'];
+        && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in', 'transfer'];
       allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
         && resource.data.status == 'pending_approval'
         && request.resource.data.status in ['approved', 'rejected']
@@ -1484,6 +1504,21 @@ service cloud.firestore {
             && request.resource.data.status in ['accepted', 'rejected']
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy']));
+    }
+
+    // Customer price lists (js/price-lists.js): their own prices for chosen
+    // outlets, used by the Sales App, WhatsApp orders and the website. Staff
+    // who take orders read them; only the owner and Finance change them, and
+    // stamp updatedBy so the audit trail names them.
+    match /stsb_price_lists/{listId} {
+      allow read: if isStsbFinanceAdmin() || isStsbStaff() || isStsbCashier() || isStsbSupport()
+        || (isStfmUser() && (_isAdminOrSub(ud()) || _isFieldUser(ud())));
+      allow create, update: if isStsbFinanceAdmin()
+        && request.resource.data.get('updatedBy', '') == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'active', 'outletIds', 'items', 'rules', 'notes', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.outletIds is list && request.resource.data.items is map && request.resource.data.rules is list;
+      allow delete: if isStsbFinanceAdmin();
     }
 
     match /stsb_config/{configId} {
