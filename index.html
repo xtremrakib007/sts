@@ -2617,7 +2617,7 @@
     const R_ADMIN = ['admin','sub_admin','owner'];
     const R_SALES = ['sales_rep'];
     const R_DELIV = ['delivery_man'];
-    const R_ALL   = ['admin','sub_admin','owner','sales_rep','delivery_man','driver','dic','cashier'];
+    const R_ALL   = ['admin','sub_admin','owner','sales_rep','delivery_man','driver','dic','cashier','finance','hr_manager','support','warehouse_manager'];
     const R_DIC   = ['dic'], R_CASH = ['cashier'], R_DRIVER = ['driver'];
 
     // Each tile has a `roles` array — only users whose role is listed see the tile
@@ -2633,7 +2633,7 @@
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL],               module:'hr'     },
         { page:'staffChat',     ico:'🗨️', lbl:'Staff Chat',      roles:[...R_ALL,'storeman'],    badgeId:'staffChatBadge'  },
         { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
-        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
+        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman','warehouse_manager'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },
         { page:'monitoring',    ico:'👁️',  lbl:'Rep Monitoring',  roles:[...R_ADMIN]                            },

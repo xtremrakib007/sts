@@ -608,14 +608,14 @@ service cloud.firestore {
     // Read and answered by Admins, Regional Managers and the Owner (ERP and
     // Sales App → Shop Chats); they are the ones notified of a new chat.
     match /shopChats/{chatId} {
-      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
-      allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
+      allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffUnread', 'erpReadAt'])
         && request.resource.data.staffUnread == false;
       allow create, delete: if false;
       match /messages/{msgId} {
-        allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
-        allow create: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
+        allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
+        allow create: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
           && request.resource.data.keys().hasOnly(['from', 'text', 'by', 'byUid', 'at'])
           && request.resource.data.from == 'staff'
           && request.resource.data.byUid == request.auth.uid
@@ -929,7 +929,14 @@ service cloud.firestore {
     function isStsbDic() { return stsbActive('dic'); }
     function isStsbCashier() { return stsbActive('cashier'); }
 
-    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic(); }
+    // PRD roles in the ERP: Finance, HR Manager, Support, Warehouse Manager.
+    function isStsbFinance() { return stsbActive('finance'); }
+    function isStsbHr() { return stsbActive('hr_manager'); }
+    function isStsbSupport() { return stsbActive('support'); }
+    function isStsbWarehouseMgr() { return stsbActive('warehouse_manager'); }
+    function isStsbFinanceAdmin() { return isStsbERPAdmin() || isStsbFinance(); }
+    function isStsbHrAdmin() { return isStsbERPAdmin() || isStsbHr(); }
+    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic() || isStsbWarehouseMgr(); }
 
     // ── Staff chat: private and group, end-to-end encrypted ──────────────
     // (js/staff-chat-core.js). The database only holds public keys, wrapped
@@ -938,7 +945,7 @@ service cloud.firestore {
     function chatStaff() {
       return isSignedIn()
         && chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep',
-             'delivery_man', 'driver', 'dic', 'cashier', 'storeman']
+             'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager']
         && chatProfile().get('status', 'active') == 'active';
     }
     function chatManager() {
@@ -1088,7 +1095,7 @@ service cloud.firestore {
     }
 
     match /stsb_orders/{orderId} {
-      allow read: if isStsbStaff() || isStsbCashier()
+      allow read: if isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbSupport()
         || (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && resource.data.repId == request.auth.uid)
         // Driver: the trips the Distribution In-charge gave them (Sales App → My Trips).
         || (isSignedIn() && stsbProfile().get('role', '') == 'driver' && resource.data.get('driverId', '') == request.auth.uid);
@@ -1146,9 +1153,9 @@ service cloud.firestore {
     // posted by the erpStockRequest function. The only client change after
     // that is a different admin approving or rejecting a held request.
     match /stsb_stock_requests/{reqId} {
-      allow read: if isStsbERPAdmin()
+      allow read: if isStsbERPAdmin() || isStsbWarehouseMgr()
         || (isStsbStoreman() && resource.data.requestedBy == request.auth.uid);
-      allow create: if isStsbERPAdmin()
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
         && request.resource.data.status == 'requested'
         && request.resource.data.requestedBy == request.auth.uid;
       // Storeman requests are tagged so adjustments always wait for an admin.
@@ -1157,7 +1164,7 @@ service cloud.firestore {
         && request.resource.data.requestedBy == request.auth.uid
         && request.resource.data.requestedByRole == 'storeman'
         && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in'];
-      allow update: if isStsbERPAdmin()
+      allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
         && resource.data.status == 'pending_approval'
         && request.resource.data.status in ['approved', 'rejected']
         && resource.data.requestedBy != request.auth.uid
@@ -1199,17 +1206,19 @@ service cloud.firestore {
     }
 
     match /stsb_credit_notes/{cnId} {
-      allow read: if isStsbERPAdmin();
+      allow read: if isStsbFinanceAdmin();
       allow write: if false;
     }
 
     match /stsb_invoices/{invoiceId} {
-      allow read: if isStsbERPAdmin() || isStsbCashier();
+      allow read: if isStsbFinanceAdmin() || isStsbCashier();
       allow create, delete: if isStsbERPAdmin();
       // Cashier: marks an invoice paid (older screens), or asks for it to be
       // cancelled in their own name; an ERP admin approves the cancellation.
       // Payments themselves are collections, applied by the server.
       allow update: if isStsbERPAdmin()
+        // Finance: payments and cancellation requests (approving stays with ERP admins)
+        || (isStsbFinance() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest', 'updatedAt']) && request.resource.data.cancelRequest.status == 'pending' && request.resource.data.cancelRequest.by == request.auth.uid)
         || (isStsbCashier()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'updatedAt'])
             && request.resource.data.status == 'paid')
@@ -1291,14 +1300,14 @@ service cloud.firestore {
     }
 
     match /stsb_staff_advances/{advId} {
-      allow read: if isStsbERPAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isStsbERPAdmin() || validAdvanceRequest();
-      allow update: if isStsbERPAdmin()
+      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isStsbHrAdmin() || validAdvanceRequest();
+      allow update: if isStsbHrAdmin()
         || (isSignedIn() && resource.data.uid == request.auth.uid
             && resource.data.status == 'pending'
             && request.resource.data.status == 'cancelled'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']));
-      allow delete: if isStsbERPAdmin();
+      allow delete: if isStsbHrAdmin();
     }
 
     // ── HR & Payroll ─────────────────────────────────────────────────────────
@@ -1357,37 +1366,37 @@ service cloud.firestore {
     }
 
     match /stsb_hr_employees/{empId} {
-      allow read: if isStsbERPAdmin() || (isSignedIn() && empId == request.auth.uid);
-      allow create, update, delete: if isStsbERPAdmin();
+      allow read: if isStsbHrAdmin() || (isSignedIn() && empId == request.auth.uid);
+      allow create, update, delete: if isStsbHrAdmin();
     }
 
     match /stsb_hr_leave/{leaveId} {
-      allow read: if isStsbERPAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
-      allow create: if isStsbERPAdmin() || validLeaveRequest();
-      allow update: if isStsbERPAdmin() || hrOwnCancel() || hrTeamDecision();
-      allow delete: if isStsbERPAdmin();
+      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow create: if isStsbHrAdmin() || validLeaveRequest();
+      allow update: if isStsbHrAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow delete: if isStsbHrAdmin();
     }
 
     match /stsb_hr_claims/{claimId} {
-      allow read: if isStsbERPAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
-      allow create: if isStsbERPAdmin() || validClaimRequest();
-      allow update: if isStsbERPAdmin() || hrOwnCancel() || hrTeamDecision();
-      allow delete: if isStsbERPAdmin();
+      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow create: if isStsbHrAdmin() || validClaimRequest();
+      allow update: if isStsbHrAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow delete: if isStsbHrAdmin();
     }
 
     match /stsb_hr_payroll/{month} {
-      allow read, create, update, delete: if isStsbERPAdmin();
+      allow read, create, update, delete: if isStsbHrAdmin();
     }
 
     match /stsb_hr_payslips/{slipId} {
-      allow read: if isStsbERPAdmin()
+      allow read: if isStsbHrAdmin()
         || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status in ['approved', 'paid'])
         // Cashier: approved cash salaries to hand over.
         || (isStsbCashier() && resource.data.payMethod == 'cash' && resource.data.status in ['approved', 'paid']);
-      allow create: if isStsbERPAdmin();
+      allow create: if isStsbHrAdmin();
       // Locked once approved: only the status (and its date) can move on,
       // and the cashier records handing over a cash salary.
-      allow update: if (isStsbERPAdmin()
+      allow update: if (isStsbHrAdmin()
           && (resource.data.status == 'draft'
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedAt', 'paidAt', 'cashPaidAt', 'cashPaidBy', 'cashPaidByName'])))
         || (isStsbCashier()
@@ -1395,11 +1404,12 @@ service cloud.firestore {
             && !('cashPaidAt' in resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashPaidAt', 'cashPaidBy', 'cashPaidByName'])
             && request.resource.data.cashPaidBy == request.auth.uid);
-      allow delete: if isStsbERPAdmin() && resource.data.status == 'draft';
+      allow delete: if isStsbHrAdmin() && resource.data.status == 'draft';
     }
 
     match /stsb_suppliers/{supplierId} {
-      allow read, create, update, delete: if isStsbERPAdmin();
+      allow read: if isStsbFinanceAdmin() || isStsbWarehouseMgr();
+      allow create, update, delete: if isStsbERPAdmin();
     }
 
     match /stsb_transfers/{transferId} {
@@ -1411,27 +1421,27 @@ service cloud.firestore {
     // a return, once recorded, is never changed or deleted: a mistake is put
     // right with another entry, so the supplier's statement always adds up.
     match /stsb_purchase_invoices/{billId} {
-      allow read, create, update: if isStsbERPAdmin();
+      allow read, create, update: if isStsbFinanceAdmin();
       allow delete: if false;
     }
     match /stsb_supplier_payments/{payId} {
-      allow read, create: if isStsbERPAdmin();
+      allow read, create: if isStsbFinanceAdmin();
       allow update, delete: if false;
     }
     match /stsb_supplier_returns/{retId} {
-      allow read, create: if isStsbERPAdmin();
+      allow read, create: if isStsbFinanceAdmin();
       allow update, delete: if false;
     }
     // Accounting (functions/accounting.js). The journal is written only by
     // the server; ERP admins read it. Manual entries are requests the server
     // checks (balanced, known accounts) before posting.
     match /stsb_journal/{entryId} {
-      allow read: if isStsbERPAdmin();
+      allow read: if isStsbFinanceAdmin();
       allow write: if false;
     }
     match /stsb_journal_requests/{reqId} {
-      allow read: if isStsbERPAdmin();
-      allow create: if isStsbERPAdmin()
+      allow read: if isStsbFinanceAdmin();
+      allow create: if isStsbFinanceAdmin()
         && request.resource.data.keys().hasOnly(['date', 'ref', 'memo', 'lines', 'createdBy', 'createdByName', 'createdAt'])
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.lines is list && request.resource.data.lines.size() <= 50;
@@ -1439,31 +1449,36 @@ service cloud.firestore {
     }
     // Expenses: corrected by cancelling (status void), never deleted.
     match /stsb_expenses/{expId} {
-      allow read, create, update: if isStsbERPAdmin();
+      allow read, create, update: if isStsbFinanceAdmin();
       allow delete: if false;
     }
     // A closed day stays closed.
     match /stsb_day_closes/{day} {
-      allow read, create: if isStsbERPAdmin();
+      allow read, create: if isStsbFinanceAdmin();
       allow update, delete: if false;
     }
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
-      allow read, create, delete: if isStsbERPAdmin();
+      allow read, create, delete: if isStsbFinanceAdmin();
       allow update: if false;
     }
     match /stsb_hq_orders/{orderId} {
       allow read, create, update, delete: if isStsbERPAdmin();
+      // Warehouse Manager receives goods (goods-received notes) on placed orders
+      allow read: if isStsbWarehouseMgr();
+      allow update: if isStsbWarehouseMgr() && resource.data.status in ['ordered', 'partially_received']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'status', 'receivedAt', 'receivedBy', 'grns', 'updatedAt'])
+        && request.resource.data.status in ['partially_received', 'received'];
     }
 
     match /stsb_collections/{collectionId} {
-      allow read: if isStsbERPAdmin() || isStsbCashier() || isStsbDic();
+      allow read: if isStsbFinanceAdmin() || isStsbCashier() || isStsbDic();
       allow delete: if isStsbERPAdmin();
       // Cashier records money received at the office; it waits for acceptance like any other.
-      allow create: if isStsbERPAdmin()
+      allow create: if isStsbFinanceAdmin()
         || (isStsbCashier() && request.resource.data.status == 'pending_erp' && request.resource.data.submittedBy == request.auth.uid);
       // Cashier accepts or rejects a waiting collection.
-      allow update: if isStsbERPAdmin()
+      allow update: if isStsbFinanceAdmin()
         || (isStsbCashier()
             && resource.data.status == 'pending_erp'
             && request.resource.data.status in ['accepted', 'rejected']

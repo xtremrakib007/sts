@@ -33,6 +33,10 @@ const USERS = {
   dic: { role: 'dic', zoneId: 'z1' },
   cashier: { role: 'cashier', zoneId: 'z1' },
   waSender: { role: 'wa_sender', status: 'active' },
+  finance: { role: 'finance' },
+  hrm: { role: 'hr_manager' },
+  wm: { role: 'warehouse_manager' },
+  supp: { role: 'support' },
 };
 const order = (extra = {}) => ({ id: 'ORD-1', createdBy: 'rep', status: 'Pending', items: [{ pid: 'p', price: 20, qty: 1 }],
   subtotal: 20, total: 20, invoiceNo: '', erpStatus: '', ...extra });
@@ -544,5 +548,50 @@ describe('WhatsApp inbox, consent, requests, campaigns', () => {
     await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'approved', approvedBy: 'owner', approvedByName: 'O', approvedAt: 'now' }));
     await assertFails(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'sending' }), 'sending is the server\'s');
     await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_wa_campaigns/c1'), { status: 'cancelled' }));
+  });
+});
+
+describe('PRD roles: Finance, HR Manager, Warehouse Manager, Support', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_invoices/f1'), { invoiceNo: 'INV-1', total: 50, status: 'issued' });
+      await setDoc(doc(d, 'stsb_hr_employees/e1'), { name: 'Ali', basic: 2000 });
+      await setDoc(doc(d, 'stsb_stock_requests/s1'), { type: 'damage', status: 'pending_approval', requestedBy: 'owner', qty: 5 });
+      await setDoc(doc(d, 'stsb_stock_requests/s2'), { type: 'damage', status: 'pending_approval', requestedBy: 'wm', qty: 5 });
+      await setDoc(doc(d, 'stsb_hq_orders/po1'), { status: 'ordered', items: [] });
+      await setDoc(doc(d, 'stsb_journal/j1'), { date: '2026-11-24', lines: [] });
+      await setDoc(doc(d, 'shopChats/c9'), { name: 'Cust' });
+    });
+  });
+  test('Finance: money pages, not HR; cancellation only as a request', async () => {
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_invoices/f1')));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_journal/j1')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_collections/fp1'), { invoiceId: 'f1', amount: 10, status: 'accepted', submittedBy: 'finance' }));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_expenses/x1'), { amount: 5, account: 6200, status: 'posted' }));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { cancelRequest: { status: 'pending', reason: 'x', by: 'finance' }, updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { status: 'void' }), 'approving stays with ERP admins');
+    await assertFails(getDoc(doc(as('finance'), 'stsb_hr_employees/e1')));
+    await assertFails(getDoc(doc(as('finance'), 'audit_trail/a')), 'audit is the owner\'s');
+  });
+  test('HR Manager: HR records, not money', async () => {
+    await assertSucceeds(getDoc(doc(as('hrm'), 'stsb_hr_employees/e1')));
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_hr_employees/e1'), { basic: 2100 }));
+    await assertSucceeds(setDoc(doc(as('hrm'), 'stsb_hr_payroll/2026-11'), { status: 'draft' }));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_invoices/f1')));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_journal/j1')));
+  });
+  test('Warehouse Manager: approves others\' stock changes, receives goods; no money', async () => {
+    await assertSucceeds(getDoc(doc(as('wm'), 'stsb_stock_requests/s1')));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_stock_requests/s1'), { status: 'approved', approvedBy: 'wm', approvedByName: 'W', decidedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_requests/s2'), { status: 'approved', approvedBy: 'wm', approvedByName: 'W', decidedAt: 'now' }), 'not their own');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_hq_orders/po1'), { status: 'received', receivedAt: 'now', receivedBy: 'wm', grns: [], items: [] }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_hq_orders/po1'), { supplier: 'Other' }));
+    await assertFails(getDoc(doc(as('wm'), 'stsb_invoices/f1')));
+  });
+  test('Support: customer chats, nothing else', async () => {
+    await assertSucceeds(getDoc(doc(as('supp'), 'shopChats/c9')));
+    await assertFails(getDoc(doc(as('supp'), 'stsb_invoices/f1')));
+    await assertFails(getDoc(doc(as('supp'), 'stsb_hr_employees/e1')));
   });
 });

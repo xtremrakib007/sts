@@ -937,13 +937,20 @@ window.doLogout = async () => {
 // (users/{uid}); the rules read that profile when there is no stsb_users one,
 // so the portal does the same. Each works in its own set of pages
 // (js/roles.js PORTAL_MODES).
-const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier' };
+const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse' };
 const MODE_PAGES = {
   store: ['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
+  // PRD roles: pages from js/roles.js PORTAL_MODES
+  finance: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
+  hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  support: ['waInbox', 'shopChats', 'staffChat'],
+  warehouse: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
+// Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
+const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse' };
 const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
@@ -1079,6 +1086,15 @@ window.staffChat = function(openId) {
 };
 function _buildSidebarBase() {
   const nav = document.getElementById('sbNav');
+  if (MODE_SECTIONS[_appRole]) {
+    document.body.classList.toggle('limited-mode', true);
+    nav.innerHTML = `<div class="sb-section">${MODE_SECTIONS[_appRole]}</div>` + MODE_PAGES[_appRole].filter(p => p !== 'staffChat').map(p => {
+      const c = pageConfig[p] || { title: p, icon: '•' };
+      const badge = { waInbox: 'badgeWaInbox', shopChats: 'badgeShopChats' }[p];
+      return `<div class="sb-item" data-page="${p}" onclick="goPage('${p}')"><span class="ico">${c.icon}</span> ${_esc(c.title)}${badge ? ` <span class="sb-badge" id="${badge}" style="display:none">0</span>` : ''}</div>`;
+    }).join('');
+    return;
+  }
   document.body.classList.toggle('store-mode', _appRole === 'store');
   document.body.classList.toggle('limited-mode', _appRole === 'dic' || _appRole === 'cashier');
   if (_appRole === 'dic') {
