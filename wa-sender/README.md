@@ -42,7 +42,7 @@ npm install
 cp config.example.json config.json
 nano config.json              # email, password, phone (the number that sends, e.g. 60123456789)
 ```
-On a computer the same steps work with Node.js 20+ installed.
+On a computer, see **Run it on a desktop computer** below.
 
 ### 3. Link WhatsApp
 ```
@@ -55,6 +55,40 @@ instead**, and enter the code. The sender shows `WhatsApp: connected`.
 ### 4. Turn it on
 ERP → **Settings → 💬 WhatsApp**: switch it on and choose which updates to send.
 The card also shows whether the sender is online and how many messages went out today.
+
+## Run it on a desktop computer (Windows, Mac or Linux)
+Instead of a phone, any computer that stays on works. Only **one** sender may
+run for the number: stop the phone copy first (Ctrl+C in Termux), or it and
+the computer will keep logging each other out.
+
+1. Install **Node.js 20 or newer** (the LTS installer from nodejs.org) and **Git**
+   (git-scm.com). Open a new Command Prompt / Terminal and check: `node -v`.
+2. Get the code:
+   ```
+   git clone https://github.com/xtremrakib007/sts.git
+   cd sts/wa-sender
+   npm install
+   ```
+3. Settings: copy `config.example.json` to `config.json` and fill in the
+   sender's email, password and `phone` (Windows: `copy config.example.json config.json`,
+   then `notepad config.json`). Or copy `config.json` from the phone.
+4. Start it:
+   - **Windows:** double-click `start.bat` (or run `start.bat` in the folder).
+   - **Mac / Linux:** `bash start.sh`.
+5. Link WhatsApp with the pairing code as in step 3 above. To keep the phone's
+   existing link instead, copy the phone's `wa-auth` folder into `wa-sender`
+   before starting (with the phone copy stopped).
+
+Keep it running:
+- Windows: Settings → System → Power → **Sleep: Never** (when plugged in).
+  Mac: System Settings → Energy → **Prevent automatic sleeping**.
+- Start with the computer (optional): Windows — press Win+R, type
+  `shell:startup`, and put a shortcut to `start.bat` there. Mac — System
+  Settings → General → Login Items, add a small script that runs `bash start.sh`.
+- Leave the window open (minimise it); closing it stops the sender.
+
+Updating later: in the `sts` folder run `git pull`, then in `wa-sender`
+`npm install`, and restart (close the window, start again).
 
 ## WhatsApp orders (catalogue and cart)
 With ERP → Settings → 🛍️ WhatsApp orders switched on and the connection set to

@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/env bash
+#!/usr/bin/env bash
 # Keeps the sender running: restarts it if it stops. Run: bash start.sh
 cd "$(dirname "$0")"
 command -v termux-wake-lock >/dev/null && termux-wake-lock

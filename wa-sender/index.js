@@ -13,6 +13,7 @@
 // Setup: see README.md.
 // ═══════════════════════════════════════════════════════════════
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import pino from 'pino';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
 import { initializeApp } from 'firebase/app';
@@ -51,7 +52,7 @@ log('Firebase: logged in as', cfg.email);
 let sock = null, waReady = false, waNumber = '';
 let waVersion = null, failures = 0, openedAt = 0;
 async function connectWhatsApp() {
-  const { state, saveCreds } = await useMultiFileAuthState(new URL('./wa-auth', import.meta.url).pathname);
+  const { state, saveCreds } = await useMultiFileAuthState(fileURLToPath(new URL('./wa-auth', import.meta.url)));
   let pairingAsked = false;
   // WhatsApp's current web version: an old one makes the server drop us.
   if (!waVersion) {
