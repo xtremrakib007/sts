@@ -1370,6 +1370,36 @@ service cloud.firestore {
       allow read, create: if isStsbERPAdmin();
       allow update, delete: if false;
     }
+    // Accounting (functions/accounting.js). The journal is written only by
+    // the server; ERP admins read it. Manual entries are requests the server
+    // checks (balanced, known accounts) before posting.
+    match /stsb_journal/{entryId} {
+      allow read: if isStsbERPAdmin();
+      allow write: if false;
+    }
+    match /stsb_journal_requests/{reqId} {
+      allow read: if isStsbERPAdmin();
+      allow create: if isStsbERPAdmin()
+        && request.resource.data.keys().hasOnly(['date', 'ref', 'memo', 'lines', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.lines is list && request.resource.data.lines.size() <= 50;
+      allow update, delete: if false;
+    }
+    // Expenses: corrected by cancelling (status void), never deleted.
+    match /stsb_expenses/{expId} {
+      allow read, create, update: if isStsbERPAdmin();
+      allow delete: if false;
+    }
+    // A closed day stays closed.
+    match /stsb_day_closes/{day} {
+      allow read, create: if isStsbERPAdmin();
+      allow update, delete: if false;
+    }
+    // Bank lines ticked as seen on the bank statement.
+    match /stsb_bank_recon/{entryId} {
+      allow read, create, delete: if isStsbERPAdmin();
+      allow update: if false;
+    }
     match /stsb_hq_orders/{orderId} {
       allow read, create, update, delete: if isStsbERPAdmin();
     }

@@ -29,7 +29,7 @@
     "test:delivery-status": "node --test tests/delivery-status.test.js",
     "test:notif-target": "node --test tests/notif-target.test.js",
     "test:staff-chat": "node --test tests/staff-chat.test.js tests/staff-chat-crypto.test.js",
-    "test:payments": "node --test tests/payments.test.js tests/receivables.test.js tests/audit.test.js tests/mgmt-dashboard.test.js tests/sync-monitor.test.js tests/field-features.test.js tests/payables.test.js",
+    "test:payments": "node --test tests/payments.test.js tests/receivables.test.js tests/audit.test.js tests/mgmt-dashboard.test.js tests/sync-monitor.test.js tests/field-features.test.js tests/payables.test.js tests/accounting.test.js",
     "test:whatsapp": "node --test tests/whatsapp.test.js tests/wa-orders.test.js",
     "test:catalogue": "node --test tests/catalogue.test.js",
     "test:stock-levels": "node --test tests/stock-levels.test.js",

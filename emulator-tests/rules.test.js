@@ -480,3 +480,26 @@ describe('supplier bills, payments and returns', () => {
     await assertFails(setDoc(doc(as('cashier'), 'stsb_supplier_payments/p2'), { amount: 1 }));
   });
 });
+
+describe('accounting', () => {
+  test('only the server writes the journal; manual entries are requests in your own name', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'stsb_journal/e1'), { date: '2026-11-24', lines: [] }); });
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_journal/e1')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal/e2'), { date: '2026-11-24', lines: [] }), 'not even the owner');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_journal/e1'), { lines: [{ account: 1010, debit: 1, credit: 0 }] }));
+    for (const u of ['admin', 'cashier', 'rep']) await assertFails(getDoc(doc(as(u), 'stsb_journal/e1')), u);
+    const req = { date: '2026-11-24', ref: '', memo: 'Capital', lines: [{ account: 1010, debit: 5, credit: 0 }, { account: 3000, debit: 0, credit: 5 }], createdBy: 'owner', createdByName: 'O', createdAt: 'now' };
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_journal_requests/r1'), req));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal_requests/r2'), { ...req, createdBy: 'admin' }), 'own name');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_journal_requests/r3'), { ...req, status: 'posted' }), 'no status from a browser');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_journal_requests/r1'), { memo: 'x' }));
+  });
+  test('expenses are cancelled, not deleted; a closed day stays closed', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_expenses/x1'), { amount: 10, account: 6200, status: 'posted' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_expenses/x1'), { status: 'void' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_expenses/x1')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_day_closes/2026-11-24'), { bookCash: 10, countedCash: 10 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_day_closes/2026-11-24'), { countedCash: 99 }));
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_expenses/x2'), { amount: 1 }));
+  });
+});

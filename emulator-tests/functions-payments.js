@@ -1,4 +1,5 @@
-// Invoice payments (applyCollectionToInvoices) and the audit trail (auditTrail*)
+// Invoice payments (applyCollectionToInvoices), the audit trail (auditTrail*)
+// and the accounting journal (ledgerFrom*, ledgerManualEntry, ledgerRebuild)
 // with the real Cloud Functions
 // in the Functions emulator. Needs: cd functions && npm ci. Run: npm run test:functions
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
@@ -72,6 +73,39 @@ const inv = (id) => db.doc(`stsb_invoices/${id}`).get().then((s) => s.data());
   await wait(1500);
   const n = (await db.collection('audit_trail').where('docPath', '==', 'products/p1').get()).size;
   check('audit: unimportant edits are not recorded', n === 2, n);
+
+  // 9. Accounting: the journal follows the records and always balances
+  const journal = async () => (await db.collection('stsb_journal').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const A = require('../functions/accounting.js');
+  await db.doc('stsb_stock_ledger/s1').set({ type: 'sale', label: 'Delivered', name: 'Milo', qty: -4, value: -80, at: '2026-11-24T02:00:00Z' });
+  const j1 = await until(async () => { const j = await journal(); return j.some((e) => e.sourceKey === 'stock:s1') && j.some((e) => e.sourceKey === 'collection:c1') && j; });
+  check('journal: invoices, payments and stock posted', !!j1, j1 && j1.map((e) => e.sourceKey));
+  await wait(2500);
+  let J = await journal();
+  check('journal: books balance', A.trialBalance(J, '2099-12-31').balanced, A.trialBalance(J, '2099-12-31'));
+  const bl = A.balances(J);
+  // Invoices 100+50+80 + hand-paid 60 = 290 sales; COGS 80
+  check('journal: sales 290, cost of goods 80', bl[4000] === -290 && bl[5000] === 80, { sales: bl[4000], cogs: bl[5000] });
+  check('journal: hand-paid invoice parked in 1090', bl[1090] === 60, bl[1090]);
+  // AR = 230 invoiced on credit − accepted payments still counting (c1 30, c3 90, c4 5, c5 25, c6 25; c2 rejected) = 55
+  check('journal: customers owe 55 in the books', bl[1100] === 55, bl[1100]);
+  // 10. Cancelling an invoice posts a correction, never an edit
+  const before = J.filter((e) => e.sourceKey === 'invoice:INV-3').length;
+  await db.doc('stsb_invoices/INV-3').update({ status: 'void' });
+  const corr = await until(async () => { const j = (await journal()).filter((e) => e.sourceKey === 'invoice:INV-3'); return j.length > before && j; });
+  check('void: one correcting entry reverses the sale', corr && A.netByAccount(corr.flatMap((e) => e.lines))[4000] === 0 && /Correction/.test(corr[corr.length - 1].memo), corr);
+  // 11. Manual entries: checked by the server
+  await db.doc('stsb_journal_requests/m1').set({ date: '2026-11-24', memo: 'Bad', lines: [{ account: 1010, debit: 100, credit: 0 }, { account: 3000, debit: 0, credit: 90 }], createdBy: 'u2' });
+  await db.doc('stsb_journal_requests/m2').set({ date: '2026-11-24', memo: 'Owner capital', lines: [{ account: 1010, debit: 5000, credit: 0 }, { account: 3000, debit: 0, credit: 5000 }], createdBy: 'u2' });
+  const m = await until(async () => { const a = (await db.doc('stsb_journal_requests/m1').get()).data(), c = (await db.doc('stsb_journal_requests/m2').get()).data(); return a.status && c.status && [a, c]; });
+  check('manual: unbalanced refused, balanced posted', m && m[0].status === 'refused' && /equal/.test(m[0].error) && m[1].status === 'posted', m);
+  // 12. Rebuild posts nothing twice
+  const n0 = (await journal()).length;
+  await db.doc('stsb_config/ledgerRebuild').set({ status: 'requested' });
+  const rb = await until(async () => { const r = (await db.doc('stsb_config/ledgerRebuild').get()).data(); return r.status === 'done' && r; }, 30000);
+  check('rebuild: done, nothing posted twice', rb && (await journal()).length === n0, rb && rb.progress);
+  J = await journal();
+  check('journal: still balances at the end', A.trialBalance(J, '2099-12-31').balanced, null);
 
   console.log(results.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');
   process.exit(results.every(Boolean) ? 0 : 1);

@@ -108,6 +108,7 @@ const VENDOR_FILES = {
   'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
+  'functions/accounting.js': 'vendor/accounting.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',
   'js/staff-chat.js': 'vendor/staff-chat.js',

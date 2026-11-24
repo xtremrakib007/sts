@@ -2724,8 +2724,108 @@ exports.auditTrailPurchaseOrders = _auditTrigger('PurchaseOrders');
 exports.auditTrailSupplierBills = _auditTrigger('SupplierBills');
 exports.auditTrailSupplierPayments = _auditTrigger('SupplierPayments');
 exports.auditTrailSupplierReturns = _auditTrigger('SupplierReturns');
+exports.auditTrailExpenses = _auditTrigger('Expenses');
+exports.auditTrailJournalEntries = _auditTrigger('JournalEntries');
+exports.auditTrailDayCloses = _auditTrigger('DayCloses');
 exports.auditTrailOutlets = _auditTrigger('Outlets');
 exports.auditTrailEmployees = _auditTrigger('Employees');
 exports.auditTrailUsers = _auditTrigger('Users');
 exports.auditTrailErpUsers = _auditTrigger('ErpUsers');
 exports.auditTrailSettings = _auditTrigger('Settings');
+
+// ═══════════════════════════════════════════════════════════════
+// ACCOUNTING — the journal kept in step with the business records
+// (functions/accounting.js). Each record has one source key; the server
+// posts only the difference between what it should have posted and what is
+// already in stsb_journal, as a new entry, in one transaction. The journal
+// is never edited; corrections are dated the day they happen. Manual
+// entries go through stsb_journal_requests (checked: balanced, known
+// accounts). stsb_config/ledgerRebuild posts every existing record once.
+// ═══════════════════════════════════════════════════════════════
+const acc = require('./accounting');
+const _JOURNAL = () => db().collection(erp.erpCol('journal'));
+const _todayLocal = () => dues.localParts(new Date()).day;
+
+async function _postLedger(kind, key, data) {
+  const want = acc.postingsFor(kind, data);
+  return db().runTransaction(async (tx) => {
+    const posted = await tx.get(_JOURNAL().where('sourceKey', '==', key));
+    const delta = acc.journalDelta(posted.docs.flatMap((d) => d.data().lines || []), want.lines);
+    if (!delta.length) return 0;
+    if (!acc.balanced(delta)) throw new Error(`Unbalanced posting for ${key}`);
+    const correction = posted.size > 0;
+    tx.set(_JOURNAL().doc(), {
+      date: (!correction && want.date) || _todayLocal(), sourceType: kind, sourceKey: key, sourceRef: want.ref || '',
+      memo: (correction ? 'Correction · ' : '') + (want.memo || ''), lines: delta,
+      accounts: [...new Set(delta.map((l) => l.account))], total: delta.reduce((s, l) => s + l.debit, 0),
+      auto: true, createdAt: new Date().toISOString(),
+    });
+    return 1;
+  });
+}
+function _ledgerTrigger(path, kind, createOnly) {
+  const fn = (snapOrChange, ctx) => {
+    const data = createOnly ? snapOrChange.data() : (snapOrChange.after.exists ? snapOrChange.after.data() : null);
+    return _postLedger(kind, `${kind}:${ctx.params.id}`, data);
+  };
+  const d = functions.firestore.document(path);
+  return createOnly ? d.onCreate(fn) : d.onWrite(fn);
+}
+exports.ledgerFromInvoices = _ledgerTrigger(`${erp.erpCol('invoices')}/{id}`, 'invoice');
+exports.ledgerFromCollections = _ledgerTrigger(`${erp.erpCol('collections')}/{id}`, 'collection');
+exports.ledgerFromCreditNotes = _ledgerTrigger(`${erp.erpCol('credit_notes')}/{id}`, 'credit_note');
+exports.ledgerFromStock = _ledgerTrigger(`${erp.erpCol('stock_ledger')}/{id}`, 'stock', true);
+exports.ledgerFromSupplierBills = _ledgerTrigger(`${erp.erpCol('purchase_invoices')}/{id}`, 'supplier_bill');
+exports.ledgerFromSupplierPayments = _ledgerTrigger(`${erp.erpCol('supplier_payments')}/{id}`, 'supplier_payment');
+exports.ledgerFromSupplierReturns = _ledgerTrigger(`${erp.erpCol('supplier_returns')}/{id}`, 'supplier_return');
+exports.ledgerFromExpenses = _ledgerTrigger(`${erp.erpCol('expenses')}/{id}`, 'expense');
+exports.ledgerFromPayslips = _ledgerTrigger(`${erp.erpCol('hr_payslips')}/{id}`, 'payslip');
+exports.ledgerFromAdvances = _ledgerTrigger(`${erp.erpCol('staff_advances')}/{id}`, 'staff_advance');
+
+// Manual journal entries (opening balances, bank transfers, corrections)
+exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate(async (snap, ctx) => {
+  const r = snap.data() || {};
+  const lines = (Array.isArray(r.lines) ? r.lines : []).map((l) => ({ account: Number(l.account), debit: Math.round((Number(l.debit) || 0) * 100) / 100, credit: Math.round((Number(l.credit) || 0) * 100) / 100 }))
+    .filter((l) => l.debit > 0 || l.credit > 0);
+  const known = (a) => !!acc.CHART[a] || (r.customAccounts || []).includes(a);
+  let error = '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ''))) error = 'A date is needed.';
+  else if (lines.length < 2) error = 'At least two lines are needed.';
+  else if (lines.some((l) => !Number.isInteger(l.account) || (!known(l.account) && !(l.account >= 1000 && l.account <= 6999)))) error = 'An account number is not in the chart.';
+  else if (lines.some((l) => l.debit > 0 && l.credit > 0)) error = 'A line is either a debit or a credit.';
+  else if (!acc.balanced(lines)) error = 'Debits and credits must be equal.';
+  if (error) { await snap.ref.update({ status: 'refused', error }); return null; }
+  const ref = _JOURNAL().doc(`manual_${ctx.params.id}`);
+  await db().runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return;
+    tx.set(ref, { date: r.date, sourceType: 'manual', sourceKey: `manual:${ctx.params.id}`, sourceRef: String(r.ref || '').slice(0, 60),
+      memo: String(r.memo || 'Journal entry').slice(0, 200), lines, accounts: [...new Set(lines.map((l) => l.account))],
+      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString() });
+    tx.update(snap.ref, { status: 'posted', journalId: ref.id });
+  });
+  return null;
+});
+
+// Post every existing record once (safe to run again: only differences are posted)
+exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }).firestore.document(`${erp.erpCol('config')}/ledgerRebuild`).onWrite(async (ch) => {
+  if (!ch.after.exists || ch.after.data().status !== 'requested') return null;
+  const ref = ch.after.ref;
+  const sources = [['invoices', 'invoice'], ['collections', 'collection'], ['credit_notes', 'credit_note'], ['stock_ledger', 'stock'],
+    ['purchase_invoices', 'supplier_bill'], ['supplier_payments', 'supplier_payment'], ['supplier_returns', 'supplier_return'],
+    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance']];
+  const done = {};
+  try {
+    await ref.update({ status: 'running', startedAt: new Date().toISOString() });
+    for (const [col, kind] of sources) {
+      const snap = await db().collection(erp.erpCol(col)).get();
+      let n = 0;
+      for (const d of snap.docs) n += await _postLedger(kind, `${kind}:${d.id}`, d.data());
+      done[col] = { records: snap.size, posted: n };
+      await ref.update({ progress: done });
+    }
+    await ref.update({ status: 'done', finishedAt: new Date().toISOString(), progress: done });
+  } catch (e) {
+    await ref.update({ status: 'failed', error: e.message, progress: done });
+  }
+  return null;
+});

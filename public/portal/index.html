@@ -697,6 +697,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
+<script defer src="/vendor/accounting.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
 <script defer src="/vendor/staff-chat.js"></script>
@@ -1151,6 +1152,11 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
+      <div class="sb-section">Accounting</div>
+      <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
+      <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
+      <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
+      <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
@@ -1185,6 +1191,10 @@ const pageConfig = {
   syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
   purchaseBills:  {title:'Supplier Bills & Payments', icon:'📑'},
   stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
+  expenses:       {title:'Expenses',        icon:'🧾'},
+  cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
+  journal:        {title:'Journal',         icon:'📒'},
+  finReports:     {title:'Financial Reports', icon:'📈'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1256,6 +1266,7 @@ window.goPage = function(page) {
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(),
     stockValue: () => window.stockValue(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -4211,6 +4222,287 @@ window.stockValue = async function() {
   } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 };
 
+// ═══════════════════════════════════════════
+//  ACCOUNTING (/vendor/accounting.js). The server keeps the journal in step
+//  with invoices, payments, stock, bills, expenses and payroll; these pages
+//  read it. Manual entries are requests the server checks before posting.
+// ═══════════════════════════════════════════
+const AC = () => window.Accounting;
+const _acName = a => AC().nameOf(Number(a));
+const _acOpts = (filter, cur) => Object.keys(AC().CHART).map(Number).filter(filter || (() => true))
+  .map(a => `<option value="${a}"${Number(cur) === a ? ' selected' : ''}>${a} · ${_esc(_acName(a))}</option>`).join('');
+async function _journalAll() {
+  const s = await getDocs(collection(_db, C('journal')));
+  return s.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+const _monthStart = () => _localDate().slice(0, 8) + '01';
+
+// ── Expenses ──
+window.expensesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__exState = window.__exState || { from: _monthStart(), to: _localDate() };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(collection(_db, C('expenses')));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const list = all.filter(x => x.date >= st.from && x.date <= st.to).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const live = list.filter(x => x.status !== 'void');
+    const byAcc = {};
+    live.forEach(x => { byAcc[x.account] = (byAcc[x.account] || 0) + _n(x.amount); });
+    const total = live.reduce((t, x) => t + _n(x.amount), 0);
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Expenses</div><div class="page-sub">${live.length} expense(s) · ${fmt(total)} · ${_esc(st.from)} to ${_esc(st.to)}</div></div>
+        <div class="srch-bar"><button class="btn btn-primary" onclick="newExpense()">+ Expense</button></div></div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__exState.from=this.value;expensesPage()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__exState.to=this.value;expensesPage()"></label></div>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,320px);gap:12px" class="ex-grid">
+        <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Paid to / what</th><th>Account</th><th>Paid by</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>
+          ${list.map(x => `<tr style="${x.status === 'void' ? 'opacity:.5;text-decoration:line-through' : ''}"><td style="font-size:11px">${_esc(x.date)}</td><td>${_esc(x.payee || '—')}<div style="font-size:10px;color:var(--tx3)">${_esc(x.description || '')}${x.ref ? ' · ' + _esc(x.ref) : ''}</div></td>
+            <td style="font-size:12px">${_esc(_acName(x.account))}</td><td style="font-size:12px">${_esc(x.method || '')}</td><td style="text-align:right">${fmt(x.amount)}</td>
+            <td>${x.status !== 'void' ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Cancel this expense" onclick="voidExpense('${x.id}')">✕</button>` : `<span style="font-size:10px">${_esc(x.voidReason || '')}</span>`}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No expenses in these dates.</td></tr>'}
+        </tbody></table></div></div>
+        <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">By account</div>${Object.entries(byAcc).sort((a, b) => b[1] - a[1]).map(([a, v]) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${_esc(_acName(a))}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`).join('') || '<div style="color:var(--tx3);font-size:12px">—</div>'}</div>
+      </div><style>@media(max-width:800px){.ex-grid{grid-template-columns:1fr!important}}</style>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.newExpense = function() {
+  _stockModal('mExpense', '🧾 New expense', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="exDate" type="date" value="${_localDate()}"></div>
+      <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="exAmt" type="number" min="0" step="0.01"></div></div>
+    <div class="fgrp"><label class="flbl">Account *</label><select class="finp" id="exAcc">${_acOpts(a => AC().typeOf(a) === 'expense' && a !== 6000 && a !== 6010, 6900)}</select></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Paid to</label><input class="finp" id="exPayee" maxlength="80" placeholder="TNB, landlord, Petronas…"></div>
+      <div class="fgrp"><label class="flbl">Paid by</label><select class="finp" id="exMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="card">Card</option></select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">What for</label><input class="finp" id="exDesc" maxlength="160"></div>
+      <div class="fgrp"><label class="flbl">Receipt / reference no.</label><input class="finp" id="exRef" maxlength="60"></div></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mExpense')">Cancel</button><button class="btn btn-primary" id="exSave">Save expense</button>`);
+  document.getElementById('exSave').onclick = async () => {
+    const amount = Math.round((parseFloat(document.getElementById('exAmt').value) || 0) * 100) / 100;
+    if (!(amount > 0)) return showToast('Enter the amount', 'warn');
+    try {
+      await addDoc(collection(_db, C('expenses')), { date: document.getElementById('exDate').value || _localDate(), amount, account: Number(document.getElementById('exAcc').value),
+        payee: document.getElementById('exPayee').value.trim(), method: document.getElementById('exMethod').value, description: document.getElementById('exDesc').value.trim(),
+        ref: document.getElementById('exRef').value.trim(), status: 'posted', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mExpense'); showToast('Expense saved ✓ — posted to the books', 'success'); expensesPage();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.voidExpense = async function(id) {
+  const why = prompt('Cancel this expense? The books are corrected automatically.\n\nReason:');
+  if (!why) return;
+  try { await updateDoc(doc(_db, C('expenses'), id), { status: 'void', voidReason: why.slice(0, 160), voidedBy: uid(), voidedAt: new Date().toISOString() }); expensesPage(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Cashbook & Bank: running balances, daily cash closing, bank reconciliation ──
+window.cashbook = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__cbState = window.__cbState || { acc: 1000, from: _monthStart(), to: _localDate() };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [J, rec, closes] = await Promise.all([_journalAll(), getDocs(collection(_db, C('bank_recon'))).catch(() => ({ docs: [] })), getDocs(collection(_db, C('day_closes'))).catch(() => ({ docs: [] }))]);
+    window.__cbJournal = J;
+    const recon = new Set(rec.docs.map(d => d.id));
+    const L = AC().ledger(J, st.acc, st.from, st.to);
+    const bank = st.acc === 1010;
+    const unrec = bank ? AC().ledger(J, 1010, '', st.to).rows.filter(r => !recon.has(r.id)) : [];
+    const unrecNet = unrec.reduce((t, r) => t + r.debit - r.credit, 0);
+    const closeRows = closes.docs.map(d => d.data()).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
+    const tab = (a, l) => `<button class="btn ${st.acc === a ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px" onclick="__cbState.acc=${a};cashbook()">${l}</button>`;
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Cashbook &amp; Bank</div><div class="page-sub">${_esc(_acName(st.acc))} · opening ${fmt(L.opening)} · closing ${fmt(L.closing)}</div></div>
+        <div class="srch-bar">${tab(1000, '💵 Cash')}${tab(1010, '🏦 Bank')}</div></div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__cbState.from=this.value;cashbook()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__cbState.to=this.value;cashbook()"></label>
+        ${bank ? '' : `<button class="btn btn-primary" style="margin-left:auto" onclick="dayClose()">🔒 Close the day</button>`}</div>
+      ${bank ? `<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">Bank reconciliation (to ${_esc(st.to)})</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center"><span>Book balance <strong>${fmt(AC().ledger(J, 1010, '', st.to).closing)}</strong></span><span>Not yet on the statement <strong>${fmt(unrecNet)}</strong> (${unrec.length})</span>
+          <label>Statement balance <input class="finp" id="cbStmt" type="number" step="0.01" style="width:140px;display:inline-block" oninput="_cbRecDiff()"></label><span id="cbRecDiff" style="font-weight:700"></span></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Tick each line that appears on the bank statement. Book balance − not yet on the statement should equal the statement balance.</div></div>` : ''}
+      <div class="card"><div class="twrap"><table><thead><tr>${bank ? '<th>On statement</th>' : ''}<th>Date</th><th>Ref</th><th>What</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th style="text-align:right">Balance</th></tr></thead><tbody>
+        <tr style="color:var(--tx3)">${bank ? '<td></td>' : ''}<td colspan="5">Opening balance</td><td style="text-align:right">${fmt(L.opening)}</td></tr>
+        ${L.rows.map(r => `<tr>${bank ? `<td><input type="checkbox" ${recon.has(r.id) ? 'checked' : ''} onchange="cbReconcile('${r.id}',this.checked)"></td>` : ''}<td style="font-size:11px">${_esc(r.date)}</td><td style="font-size:11px;font-family:'DM Mono',monospace">${_esc(r.ref)}</td><td style="font-size:12px">${_esc(r.memo)}</td>
+          <td style="text-align:right;color:var(--acc)">${r.debit ? fmt(r.debit) : ''}</td><td style="text-align:right;color:var(--red)">${r.credit ? fmt(r.credit) : ''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.balance)}</td></tr>`).join('')}
+      </tbody></table></div></div>
+      ${bank ? '' : `<div class="card" style="padding:14px;margin-top:12px"><div style="font-weight:700;margin-bottom:8px">Recent day closings</div>${closeRows.length ? `<div class="twrap"><table><thead><tr><th>Date</th><th style="text-align:right">Books</th><th style="text-align:right">Counted</th><th style="text-align:right">Over / short</th><th>By</th></tr></thead><tbody>${closeRows.map(c => `<tr><td>${_esc(c.date)}</td><td style="text-align:right">${fmt(c.bookCash)}</td><td style="text-align:right">${fmt(c.countedCash)}</td><td style="text-align:right;color:${Math.abs(c.difference) > 0.005 ? 'var(--red)' : 'var(--acc)'}">${fmt(c.difference)}</td><td style="font-size:12px">${_esc(c.byName || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No day closed yet.</div>'}</div>`}`;
+    window._cbRecDiff = () => { const v = parseFloat(document.getElementById('cbStmt').value); const el = document.getElementById('cbRecDiff'); if (!el) return; if (!Number.isFinite(v)) { el.textContent = ''; return; } const d = Math.round((AC().ledger(J, 1010, '', st.to).closing - unrecNet - v) * 100) / 100; el.textContent = Math.abs(d) < 0.005 ? '✅ Reconciled' : `Difference ${fmt(d)}`; el.style.color = Math.abs(d) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.cbReconcile = async function(entryId, on) {
+  try {
+    if (on) await setDoc(doc(_db, C('bank_recon'), entryId), { by: uid(), at: new Date().toISOString() });
+    else await deleteDoc(doc(_db, C('bank_recon'), entryId));
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.dayClose = function() {
+  const J = window.__cbJournal || [];
+  const date = _localDate();
+  const book = AC().ledger(J, 1000, '', date).closing;
+  _stockModal('mDayClose', '🔒 Close the day — cash count', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="dcDate" type="date" value="${date}" onchange="_dcBook()"></div>
+      <div class="fgrp"><label class="flbl">Cash in the books</label><input class="finp" id="dcBook" disabled value="${book.toFixed(2)}"></div></div>
+    <div class="fgrp"><label class="flbl">Cash counted in the drawer / safe *</label><input class="finp" id="dcCount" type="number" step="0.01" oninput="_dcBook()"></div>
+    <div id="dcDiff" style="font-weight:700;margin-bottom:6px"></div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="dcNote" maxlength="160"></div>
+    <div style="font-size:11px;color:var(--tx3)">A difference is posted to “Cash over / short” so the books match the drawer.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mDayClose')">Cancel</button><button class="btn btn-primary" id="dcSave">🔒 Close the day</button>`);
+  window._dcBook = () => { const d = document.getElementById('dcDate').value || date; const b = AC().ledger(J, 1000, '', d).closing; document.getElementById('dcBook').value = b.toFixed(2); const c = parseFloat(document.getElementById('dcCount').value); const el = document.getElementById('dcDiff'); if (!Number.isFinite(c)) { el.textContent = ''; return; } const diff = Math.round((c - b) * 100) / 100; el.textContent = Math.abs(diff) < 0.005 ? '✅ Matches the books' : diff > 0 ? `Over by ${fmt(diff)}` : `Short by ${fmt(-diff)}`; el.style.color = Math.abs(diff) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+  document.getElementById('dcSave').onclick = async () => {
+    const d = document.getElementById('dcDate').value || date;
+    const counted = parseFloat(document.getElementById('dcCount').value);
+    if (!Number.isFinite(counted)) return showToast('Enter the cash counted', 'warn');
+    const bookCash = AC().ledger(J, 1000, '', d).closing, difference = Math.round((counted - bookCash) * 100) / 100;
+    try {
+      const ref = doc(_db, C('day_closes'), d);
+      if ((await getDoc(ref)).exists()) return showToast(`${d} is already closed`, 'warn');
+      await setDoc(ref, { date: d, bookCash, countedCash: counted, difference, note: document.getElementById('dcNote').value.trim(), by: uid(), byName: _user?.name || '', at: new Date().toISOString() });
+      if (Math.abs(difference) >= 0.005) {
+        await addDoc(collection(_db, C('journal_requests')), { date: d, ref: `Day close ${d}`, memo: `Cash ${difference > 0 ? 'over' : 'short'} at day close`,
+          lines: difference > 0 ? [{ account: 1000, debit: difference, credit: 0 }, { account: 6950, debit: 0, credit: difference }] : [{ account: 6950, debit: -difference, credit: 0 }, { account: 1000, debit: 0, credit: -difference }],
+          createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      }
+      closeModal('mDayClose'); showToast(`Day ${d} closed ✓`, 'success'); setTimeout(cashbook, 1500);
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+
+// ── Journal: every entry; manual entries; rebuild from records ──
+window.journalPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__jnState = window.__jnState || { from: _monthStart(), to: _localDate(), q: '' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [J, rb] = await Promise.all([_journalAll(), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null)]);
+    const q = st.q.trim().toLowerCase();
+    const list = J.filter(e => e.date >= st.from && e.date <= st.to && (!q || [e.memo, e.sourceRef, e.sourceType].some(x => String(x || '').toLowerCase().includes(q))))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const r = rb && rb.exists() ? rb.data() : null;
+    const tb = AC().trialBalance(J, st.to);
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Journal</div><div class="page-sub">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${tb.balanced ? '✅ books balance' : '⚠️ books do not balance'} · posted by the system from your records, plus manual entries</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="ledgerRebuild()">↻ Post past records</button><button class="btn btn-primary" onclick="newJournal()">+ Journal entry</button></div></div>
+      ${r ? `<div class="alert alert-blue" style="margin-bottom:10px">Posting past records: <strong>${_esc(r.status)}</strong>${r.progress ? ' · ' + Object.entries(r.progress).map(([k, v]) => `${k} ${v.posted}/${v.records}`).join(', ') : ''}${r.error ? ' · ' + _esc(r.error) : ''}</div>` : ''}
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__jnState.from=this.value;journalPage()"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__jnState.to=this.value;journalPage()"></label>
+        <input class="finp" style="width:auto;flex:1;min-width:150px" placeholder="Search memo or reference" value="${_esc(st.q)}" onchange="__jnState.q=this.value;journalPage()"></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th></tr></thead><tbody>
+        ${list.slice(0, 500).map(e => (e.lines || []).map((l, i) => `<tr${i === 0 ? ' style="border-top:2px solid var(--bdr)"' : ''}>${i === 0 ? `<td rowspan="${e.lines.length}" style="font-size:11px;vertical-align:top">${_esc(e.date)}</td><td rowspan="${e.lines.length}" style="font-size:12px;vertical-align:top">${_esc(e.memo)}<div style="font-size:10px;color:var(--tx3)">${e.auto ? '⚙️ ' + _esc(e.sourceType) : '✍️ ' + _esc(e.createdByName || 'manual')}${e.sourceRef ? ' · ' + _esc(e.sourceRef) : ''}</div></td>` : ''}
+          <td style="font-size:12px${l.credit ? ';padding-left:24px' : ''}">${l.account} · ${_esc(_acName(l.account))}</td><td style="text-align:right">${l.debit ? fmt(l.debit) : ''}</td><td style="text-align:right">${l.credit ? fmt(l.credit) : ''}</td></tr>`).join('')).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:30px">No entries in these dates.</td></tr>'}
+      </tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.ledgerRebuild = async function() {
+  if (!confirm('Post all past records (invoices, payments, stock, bills, expenses, payroll) to the books?\n\nOnly what is missing is posted, so it is safe to run again.')) return;
+  try { await setDoc(doc(_db, C('config'), 'ledgerRebuild'), { status: 'requested', requestedBy: uid(), requestedAt: new Date().toISOString() }); showToast('Started — progress shows on this page', 'success'); setTimeout(journalPage, 1500); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+const _JN_TEMPLATES = {
+  blank: { memo: '', lines: [[1010, 'd'], [3000, 'c']] },
+  bank: { memo: 'Cash paid into the bank', lines: [[1010, 'd'], [1000, 'c']] },
+  draw: { memo: 'Cash taken out of the bank', lines: [[1000, 'd'], [1010, 'c']] },
+  capital: { memo: 'Owner puts money in', lines: [[1010, 'd'], [3000, 'c']] },
+  opening: { memo: 'Opening balance', lines: [[1010, 'd'], [3900, 'c']] },
+  charges: { memo: 'Bank charges', lines: [[6500, 'd'], [1010, 'c']] },
+};
+window.newJournal = function(tpl) {
+  const t = _JN_TEMPLATES[tpl || 'blank'];
+  const row = (a, side, i) => `<tr><td><select class="finp jn-acc" data-i="${i}" style="padding:6px 8px">${_acOpts(null, a)}</select></td>
+    <td><input class="finp jn-dr" data-i="${i}" type="number" min="0" step="0.01" style="width:110px;padding:6px 8px" value="" oninput="_jnSum()"${side === 'c' ? ' placeholder="—"' : ''}></td>
+    <td><input class="finp jn-cr" data-i="${i}" type="number" min="0" step="0.01" style="width:110px;padding:6px 8px" value="" oninput="_jnSum()"${side === 'd' ? ' placeholder="—"' : ''}></td></tr>`;
+  _stockModal('mJournal', '📒 Journal entry', `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${Object.entries({ bank: 'Cash → bank', draw: 'Bank → cash', capital: 'Owner capital', opening: 'Opening balance', charges: 'Bank charges' }).map(([k, l]) => `<button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="newJournal('${k}')">${l}</button>`).join('')}</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="jnDate" type="date" value="${_localDate()}"></div>
+      <div class="fgrp"><label class="flbl">Reference</label><input class="finp" id="jnRef" maxlength="60"></div></div>
+    <div class="fgrp"><label class="flbl">What is it *</label><input class="finp" id="jnMemo" maxlength="200" value="${_esc(t.memo)}"></div>
+    <div class="twrap"><table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody id="jnRows">${t.lines.map(([a, s], i) => row(a, s, i)).join('')}</tbody></table></div>
+    <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-top:6px" onclick="document.getElementById('jnRows').insertAdjacentHTML('beforeend', window._jnRow())">+ Line</button>
+    <div id="jnSum" style="font-weight:700;margin-top:8px"></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:4px">Debits and credits must be equal. The server checks it before posting; a posted entry is never changed (make a correcting entry).</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mJournal')">Cancel</button><button class="btn btn-primary" id="jnSave">Post entry</button>`, true);
+  let n = t.lines.length;
+  window._jnRow = () => row(6900, 'd', n++);
+  window._jnLines = () => [...document.querySelectorAll('.jn-acc')].map(el => { const i = el.dataset.i; return { account: Number(el.value), debit: Math.round((parseFloat(document.querySelector(`.jn-dr[data-i="${i}"]`).value) || 0) * 100) / 100, credit: Math.round((parseFloat(document.querySelector(`.jn-cr[data-i="${i}"]`).value) || 0) * 100) / 100 }; }).filter(l => l.debit || l.credit);
+  window._jnSum = () => { const L = window._jnLines(); const d = L.reduce((s, l) => s + l.debit, 0), c = L.reduce((s, l) => s + l.credit, 0); const el = document.getElementById('jnSum'); el.textContent = `Debits ${fmt(d)} · Credits ${fmt(c)}${Math.abs(d - c) < 0.005 && d > 0 ? ' ✅' : ''}`; el.style.color = Math.abs(d - c) < 0.005 && d > 0 ? 'var(--acc)' : 'var(--red)'; };
+  document.getElementById('jnSave').onclick = async () => {
+    const lines = window._jnLines(), memo = document.getElementById('jnMemo').value.trim();
+    if (!memo) return showToast('Say what the entry is', 'warn');
+    if (lines.length < 2 || !AC().balanced(lines) || lines.some(l => l.debit && l.credit)) return showToast('Debits and credits must be equal (one side per line)', 'warn');
+    try {
+      const ref = await addDoc(collection(_db, C('journal_requests')), { date: document.getElementById('jnDate').value || _localDate(), ref: document.getElementById('jnRef').value.trim(), memo, lines,
+        createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mJournal'); showToast('Entry sent — posting…', 'success');
+      setTimeout(async () => { const r = (await getDoc(ref)).data() || {}; if (r.status === 'refused') showToast('Not posted: ' + r.error, 'error'); journalPage(); }, 2500);
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+
+// ── Financial reports ──
+window.finReports = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__frState = window.__frState || { tab: 'pl', from: _monthStart(), to: _localDate(), acc: 1100 };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const J = await _journalAll();
+    window.__frJ = J;
+    _frRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.frSet = function(k, v) { window.__frState[k] = v; _frRender(); };
+function _frRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__frState, J = window.__frJ || [], A = AC();
+  const tabs = [['pl', 'Profit & Loss'], ['bs', 'Balance Sheet'], ['tb', 'Trial Balance'], ['gl', 'General Ledger'], ['cf', 'Cash Flow']];
+  const money = v => `<td style="text-align:right;font-family:'DM Mono',monospace">${fmt(v)}</td>`;
+  const sect = (title, rows, totalLbl, total) => `<tr><td colspan="2" style="font-weight:700;padding-top:14px">${title}</td></tr>${rows.map(r => `<tr><td style="padding-left:18px">${r.account ? r.account + ' · ' : ''}${_esc(r.name)}</td>${money(r.amount)}</tr>`).join('')}${totalLbl ? `<tr style="font-weight:700"><td>${totalLbl}</td>${money(total)}</tr>` : ''}`;
+  let body = '', exportRows = [];
+  if (st.tab === 'pl') {
+    const P = A.profitAndLoss(J, st.from, st.to);
+    body = `<table>${sect('Income', P.income, 'Total income', P.revenue)}${sect('Cost of sales', P.cogs, 'Total cost of sales', P.costOfSales)}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Gross profit</td>${money(P.grossProfit)}</tr>${sect('Operating expenses', P.expenses, 'Total expenses', P.opex)}
+      <tr style="font-weight:800;border-top:2px solid var(--bdr);font-size:15px"><td>Net profit</td>${money(P.netProfit)}</tr></table>`;
+    exportRows = [...P.income.map(r => ['Income', r.account, r.name, r.amount]), ...P.cogs.map(r => ['Cost of sales', r.account, r.name, r.amount]), ...P.expenses.map(r => ['Expenses', r.account, r.name, r.amount]), ['', '', 'Net profit', P.netProfit]];
+  } else if (st.tab === 'bs') {
+    const B = A.balanceSheet(J, st.to);
+    body = `<table>${sect('Assets', B.assets, 'Total assets', B.totalAssets)}${sect('Liabilities', B.liabilities, 'Total liabilities', B.totalLiabilities)}
+      ${sect('Equity', [...B.equity, { name: 'Profit to date (not yet closed)', amount: B.profitToDate }], 'Total equity', B.totalEquity)}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Liabilities + equity</td>${money(B.totalLiabilities + B.totalEquity)}</tr></table>
+      <div style="margin-top:8px;font-size:12px;color:${B.balanced ? 'var(--acc)' : 'var(--red)'}">${B.balanced ? '✅ Assets equal liabilities plus equity' : '⚠️ Does not balance — run “Post past records” on the Journal page'}</div>`;
+    exportRows = [...B.assets.map(r => ['Assets', r.account, r.name, r.amount]), ...B.liabilities.map(r => ['Liabilities', r.account, r.name, r.amount]), ...B.equity.map(r => ['Equity', r.account, r.name, r.amount]), ['Equity', '', 'Profit to date', B.profitToDate]];
+  } else if (st.tab === 'tb') {
+    const T = A.trialBalance(J, st.to);
+    body = `<table><thead><tr><th>Account</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th></tr></thead><tbody>${T.rows.map(r => `<tr><td>${r.account} · ${_esc(r.name)}</td>${money(r.debit)}${money(r.credit)}</tr>`).join('')}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Total ${T.balanced ? '✅' : '⚠️'}</td>${money(T.debit)}${money(T.credit)}</tr></tbody></table>`;
+    exportRows = T.rows.map(r => [r.account, r.name, r.debit, r.credit]);
+  } else if (st.tab === 'gl') {
+    const G = A.ledger(J, st.acc, st.from, st.to);
+    body = `<div style="margin-bottom:8px"><select class="finp" style="width:auto" onchange="frSet('acc',+this.value)">${_acOpts(null, st.acc)}</select></div>
+      <table><thead><tr><th>Date</th><th>Ref</th><th>What</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th><th style="text-align:right">Balance</th></tr></thead><tbody>
+      <tr style="color:var(--tx3)"><td colspan="5">Opening balance</td>${money(G.opening)}</tr>${G.rows.map(r => `<tr><td style="font-size:11px">${_esc(r.date)}</td><td style="font-size:11px">${_esc(r.ref)}</td><td style="font-size:12px">${_esc(r.memo)}</td><td style="text-align:right">${r.debit ? fmt(r.debit) : ''}</td><td style="text-align:right">${r.credit ? fmt(r.credit) : ''}</td>${money(r.balance)}</tr>`).join('')}</tbody></table>`;
+    exportRows = G.rows.map(r => [r.date, r.ref, r.memo, r.debit, r.credit, r.balance]);
+  } else {
+    const F = A.cashFlow(J, st.from, st.to);
+    const grp = (t, g) => { const rows = Object.entries(g); const tot = rows.reduce((s, [, v]) => s + v, 0); return `<tr><td colspan="2" style="font-weight:700;padding-top:12px">${t}</td></tr>${rows.map(([n, v]) => `<tr><td style="padding-left:18px">${_esc(n)}</td>${money(v)}</tr>`).join('')}<tr style="font-weight:700"><td>Net ${t.toLowerCase()}</td>${money(tot)}</tr>`; };
+    body = `<table><tr><td>Cash and bank at the start</td>${money(F.opening)}</tr>${grp('Operating', F.operating)}${grp('Investing', F.investing)}${grp('Financing', F.financing)}
+      <tr style="font-weight:800;border-top:2px solid var(--bdr)"><td>Cash and bank at the end</td>${money(F.closing)}</tr></table>`;
+    exportRows = [['Opening', '', F.opening], ...['operating', 'investing', 'financing'].flatMap(k => Object.entries(F[k]).map(([n, v]) => [k, n, v])), ['Closing', '', F.closing]];
+  }
+  window.__frExport = exportRows;
+  const asAt = st.tab === 'bs' || st.tab === 'tb';
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Financial Reports</div><div class="page-sub">From the journal (double entry) · ${asAt ? 'as at ' + _esc(st.to) : _esc(st.from) + ' to ' + _esc(st.to)}</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="frExport()">⬇️ Excel</button></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${tabs.map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="frSet('tab','${k}')">${l}</button>`).join('')}
+      ${asAt ? '' : `<label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="frSet('from',this.value)"></label>`}
+      <label style="font-size:12px;color:var(--tx3)">${asAt ? 'As at' : 'To'} <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="frSet('to',this.value)"></label></div>
+    <div class="card" style="padding:14px"><div class="twrap">${body}</div></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:8px">Built from posted journal entries. Before relying on them, post past records (Journal → Post past records), enter opening balances, and check the bank and cash against their statements.</div>`;
+}
+window.frExport = async function() {
+  const rows = window.__frExport || [];
+  const name = `${window.__frState.tab}-${window.__frState.to}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', [], rows);
+  await _saveXlsx(rows.map(r => r.map(v => v === '' ? null : v)), name + '.xlsx');
+};
+
 // ── Business Overview: management figures (PRD §3.1, /vendor/mgmt-dashboard.js) ──
 // Everything is worked out from invoices, payments, credit notes, orders and
 // the stock file each time the page opens; nothing is a stored counter.
@@ -4360,7 +4652,7 @@ window.syncMonitor = async function() {
 // ── Audit trail (server-written, functions/audit.js) ─────────────
 const _AUD_KIND = { product: 'Product', zone_price: 'Zone price', min_price: 'Minimum price', erp_product: 'ERP product', invoice: 'Invoice',
   erp_order: 'Order (ERP)', order: 'Order (app)', stock: 'Stock movement', stock_request: 'Stock request', payment: 'Payment',
-  credit_note: 'Credit note', purchase_order: 'Purchase order', supplier_bill: 'Supplier bill', supplier_payment: 'Supplier payment', supplier_return: 'Return to supplier', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
+  credit_note: 'Credit note', purchase_order: 'Purchase order', supplier_bill: 'Supplier bill', supplier_payment: 'Supplier payment', supplier_return: 'Return to supplier', expense: 'Expense', journal_entry: 'Journal entry', day_close: 'Day close', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
 const _AUD_SRC = { erp: 'ERP', sales_app: 'Sales App', website: 'Website', whatsapp: 'WhatsApp', server: 'Automatic' };
 function _audChanges(ch) {
   const keys = Object.keys(ch || {});
