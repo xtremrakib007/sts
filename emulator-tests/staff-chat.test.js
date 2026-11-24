@@ -202,3 +202,22 @@ describe('groups', () => {
     assert.equal(await Core.heal(p.sub, await chatOf(p.sub, id), await directory(p.sub)), 0, 'nothing left to fix');
   });
 });
+
+describe('staff list and invites', () => {
+  test('staff read the list (server-written only), ask for a refresh, invite once an hour', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'staffDirectory/all'), { people: { rep: { name: 'Ali', role: 'sales_rep' } } });
+    });
+    await assertSucceeds(getDoc(doc(as('driver'), 'staffDirectory/all')));
+    await assertFails(getDoc(doc(as('gone'), 'staffDirectory/all')), 'not inactive staff');
+    await assertFails(setDoc(doc(as('admin'), 'staffDirectory/all'), { people: {} }), 'only the server writes it');
+    const p = phone('rep');
+    await assertSucceeds(Core.requestDirectory(p));
+    await assertFails(setDoc(doc(as('rep'), 'staffDirectoryRequests/driver'), { at: serverTimestamp() }), 'only for yourself');
+    assert.equal(await Core.invite(p, 'driver'), true);
+    assert.equal(await Core.invite(p, 'driver'), false, 'again within the hour: refused quietly');
+    assert.equal(await Core.invite(p, 'rep2'), true, 'someone else is fine');
+    await assertFails(setDoc(doc(as('rep'), 'chatInvites/rep2_driver'), { from: 'rep2', fromName: 'Bala', to: 'driver', at: serverTimestamp() }), 'not in someone else\'s name');
+    await assertFails(setDoc(doc(as('gone'), 'chatInvites/gone_driver'), { from: 'gone', fromName: 'Gone', to: 'driver', at: serverTimestamp() }), 'not inactive staff');
+  });
+});

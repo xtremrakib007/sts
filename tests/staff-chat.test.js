@@ -51,3 +51,14 @@ test('no plain text leaves the phone: messages, previews and notifications', () 
   assert.match(blk, /hasOnly\(\['by', 'byName', 'at', 'kv', 'iv', 'ct'\]\)/);
   assert.match(rules, /match \/chatKeyBackups\/\{uid\} \{\n      allow read: if chatStaff\(\) && request\.auth\.uid == uid;/);
 });
+
+test('staff list: everyone active (ERP profile first), invites, rebuild on request', () => {
+  const fn = read('functions/index.js');
+  for (const f of ['staffDirectoryUser', 'staffDirectoryErpUser', 'staffDirectoryRefresh', 'staffChatInvite']) assert.match(fn, new RegExp(`exports\\.${f} =`), f);
+  assert.match(fn, /u\.docs\.forEach\(\(d\) => \{ if \(stsb\.has\(d\.id\)\) return;/, 'the ERP profile wins, as in chatStaff()');
+  assert.match(fn, /people: \{ \[uid\]: e \|\| FieldValue\.delete\(\) \}/, 'deactivated staff drop off');
+  const ui = read('js/staff-chat.js');
+  assert.match(ui, /fs\.doc\(db, 'staffDirectory', 'all'\)/);
+  assert.match(ui, /data-invite/);
+  assert.match(ui, /Core\(\)\.requestDirectory\(ctx\)/);
+});

@@ -14,6 +14,7 @@
     ctx: null, el: null, opts: {}, dir: {}, dirLoaded: false, chats: [], chatsLoaded: false,
     unsubDir: null, unsubChats: null, unsubMsgs: null, openId: '', msgs: [], texts: new Map(),
     state: '', search: '', onUnread: [], pendingOpen: '', healing: new Set(),
+    people: {}, unsubPeople: null, askedPeople: false,
   };
 
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -83,8 +84,17 @@
       S.dir = Object.fromEntries(snap.docs.map((d) => [d.id, d.data({ serverTimestamps: 'estimate' })]));
       S.dirLoaded = true;
       healAll();
+      if (typeof S.redrawPicker === 'function') S.redrawPicker();
       if (S.el && S.state === 'ready') { renderList(); if (S.openId) renderHead(); }
     }, () => { S.dirLoaded = true; });
+    // Every active staff member (also those not set up yet), kept by the server.
+    S.unsubPeople = fs.onSnapshot(fs.doc(db, 'staffDirectory', 'all'), (snap) => {
+      const d = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
+      S.people = (d && d.people) || {};
+      const old = !d || !d.updatedAt || Date.now() - tms(d.updatedAt) > 6 * 3600 * 1000;
+      if (old && !S.askedPeople) { S.askedPeople = true; Core().requestDirectory(ctx).catch(() => {}); }
+      if (typeof S.redrawPicker === 'function') S.redrawPicker();
+    }, () => {});
     S.unsubChats = fs.onSnapshot(fs.query(fs.collection(db, 'staffChats'), fs.where('members', 'array-contains', ctx.me.uid)), (snap) => {
       S.chats = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
         .sort((a, b) => tms(b.lastAt) - tms(a.lastAt));
@@ -102,8 +112,9 @@
     }, (e) => console.warn('[StaffChat] chats', e.message));
   }
   function stopAll() {
-    [S.unsubDir, S.unsubChats, S.unsubMsgs].forEach((u) => { try { if (u) u(); } catch (e) { /* gone */ } });
-    S.unsubDir = S.unsubChats = S.unsubMsgs = null;
+    [S.unsubDir, S.unsubChats, S.unsubMsgs, S.unsubPeople].forEach((u) => { try { if (u) u(); } catch (e) { /* gone */ } });
+    S.unsubDir = S.unsubChats = S.unsubMsgs = S.unsubPeople = null;
+    S.people = {}; S.askedPeople = false;
     S.dir = {}; S.chats = []; S.texts.clear(); S.openId = ''; S.dirLoaded = S.chatsLoaded = false;
   }
   // The chat on screen right now (counts as read).
@@ -361,31 +372,52 @@
     m.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeModal; });
     return m;
   }
-  function closeModal() { const m = $('#stcModal'); if (m) { m.hidden = true; m.innerHTML = ''; } }
+  function closeModal() { S.redrawPicker = null; const m = $('#stcModal'); if (m) { m.hidden = true; m.innerHTML = ''; } }
 
   /** Pick staff: one (private chat), several (new group / add to group). */
   function pickPeople({ title, single, group, chat }) {
     const uid = me().uid;
     const skip = new Set([uid, ...((chat && chat.members) || [])]);
-    const people = Object.entries(S.dir).filter(([u]) => !skip.has(u))
-      .sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+    // Everyone: set up (has a chat key) or not yet (can be invited).
+    const everyone = () => {
+      const all = { ...S.people };
+      for (const [u, d] of Object.entries(S.dir)) all[u] = { ...(all[u] || {}), name: d.name, role: d.role };
+      return Object.entries(all).filter(([u]) => !skip.has(u))
+        .map(([u, d]) => [u, { ...d, ready: !!(S.dir[u] && S.dir[u].pub) }])
+        .sort((a, b) => Number(b[1].ready) - Number(a[1].ready) || String(a[1].name).localeCompare(String(b[1].name)));
+    };
     const chosen = new Set();
     const m = modal(`<div class="stc-mh"><b>${esc(title)}</b><button class="btn btn-ghost btn-sm" data-close>✕</button></div>
       ${group ? '<input id="stcGName" class="finp" maxlength="60" placeholder="Group name">' : ''}
       <input id="stcPSearch" class="finp" placeholder="Search staff">
       <div class="stc-people" id="stcPeople"></div>
-      <p class="stc-note">Only staff who have opened Staff Chat once are listed.</p>
+      <p class="stc-note">🔒 Staff who haven't opened Staff Chat yet have no key, so messages can't be locked for them. Tap Invite: they get a notification to set it up.</p>
       ${single ? '' : `<button class="btn btn-primary" id="stcPickGo" style="width:100%">${group ? 'Create group' : 'Add'}</button>`}`);
     const draw = () => {
       const q = m.querySelector('#stcPSearch').value.trim().toLowerCase();
-      const list = people.filter(([, d]) => !q || String(d.name).toLowerCase().includes(q) || roleLabel(d.role).toLowerCase().includes(q));
-      m.querySelector('#stcPeople').innerHTML = list.map(([u, d]) => `<label class="stc-person" data-uid="${esc(u)}">
-        ${single ? '' : `<input type="checkbox" ${chosen.has(u) ? 'checked' : ''}>`}
+      const list = everyone().filter(([, d]) => !q || String(d.name).toLowerCase().includes(q) || roleLabel(d.role).toLowerCase().includes(q));
+      m.querySelector('#stcPeople').innerHTML = list.map(([u, d]) => `<label class="stc-person${d.ready ? '' : ' off'}" data-uid="${esc(u)}" data-ready="${d.ready ? 1 : ''}">
+        ${single ? '' : `<input type="checkbox" ${chosen.has(u) ? 'checked' : ''} ${d.ready ? '' : 'disabled'}>`}
         <div class="stc-av">${esc(initials(d.name))}</div>
-        <div><b translate="no">${esc(d.name)}</b><div class="stc-dim">${esc(roleLabel(d.role))}</div></div></label>`).join('')
-        || '<div class="stc-empty">Nobody to add.</div>';
+        <div style="flex:1;min-width:0"><b translate="no">${esc(d.name)}</b><div class="stc-dim">${esc(roleLabel(d.role))}${d.ready ? '' : ' · not set up yet'}</div></div>
+        ${d.ready ? '' : '<button class="btn btn-ghost btn-sm" data-invite>Invite</button>'}</label>`).join('')
+        || `<div class="stc-empty">${q ? 'Nobody matches.' : 'Loading staff…'}</div>`;
       m.querySelectorAll('.stc-person').forEach((row) => {
         const u = row.dataset.uid;
+        const inv = row.querySelector('[data-invite]');
+        if (inv) {
+          inv.onclick = async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            inv.disabled = true;
+            try {
+              const sent = await Core().invite(S.ctx, u);
+              inv.textContent = sent ? 'Invited ✓' : 'Invited';
+              toast(sent ? 'Invite sent. You can chat once they open Staff Chat.' : 'Already invited in the last hour.', sent ? 'success' : 'warn');
+            } catch (err) { inv.disabled = false; toast('Could not invite: ' + err.message, 'error'); }
+          };
+          row.onclick = (e) => { if (e.target !== inv) e.preventDefault(); };
+          return;
+        }
         if (single) row.onclick = async () => {
           row.style.opacity = '.5';
           try { const id = await Core().openDm(S.ctx, u, S.dir); closeModal(); openChat(id); }
@@ -395,6 +427,7 @@
       });
     };
     m.querySelector('#stcPSearch').oninput = draw;
+    S.redrawPicker = draw;
     draw();
     const go = m.querySelector('#stcPickGo');
     if (go) go.onclick = async () => {
@@ -532,6 +565,7 @@
 .stc-card .finp{margin:0}.stc-mh{display:flex;justify-content:space-between;align-items:center}
 .stc-people{display:flex;flex-direction:column;gap:2px;max-height:50vh;overflow:auto}
 .stc-person{display:flex;align-items:center;gap:10px;padding:7px;border-radius:10px;cursor:pointer}.stc-person:hover{background:var(--s2)}
+.stc-person.off{cursor:default}.stc-person.off .stc-av{opacity:.45}
 .stc-note{font-size:12px;color:var(--tx3);margin:0;line-height:1.5}
 .stc-code{font-family:monospace;font-size:11px;color:var(--tx2);letter-spacing:.5px}.stc-code.big{font-size:15px;line-height:1.6;text-align:center}
 @media(max-width:760px){

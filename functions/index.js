@@ -1536,6 +1536,55 @@ async function _importShopSignups(sdb) {
 }
 
 // A reply written in the ERP goes to the shop's chat (same message id).
+// ── Staff chat: the staff list ───────────────────────────────────────────
+// staffDirectory/all = { people: { uid: { name, role } }, updatedAt }: every
+// active staff member who may chat (the same check as chatStaff() in
+// firestore.rules: the ERP profile in stsb_users wins over users). Staff
+// cannot read each other's profiles, so the chat's "New chat" list comes from
+// here; people who have not opened Staff Chat yet can be invited.
+const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman'];
+function _chatEntry(d) {
+  if (!d || !_CHAT_ROLES.includes(d.role) || (d.status === undefined ? 'active' : d.status) !== 'active') return null;
+  return { name: String(d.name || 'Staff').slice(0, 80), role: d.role };
+}
+async function _staffEntry(uid) {
+  const [u, s] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`stsb_users/${uid}`).get()]);
+  return _chatEntry(s.exists ? s.data() : u.exists ? u.data() : null);
+}
+async function _rebuildStaffDirectory() {
+  const [u, s] = await Promise.all([db().collection('users').get(), db().collection('stsb_users').get()]);
+  const people = {};
+  const stsb = new Set(s.docs.map((d) => d.id));
+  u.docs.forEach((d) => { if (stsb.has(d.id)) return; const e = _chatEntry(d.data()); if (e) people[d.id] = e; });
+  s.docs.forEach((d) => { const e = _chatEntry(d.data()); if (e) people[d.id] = e; });
+  await db().doc('staffDirectory/all').set({ people, updatedAt: FieldValue.serverTimestamp() });
+  return Object.keys(people).length;
+}
+async function _updateStaffEntry(uid) {
+  const e = await _staffEntry(uid);
+  await db().doc('staffDirectory/all').set({ people: { [uid]: e || FieldValue.delete() } }, { merge: true });
+}
+exports.staffDirectoryUser = functions.firestore.document('users/{uid}').onWrite((ch, ctx) => _updateStaffEntry(ctx.params.uid));
+exports.staffDirectoryErpUser = functions.firestore.document('stsb_users/{uid}').onWrite((ch, ctx) => _updateStaffEntry(ctx.params.uid));
+// The chat asks for a full rebuild when the list is missing or old.
+exports.staffDirectoryRefresh = functions.firestore.document('staffDirectoryRequests/{uid}').onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  const cur = await db().doc('staffDirectory/all').get();
+  const at = cur.exists && cur.data().updatedAt ? cur.data().updatedAt.toMillis() : 0;
+  if (Date.now() - at < 10 * 60 * 1000) return null; // rebuilt in the last 10 minutes
+  await _rebuildStaffDirectory();
+  return null;
+});
+// "Invite to Staff Chat": a push to someone who has not set it up yet.
+exports.staffChatInvite = functions.firestore.document('chatInvites/{id}').onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  const inv = ch.after.data();
+  const tokens = await _getTokenForUid(inv.to, null);
+  await _sendPush(tokens, '🗨️ Staff Chat', `${String(inv.fromName || 'A colleague').slice(0, 60)} wants to chat with you. Open Staff Chat to set it up.`,
+    { screen: 'staffChat', type: 'staff_chat_invite', notifId: `sci-${inv.from}` }).catch(() => {});
+  return null;
+});
+
 // Staff chat (end-to-end encrypted): tell the other members there is a new
 // message. The server cannot read it, so the notification never has the text.
 exports.staffChatMessage = functions.firestore.document('staffChats/{chatId}/messages/{msgId}').onCreate(async (snap, ctx) => {
