@@ -99,3 +99,21 @@ test('photos: the shop keeps its own when the ERP has none, and gives it to the 
   assert.match(idx, /\['photos', _importShopPhotos\]/);
   assert.match(idx, /where\('photoForErp', '==', true\)/);
 });
+
+test('Sales App: Shop Chats screen for admins, RMs and the owner', () => {
+  const html = read('index.html');
+  assert.match(html, /\{ page:'shopChats',[^}]*roles:\[\.\.\.R_ADMIN\]/, 'home tile for admins / RMs');
+  assert.match(html, /id="pageShopChats"/);
+  assert.match(html, /<script src="js\/shop-chats\.js"><\/script>/);
+  assert.match(read('build.js'), /'js\/shop-chats\.js'/);
+  const js = read('js/shop-chats.js');
+  assert.match(js, /\['admin', 'sub_admin', 'super_admin', 'owner'\]\.includes\(CU\.role\)/);
+  assert.match(js, /from: 'staff', text: text\.slice\(0, 1000\)/);
+  assert.match(js, /staffUnread: false, erpReadAt:/);
+  assert.match(read('js/ui.js'), /if\(pg==='shopChats'\)loadShopChats\(\);/);
+  assert.match(read('js/fcm.js'), /t\.action === 'shopChat'\) later\(\(\) => openShopChat\(t\.id\)\)/);
+  const rules = read('firestore.rules');
+  const blk = rules.slice(rules.indexOf('match /shopChats/{chatId}'), rules.indexOf('match /shopSignups/{uid}'));
+  assert.equal((blk.match(/_isAdminOrSub\(ud\(\)\) \|\| isStsbERPAdmin\(\)/g) || []).length, 4, 'read/update, messages read/create');
+  assert.match(read('functions/index.js'), /newsChats\.size === 1 \? \{ chatId:/);
+});

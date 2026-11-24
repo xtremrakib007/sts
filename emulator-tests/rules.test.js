@@ -391,6 +391,15 @@ describe('online shop chats and sign-ups', () => {
     });
   });
   const reply = (over = {}) => ({ from: 'staff', text: 'Yes, in stock.', by: 'Owner', byUid: 'owner', at: '2026-11-22T00:00:00Z', ...over });
+  test('admins and Regional Managers read and answer chats too (Sales App)', async () => {
+    for (const who of ['admin', 'sub']) {
+      await assertSucceeds(getDoc(doc(as(who), 'shopChats/c1')));
+      await assertSucceeds(getDoc(doc(as(who), 'shopChats/c1/messages/m1')));
+      await assertSucceeds(addDoc(collection(as(who), 'shopChats/c1/messages'), reply({ by: who, byUid: who })));
+      await assertSucceeds(updateDoc(doc(as(who), 'shopChats/c1'), { staffUnread: false }));
+    }
+    await assertFails(getDoc(doc(as('driver'), 'shopChats/c1')));
+  });
   test('the owner reads chats, replies as staff and marks them read; salesmen cannot', async () => {
     await assertSucceeds(getDoc(doc(as('owner'), 'shopChats/c1')));
     await assertSucceeds(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply()));

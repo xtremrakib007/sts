@@ -553,15 +553,17 @@ service cloud.firestore {
     // The online shop's chats ("Chat with us"), copied here by the shop pull.
     // ERP admins answer: a reply is a new message from 'staff' that the
     // shopChatReply function sends to the shop. Copies are server-written.
+    // Read and answered by Admins, Regional Managers and the Owner (ERP and
+    // Sales App → Shop Chats); they are the ones notified of a new chat.
     match /shopChats/{chatId} {
-      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
-      allow update: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffUnread', 'erpReadAt'])
         && request.resource.data.staffUnread == false;
       allow create, delete: if false;
       match /messages/{msgId} {
-        allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
-        allow create: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+        allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+        allow create: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
           && request.resource.data.keys().hasOnly(['from', 'text', 'by', 'byUid', 'at'])
           && request.resource.data.from == 'staff'
           && request.resource.data.byUid == request.auth.uid
