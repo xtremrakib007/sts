@@ -23,6 +23,8 @@ const MOVEMENT_TYPES = {
   transfer_in: {sign: 1, label: 'Transfer in'},
   transfer_out: {sign: -1, label: 'Transfer out'},
   return_in: {sign: 1, label: 'Customer return', reason: true},
+  // Goods sent back to a supplier (with a debit note on their bill).
+  supplier_return: {sign: -1, label: 'Returned to supplier', reason: true},
   // Posted only by the order bridge, never requested from the portal.
   sale: {sign: -1, label: 'Delivered to customer', system: true},
   // Posted only by the RsPOS link (functions/rspos-link.js): the outlet till.

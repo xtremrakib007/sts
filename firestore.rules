@@ -1354,6 +1354,22 @@ service cloud.firestore {
       allow read, create, update, delete: if isStsbERPAdmin();
     }
 
+    // Supplier bills (purchase invoices), payments to suppliers and returns to
+    // suppliers (ERP Supplier Bills & Payments). ERP admins only. A payment or
+    // a return, once recorded, is never changed or deleted: a mistake is put
+    // right with another entry, so the supplier's statement always adds up.
+    match /stsb_purchase_invoices/{billId} {
+      allow read, create, update: if isStsbERPAdmin();
+      allow delete: if false;
+    }
+    match /stsb_supplier_payments/{payId} {
+      allow read, create: if isStsbERPAdmin();
+      allow update, delete: if false;
+    }
+    match /stsb_supplier_returns/{retId} {
+      allow read, create: if isStsbERPAdmin();
+      allow update, delete: if false;
+    }
     match /stsb_hq_orders/{orderId} {
       allow read, create, update, delete: if isStsbERPAdmin();
     }

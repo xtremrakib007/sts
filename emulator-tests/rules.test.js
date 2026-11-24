@@ -465,3 +465,18 @@ describe('favourites and delivery proof signature', () => {
     await assertFails(setDoc(doc(as('driver'), 'deliveryProofs/o3'), proof({ deliveredBy: 'rep' })), 'in their own name');
   });
 });
+
+describe('supplier bills, payments and returns', () => {
+  test('ERP admins only; payments and returns can never be changed', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_purchase_invoices/b1'), { billNo: 'NS-1', total: 100, balance: 100, status: 'unpaid' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_purchase_invoices/b1'), { balance: 40, status: 'partial' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_purchase_invoices/b1')), 'bills are kept');
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_payments/p1'), { amount: 60 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_supplier_payments/p1'), { amount: 6 }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_supplier_payments/p1')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_returns/r1'), { amount: 10 }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_supplier_returns/r1'), { amount: 1 }));
+    for (const u of ['admin', 'cashier', 'rep', 'dic']) await assertFails(getDoc(doc(as(u), 'stsb_purchase_invoices/b1')), u);
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_supplier_payments/p2'), { amount: 1 }));
+  });
+});
