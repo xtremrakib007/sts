@@ -105,6 +105,7 @@ const VENDOR_FILES = {
   'js/countries.js': 'vendor/countries.js',
   'js/plan.js': 'vendor/plan.js',
   'js/receivables.js': 'vendor/receivables.js',
+  'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',
   'js/staff-chat.js': 'vendor/staff-chat.js',

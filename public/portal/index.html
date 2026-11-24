@@ -694,6 +694,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
 <script defer src="/vendor/receivables.js"></script>
+<script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
 <script defer src="/vendor/staff-chat.js"></script>
@@ -1114,6 +1115,7 @@ function _buildSidebarBase() {
     nav.innerHTML = `
       <div class="sb-section">Main</div>
       <div class="sb-item" data-page="dashboard" onclick="goPage('dashboard')"><span class="ico">🏠</span> Dashboard</div>
+      <div class="sb-item" data-page="businessOverview" onclick="goPage('businessOverview')"><span class="ico">📊</span> Business Overview</div>
       <div class="sb-item" data-page="products" onclick="goPage('products')"><span class="ico">🛍️</span> Products</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
@@ -1174,6 +1176,7 @@ const pageConfig = {
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
   receivables:    {title:'Receivables',     icon:'⏳'},
   auditTrail:     {title:'Audit Trail',     icon:'🛡️'},
+  businessOverview:{title:'Business Overview', icon:'📊'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1241,6 +1244,7 @@ window.goPage = function(page) {
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
     auditTrail: () => window.auditTrail(),
+    businessOverview: () => window.businessOverview(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -2394,7 +2398,7 @@ async function dashboard() {
     }
     mc.innerHTML = `
       <div class="page-title">Welcome back, ${_user?.name?.split(' ')[0]||'Admin'} 👋</div>
-      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+      <div class="page-sub" style="margin-bottom:16px">${_tenant?.name||'ERP'} · ${new Date().toLocaleDateString(LOC.locale,{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · <a href="#" onclick="goPage('businessOverview');return false" style="color:var(--acc)">📊 Business Overview →</a></div>
       ${pendDiscSnap.size>0?`<div class="alert alert-yellow" style="cursor:pointer" onclick="goPage('discounts')"><span>🏷️ <strong>${pendDiscSnap.size}</strong> discount approval${pendDiscSnap.size>1?'s':''} waiting</span><span class="alert-action">Review →</span></div>`:''}
       ${pendCollSnap.size>0?`<div class="alert alert-orange" style="cursor:pointer;background:rgba(249,115,22,.08);border:1px solid rgba(249,115,22,.2);color:var(--ora)" onclick="goPage('collections')"><span>💰 <strong>${pendCollSnap.size}</strong> collection${pendCollSnap.size>1?'s':''} pending acceptance</span><span class="alert-action">Accept →</span></div>`:''}
       <div class="kpi-grid">
@@ -3947,6 +3951,109 @@ window.invCancelDecide = async function(id, approve) {
     invoices();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
+
+// ── Business Overview: management figures (PRD §3.1, /vendor/mgmt-dashboard.js) ──
+// Everything is worked out from invoices, payments, credit notes, orders and
+// the stock file each time the page opens; nothing is a stored counter.
+const _dayOf = t => !t ? '' : typeof t === 'string' ? (/^\d{4}-\d{2}-\d{2}$/.test(t) ? t : _localDate(t)) : _localDate(t);
+window.businessOverview = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the figures…</div>';
+  const none = () => ({ docs: [] });
+  try {
+    const [inv, col, cn, ord, stock, outs, zones, pay, exp] = await Promise.all([
+      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('collections'))).catch(none),
+      getDocs(collection(_db, C('credit_notes'))).catch(none), getDocs(collection(_db, C('orders'))).catch(none),
+      getDocs(collection(_db, C('inventory'))).catch(none), getDocs(collection(_db, 'outlets')).catch(none),
+      getDocs(collection(_db, 'zones')).catch(none),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(none), getDocs(collection(_db, C('expenses'))).catch(none),
+    ]);
+    const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
+    window.__boData = {
+      invoices: pick(inv), collections: pick(col),
+      creditNotes: cn.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) })),
+      orders: ord.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().createdAt) })),
+      inventory: pick(stock),
+      outlets: Object.fromEntries(outs.docs.map(d => [d.id, { zoneId: d.data().zoneId || '', name: d.data().name || '' }])),
+      zones: Object.fromEntries(zones.docs.map(d => [d.id, d.data().name || d.id])),
+      payables: pick(pay).filter(({ v }) => v.status !== 'void'), expenses: pick(exp).filter(({ v }) => v.status !== 'void'),
+    };
+    window.__boState = window.__boState || { kind: 'today', ...window.MgmtDashboard.period('today', _localDate()), rep: '', outlet: '', category: '', zone: '' };
+    _boRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.boRange = function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); _boRender(); };
+window.boSet = function(k, v) { const st = window.__boState; st[k] = v; if (k === 'from' || k === 'to') st.kind = ''; _boRender(); };
+function _boRender() {
+  const mc = document.getElementById('mainContent');
+  const D = window.__boData, st = window.__boState;
+  if (st.from > st.to) [st.from, st.to] = [st.to, st.from];
+  const R = window.MgmtDashboard.summarize(D, { ...st, today: _localDate() });
+  const opt = (pairs, cur, all) => `<option value="">${all}</option>` + pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  const reps = {}, custs = {}, cats = new Set();
+  D.invoices.forEach(({ v }) => { if (v.repId) reps[v.repId] = v.repName || 'Rep'; if (v.outletId) custs[v.outletId] = v.customer || D.outlets[v.outletId]?.name || v.outletId; });
+  D.inventory.forEach(({ v }) => { if (v.category) cats.add(v.category); });
+  const zoneIds = [...new Set(Object.values(D.outlets).map(o => o.zoneId).filter(Boolean))];
+  const sort = o => Object.entries(o).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const chip = (k, l) => `<button class="btn ${st.kind === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="boRange('${k}')">${l}</button>`;
+  const chg = (v) => v === null || v === undefined ? '<span style="color:var(--tx3)">no earlier sales</span>' : `<span style="color:${v >= 0 ? 'var(--acc)' : 'var(--red)'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+  const tile = (lbl, val, sub, color, page) => `<div class="kpi" style="--kpi-color:${color || 'var(--acc)'}${page ? ';cursor:pointer' : ''}"${page ? ` onclick="goPage('${page}')"` : ''}><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const sect = (t) => `<div style="font-family:'Syne',sans-serif;font-size:13px;font-weight:700;margin:18px 0 8px;color:var(--tx2)">${t}</div>`;
+  const sp = R.sales, pr = R.profit;
+  const later = (what) => `<span style="color:var(--tx3);font-size:13px;font-weight:500;line-height:1.3;display:block">${what}</span>`;
+  const topTable = (title, rows, cols) => `<div class="card" style="padding:14px;min-width:0"><div style="font-weight:700;margin-bottom:8px">${title}</div>${rows.length ? `<div class="twrap"><table><tbody>${rows.map((r, i) => `<tr><td style="color:var(--tx3);width:18px">${i + 1}</td>${cols(r)}</tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No sales in this period.</div>'}</div>`;
+  const label = st.from === st.to ? st.from : `${st.from} to ${st.to}`;
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">Business Overview</div><div class="page-sub">${_esc(label)} · compared with ${_esc(R.previous.from === R.previous.to ? R.previous.from : R.previous.from + ' to ' + R.previous.to)} · worked out from invoices, payments and stock records</div></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('week', 'This week')}${chip('month', 'This month')}${chip('prevMonth', 'Last month')}
+      <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="boSet('from',this.value)"></label>
+      <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="boSet('to',this.value)"></label>
+    </div>
+    <div class="card" style="padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px">
+      <select class="finp" style="width:auto;min-width:150px" onchange="boSet('rep',this.value)">${opt(sort(reps), st.rep, '💼 All sales reps')}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
+      <select class="finp" style="width:auto;min-width:150px;max-width:240px" onchange="boSet('outlet',this.value)">${opt(sort(custs), st.outlet, '🏪 All customers')}</select>
+      <select class="finp" style="width:auto;min-width:150px" onchange="boSet('category',this.value)">${opt([...cats].sort().map(c => [c, c]), st.category, '🏷️ All categories')}</select>
+      <select class="finp" style="width:auto;min-width:130px" onchange="boSet('zone',this.value)">${opt(zoneIds.map(z => [z, D.zones[z] || z]), st.zone, '🗂️ All zones')}</select>
+    </div>
+    ${sect('Sales')}
+    <div class="kpi-grid">
+      ${tile('Gross sales', fmt(sp.gross), `${sp.count} invoice(s)`)}
+      ${tile('Net sales', fmt(sp.net), `${chg(sp.growth)} vs ${fmt(sp.prevNet)}`)}
+      ${tile('Discounts given', fmt(sp.discount), '', 'var(--ylw)')}
+      ${tile('Returns (credit notes)', fmt(sp.creditNotes), st.category ? 'not split by category' : '', 'var(--ora)', 'returns')}
+      ${tile('This month so far', fmt(R.month.now), `${chg(R.month.growth)} vs same days last month (${fmt(R.month.lastSameDays)})`, 'var(--blu)')}
+      ${tile('Last month in full', fmt(R.month.lastFull), '', 'var(--blu)')}
+    </div>
+    ${sect('Money')}
+    <div class="kpi-grid">
+      ${tile('Payments collected', fmt(R.collected), 'accepted, in the period', 'var(--acc)', 'collections')}
+      ${tile('Customers owe (now)', fmt(R.receivable), `${fmt(R.overdue)} overdue`, R.overdue > 0 ? 'var(--red)' : 'var(--acc)', 'receivables')}
+      ${tile('We owe suppliers (now)', D.payables.length ? fmt(R.payable) : later('starts with purchase invoices'), '', 'var(--ora)')}
+      ${tile('Operating expenses', D.expenses.length ? fmt(R.expenses) : later('starts with accounting'), '', 'var(--ora)')}
+    </div>
+    ${sect('Profit (estimate)')}
+    <div class="kpi-grid">
+      ${tile('Cost of goods sold', fmt(pr.cost), pr.costCoverage !== null ? `${pr.costCoverage}% of lines have a cost` : '', 'var(--tx3)')}
+      ${tile('Gross profit', fmt(pr.gross), pr.margin !== null ? `${pr.margin}% margin` : '', pr.gross >= 0 ? 'var(--acc)' : 'var(--red)')}
+      ${tile('Net profit', D.expenses.length ? fmt(pr.net) : later('needs expenses (accounting)'), 'gross profit − expenses', 'var(--acc)')}
+    </div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:4px">Cost uses each product's average cost in the stock file. Lines without a cost count as zero cost, so profit is overstated until every product has one.</div>
+    ${sect('Orders and stock')}
+    <div class="kpi-grid">
+      ${tile('Orders placed', R.orders.inPeriod, 'in the period', 'var(--blu)', 'salesOrders')}
+      ${tile('Waiting for approval', R.orders.pending, 'now', R.orders.pending ? 'var(--ylw)' : 'var(--acc)', 'salesOrders')}
+      ${tile('Waiting for delivery', R.orders.pendingDeliveries, 'now', 'var(--blu)', 'dispatch')}
+      ${tile('Stock value', fmt(R.stock.value), 'at average cost', 'var(--pur)', 'inventory')}
+      ${tile('Low stock', R.stock.low.length, R.stock.low.slice(0, 3).map(x => _esc(x.name)).join(', '), R.stock.low.length ? 'var(--red)' : 'var(--acc)', 'reorder')}
+    </div>
+    ${sect('Best performers')}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+      ${topTable('💼 Sales reps', R.top.reps, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${r.count} invoice(s) · collected ${fmt(r.collected)}</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.net)}</td>`)}
+      ${topTable('📦 Products', R.top.products, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${_qty(r.qty)} sold</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.amount)}</td>`)}
+      ${topTable('🏪 Customers', R.top.customers, r => `<td>${_esc(r.name)}<div style="font-size:10px;color:var(--tx3)">${r.count} invoice(s)</div></td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.net)}</td>`)}
+    </div>`;
+}
 
 // ── Audit trail (server-written, functions/audit.js) ─────────────
 const _AUD_KIND = { product: 'Product', zone_price: 'Zone price', min_price: 'Minimum price', erp_product: 'ERP product', invoice: 'Invoice',
