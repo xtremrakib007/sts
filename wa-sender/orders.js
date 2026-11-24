@@ -8,9 +8,11 @@
 // Only while the ERP has this connection switched on (waStatus/orders.web).
 // The number must be a WhatsApp Business app account for the catalogue.
 import { collection, doc, onSnapshot, query, where, limit, setDoc, updateDoc, getDocs } from 'firebase/firestore';
-import { incomingKind, senderDigits, catalogAction, catalogProduct } from './lib.js';
+import { ref as storageRef, uploadBytes } from 'firebase/storage';
+import { downloadMediaMessage } from '@whiskeysockets/baileys';
+import { incomingKind, senderDigits, catalogAction, catalogProduct, mediaOf } from './lib.js';
 
-export function startOrders({ db, getSock, isReady, cfg, log }) {
+export function startOrders({ db, storage, getSock, isReady, cfg, log }) {
   let on = false;
   const factor = Number(cfg.catalogPriceFactor) || 1000;
   onSnapshot(doc(db, 'waStatus', 'orders'), (s) => {
@@ -39,6 +41,20 @@ export function startOrders({ db, getSock, isReady, cfg, log }) {
     if (kind === 'text') {
       const mm = msg.message || {};
       base.note = String(mm.conversation || (mm.extendedTextMessage && mm.extendedTextMessage.text) || (mm.imageMessage && mm.imageMessage.caption) || '').slice(0, 1000);
+      // A photo or file: put it in Storage for the ERP inbox (up to 15 MB)
+      const media = mediaOf(mm);
+      if (media && storage) {
+        try {
+          if (media.size > 15 * 1024 * 1024) throw new Error('too big');
+          const buf = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: getSock().updateMediaMessage });
+          const path = `wa_media/${from || 'unknown'}/${String(k.id || Date.now()).replace(/[^A-Za-z0-9_-]/g, '')}.${media.ext}`;
+          await uploadBytes(storageRef(storage, path), buf, { contentType: media.mime });
+          Object.assign(base, { mediaPath: path, mime: media.mime, fileName: media.fileName, mediaType: media.type });
+        } catch (e) {
+          Object.assign(base, { mediaType: media.type, fileName: media.fileName, mediaError: String(e.message || e).slice(0, 120) });
+          log('Could not save a WhatsApp file:', e.message);
+        }
+      }
     }
     if (kind === 'order') {
       const om = msg.message.orderMessage;

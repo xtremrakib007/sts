@@ -2492,8 +2492,8 @@ async function _welcomeDue(phone) {
 exports.waInboxCreated = functions.firestore.document('waInbox/{msgId}').onCreate(async (snap, ctx) => {
   const cfg = await _waoCfg();
   const m = snap.data();
-  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : 'text',
-    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid }).catch((e) => console.error('[WhatsApp inbox]', e.message));
+  await _inboxIn({ from: LOC.phone(m.from) || m.from, name: m.name, text: m.kind === 'order' ? '🛒 Order from the catalogue' : (m.note || ''), type: m.kind === 'order' ? 'order' : (m.mediaType || 'text'),
+    at: m.at || new Date().toISOString(), waId: m.waId || ctx.params.msgId, jid: m.jid, mediaPath: m.mediaPath || '', mime: m.mime || '', fileName: m.fileName || '' }).catch((e) => console.error('[WhatsApp inbox]', e.message));
   if (!wao.usesWeb(cfg)) return snap.ref.update({ status: 'ignored', reason: 'off' });
   const phone = LOC.phone(m.from) || String(m.from || '').replace(/\D/g, '');
   try {
@@ -2916,7 +2916,7 @@ exports.waCloudRetry = functions.pubsub.schedule('every 10 minutes').timeZone(LO
 });
 
 // Inbox: an incoming message (from the Cloud API or from wa-sender)
-async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid }) {
+async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, jid, mediaPath, mime }) {
   const key = _pk(from);
   if (!key) return;
   const msgId = `in_${String(waId || at).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120)}`;
@@ -2926,10 +2926,13 @@ async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, j
     const cur = c.exists ? c.data() : {};
     tx.set(WA_CONV(key), { phone: key, name: name || cur.name || '', jid: jid || cur.jid || '', lastAt: at, lastText: String(text || `[${type || 'message'}]`).slice(0, 140),
       lastDir: 'in', unread: (cur.unread || 0) + 1, status: 'open', ...(c.exists ? {} : { createdAt: at, assignedTo: '' }) }, { merge: true });
-    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '' });
+    tx.set(mm.ref, { dir: 'in', text: String(text || '').slice(0, 4000), type: type || 'text', mediaId: mediaId || '', fileName: fileName || '', at, waId: waId || '',
+      ...(mediaPath ? { mediaPath, mime: mime || '' } : {}) });
     return true;
   });
   if (!isNew) return;
+  // Cloud API: fetch the photo / file from Meta into Storage for the inbox
+  if (mediaId && !mediaPath) await _cloudMedia(mediaId, key, msgId).catch((e) => console.error('[WhatsApp media]', e.message));
   const cmd = wac.consentCommand(text);
   const consent = cmd === 'promo_off' ? { promoOptOut: true, optIn: false, optOutAt: at } : cmd === 'all_off' ? { allOptOut: true, promoOptOut: true, optIn: false, optOutAt: at }
     : cmd === 'on' ? { optIn: true, promoOptOut: false, allOptOut: false, optInAt: at } : {};
@@ -2940,6 +2943,27 @@ async function _inboxIn({ from, name, text, type, mediaId, fileName, at, waId, j
       on: 'Thank you! You will get our offers on WhatsApp. Reply STOP any time to stop them.' }[cmd];
     await _waOut(`consent_${key}_${Date.now()}`, { to: key, jid: jid || '', text: reply, event: 'consent', outletName: name || '' });
   }
+}
+
+// A file sent to the business number (Cloud API): Meta keeps it for a short
+// time only, so it is copied to Storage wa_media/{phone}/{message}.{ext}.
+const MEDIA_MAX = 20 * 1024 * 1024;
+async function _cloudMedia(mediaId, key, msgId) {
+  const ref = WA_CONV(key).collection('messages').doc(msgId);
+  const keys = await _waCloudKeys();
+  if (!keys.token) { await ref.set({ mediaError: 'Cloud API token not set' }, { merge: true }); return; }
+  const auth = { Authorization: `Bearer ${keys.token}` };
+  const info = await (await fetch(`${GRAPH}/${encodeURIComponent(mediaId)}`, { headers: auth, signal: AbortSignal.timeout(20000) })).json();
+  if (!info || !info.url) throw new Error((info && info.error && info.error.message) || 'no media url');
+  if (Number(info.file_size) > MEDIA_MAX) { await ref.set({ mediaError: 'File larger than 20 MB: open it in WhatsApp' }, { merge: true }); return; }
+  const r = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`download ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  const mime = String(info.mime_type || 'application/octet-stream').split(';')[0];
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'video/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[mime] || 'bin';
+  const path = `wa_media/${key}/${msgId}.${ext}`;
+  await admin.storage().bucket().file(path).save(buf, { contentType: mime, resumable: false });
+  await ref.set({ mediaPath: path, mime }, { merge: true });
 }
 
 // Inbox: sent messages (both senders) and their delivery status

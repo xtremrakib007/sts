@@ -609,3 +609,22 @@ describe('employee documents (storage)', () => {
     await assertSucceeds(deleteObject(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
   });
 });
+
+describe('WhatsApp files (storage)', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  test('the sender program uploads; the owner and Support open; nobody changes them', async () => {
+    const jpg = { contentType: 'image/jpeg' };
+    await assertSucceeds(uploadBytes(ref(st('waSender'), 'wa_media/60123456789/ABC123.jpg'), new Uint8Array(2000), jpg));
+    await assertFails(uploadBytes(ref(st('waSender'), 'wa_media/60123456789/ABC123.jpg'), new Uint8Array(10), jpg), 'no replacing');
+    await assertFails(uploadBytes(ref(st('rep'), 'wa_media/60123456789/X.jpg'), new Uint8Array(10), jpg), 'only the sender program uploads');
+    await assertSucceeds(getBytes(ref(st('owner'), 'wa_media/60123456789/ABC123.jpg')));
+    await assertSucceeds(getBytes(ref(st('supp'), 'wa_media/60123456789/ABC123.jpg')));
+    for (const u of ['rep', 'admin', 'finance']) await assertFails(getBytes(ref(st(u), 'wa_media/60123456789/ABC123.jpg')), u);
+    await assertFails(deleteObject(ref(st('owner'), 'wa_media/60123456789/ABC123.jpg')));
+  });
+  test('the sender program records the file on the incoming message (and only a wa_media path)', async () => {
+    const base = { kind: 'text', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'A', waId: 'ABC', at: 'now', status: 'new', note: '' };
+    await assertSucceeds(setDoc(doc(as('waSender'), 'waInbox/text_ABC'), { ...base, mediaPath: 'wa_media/60123456789/ABC.jpg', mime: 'image/jpeg', fileName: '', mediaType: 'image' }));
+    await assertFails(setDoc(doc(as('waSender'), 'waInbox/text_DEF'), { ...base, waId: 'DEF', mediaPath: 'hr_docs/e1/contract.pdf' }), 'not another folder');
+  });
+});

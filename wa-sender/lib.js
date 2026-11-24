@@ -103,3 +103,17 @@ export function catalogProduct(item, factor = 1000) {
     ...(item.imageUrl ? { images: [{ url: item.imageUrl }] } : {}),
   };
 }
+
+/** The photo / file in an incoming message: { type, mime, ext, fileName, size } or null. */
+export function mediaOf(m) {
+  const kinds = [['imageMessage', 'image'], ['documentMessage', 'document'], ['videoMessage', 'video'], ['audioMessage', 'audio'], ['stickerMessage', 'sticker']];
+  for (const [key, type] of kinds) {
+    const x = m && m[key];
+    if (!x) continue;
+    const mime = String(x.mimetype || (type === 'image' ? 'image/jpeg' : 'application/octet-stream')).split(';')[0];
+    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'video/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[mime]
+      || (String(x.fileName || '').split('.').pop() || 'bin').replace(/[^A-Za-z0-9]/g, '').slice(0, 5) || 'bin';
+    return { type, mime, ext, fileName: String(x.fileName || '').slice(0, 120), size: Number(x.fileLength || 0) };
+  }
+  return null;
+}

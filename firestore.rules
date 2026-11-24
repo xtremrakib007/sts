@@ -652,7 +652,8 @@ service cloud.firestore {
       allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
       allow create: if isSignedIn() && _isWaSender(ud())
         && msgId.matches('(order|text)_[A-Za-z0-9_-]{1,120}')
-        && request.resource.data.keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines'])
+        && request.resource.data.keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines', 'mediaPath', 'mime', 'fileName', 'mediaType', 'mediaError'])
+        && (!('mediaPath' in request.resource.data) || (request.resource.data.mediaPath is string && request.resource.data.mediaPath.matches('wa_media/[0-9A-Za-z_-]+/[A-Za-z0-9_-]+[.][A-Za-z0-9]{1,5}')))
         && request.resource.data.kind in ['order', 'text'] && request.resource.data.status == 'new'
         && request.resource.data.from is string && request.resource.data.from.matches('[0-9]{0,15}')
         && request.resource.data.jid is string && request.resource.data.jid.size() <= 80

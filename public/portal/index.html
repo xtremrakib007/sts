@@ -4607,9 +4607,18 @@ window.waOpen = function(phone) {
     const box = document.getElementById('wiMsgs'); if (!box) return;
     const tick = { queued: '🕓', sent: '✓', delivered: '✓✓', read: '✓✓ read', failed: '⚠️ failed', opted_out: '🚫 opted out', invalid_number: '⚠️ not on WhatsApp' };
     box.innerHTML = snap.docs.map(d => { const m = d.data(); const out = m.dir === 'out'; return `<div style="display:flex;${out ? 'justify-content:flex-end' : ''};margin-bottom:6px">
-      <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;${out ? 'background:var(--acc);color:#fff' : 'background:var(--s2)'}">${m.mediaId ? `<div style="font-size:11px;opacity:.8">📎 ${_esc(m.type || 'file')}${m.fileName ? ' · ' + _esc(m.fileName) : ''} (open it in WhatsApp)</div>` : ''}<span translate="no" style="white-space:pre-wrap">${_esc(m.text || '')}</span>
+      <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;${out ? 'background:var(--acc);color:#fff' : 'background:var(--s2)'}">${m.mediaPath ? (/^image\//.test(m.mime || '') ? `<img class="wi-media" data-path="${_esc(m.mediaPath)}" alt="Photo from the customer" style="display:block;max-width:240px;max-height:240px;border-radius:8px;margin-bottom:4px;cursor:zoom-in;background:var(--s3)">`
+          : `<button class="btn btn-ghost wi-file" data-path="${_esc(m.mediaPath)}" style="padding:4px 10px;font-size:12px;margin-bottom:4px">📎 Open ${_esc(m.fileName || m.type || 'file')}</button>`)
+        : (m.mediaId || m.mediaError) ? `<div style="font-size:11px;opacity:.8">📎 ${_esc(m.type || 'file')}${m.fileName ? ' · ' + _esc(m.fileName) : ''} — ${m.mediaError ? _esc(m.mediaError) : 'loading…'}</div>` : ''}<span translate="no" style="white-space:pre-wrap">${_esc(m.text || '')}</span>
         <div style="font-size:10px;opacity:.75;margin-top:2px">${out ? _esc(m.by || '') + ' · ' : ''}${_esc(String(m.at || '').replace('T', ' ').slice(0, 16))}${out ? ' · ' + (tick[m.status] || _esc(m.status || '')) : ''}${m.error ? ' · ' + _esc(m.error) : ''}</div></div></div>`; }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
     box.scrollTop = box.scrollHeight;
+    // Photos and files kept in Storage (wa_media/…): load their links
+    box.querySelectorAll('.wi-media,.wi-file').forEach(el => {
+      _stUrl(_stRef(getStorage(_db.app), el.dataset.path)).then(url => {
+        if (el.tagName === 'IMG') { el.src = url; el.onclick = () => window.open(url, '_blank', 'noopener'); el.onload = () => { box.scrollTop = box.scrollHeight; }; }
+        else el.onclick = () => window.open(url, '_blank', 'noopener');
+      }).catch(e => { el.replaceWith(Object.assign(document.createElement('div'), { textContent: '📎 file not available: ' + e.code, style: 'font-size:11px;opacity:.8' })); });
+    });
     const lastIn = snap.docs.map(d => d.data()).filter(m => m.dir === 'in').pop();
     const hint = document.getElementById('wiHint');
     if (hint) hint.textContent = !lastIn || Date.now() - Date.parse(lastIn.at) > 24 * 3600e3 ? 'More than 24 hours since the customer wrote: with the Cloud API this reply goes as your approved template.' : '';

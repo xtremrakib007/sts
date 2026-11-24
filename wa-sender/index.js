@@ -18,6 +18,7 @@ import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchL
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, collection, query, where, limit, onSnapshot, doc, updateDoc, setDoc, getDoc, getDocs } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import { isQuiet, isStale, gapMs, jidFor, myt, reconnectDelayMs, isUrgent, maxAgeHoursFor, sendRank, TIME_ZONE } from './lib.js';
 import { startOrders } from './orders.js';
 
@@ -104,7 +105,7 @@ async function connectWhatsApp() {
 }
 
 // ── WhatsApp orders: carts, messages and the catalogue (orders.js) ──
-const orders = startOrders({ db, getSock: () => sock, isReady: () => waReady, cfg, log });
+const orders = startOrders({ db, storage: getStorage(app), getSock: () => sock, isReady: () => waReady, cfg, log });
 
 // ── Queue ──
 const queue = new Map();

@@ -38,6 +38,11 @@ const outbox = async (id) => (await db.doc(`waOutbox/${id}`).get()).data();
   check('inbox: the same message sent twice is kept once', (await db.collection('waConversations/60123456789/messages').get()).size === 1 && (await db.doc('waConversations/60123456789').get()).data().unread === 1, null);
   check('contact: last message time kept (24-hour window)', !!(await db.doc('waContacts/60123456789').get()).data().lastInboundAt, null);
 
+  // 1b. A photo through the sender program reaches the inbox with its file
+  await db.doc('waInbox/text_PHOTO1').set({ kind: 'text', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'Ah Seng', waId: 'PHOTO1', at: new Date().toISOString(), status: 'new', note: 'Rosak', mediaPath: 'wa_media/60123456789/PHOTO1.jpg', mime: 'image/jpeg', mediaType: 'image' });
+  const ph = await until(async () => (await db.doc('waConversations/60123456789/messages/in_PHOTO1').get()).data());
+  check('inbox: a photo from the sender program shows with its file', ph && ph.mediaPath === 'wa_media/60123456789/PHOTO1.jpg' && ph.mime === 'image/jpeg' && ph.type === 'image' && ph.text === 'Rosak', ph);
+
   // 2. Staff reply → outbox (web sender) → shown as sent once wa-sender sends it
   await db.collection('stsb_wa_requests').doc('r1').set({ kind: 'reply', phone: '60123456789', text: 'Yes, 40 cartons.', by: 'u1', byName: 'Aminah', at: new Date().toISOString() });
   const rep = await until(async () => outbox('reply_r1'));
