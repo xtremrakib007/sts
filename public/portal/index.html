@@ -3745,34 +3745,62 @@ async function discounts() {
   } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 }
 
+// Invoices: today's by default; pick dates (or a quick range) to see others.
+// The date range stays while the page is open (window.__invState).
 async function invoices() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const snap = await getDocs(query(collection(_db, C('invoices')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
-    let rows='',total=0,paid=0;
-    snap.forEach(d=>{
-      const v=d.data();
+    window.__invDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
+    _invRender();
+  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+const _invDay = v => String(v.date || _localDate(v.createdAt) || '').slice(0, 10);
+function _invRange(kind) {
+  const t = new Date(), d = n => { const x = new Date(t); x.setDate(x.getDate() + n); return _localDate(x); };
+  if (kind === 'today') return { from: d(0), to: d(0) };
+  if (kind === 'yesterday') return { from: d(-1), to: d(-1) };
+  if (kind === 'week') return { from: d(-6), to: d(0) };
+  if (kind === 'month') return { from: _localDate(new Date(t.getFullYear(), t.getMonth(), 1)), to: d(0) };
+  return { from: '', to: '' }; // all dates
+}
+window.invSetRange = function(kind) { Object.assign(window.__invState, _invRange(kind), { kind }); _invRender(); };
+window.invSetDate = function(which, val) { window.__invState[which] = val || ''; window.__invState.kind = ''; _invRender(); };
+function _invRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__invState = window.__invState || { ..._invRange('today'), kind: 'today' };
+  const all = window.__invDocs || [];
+  const list = all.filter(({ v }) => { const day = _invDay(v); return (!st.from || day >= st.from) && (!st.to || day <= st.to); });
+  let rows='',total=0,paid=0;
+  list.forEach(({ id, v })=>{
       if(v.status!=='void'){ total+=v.total||0; if(v.status==='paid')paid+=v.total||0; }
       rows+=`<tr>
-        <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.invoiceNo||d.id.slice(-6)}</strong></td>
+        <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.invoiceNo||id.slice(-6)}</strong></td>
         <td>${v.customer||'—'}</td>
         <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}</td>
         <td>${badgeStatus(v.status||'issued')}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
-        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${d.id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${d.id}')">🧾</button>
+        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${id}')">🧾</button>
             ${(v.orderId||v.linkedOrderId)?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Open order" onclick="viewErpOrder('${_esc(v.orderId||v.linkedOrderId)}')">📋</button>`:''}
-            ${!['paid','void'].includes(v.status)?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="markInvoicePaid('${d.id}')">✅ Mark Paid</button>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}
-            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('invoices','${d.id}','invoices')">🗑</button></td>
+            ${!['paid','void'].includes(v.status)?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="markInvoicePaid('${id}')">✅ Mark Paid</button>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}
+            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button></td>
       </tr>`;
-    });
-    mc.innerHTML = `
-      <div class="pbar"><div><div class="page-title">Invoices</div><div class="page-sub">Total: ${fmt(total)} · Paid: ${fmt(paid)} · Outstanding: ${fmt(total-paid)}</div></div>
+  });
+  const chip = (k, lbl) => `<button class="btn ${st.kind === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="invSetRange('${k}')">${lbl}</button>`;
+  const period = !st.from && !st.to ? 'all dates' : st.from === st.to ? (st.from === _localDate() ? 'today' : st.from) : `${st.from || '…'} to ${st.to || '…'}`;
+  const empty = all.length ? `No invoices for ${period}. Change the dates to see others.` : 'No invoices yet';
+  mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Invoices</div><div class="page-sub">${list.length} invoice(s), ${_esc(period)} · Total: ${fmt(total)} · Paid: ${fmt(paid)} · Outstanding: ${fmt(total-paid)}</div></div>
       <div class="srch-bar"><input class="srch-inp" placeholder="Search…" oninput="filterTable(this,'invTbl2')"><select class="finp" style="width:150px" title="Paper width of the thermal receipt printer (🧾 buttons)" onchange="setReceiptMm(this.value)"><option value="58"${_receiptMm() === 58 ? ' selected' : ''}>🧾 Receipt 58 mm</option><option value="80"${_receiptMm() === 80 ? ' selected' : ''}>🧾 Receipt 80 mm</option></select><button class="btn btn-primary" onclick="prepModal('invoice');openModal('mInvoice')">+ New Invoice</button></div></div>
+      <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="invSetDate('from',this.value)"></label>
+        <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="invSetDate('to',this.value)"></label>
+        ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('week', 'Last 7 days')}${chip('month', 'This month')}${chip('all', 'All dates')}
+      </div>
       <div class="card"><div class="twrap"><table id="invTbl2"><thead><tr><th>Invoice No.</th><th>Customer</th><th>Amount</th><th>Status</th><th>Date</th><th>Due</th><th></th></tr></thead>
-      <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No invoices yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+      <tbody>${rows||`<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">${empty}</td></tr>`}</tbody></table></div></div>`;
 }
 
 async function collections() {

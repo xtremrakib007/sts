@@ -321,3 +321,12 @@ test('storemen log in to the app and land on the warehouse pages shipped with it
   assert.match(portal, /notifyAppReady\(\)/);
   assert.match(portal, /location\.replace\('\/index\.html'\)/, 'sign-out returns to the app sign-in');
 });
+
+test('portal invoices: today by default, other dates on request', () => {
+  const p = read('public/portal/index.html');
+  assert.match(p, /window\.__invState = window\.__invState \|\| \{ \.\.\._invRange\('today'\), kind: 'today' \}/);
+  assert.match(p, /\(!st\.from \|\| day >= st\.from\) && \(!st\.to \|\| day <= st\.to\)/);
+  assert.match(p, /const _invDay = v => String\(v\.date \|\| _localDate\(v\.createdAt\)/);
+  for (const k of ['today', 'yesterday', 'week', 'month', 'all']) assert.match(p, new RegExp(`chip\\('${k}'`));
+  assert.match(p, /onchange="invSetDate\('from',this\.value\)"/);
+});
