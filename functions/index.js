@@ -3038,3 +3038,30 @@ exports.waCampaignRun = functions.runWith({ timeoutSeconds: 300, memory: '512MB'
   }
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// BACKUPS — a full Firestore export every night to a Cloud Storage bucket
+// (stsb_config/backup: { enabled, bucket }), and on demand (runNowAt).
+// Setup and restore: docs/OPERATIONS.md.
+// ═══════════════════════════════════════════════════════════════
+const BACKUP_CFG = () => db().doc(`${erp.erpCol('config')}/backup`);
+async function _runBackup(reason) {
+  const cfg = (await BACKUP_CFG().get()).data() || {};
+  if (!cfg.enabled || !/^[a-z0-9][a-z0-9._-]{1,220}$/.test(String(cfg.bucket || ''))) return null;
+  const project = process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+  const prefix = `gs://${cfg.bucket}/firestore/${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  try {
+    const client = new (require('@google-cloud/firestore').v1.FirestoreAdminClient)();
+    const [op] = await client.exportDocuments({ name: client.databasePath(project, '(default)'), outputUriPrefix: prefix, collectionIds: [] });
+    await BACKUP_CFG().set({ lastRun: { at: new Date().toISOString(), reason, ok: true, to: prefix, operation: op.name || '' } }, { merge: true });
+  } catch (e) {
+    console.error('[backup]', e.message);
+    await BACKUP_CFG().set({ lastRun: { at: new Date().toISOString(), reason, ok: false, error: e.message.slice(0, 300) } }, { merge: true });
+  }
+  return null;
+}
+exports.firestoreBackupDaily = functions.pubsub.schedule('every day 02:30').timeZone(LOC.timeZone).onRun(() => _runBackup('daily'));
+exports.firestoreBackupNow = functions.firestore.document(`${erp.erpCol('config')}/backup`).onWrite((ch) => {
+  const a = ch.after.exists ? ch.after.data() : {}, b = ch.before.exists ? ch.before.data() : {};
+  return a.runNowAt && a.runNowAt !== b.runNowAt ? _runBackup('manual') : null;
+});

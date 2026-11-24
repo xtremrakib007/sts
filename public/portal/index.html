@@ -706,6 +706,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script type="module">
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
@@ -4849,8 +4850,29 @@ window.syncMonitor = async function() {
       <div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:8px">📦 Sales App orders not in the ERP${mo.length ? ` <span class="badge badge-red">${mo.length}</span>` : ''}</div>${list(mo, 'Order')}</div>
       <div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:8px">💰 Sales App collections not in the ERP${mcol.length ? ` <span class="badge badge-red">${mcol.length}</span>` : ''}</div>${list(mcol, 'Collection')}</div>
       ${mo.length || mcol.length ? `<div class="alert alert-yellow" style="margin-bottom:12px">To send them again, run <strong>Settings → Import past Sales App data</strong>. It skips everything already in the ERP, so nothing is copied twice. <button class="btn btn-primary" style="padding:4px 10px;font-size:12px;margin-left:8px" onclick="startBackfill()">Send missing now</button><span id="backfillStatus" style="margin-left:8px;font-size:12px"></span></div>` : ''}
+      <div class="card" style="padding:14px;margin-bottom:12px" id="bkCard"></div>
       <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">🐞 Latest app errors</div>${errRows ? `<div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>Error</th></tr></thead><tbody>${errRows}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">None recorded.</div>'}</div>`;
+    _backupCard();
   } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+// Nightly Firestore backup to a Cloud Storage bucket (docs/OPERATIONS.md)
+async function _backupCard() {
+  const el = document.getElementById('bkCard'); if (!el) return;
+  const b = (await getDoc(doc(_db, C('config'), 'backup')).catch(() => null))?.data() || {};
+  const r = b.lastRun || null;
+  el.innerHTML = `<div style="font-weight:700;margin-bottom:6px">💾 Backups</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Every night at 02:30 the whole database is copied to a Cloud Storage bucket. Setting up the bucket and restoring: docs/OPERATIONS.md in the sts repository.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkOn" ${b.enabled ? 'checked' : ''}> Nightly backup</label>
+      <input class="finp" id="bkBucket" style="width:auto;min-width:220px" placeholder="bucket name, e.g. stfm-sales-backups" value="${_esc(b.bucket || '')}">
+      <button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="saveBackup()">Save</button><button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="saveBackup(true)">Back up now</button></div>
+    <div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
+}
+window.saveBackup = async function(now) {
+  const bucket = (document.getElementById('bkBucket').value || '').trim().replace(/^gs:\/\//, '').replace(/\/.*$/, '');
+  try {
+    await setDoc(doc(_db, C('config'), 'backup'), { enabled: !!document.getElementById('bkOn').checked, bucket, updatedAt: new Date().toISOString(), updatedBy: uid(), ...(now ? { runNowAt: new Date().toISOString() } : {}) }, { merge: true });
+    showToast(now ? 'Backup started — the result shows here in a minute' : 'Backup settings saved ✓', 'success'); setTimeout(_backupCard, now ? 20000 : 500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 // ── Audit trail (server-written, functions/audit.js) ─────────────
@@ -4918,8 +4940,10 @@ async function receivables() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(collection(_db, C('invoices')));
+    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
     window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
+    // Customer groups (several outlets, one owner): set on the outlet in the Sales App
+    window.__rcvGroups = Object.fromEntries(outs.docs.filter(d => d.data().customerGroup).map(d => [d.id, d.data().customerGroup]));
     _rcvRender();
   } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
 }
@@ -4928,8 +4952,10 @@ window.rcvSet = function(k, val) { window.__rcvState[k] = val; _rcvRender(); };
 window.rcvToggle = function(key) { const st = window.__rcvState; st.open = st.open === key ? '' : key; _rcvRender(); };
 function _rcvRender() {
   const mc = document.getElementById('mainContent');
-  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '' };
-  const all = window.__rcvDocs || [];
+  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '', byGroup: false };
+  const groups = window.__rcvGroups || {};
+  const all = st.byGroup ? (window.__rcvDocs || []).map(({ id, v }) => groups[v.outletId]
+      ? { id, v: { ...v, outletId: 'grp:' + groups[v.outletId], customer: '👥 ' + groups[v.outletId] } } : { id, v }) : (window.__rcvDocs || []);
   const A = window.Receivables.aging(all, { today: _localDate(), rep: st.rep, q: st.q });
   window.__rcvAging = A;
   const reps = {};
@@ -4948,6 +4974,7 @@ function _rcvRender() {
     <div class="pbar"><div><div class="page-title">Receivables</div><div class="page-sub">${A.total.count} open invoice(s) · ${A.customers.length} customer(s) · Outstanding ${fmt(A.total.all)}</div></div>
       <div class="srch-bar"><input class="srch-inp" placeholder="Customer or invoice no." value="${_esc(st.q)}" onchange="rcvSet('q',this.value)">
       <select class="finp" style="width:auto;min-width:160px" onchange="rcvSet('rep',this.value)"><option value="">💼 All sales reps</option>${repOpts}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
+      ${Object.keys(window.__rcvGroups || {}).length ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${st.byGroup ? 'checked' : ''} onchange="rcvSet('byGroup',this.checked)"> Add up customer groups</label>` : ''}
       <button class="btn btn-ghost" onclick="rcvExport()">⬇️ Excel</button></div></div>
     <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
     <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th></tr></thead>
@@ -7231,6 +7258,12 @@ window.ERP = {
   db: () => _db, C, uid, user: () => _user, fmt, esc: _esc, today: () => _localDate(),
   fs: { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, writeBatch },
   modal: _stockModal, updateBadges: () => updateBadges(),
+  // Files (employee documents): Firebase Storage of the same project
+  storage: {
+    put: (path, file) => _stUpload(_stRef(getStorage(_db.app), path), file, { contentType: file.type || 'application/octet-stream' }),
+    url: (path) => _stUrl(_stRef(getStorage(_db.app), path)),
+    del: (path) => _stDel(_stRef(getStorage(_db.app), path)),
+  },
 };
 // Keep the import status line live on Sales Orders and Settings.
 const _origGoPageForBackfill = window.goPage;

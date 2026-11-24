@@ -595,3 +595,17 @@ describe('PRD roles: Finance, HR Manager, Warehouse Manager, Support', () => {
     await assertFails(getDoc(doc(as('supp'), 'stsb_hr_employees/e1')));
   });
 });
+
+describe('employee documents (storage)', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  const pdf = { contentType: 'application/pdf' };
+  test('HR Manager and the owner upload, open and delete; nobody else', async () => {
+    await assertSucceeds(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(3000), pdf));
+    await assertSucceeds(uploadBytes(ref(st('owner'), 'hr_docs/e1/ic.pdf'), new Uint8Array(3000), pdf));
+    await assertSucceeds(getBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
+    for (const u of ['admin', 'rep', 'finance', 'cashier']) await assertFails(getBytes(ref(st(u), 'hr_docs/e1/contract.pdf')), u);
+    await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/x.exe'), new Uint8Array(10), { contentType: 'application/octet-stream' }), 'PDF or photo only');
+    await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(10), pdf), 'no replacing');
+    await assertSucceeds(deleteObject(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
+  });
+});

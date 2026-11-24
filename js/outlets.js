@@ -477,6 +477,7 @@ async function rejectShopSignup(id){
 }
 
 async function openNewOutlet() {
+  _fillGroupField('');
   _signupForOutlet=null;
   // Ensure routes and users are loaded before populating dropdowns
   // try/catch so a Firestore error never silently blocks the modal from opening
@@ -709,6 +710,7 @@ async function editOutlet(id) {
   document.getElementById('oCreditFields').style.display=payType==='credit'?'':'none';
   const oCTEl=document.getElementById('oCreditTerm');if(oCTEl)oCTEl.value=o.creditTerm||'';
   const oCLEl=document.getElementById('oCreditLimit');if(oCLEl)oCLEl.value=o.creditLimit||'';
+  _fillGroupField(o.customerGroup||'');
   const customDaysRow=document.getElementById('oCreditCustomDaysRow');
   if(customDaysRow)customDaysRow.style.display=o.creditTerm==='custom'?'':'none';
   const oCCDEl=document.getElementById('oCreditCustomDays');if(oCCDEl)oCCDEl.value=o.creditCustomDays||'';
@@ -890,6 +892,7 @@ async function saveOutlet() {
     const data={
       name, category, categoryOthers, type:typeLegacy,
       paymentType, creditTerm, creditLimit, creditCustomDays,
+      customerGroup:(document.getElementById('oGroup')?.value||'').trim().slice(0,80),
       area, routeId, route:routeNameVal, contact, phone, address, roc, ethnicity,
       signboardPhoto, coverPhoto: interiorPhoto,
       assignedRepId:isAdmin()?(document.getElementById('oAssignedRep')?.value||''):CU.uid,
@@ -1415,3 +1418,11 @@ async function _baApply() {
   await loadCachedData(); loadOutlets();
 }
 
+// Customer group: several outlets with one owner / head office. The field
+// suggests the groups already in use.
+function _fillGroupField(v){
+  const el=document.getElementById('oGroup'); if(!el) return;
+  el.value=v||'';
+  const dl=document.getElementById('oGroupList');
+  if(dl) dl.innerHTML=[...new Set((allOutlets||[]).map(x=>x.customerGroup).filter(Boolean))].sort().map(g=>`<option value="${escH(g)}">`).join('');
+}

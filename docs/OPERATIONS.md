@@ -1,0 +1,151 @@
+# Operations guide
+
+How to keep the system safe and release changes (PRD §8.2, §12, §13). It
+covers backups, restoring, a staging copy, releasing, the checks to do on the
+live system after every release, and switching on the newer modules.
+
+---
+
+## 1. Backups
+
+The function `firestoreBackupDaily` copies the whole database to a Cloud
+Storage bucket every night at 02:30 (Malaysia time). **ERP → Admin → Sync
+Monitor → Backups** shows the last result and has **Back up now**.
+
+One-time setup (Google Cloud console, project `stfm-sales`):
+
+1. **Cloud Storage → Create bucket**, e.g. `stfm-sales-backups`, region
+   `asia-southeast1`, standard class.
+2. On the bucket → **Lifecycle → Add rule → Delete object, age 35 days**,
+   so backups older than five weeks are removed.
+3. **IAM → Grant access** to `stfm-sales@appspot.gserviceaccount.com` (the
+   functions' account): role **Cloud Datastore Import Export Admin**, and on
+   the bucket role **Storage Admin**.
+4. In the ERP: Sync Monitor → Backups → tick **Nightly backup**, enter the
+   bucket name, **Save**, then **Back up now** and check it says ✅.
+
+Optional, extra safety: **Firestore → Disaster recovery → Point-in-time
+recovery: on**. It keeps 7 days of every change, so a mistake can be undone
+to the minute.
+
+Do the same for the shop's project `stfreshperak` (bucket
+`stfreshperak-backups`). The shop has no backup screen; use a Cloud
+Scheduler job or `gcloud firestore export` monthly.
+
+## 2. Restoring
+
+**Test a restore every 3 months on the staging copy (section 3), never on
+the live system first.**
+
+```bash
+gcloud auth login
+# list backups
+gsutil ls gs://stfm-sales-backups/firestore/
+# restore everything from one backup into STAGING
+gcloud firestore import gs://stfm-sales-backups/firestore/2026-11-24T18-30-00-000Z --project stfm-sales-staging
+# restore only some collections (e.g. invoices) into the live project
+gcloud firestore import gs://stfm-sales-backups/firestore/<folder> --collection-ids=stsb_invoices --project stfm-sales
+```
+
+An import writes the backed-up documents over the current ones with the same
+id. Documents created after the backup stay. Stop the WhatsApp sender and
+tell staff not to work during a restore.
+
+## 3. Staging copy
+
+A second pair of Firebase projects to try every release before it reaches the
+real business:
+
+1. Firebase console → **Add project** `stfm-sales-staging` (Blaze plan, same
+   region). Same for `stfreshperak-staging` if the shop changes.
+2. Enable Authentication (email), Firestore, Storage, Functions.
+3. Deploy the branch to staging:
+   ```bash
+   npx firebase-tools deploy --project stfm-sales-staging --only firestore:rules,storage,functions,hosting
+   ```
+4. Copy test data: restore last night's backup into staging (section 2), or
+   create a few test outlets, products and users by hand.
+5. Run the live checks (section 5) on staging. Only then merge and deploy to
+   `stfm-sales`.
+
+## 4. Releasing
+
+1. All automated tests pass:
+   ```bash
+   npm test                              # unit and wiring tests
+   cd emulator-tests && npm ci && npm test          # security rules
+   (cd ../functions && npm ci) && npm run test:functions   # payments, audit, accounting
+   npm run test:whatsapp                 # WhatsApp functions
+   ```
+2. Back up (section 1, **Back up now**).
+3. Deploy to staging and check (section 3).
+4. Merge the pull request; the GitHub workflow deploys. **A green workflow is
+   not proof the business works** — do section 5.
+5. If something is wrong: redeploy the previous commit
+   (`git checkout <previous> && npx firebase-tools deploy …`) and, if data was
+   damaged, restore the affected collections (section 2).
+
+## 5. Live checks after every release
+
+Do these on the live system with a test outlet and small amounts, and write
+down who checked and when:
+
+| Area | Check |
+|---|---|
+| Sales App | Log in as a rep; make an order with a discount; it appears in the ERP Sales Orders. Go offline, make an order, go online: it arrives once. |
+| Delivery | Complete a delivery with photo and signature; the ERP proof shows both. |
+| Payments | Record a part payment on an invoice: status "partial", balance right. Accept a collection in Collections: the invoice updates. |
+| Accounting | Journal shows the invoice and payment entries; Trial Balance says ✅. |
+| Stock | Approve a stock adjustment; the ledger and stock level change once. |
+| Website | Place an order on the shop; it reaches the ERP within 2 minutes; tracking works. Online payment in Billplz test mode. |
+| WhatsApp | Send a test message (Settings → WhatsApp); a reply to the business number appears in the Inbox. |
+| Audit | Change a product price; Audit Trail shows who and from → to. |
+| Sync | Sync Monitor shows ✅ for every link and nothing missing. |
+| Backup | Sync Monitor → Backups shows last night ✅. |
+
+## 6. Switching on the newer modules
+
+**Accounting (ERP → Accounting).**
+
+1. Enter opening balances on the go-live date with **Journal → + Journal
+   entry → Opening balance**: bank and cash balances, stock value (if not
+   already posted as opening stock), what customers owed (customer by
+   customer is in Receivables), what you owed suppliers, against **3900
+   Opening balances**.
+2. **Journal → Post past records** once. It posts every existing invoice,
+   payment, stock movement, bill, expense and payslip; running it again
+   posts nothing twice.
+3. Invoices marked paid by hand before payments were recorded land in
+   **1090 Payments received before accounting (to sort)**. Move them to cash
+   or bank with a journal entry once known.
+4. Reconcile the bank (Cashbook & Bank → Bank) against the bank statement
+   and close the first day's cash before relying on the reports.
+5. Have your accountant check the chart of accounts, the payroll postings
+   and the first month's Profit & Loss and Balance Sheet.
+
+**WhatsApp Cloud API (official).** Meta charges per conversation.
+
+1. Meta Business Manager: verify the business, add a WhatsApp number (not
+   one used on a phone), create a permanent access token.
+2. ERP → Settings → WhatsApp orders → Cloud API keys: access token, app
+   secret, webhook verify token. Webhook URL:
+   `https://us-central1-stfm-sales.cloudfunctions.net/waCloudWebhook`,
+   subscribe to `messages`.
+3. Create a **Utility** template with one variable, e.g.
+   `Hello from SAIRAH TRADING: {{1}}`, wait for approval.
+4. ERP → Settings → WhatsApp: **Official WhatsApp Cloud API**, phone number
+   ID, template name and language, **Save**. The WhatsApp sender program
+   pauses by itself.
+5. Send a test, check ✓✓ in the Inbox, then reply START from your own phone
+   and run a small campaign to yourself.
+
+**Roles.** Give Finance, HR Manager, Support Agent and Warehouse Manager in
+the Sales App → Users. Each sees only their pages in the ERP.
+
+## 7. Data retention
+
+- Audit trail, journal, payments and day closings are never deleted.
+- Backups: 35 days in the bucket (lifecycle rule), longer if point-in-time
+  recovery is on.
+- WhatsApp conversations and staff chat: kept; delete a person's data on
+  request through the Firebase console after checking with management.
