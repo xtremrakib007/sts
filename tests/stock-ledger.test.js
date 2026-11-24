@@ -71,7 +71,7 @@ test('low-stock alert fires once, when crossing the reorder level', () => {
 test('rules lock stock quantities and the ledger to the server', () => {
   const rules = read('firestore.rules');
   const inv = rules.slice(rules.indexOf('match /stsb_inventory/{itemId}'), rules.indexOf('match /stsb_stock_requests/'));
-  assert.match(inv, /hasAny\(\['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt'\]\)/);
+  assert.match(inv, /hasAny\(\['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt', 'byWarehouse'\]\)/);
   assert.match(inv, /get\('qty', 0\) == 0/);
   const req = rules.slice(rules.indexOf('match /stsb_stock_requests/'), rules.indexOf('match /stsb_stock_ledger/'));
   assert.match(req, /resource\.data\.requestedBy != request\.auth\.uid/);

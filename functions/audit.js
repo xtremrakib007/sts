@@ -16,6 +16,7 @@ const WATCH = [
   { name: 'ErpOrders', path: 'stsb_orders/{id}', kind: 'erp_order', fields: ['status', 'total', 'subtotal', 'discount', 'items', 'invoiceId', 'deliveryStatus', 'cancelReason', 'priceHold', 'outletId'] },
   { name: 'Orders', path: 'orders/{id}', kind: 'order', fields: ['status', 'total', 'discount', 'items', 'cancelReason', 'outletId'] },
   { name: 'StockLedger', path: 'stsb_stock_ledger/{id}', kind: 'stock', fields: null },
+  { name: 'Warehouses', path: 'stsb_warehouses/{id}', kind: 'warehouse', fields: null },
   { name: 'StockRequests', path: 'stsb_stock_requests/{id}', kind: 'stock_request', fields: ['status', 'type', 'items', 'qty', 'reason'] },
   { name: 'Payments', path: 'stsb_collections/{id}', kind: 'payment', fields: ['amount', 'status', 'method', 'ref', 'invoiceId', 'orderRef', 'outletId'] },
   { name: 'CreditNotes', path: 'stsb_credit_notes/{id}', kind: 'credit_note', fields: null },

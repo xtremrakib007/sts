@@ -449,7 +449,25 @@ async function _updateAppOrder(docId, zoneId, data, patch) {
 // A per-order ledger (stsb_stock_moves) records what was already applied,
 // so retries, the root+zone double trigger and item edits only ever move
 // the difference.
-async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
+// Warehouses (stsb_warehouses): an order takes stock from the warehouse set
+// on it (warehouseId), else the warehouse serving its zone, else main.
+let _whCache = null, _whCacheAt = 0;
+async function _warehouses() {
+  if (_whCache && Date.now() - _whCacheAt < 60000) return _whCache;
+  const snap = await db().collection(erp.erpCol('warehouses')).get();
+  _whCache = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  _whCacheAt = Date.now();
+  return _whCache;
+}
+async function _orderWarehouse(order, zoneId) {
+  if (order && order.warehouseId) return sl.whOf(order.warehouseId);
+  const z = zoneId || (order && (order.zoneId || order._zoneId)) || '';
+  if (!z) return sl.MAIN_WH;
+  const w = (await _warehouses().catch(() => [])).find((x) => x.active !== false && Array.isArray(x.zoneIds) && x.zoneIds.includes(z));
+  return w ? w.id : sl.MAIN_WH;
+}
+
+async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehouseId = sl.MAIN_WH) {
   const { lines, unmatched } = ctl.orderStockLines(items, await _inventoryIndex());
   const ledgerRef = db().doc(`${erp.erpCol('stock_moves')}/${ordId}`);
   const erpOrderRef = db().doc(`${erp.erpCol('orders')}/${ordId}`);
@@ -458,6 +476,8 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
     const cur = led.exists ? led.data() : {};
     if (erp.isStaleEvent(led.exists ? cur : null, eventTime)) return null;
     const desired = ctl.desiredStock(status, lines, cur);
+    // Stock already taken stays with the warehouse it came from.
+    const wh = Object.keys(cur.deducted || {}).length && cur.warehouseId ? cur.warehouseId : sl.whOf(warehouseId);
     const deltas = ctl.stockDeltas(cur, desired);
     const invRefs = Object.keys(deltas).map(id => db().doc(`${erp.erpCol('inventory')}/${id}`));
     const invSnaps = invRefs.length ? await tx.getAll(...invRefs) : [];
@@ -475,13 +495,15 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
         updatedAt: nowIso,
       };
       if (d.qty) {
+        const byWh = sl.warehousePatch(v, wh, d.qty);
+        if (byWh) patch.byWarehouse = byWh;
         // Deliveries leave the warehouse, so they are recorded even if the
         // book stock was already short (that shows up as negative stock).
         const cost = _num(v.avgCost) || _num(v.costPrice);
         patch.lastMovementAt = nowIso;
         tx.set(db().doc(`${erp.erpCol('stock_ledger')}/${ordId}_${snap.id}_${Date.parse(eventTime)}`), {
           invId: snap.id, sku: v.sku || '', name: v.name || '',
-          type: 'sale', label: sl.MOVEMENT_TYPES.sale.label,
+          type: 'sale', label: sl.MOVEMENT_TYPES.sale.label, warehouseId: wh,
           qty: d.qty, qtyBefore: _num(v.qty), qtyAfter: _num(v.qty) + d.qty,
           unitCost: cost, value: Math.round(d.qty * cost * 100) / 100, avgCostAfter: cost,
           ref: ordId, reason: '', requestedBy: 'system', at: nowIso,
@@ -492,7 +514,7 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso) {
     const deducted = Object.keys(desired.deducted).length > 0;
     tx.set(ledgerRef, {
       orderId: ordId, status: status || 'Deleted',
-      reserved: desired.reserved, deducted: desired.deducted, unmatched,
+      reserved: desired.reserved, deducted: desired.deducted, unmatched, warehouseId: wh,
       updatedAt: nowIso, _srcEventTime: eventTime,
     });
     if (erpOrder.exists) tx.update(erpOrderRef, { stockDeducted: deducted });
@@ -582,7 +604,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
   if (!after) {
     const ordId = erp.erpOrderId(before, docId);
     try {
-      await _reconcileStock(null, before.items, ordId, eventTime, nowIso);
+      await _reconcileStock(null, before.items, ordId, eventTime, nowIso, await _orderWarehouse(before, zoneId));
     } catch (e) { console.error(`[stock] ${ordId} release failed:`, e.message); }
     const ref = db().doc(`${erp.erpCol('orders')}/${ordId}`);
     await db().runTransaction(async (tx) => {
@@ -608,7 +630,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
   const stockItems = after.status === 'Delivered' && Array.isArray(after.deliveredItems) ? after.deliveredItems : after.items;
   if (stockRelevant) {
     try {
-      const res = await _reconcileStock(after.status, stockItems, ordId, eventTime, nowIso);
+      const res = await _reconcileStock(after.status, stockItems, ordId, eventTime, nowIso, await _orderWarehouse(after, zid));
       if (res) {
         stockDeducted = res.deducted;
         const patch = {};
@@ -932,13 +954,16 @@ exports.erpReturn = functions.firestore
       const invIds = [...new Set(back.map(l => l.invId).filter(Boolean))];
       const invSnaps = invIds.length ? await tx.getAll(...invIds.map(id => db().doc(`${erp.erpCol('inventory')}/${id}`))) : [];
       const invState = Object.fromEntries(invSnaps.filter(x => x.exists).map(x => [x.id, x.data()]));
+      // Resellable goods go back into the warehouse the order was delivered from.
+      const moves = await tx.get(db().doc(`${erp.erpCol('stock_moves')}/${ret.orderId}`));
+      const backWh = moves.exists ? sl.whOf(moves.get('warehouseId')) : sl.MAIN_WH;
 
       const n = _num(counter.exists ? counter.data().creditNote : 0) + 1;
       const cnNo = rt.creditNoteNumber(n);
       back.forEach((l, i) => {
         if (!l.invId || !invState[l.invId]) return;
         const posting = sl.computePosting({
-          request: { type: 'return_in', invId: l.invId, qty: l.qty, reason: cur.reason, ref: `${cnNo} · ${ret.orderId}`,
+          request: { type: 'return_in', invId: l.invId, qty: l.qty, reason: cur.reason, ref: `${cnNo} · ${ret.orderId}`, warehouseId: backWh,
                      requestedBy: cur.requestedBy, requestedByName: cur.requestedByName, approvedBy: cur.approvedBy },
           inventory: invState[l.invId], nowIso,
         });
@@ -946,7 +971,7 @@ exports.erpReturn = functions.firestore
         tx.set(db().doc(`${erp.erpCol('stock_ledger')}/${ctx.params.retId}_${i}`), { ...posting.entry, returnId: ctx.params.retId });
       });
       Object.entries(invState).forEach(([id, v]) => {
-        tx.update(db().doc(`${erp.erpCol('inventory')}/${id}`), { qty: v.qty, avgCost: v.avgCost, lastMovementAt: nowIso, updatedAt: nowIso });
+        tx.update(db().doc(`${erp.erpCol('inventory')}/${id}`), { qty: v.qty, avgCost: v.avgCost, lastMovementAt: nowIso, updatedAt: nowIso, ...(v.byWarehouse ? { byWarehouse: v.byWarehouse } : {}) });
       });
 
       tx.set(counterRef, { creditNote: n }, { merge: true });
@@ -2839,6 +2864,7 @@ exports.auditTrailInvoices = _auditTrigger('Invoices');
 exports.auditTrailErpOrders = _auditTrigger('ErpOrders');
 exports.auditTrailOrders = _auditTrigger('Orders');
 exports.auditTrailStockLedger = _auditTrigger('StockLedger');
+exports.auditTrailWarehouses = _auditTrigger('Warehouses');
 exports.auditTrailStockRequests = _auditTrigger('StockRequests');
 exports.auditTrailPayments = _auditTrigger('Payments');
 exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');

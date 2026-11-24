@@ -100,6 +100,8 @@ down who checked and when:
 | Website | Place an order on the shop; it reaches the ERP within 2 minutes; tracking works. Online payment in Billplz test mode. |
 | WhatsApp | Send a test message (Settings → WhatsApp); a reply to the business number appears in the Inbox. |
 | Audit | Change a product price; Audit Trail shows who and from → to. |
+| Price lists | Put a test outlet on a price list; the Sales App order screen, a WhatsApp cart and the website (logged in as that customer) show its price. |
+| Warehouses | Transfer 1 unit between warehouses; Stock Movements shows it and the total does not change. |
 | Sync | Sync Monitor shows ✅ for every link and nothing missing. |
 | Backup | Sync Monitor → Backups shows last night ✅. |
 
@@ -138,6 +140,25 @@ down who checked and when:
    pauses by itself.
 5. Send a test, check ✓✓ in the Inbox, then reply START from your own phone
    and run a small campaign to yourself.
+
+**Customer price lists (ERP → Finance → Customer Price Lists).** The owner
+or Finance makes a list: a fixed price per product and/or a % off a category
+or everything, and ticks the customers on it. The customer pays the lowest
+of their lists and the normal or promotion price, never below a product's
+minimum price. Vouchers and approved discounts still come off. The website
+updates within a minute; the Sales App when the outlet is picked.
+
+**Warehouses (ERP → Warehouses).** With one warehouse nothing changes. To
+add one: **+ Add warehouse**, tick the zones it delivers to, then
+**Transfer stock** into it (or receive goods into it). Orders from those
+zones take stock from it on delivery; another warehouse can be chosen on the
+order before delivery. Stock counts, adjustments and goods received each
+name a warehouse; customer returns go back where the order came from. A
+warehouse is switched off, never deleted.
+
+**WhatsApp photos and files.** Update the WhatsApp sender program on its
+phone or computer (`git pull`, `npm install`, restart) so customers' photos
+and documents open in the ERP Inbox.
 
 **Roles.** Give Finance, HR Manager, Support Agent and Warehouse Manager in
 the Sales App → Users. Each sees only their pages in the ERP.

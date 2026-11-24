@@ -667,3 +667,28 @@ describe('customer price lists', () => {
     await assertFails(getDoc(doc(as('hrm'), 'productMinPrices/p')));
   });
 });
+
+describe('warehouses', () => {
+  const wh = (by, extra = {}) => ({ name: 'KL store', code: 'KL', address: '', active: true, zoneIds: ['z1'], notes: '', createdAt: 'now', updatedAt: 'now', updatedBy: by, ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'stsb_warehouses/kl'), wh('owner'));
+      await setDoc(doc(ctx.firestore(), 'stsb_inventory/i1'), { name: 'Rice', qty: 10, byWarehouse: { kl: 4 } });
+    });
+  });
+  test('the owner and the Warehouse Manager set them up; switched off, never deleted', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_warehouses/pg'), wh('owner')));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_warehouses/kl'), { active: false, updatedBy: 'wm' }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_warehouses/kl'), { active: false, updatedBy: 'owner' }));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_warehouses/x'), wh('owner', { stock: 5 })));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_warehouses/kl')));
+    for (const u of ['admin', 'rep', 'finance', 'hrm', 'cashier']) await assertFails(setDoc(doc(as(u), 'stsb_warehouses/y'), wh(u)), u);
+    for (const u of ['owner', 'wm', 'finance', 'cashier']) await assertSucceeds(getDoc(doc(as(u), 'stsb_warehouses/kl')), u);
+    await assertFails(getDoc(doc(as('rep'), 'stsb_warehouses/kl')));
+  });
+  test('stock per warehouse is changed only by the server', async () => {
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_inventory/i1'), { byWarehouse: { kl: 10 } }));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_inventory/i2'), { name: 'New', qty: 0, byWarehouse: { kl: 5 } }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_inventory/i1'), { minStock: 3 }));
+  });
+});

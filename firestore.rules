@@ -1142,6 +1142,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Warehouses (functions/stock-ledger.js): stock per warehouse lives on
+    // the inventory record (byWarehouse) and only the server changes it.
+    // The owner and the Warehouse Manager set warehouses up.
+    match /stsb_warehouses/{whId} {
+      allow read: if isStsbStaff() || isStsbFinanceAdmin() || isStsbCashier();
+      allow create, update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && request.resource.data.keys().hasOnly(['name', 'code', 'address', 'active', 'zoneIds', 'notes', 'createdAt', 'updatedAt', 'updatedBy'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.get('updatedBy', '') == request.auth.uid;
+      // A warehouse is switched off, not deleted (its stock and history stay).
+      allow delete: if false;
+    }
+
     match /stsb_inventory/{itemId} {
       allow read: if isStsbStaff();
       allow delete: if isStsbERPAdmin();
@@ -1149,10 +1162,11 @@ service cloud.firestore {
         && request.resource.data.get('qty', 0) == 0
         && request.resource.data.get('reservedQty', 0) == 0
         && !('reservations' in request.resource.data)
-        && !('avgCost' in request.resource.data);
+        && !('avgCost' in request.resource.data)
+        && !('byWarehouse' in request.resource.data);
       allow update: if isStsbERPAdmin()
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt']);
+             .hasAny(['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt', 'byWarehouse']);
     }
 
     // Stock movement requests: created by an ERP admin as themselves, then
@@ -1169,7 +1183,7 @@ service cloud.firestore {
         && request.resource.data.status == 'requested'
         && request.resource.data.requestedBy == request.auth.uid
         && request.resource.data.requestedByRole == 'storeman'
-        && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in'];
+        && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in', 'transfer'];
       allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
         && resource.data.status == 'pending_approval'
         && request.resource.data.status in ['approved', 'rejected']

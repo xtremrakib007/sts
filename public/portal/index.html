@@ -948,7 +948,7 @@ const MODE_PAGES = {
   finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['inventory', 'warehouses', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1142,6 +1142,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
+      <div class="sb-item" data-page="warehouses" onclick="goPage('warehouses')"><span class="ico">🏬</span> Warehouses</div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
       <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
       <div class="sb-item" data-page="waInbox" onclick="goPage('waInbox')"><span class="ico">📱</span> WhatsApp Inbox <span class="sb-badge" id="badgeWaInbox" style="display:none">0</span></div>
@@ -1204,6 +1205,7 @@ const pageConfig = {
   dashboard:      {title:'Dashboard',       icon:'🏠', action:null},
   inventory:      {title:'Inventory',       icon:'📦', action:'+ Add Item',         modal:'mInventory', prep:'inventory'},
   stockLedger:    {title:'Stock Movements', icon:'📜'},
+  warehouses:     {title:'Warehouses',      icon:'🏬'},
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
@@ -1282,7 +1284,7 @@ window.goPage = function(page) {
   }
   const renders = {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
-    stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
+    stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(), warehouses: () => window.warehouses(),
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
@@ -2474,6 +2476,7 @@ const _esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&l
 const _n = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const _qty = v => Number(_n(v).toFixed(2)).toLocaleString(LOC.locale);
 const STOCK_TYPES = {
+  transfer:{label:'Transfer between warehouses',sign:0},
   opening:{label:'Opening stock',sign:1,cost:true}, receipt:{label:'Goods received',sign:1,cost:true},
   adjust_in:{label:'Adjustment (+)',sign:1,reason:true}, adjust_out:{label:'Adjustment (−)',sign:-1,reason:true},
   damage:{label:'Damaged',sign:-1,reason:true}, expiry:{label:'Expired',sign:-1,reason:true},
@@ -2502,12 +2505,159 @@ function _invStatus(v) {
   return '<span class="badge badge-green">OK</span>';
 }
 
+// ── Warehouses (functions/stock-ledger.js) ──
+// inventory.qty stays the total; inventory.byWarehouse holds the stock of
+// every warehouse except the main one, which has the rest. With only the
+// main warehouse the stock screens look exactly as before.
+window.__wh = null;
+async function _loadWarehouses(force) {
+  if (window.__wh && !force) return window.__wh;
+  const snap = await getDocs(collection(_db, C('warehouses'))).catch(() => ({ docs: [] }));
+  const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const main = docs.find(w => w.id === 'main') || { id: 'main', name: 'Main warehouse', active: true, zoneIds: [] };
+  window.__wh = [{ ...main, name: main.name || 'Main warehouse', active: true }, ...docs.filter(w => w.id !== 'main').sort((a, b) => String(a.name).localeCompare(String(b.name)))];
+  return window.__wh;
+}
+const _whActive = () => (window.__wh || []).filter(w => w.active !== false);
+const _whMany = () => _whActive().length > 1;
+const _whName = id => ((window.__wh || []).find(w => w.id === (id || 'main')) || { name: id || 'Main warehouse' }).name;
+function _whStock(v) {
+  const out = {}; let others = 0;
+  for (const [k, q] of Object.entries((v && v.byWarehouse) || {})) { if (k === 'main') continue; out[k] = _n(q); others += _n(q); }
+  out.main = Math.round((_n(v && v.qty) - others) * 100) / 100;
+  return out;
+}
+// A warehouse picker for a form, or nothing when there is one warehouse.
+function _whSelect(id, selected, label = 'Warehouse', onchange = '') {
+  if (!_whMany()) return '';
+  return `<div class="fgrp"><label class="flbl">${label}</label><select class="finp" id="${id}" ${onchange ? `onchange="${onchange}"` : ''}>${_whActive().map(w => `<option value="${_esc(w.id)}" ${w.id === (selected || 'main') ? 'selected' : ''}>${_esc(w.name)}</option>`).join('')}</select></div>`;
+}
+const _whVal = id => document.getElementById(id)?.value || 'main';
+function _whBreakdown(v) {
+  if (!_whMany()) return '';
+  const s = _whStock(v);
+  return `<div style="font-size:10px;color:var(--tx3);white-space:nowrap">${_whActive().map(w => `${_esc(w.name)} ${_qty(s[w.id] || 0)}`).join(' · ')}</div>`;
+}
+
+window.warehouses = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [whs, inv, zs] = await Promise.all([_loadWarehouses(true), getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, 'zones')).catch(() => ({ docs: [] }))]);
+    window.__whZones = zs.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
+    const items = inv.docs.map(d => ({ id: d.id, ...d.data() }));
+    const zoneName = Object.fromEntries(window.__whZones.map(z => [z.id, z.name]));
+    const rows = whs.map(w => {
+      let units = 0, value = 0, lines = 0;
+      items.forEach(v => { const q = _whStock(v)[w.id] || 0; if (q) { lines++; units += q; value += Math.max(0, q) * (_n(v.avgCost) || _n(v.costPrice)); } });
+      return `<tr>
+        <td><strong>${_esc(w.name)}</strong>${w.id === 'main' ? ' <span class="badge badge-gray">main</span>' : ''}${w.code ? ` <span style="color:var(--tx3)">${_esc(w.code)}</span>` : ''}<div style="font-size:11px;color:var(--tx3)">${_esc(w.address || '')}</div></td>
+        <td>${w.active === false ? '<span class="badge badge-red">Off</span>' : '<span class="badge badge-green">In use</span>'}</td>
+        <td style="font-size:12px">${(w.zoneIds || []).map(z => _esc(zoneName[z] || z)).join(', ') || (w.id === 'main' ? '<span style="color:var(--tx3)">every other zone</span>' : '—')}</td>
+        <td style="text-align:right">${lines}</td><td style="text-align:right">${_qty(units)}</td>
+        <td class="adm-only" style="text-align:right">${fmt(value)}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="editWarehouse('${_esc(w.id)}')">✏️ Edit</button></td></tr>`;
+    }).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Warehouses</div><div class="page-sub">Stock is kept per warehouse. Orders take stock from the warehouse serving their zone (or the one chosen on the order); everything else uses the main warehouse.</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="openTransfer()" ${whs.length > 1 ? '' : 'disabled title="Add a second warehouse first"'}>🔁 Transfer stock</button>
+        <button class="btn btn-primary" onclick="editWarehouse('')">+ Add warehouse</button></div></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Warehouse</th><th>Status</th><th>Serves zones</th><th style="text-align:right">Items</th><th style="text-align:right">Units</th><th class="adm-only" style="text-align:right">Value</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+};
+
+window.editWarehouse = function(id) {
+  const w = (window.__wh || []).find(x => x.id === id) || { id: '', name: '', code: '', address: '', active: true, zoneIds: [] };
+  const zones = window.__whZones || [];
+  _stockModal('mWarehouse', id ? `🏬 ${_esc(w.name)}` : '🏬 New warehouse', `
+    <div class="frow"><div class="fgrp"><label class="flbl">Name *</label><input class="finp" id="whName" maxlength="60" value="${_esc(w.name)}"></div>
+      <div class="fgrp"><label class="flbl">Short code</label><input class="finp" id="whCode" maxlength="12" value="${_esc(w.code || '')}" placeholder="e.g. KL"></div></div>
+    <div class="fgrp"><label class="flbl">Address</label><input class="finp" id="whAddr" maxlength="300" value="${_esc(w.address || '')}"></div>
+    ${id !== 'main' ? `<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="whActive" ${w.active !== false ? 'checked' : ''}> In use (switch off instead of deleting; its stock and history stay)</label>` : ''}
+    <div class="fgrp"><label class="flbl">Delivers orders for these zones</label>
+      <div style="max-height:180px;overflow:auto;border:1px solid var(--bdr);border-radius:8px;padding:6px">${zones.map(z => `<label style="display:flex;gap:8px;padding:3px 0;font-size:13px"><input type="checkbox" class="wh-zone" value="${_esc(z.id)}" ${(w.zoneIds || []).includes(z.id) ? 'checked' : ''}> ${_esc(z.name)}</label>`).join('') || '<div style="color:var(--tx3)">No zones set up.</div>'}</div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:4px">Orders from other zones use the main warehouse unless a warehouse is chosen on the order.</div></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mWarehouse')">Cancel</button><button class="btn btn-primary" onclick="saveWarehouse('${_esc(id)}')">Save</button>`);
+};
+window.saveWarehouse = async function(id) {
+  const name = document.getElementById('whName').value.trim();
+  if (!name) return showToast('Give the warehouse a name', 'error');
+  const zoneIds = [...document.querySelectorAll('.wh-zone:checked')].map(i => i.value);
+  // A zone belongs to one warehouse
+  const clash = (window.__wh || []).find(w => w.id !== (id || '_new') && w.active !== false && (w.zoneIds || []).some(z => zoneIds.includes(z)));
+  if (clash) return showToast(`A zone you ticked is already served by ${clash.name}`, 'error');
+  const ref = id ? doc(_db, C('warehouses'), id) : doc(collection(_db, C('warehouses')));
+  const cur = (window.__wh || []).find(w => w.id === id);
+  const data = { name, code: document.getElementById('whCode').value.trim().slice(0, 12), address: document.getElementById('whAddr').value.trim().slice(0, 300),
+    active: id === 'main' ? true : document.getElementById('whActive').checked, zoneIds, updatedAt: new Date().toISOString(), updatedBy: uid(),
+    createdAt: (cur && cur.createdAt) || new Date().toISOString() };
+  try {
+    if (data.active === false && id) {
+      const inv = await getDocs(collection(_db, C('inventory')));
+      const left = inv.docs.filter(d => _n((d.data().byWarehouse || {})[id]) !== 0).length;
+      if (left && !confirm(`${left} item(s) still have stock in ${name}. Switch it off anyway? Transfer the stock out first to keep the figures tidy.`)) return;
+    }
+    await setDoc(ref, data);
+    closeModal('mWarehouse'); showToast('Warehouse saved ✓'); window.warehouses();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+window.openTransfer = async function(invId) {
+  await _loadWarehouses(true);
+  const snap = await getDocs(collection(_db, C('inventory')));
+  const items = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  window.__trItems = items;
+  const whs = _whActive();
+  _stockModal('mTransfer', '🔁 Transfer stock between warehouses', `
+    <div class="fgrp"><label class="flbl">Item *</label><select class="finp" id="trItem" onchange="_trInfo()">${items.map(v => `<option value="${_esc(v.id)}" ${v.id === invId ? 'selected' : ''}>${_esc(v.name)}${v.sku ? ' · ' + _esc(v.sku) : ''}</option>`).join('')}</select></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">From</label><select class="finp" id="trFrom" onchange="_trInfo()">${whs.map(w => `<option value="${_esc(w.id)}">${_esc(w.name)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">To</label><select class="finp" id="trTo">${whs.map((w, i) => `<option value="${_esc(w.id)}" ${i === 1 ? 'selected' : ''}>${_esc(w.name)}</option>`).join('')}</select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Quantity *</label><input class="finp" id="trQty" type="number" min="0" step="any"></div>
+      <div class="fgrp"><label class="flbl">Reference</label><input class="finp" id="trRef" placeholder="Transfer note no."></div></div>
+    <div id="trInfo" style="font-size:12px;color:var(--tx3)"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mTransfer')">Cancel</button><button class="btn btn-primary" onclick="saveTransfer()">Transfer</button>`);
+  _trInfo();
+};
+window._trInfo = function() {
+  const v = (window.__trItems || []).find(x => x.id === document.getElementById('trItem').value);
+  const el = document.getElementById('trInfo');
+  if (v && el) el.innerHTML = 'In each warehouse: ' + _whActive().map(w => `${_esc(w.name)} <strong>${_qty(_whStock(v)[w.id] || 0)}</strong>`).join(' · ');
+};
+window.saveTransfer = async function() {
+  const r = { type: 'transfer', invId: document.getElementById('trItem').value, warehouseId: _whVal('trFrom'), toWarehouseId: _whVal('trTo'),
+    qty: parseFloat(document.getElementById('trQty').value), ref: document.getElementById('trRef').value.trim(), reason: 'Transfer' };
+  if (r.warehouseId === r.toWarehouseId) return showToast('Choose two different warehouses', 'error');
+  if (!(r.qty > 0)) return showToast('Enter a quantity above zero', 'error');
+  try { const ref = await requestStockMovement(r); closeModal('mTransfer'); _watchRequest(ref.id); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// The warehouse an order takes its stock from (before delivery).
+async function _orderWhHtml(o) {
+  await _loadWarehouses();
+  if (!_whMany() || !o.appDocId) return '';
+  const a = await getDoc(doc(_db, 'orders', o.appDocId)).catch(() => null);
+  const cur = a && a.exists() ? a.data().warehouseId || '' : '';
+  const zone = a && a.exists() ? a.data().zoneId || a.data()._zoneId || '' : '';
+  const byZone = _whActive().find(w => (w.zoneIds || []).includes(zone));
+  const done = o.stockDeducted || o.status === 'delivered';
+  return `<div style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:12px">🏬 <strong>Stock from</strong>
+    ${done ? _esc(_whName(cur || (byZone && byZone.id))) : `<select class="finp" style="width:auto" onchange="erpSetOrderWarehouse('${_esc(o.appDocId)}',this.value)">
+      <option value="">${_esc((byZone || { name: _whName('main') }).name)} (zone default)</option>
+      ${_whActive().map(w => `<option value="${_esc(w.id)}" ${w.id === cur ? 'selected' : ''}>${_esc(w.name)}</option>`).join('')}</select>`}</div>`;
+}
+window.erpSetOrderWarehouse = async function(appDocId, wh) {
+  try { await updateDoc(doc(_db, 'orders', appDocId), { warehouseId: wh || '' }); showToast('Warehouse set ✓ — stock is taken from it on delivery'); }
+  catch (e) { showToast('Could not set the warehouse: ' + e.message, 'error'); }
+};
+
 async function inventory() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const [snap, pendSnap] = await Promise.all([
-      getDocs(collection(_db, C('inventory'))),
+      getDocs(collection(_db, C('inventory'))).then(async (x) => { await _loadWarehouses(true); return x; }),
       getDocs(query(collection(_db, C('stock_requests')), where('status','==','pending_approval'))).catch(()=>({size:0})),
     ]);
     _invCache = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
@@ -2519,7 +2669,7 @@ async function inventory() {
       return `<tr>
         <td><strong>${_esc(v.name)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(v.sku||'—')}${v.barcode?' · '+_esc(v.barcode):''}</div></td>
         <td><span class="badge badge-gray">${_esc(v.category||'—')}</span></td>
-        <td style="font-family:'DM Mono',monospace;text-align:right"><strong style="color:${onHand<=0?'var(--red)':'var(--tx)'}">${_qty(onHand)}</strong> <span style="font-size:10px;color:var(--tx3)">${_esc(v.unit||'')}</span></td>
+        <td style="font-family:'DM Mono',monospace;text-align:right"><strong style="color:${onHand<=0?'var(--red)':'var(--tx)'}">${_qty(onHand)}</strong> <span style="font-size:10px;color:var(--tx3)">${_esc(v.unit||'')}</span>${_whBreakdown(v)}</td>
         <td style="font-family:'DM Mono',monospace;text-align:right;color:var(--tx3)">${_qty(reserved)}</td>
         <td style="font-family:'DM Mono',monospace;text-align:right"><strong>${_qty(onHand-reserved)}</strong></td>
         <td style="font-family:'DM Mono',monospace;text-align:right;color:var(--tx3)">${_qty(v.minStock)}</td>
@@ -2541,6 +2691,7 @@ async function inventory() {
         <div class="srch-bar" style="flex-wrap:wrap">
           <input class="srch-inp" placeholder="Search name, SKU, barcode…" oninput="filterTable(this,'invTbl')">
           <button class="btn btn-ghost" onclick="openStockCount()">🔢 Stock Count</button>
+          ${_whMany() ? '<button class="btn btn-ghost" onclick="openTransfer()">🔁 Transfer</button>' : ''}
           <button class="btn btn-ghost" onclick="goPage('stockLedger')">📜 Movements</button>
           <button class="btn btn-ghost" onclick="exportInventoryCsv()">⬇️ CSV</button>
           <button class="btn btn-ghost adm-only" title="Approval threshold" onclick="editStockSettings()">⚙️</button>
@@ -2574,12 +2725,14 @@ window.openStockMove = async function(invId, type) {
   if (!d.exists()) { showToast('Item not found','error'); return; }
   const v = d.data();
   const types = type === 'receipt' ? ['receipt','return_in','transfer_in'] : ['adjust_out','damage','expiry','adjust_in','transfer_out'];
+  await _loadWarehouses();
   _stockModal('mStockMove', `${type==='receipt'?'📥 Receive':'⚖️ Adjust'} — ${_esc(v.name)}`, `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:12px">On hand <strong style="color:var(--tx)">${_qty(v.qty)} ${_esc(v.unit||'')}</strong> · reserved ${_qty(v.reservedQty)} · avg cost ${fmt(_n(v.avgCost)||_n(v.costPrice))}</div>
     <div class="frow">
       <div class="fgrp"><label class="flbl">Movement</label><select class="finp" id="smType" onchange="_smTypeChanged()">${types.map(t=>`<option value="${t}">${STOCK_TYPES[t].label}</option>`).join('')}</select></div>
       <div class="fgrp"><label class="flbl">Quantity (${_esc(v.unit||'pcs')})</label><input class="finp" id="smQty" type="number" min="0" step="any"></div>
     </div>
+    ${_whSelect('smWh', 'main')}${_whMany() ? `<div style="font-size:11px;color:var(--tx3);margin:-4px 0 10px">${_whActive().map(w => `${_esc(w.name)} ${_qty(_whStock(v)[w.id] || 0)}`).join(' · ')}</div>` : ''}
     <div class="frow">
       <div class="fgrp adm-only" id="smCostGrp"><label class="flbl">Unit cost (RM)</label><input class="finp" id="smCost" type="number" min="0" step="any" value="${_n(v.costPrice)||''}"></div>
       <div class="fgrp"><label class="flbl">Reference</label><input class="finp" id="smRef" placeholder="GRN / DO / invoice no."></div>
@@ -2602,7 +2755,7 @@ window.saveStockMove = async function(invId) {
   const reason = document.getElementById('smReason').value.trim();
   if (!(qty > 0)) { showToast('Enter a quantity above zero','error'); return; }
   if (STOCK_TYPES[type].reason && !reason) { showToast('A reason is required','error'); return; }
-  const r = { type, invId, qty, reason, ref: document.getElementById('smRef').value.trim() };
+  const r = { type, invId, qty, reason, ref: document.getElementById('smRef').value.trim(), ...(_whMany() ? { warehouseId: _whVal('smWh') } : {}) };
   // A blank cost (or a storeman's receipt) keeps the current average cost.
   const costIn = document.getElementById('smCost').value;
   if (STOCK_TYPES[type].cost && costIn !== '' && _appRole !== 'store') r.unitCost = parseFloat(costIn) || 0;
@@ -2632,8 +2785,8 @@ function _ledgerRows(entries, showItem) {
   return entries.map(e => `<tr>
     <td style="font-size:11px;white-space:nowrap">${_esc(String(e.at||'').replace('T',' ').slice(0,16))}</td>
     ${showItem?`<td><strong>${_esc(e.name||e.invId)}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(e.sku||'')}</div></td>`:''}
-    <td>${_esc(e.label||STOCK_TYPES[e.type]?.label||e.type)}</td>
-    <td style="font-family:'DM Mono',monospace;text-align:right;color:${_n(e.qty)<0?'var(--red)':'var(--acc)'}">${_n(e.qty)>0?'+':''}${_qty(e.qty)}</td>
+    <td>${_esc(e.label||STOCK_TYPES[e.type]?.label||e.type)}${e.type==='transfer'?`<div style="font-size:10px;color:var(--tx3)">${_esc(_whName(e.warehouseId))} → ${_esc(_whName(e.toWarehouseId))}</div>`:(_whMany()&&e.warehouseId?`<div style="font-size:10px;color:var(--tx3)">${_esc(_whName(e.warehouseId))}</div>`:'')}</td>
+    <td style="font-family:'DM Mono',monospace;text-align:right;color:${_n(e.qty)<0?'var(--red)':'var(--acc)'}">${e.type==='transfer'?`⇄ ${_qty(e.transferQty)}`:`${_n(e.qty)>0?'+':''}${_qty(e.qty)}`}</td>
     <td style="font-family:'DM Mono',monospace;text-align:right">${_qty(e.qtyAfter)}</td>
     <td class="adm-only" style="font-family:'DM Mono',monospace;text-align:right">${fmt(e.value)}</td>
     <td style="font-size:11px">${_esc(e.ref||'')}${e.reason?`<div style="color:var(--tx3)">${_esc(e.reason)}</div>`:''}</td>
@@ -2659,6 +2812,7 @@ window.stockLedger = async function() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const snap = await getDocs(query(collection(_db, C('stock_ledger')), orderBy('at','desc'), limit(500)));
+    await _loadWarehouses();
     window.__ledgerRows = snap.docs.map(x => x.data());
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">Stock Movements</div><div class="page-sub">Latest ${snap.size} ledger entries — entries are never edited or deleted</div></div>
@@ -2798,16 +2952,19 @@ window.decideStockRequest = async function(reqId, decision) {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
-window.openStockCount = async function() {
+window.openStockCount = async function(wh) {
+  wh = wh || 'main';
+  await _loadWarehouses();
   const snap = await getDocs(collection(_db, C('inventory')));
   const items = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
   const rows = items.map(v => `<tr>
     <td><strong>${_esc(v.name)}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(v.sku||'')}</div></td>
-    <td style="font-family:'DM Mono',monospace;text-align:right">${_qty(v.qty)}</td>
-    <td><input class="finp sc-inp" data-id="${v.id}" data-book="${_n(v.qty)}" type="number" min="0" step="any" style="width:110px;padding:6px 8px" placeholder="—"></td>
+    <td style="font-family:'DM Mono',monospace;text-align:right">${_qty(_whStock(v)[wh] || 0)}</td>
+    <td><input class="finp sc-inp" data-id="${v.id}" data-book="${_whStock(v)[wh] || 0}" type="number" min="0" step="any" style="width:110px;padding:6px 8px" placeholder="—"></td>
   </tr>`).join('');
   _stockModal('mStockCount', '🔢 Stock Count', `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Enter the physical count only for items you counted. Differences are posted as count adjustments; large ones wait for approval.</div>
+    ${_whSelect('scWh', wh, 'Warehouse counted', "openStockCount(this.value)")}
     <div class="fgrp"><label class="flbl">Count reference *</label><input class="finp" id="scRef" value="Stock count ${_localDate()}"></div>
     <div class="twrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Item</th><th style="text-align:right">Book qty</th><th>Counted</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mStockCount')">Cancel</button><button class="btn btn-primary" onclick="saveStockCount()">Post count</button>`, true);
@@ -2820,7 +2977,7 @@ window.saveStockCount = async function() {
   if (!lines.length) { showToast('No differences to post','info'); return; }
   if (!confirm(`Post ${lines.length} count difference(s)?`)) return;
   try {
-    await Promise.all(lines.map(i => requestStockMovement({ type:'count', invId: i.dataset.id, countedQty: Number(i.value), reason: ref, ref })));
+    await Promise.all(lines.map(i => requestStockMovement({ type:'count', invId: i.dataset.id, countedQty: Number(i.value), reason: ref, ref, ...(_whMany() ? { warehouseId: _whVal('scWh') } : {}) })));
     closeModal('mStockCount');
     showToast(`${lines.length} count line(s) submitted ✓`,'success');
     setTimeout(inventory, 2500);
@@ -3175,6 +3332,7 @@ window.viewErpOrder = async function(orderId) {
   if (!snap.exists()) { showToast('Order not found', 'error'); return; }
   const o = snap.data();
   const reqHtml = await _requestedItemsHtml(orderId, o);
+  const whHtml = await _orderWhHtml(o).catch(() => '');
   const delivered = Array.isArray(o.deliveredItems) ? o.deliveredItems : null;
   const returned = o.returnedQty || {};
   const lines = (o.items || []).map((it, i) => `<tr>
@@ -3220,6 +3378,7 @@ window.viewErpOrder = async function(orderId) {
       ${_n(o.returnedTotal) ? `<div style="display:flex;justify-content:space-between;color:var(--red)"><span>Returned (credit)</span><span>− ${fmt(o.returnedTotal)}</span></div>` : ''}
     </div></div>
     ${reqHtml}
+    ${whHtml}
     ${o.notes ? `<div style="background:var(--s2);border-radius:8px;padding:8px 10px;font-size:12px;margin-top:8px">📝 ${_esc(o.notes)}</div>` : ''}
     ${o.failureReason ? `<div style="color:var(--red);font-size:12px;margin-top:8px">❌ ${_esc(o.failureReason)}</div>` : ''}
     <div style="margin-top:12px"><div style="color:var(--tx3);font-size:10px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">History</div>
@@ -8528,6 +8687,7 @@ window.openTransferModal = function() {
 
 // ── Goods received note: posts receipts to the stock ledger ──
 window.openGRN = async function(hqId) {
+  await _loadWarehouses();
   const [hq, invSnap] = await Promise.all([getDoc(doc(_db, C('hq_orders'), hqId)), getDocs(collection(_db, C('inventory')))]);
   if (!hq.exists()) { showToast('HQ order not found','error'); return; }
   const v = hq.data();
@@ -8545,7 +8705,7 @@ window.openGRN = async function(hqId) {
   }).join('');
   _stockModal('mGRN', `📥 Receive goods — ${_esc(v.ref||hqId.slice(-8))}`, `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Supplier: <strong style="color:var(--tx)">${_esc(v.supplier||'—')}</strong>. Enter what actually arrived; anything short stays open for a later delivery.</div>
-    <div class="frow"><div class="fgrp"><label class="flbl">Delivery note / invoice no.</label><input class="finp" id="grnRef" placeholder="DO-12345"></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Delivery note / invoice no.</label><input class="finp" id="grnRef" placeholder="DO-12345"></div>${_whSelect('grnWh', 'main', 'Received into')}</div>
     <div class="twrap"><table><thead><tr><th>Ordered item</th><th>Stock item</th><th>Received qty</th><th>Unit cost (RM)</th><th>Expiry date</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mGRN')">Cancel</button><button class="btn btn-primary" onclick="saveGRN('${hqId}')">Post receipt</button>`, true);
 };
@@ -8561,7 +8721,7 @@ window.saveGRN = async function(hqId) {
     const qty = parseFloat(document.querySelector(`.grn-qty[data-i="${i}"]`).value) || 0;
     if (!invId || qty <= 0) return;
     const unitCost = parseFloat(document.querySelector(`.grn-cost[data-i="${i}"]`).value) || 0;
-    posts.push({ type:'receipt', invId, qty, unitCost, ref: [v.ref||hqId.slice(-8), dn].filter(Boolean).join(' · '), hqOrderId: hqId });
+    posts.push({ type:'receipt', invId, qty, unitCost, ref: [v.ref||hqId.slice(-8), dn].filter(Boolean).join(' · '), hqOrderId: hqId, ...(_whMany() ? { warehouseId: _whVal('grnWh') } : {}) });
     lines.push({ invId, name: it.product || '', qty, unitCost, amount: Math.round(qty * unitCost * 100) / 100, expiryDate: document.querySelector(`.grn-exp[data-i="${i}"]`)?.value || '' });
     it.receivedQty = _n(it.receivedQty) + qty;
     it.invId = invId;
