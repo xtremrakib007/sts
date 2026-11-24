@@ -1486,6 +1486,7 @@ async function _importShopChats(sdb) {
   const nowIso = new Date().toISOString();
   let maxMs = since;
   const news = [];
+  const newsChats = new Set();
   for (const c of docs.values()) {
     const chat = c.data();
     const stamp = chat.lastAt || chat.createdAt;
@@ -1505,13 +1506,15 @@ async function _importShopChats(sdb) {
       const made = await SHOP_CHATS().doc(c.id).collection('messages').doc(m.id)
         .create(shx.messageCopy(m.data(), _iso(m.data().at))).then(() => true).catch((e) => { if (e.code !== 6) throw e; return false; });
       if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${String(m.data().text || '').slice(0, 80)}`);
+      if (made && m.data().from === 'customer') newsChats.add(c.id);
     }
   }
   await SHOP_CFG().set({ chatsCursorMs: maxMs }, { merge: true });
   if (news.length) {
     const tokens = await _getAdminTokens(null);
     await _sendPush(tokens, '💬 Shop chat', news.length === 1 ? news[0] : `${news.length} new messages. ${news[0]}`,
-      { screen: 'shopChats', type: 'shop_chat' }).catch(() => {});
+      // One chat: the tap opens it (Sales App and ERP).
+      { screen: 'shopChats', type: 'shop_chat', ...(newsChats.size === 1 ? { chatId: [...newsChats][0] } : {}) }).catch(() => {});
   }
 }
 

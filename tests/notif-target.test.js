@@ -50,3 +50,11 @@ test('server pushes carry the record and collapse root + zone copies', () => {
   assert.deepEqual({ ...N.outletCreated({}, 'o1').data }, { screen: 'outlets', type: 'outlet', outletId: 'o1', notifId: 'outlet_o1' });
   assert.match(read('functions/index.js'), /tag: payload\.notifId\.slice\(0, 120\)/);
 });
+
+test('a shop chat tap opens Shop Chats (and the chat itself) for admins and RMs only', () => {
+  const rm = { role: 'sub_admin', admin: true, hasPage: () => true };
+  assert.deepEqual(r({ screen: 'shopChats', type: 'shop_chat', chatId: 'c1' }, rm), ['shopChats', 'shopChat', 'c1']);
+  assert.deepEqual(r({ screen: 'shopChats', type: 'shop_chat' }, admin), ['shopChats', '', '']);
+  assert.deepEqual(r({ screen: 'shopChats', chatId: 'c1' }, rep), ['dashboard', '', '']);
+  assert.equal(N.notifParams({ screen: 'shopChats', chatId: 'c1' }).chatId, 'c1');
+});

@@ -984,6 +984,42 @@
                     <div id="zonesGrid"
                         style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px"></div>
                 </div>
+                <div id="pageShopChats" class="page">
+                    <div class="page-hdr" style="margin-bottom:10px">
+                        <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
+                        <div class="page-hdr-info">
+                            <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">💬 Shop Chats
+                                <span id="shopChatBadge" class="device-req-badge" style="display:none">0</span></div>
+                            <div style="font-size:11px;color:var(--tx3)">Customers' “Chat with us” on the online shop. Your reply reaches them within seconds.</div>
+                        </div>
+                    </div>
+                    <div class="sc-grid">
+                        <div class="card sc-list" id="scList"><div style="color:var(--tx3);padding:16px;font-size:13px">Loading…</div></div>
+                        <div class="card sc-pane" id="scPane"><div style="margin:auto;color:var(--tx3);font-size:13px">Choose a chat.</div></div>
+                    </div>
+                    <style>
+                        .sc-grid{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:12px}
+                        .sc-list{padding:8px;max-height:72vh;overflow:auto}
+                        .sc-row{padding:8px 10px;border-radius:10px;cursor:pointer;margin-bottom:4px;border:1px solid var(--bdr)}
+                        .sc-row.on{border-color:var(--acc)}
+                        .sc-dot{width:9px;height:9px;border-radius:50%;background:#ef4444;flex-shrink:0;margin-top:4px}
+                        .sc-pane{display:flex;flex-direction:column;min-height:420px;padding:0}
+                        .sc-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--bdr)}
+                        .sc-back{display:none}
+                        .sc-msgs{flex:1;overflow:auto;padding:12px;max-height:58vh}
+                        .sc-bub{max-width:80%;padding:6px 10px;border-radius:12px;font-size:13px;white-space:pre-wrap;word-break:break-word;background:var(--s2);color:var(--tx)}
+                        .sc-bub.mine{background:var(--acc);color:#fff}
+                        .sc-send{display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr)}
+                        @media(max-width:760px){
+                            .sc-grid{grid-template-columns:1fr}
+                            #pageShopChats .sc-pane{display:none}
+                            #pageShopChats.sc-chatting .sc-pane{display:flex;min-height:calc(100vh - 190px)}
+                            #pageShopChats.sc-chatting .sc-list{display:none}
+                            .sc-back{display:inline-flex}
+                            .sc-msgs{max-height:none}
+                        }
+                    </style>
+                </div>
                 <div id="pageCatalogue" class="page">
                     <div class="page-hdr" style="margin-bottom:10px">
                         <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
@@ -2506,6 +2542,7 @@
     <script src="js/price-floor.js"></script>
     <script src="js/delivery-status.js"></script>
     <script src="js/catalogue.js"></script>
+    <script src="js/shop-chats.js"></script>
     <script src="js/advance-core.js"></script>
     <script src="js/advances.js"></script>
     <script src="js/hr-statutory.js"></script>
@@ -2576,6 +2613,7 @@
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL],               module:'hr'     },
+        { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
         { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },

@@ -7,8 +7,8 @@
 // Used by js/fcm.js and tests/notif-target.test.js.
 (function (root) {
   const ALIASES = { inventory: 'products', stock: 'products', stockApprovals: 'products', lowStock: 'products',
-    collections: 'collection', order: 'orders', outlet: 'outlets', visits: 'monitoring', broadcast: 'dashboard' };
-  const ADMIN_ONLY = new Set(['users', 'products', 'deliveries', 'monitoring', 'zones', 'liveLocations', 'auditLog', 'dataExport', 'errorLog', 'notifications']);
+    collections: 'collection', order: 'orders', outlet: 'outlets', visits: 'monitoring', broadcast: 'dashboard', shopChat: 'shopChats', chats: 'shopChats' };
+  const ADMIN_ONLY = new Set(['users', 'products', 'deliveries', 'monitoring', 'zones', 'liveLocations', 'auditLog', 'dataExport', 'errorLog', 'notifications', 'shopChats']);
 
   /**
    * @param {object} data push data (all values are strings)
@@ -29,6 +29,7 @@
     let action = '', id = '';
     const orderId = s(d.orderId), outletId = s(d.outletId);
     if (d.type === 'device_request' && c.admin) { page = 'users'; action = 'deviceRequests'; }
+    else if (page === 'shopChats' && s(d.chatId)) { action = 'shopChat'; id = s(d.chatId); }
     else if (orderId) {
       action = 'order'; id = orderId;
       page = isDm ? 'delivery' : 'orders';
@@ -40,7 +41,7 @@
   // What a tap passes along: only plain fields, so it fits in a URL.
   function notifParams(data) {
     const out = {};
-    ['screen', 'type', 'orderId', 'outletId', 'collectionId', 'notifId'].forEach((k) => {
+    ['screen', 'type', 'orderId', 'outletId', 'collectionId', 'notifId', 'chatId'].forEach((k) => {
       if (data && data[k] !== undefined && data[k] !== null && String(data[k]) !== '') out[k] = String(data[k]).slice(0, 200);
     });
     return out;
