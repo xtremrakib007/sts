@@ -1139,11 +1139,21 @@ service cloud.firestore {
     match /stsb_invoices/{invoiceId} {
       allow read: if isStsbERPAdmin() || isStsbCashier();
       allow create, delete: if isStsbERPAdmin();
-      // Cashier marks an invoice paid; nothing else.
+      // Cashier: marks an invoice paid (older screens), or asks for it to be
+      // cancelled in their own name; an ERP admin approves the cancellation.
+      // Payments themselves are collections, applied by the server.
       allow update: if isStsbERPAdmin()
         || (isStsbCashier()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'updatedAt'])
-            && request.resource.data.status == 'paid');
+            && request.resource.data.status == 'paid')
+        || (isStsbCashier()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest', 'updatedAt'])
+            && resource.data.get('cancelRequest', {}).get('status', '') != 'pending'
+            && request.resource.data.cancelRequest.keys().hasOnly(['status', 'reason', 'by', 'byName', 'at'])
+            && request.resource.data.cancelRequest.status == 'pending'
+            && request.resource.data.cancelRequest.by == request.auth.uid
+            && request.resource.data.cancelRequest.reason is string
+            && request.resource.data.cancelRequest.reason.size() > 0 && request.resource.data.cancelRequest.reason.size() <= 200);
     }
 
     // LHDN e-Invoice requests from buyers scanning the invoice QR code (no

@@ -494,6 +494,30 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 </div>
 
 <!-- Collection Modal (Sales App) -->
+<div class="moverlay" id="mInvPay">
+  <div class="modal">
+    <div class="mhead"><div class="mhead-title" id="ipTitle">💳 Payments</div><button class="mclose" onclick="closeModal('mInvPay')">✕</button></div>
+    <div class="mbody">
+      <div id="ipSummary" style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"></div>
+      <div id="ipHistory" style="margin-bottom:12px"></div>
+      <div id="ipForm">
+        <div class="frow">
+          <div class="fgrp"><label class="flbl">Amount received *</label><input class="finp" id="ipAmount" type="number" step="0.01" min="0"></div>
+          <div class="fgrp"><label class="flbl">Method</label><select class="finp" id="ipMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="online">Online / FPX</option></select></div>
+        </div>
+        <div class="frow">
+          <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="ipDate" type="date"></div>
+          <div class="fgrp"><label class="flbl">Reference / cheque no.</label><input class="finp" id="ipRef" maxlength="60"></div>
+        </div>
+        <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="ipNotes" maxlength="200"></div>
+      </div>
+    </div>
+    <div class="mfoot">
+      <button class="btn btn-ghost" onclick="closeModal('mInvPay')">Close</button>
+      <button class="btn btn-primary" id="ipSave" onclick="saveInvPayment()">💳 Record payment</button>
+    </div>
+  </div>
+</div>
 <div class="moverlay" id="mCollection">
   <div class="modal">
     <div class="mhead"><div class="mhead-title">💰 Submit Collection</div><button class="mclose" onclick="closeModal('mCollection')">✕</button></div>
@@ -668,6 +692,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
+<script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
 <script defer src="/vendor/staff-chat.js"></script>
@@ -753,7 +778,7 @@ function badgeStatus(s) {
     partially_delivered:'badge-orange', pending_approval:'badge-yellow', posted:'badge-green',
     approved:'badge-green', rejected:'badge-red', processing:'badge-blue',
     dispatched:'badge-blue', delivered:'badge-green', cancelled:'badge-gray',
-    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red',
+    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red', partial:'badge-orange', issued:'badge-blue',
     accepted:'badge-green', active:'badge-green', inactive:'badge-gray',
     suspended:'badge-red', low:'badge-yellow', out:'badge-red',
     discount_pending:'badge-orange', cod:'badge-blue', credit30:'badge-purple',
@@ -911,7 +936,7 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier' };
 const MODE_PAGES = {
   store: ['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
-  cashier: ['collections', 'invoices', 'hrCashPay', 'staffChat'],
+  cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections' };
 const _limited = () => !!MODE_PAGES[_appRole];
@@ -1069,6 +1094,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Cashier</div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
+      <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="hrCashPay" onclick="goPage('hrCashPay')"><span class="ico">💵</span> Cash Salaries</div>
     `;
     return;
@@ -1096,6 +1122,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Finance</div>
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
+      <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="staffAdvances" onclick="goPage('staffAdvances')"><span class="ico">💵</span> Staff Advances <span class="sb-badge" id="badgeAdv" style="display:none">0</span></div>
@@ -1143,6 +1170,7 @@ const pageConfig = {
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
+  receivables:    {title:'Receivables',     icon:'⏳'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1208,6 +1236,7 @@ window.goPage = function(page) {
     stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(),
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
+    receivables: () => window.receivables(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -1964,14 +1993,6 @@ window.saveInvoice = async function() {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
-window.markInvoicePaid = async function(id) {
-  if (!confirm('Mark invoice as paid?')) return;
-  try {
-    await updateDoc(doc(_db, C('invoices'), id), { status:'paid', paidAt:ts(), updatedAt:ts() });
-    showToast('Invoice marked paid ✓','success');
-    invoices();
-  } catch(e) { showToast('Error: '+e.message,'error'); }
-};
 
 // ═══════════════════════════════════════════
 //  SAVE HELPERS
@@ -3782,19 +3803,27 @@ function _invRender() {
   const repOpts = Object.entries(reps).sort((a, b) => a[1].localeCompare(b[1]))
     .map(([k, n]) => `<option value="${_esc(k)}"${st.rep === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
   let rows='',total=0,paid=0;
+  const admin = !_limited();
   list.forEach(({ id, v })=>{
-      if(v.status!=='void'){ total+=v.total||0; if(v.status==='paid')paid+=v.total||0; }
+      const bal = window.Receivables ? window.Receivables.balanceOf(v) : (v.status==='paid'?0:(v.total||0));
+      if(v.status!=='void'){ total+=v.total||0; paid+=(v.total||0)-bal; }
+      const cr = v.cancelRequest || {};
+      const crPending = cr.status === 'pending';
+      const payBtn = !['void'].includes(v.status) ? `<button class="btn ${bal>0.005?'btn-primary':'btn-ghost'}" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Payments" onclick="invPayment('${id}')">💳 ${bal>0.005?'Payment':'Paid'}</button>` : '';
+      const cancelBtns = v.status==='void' ? '' : crPending
+        ? (admin ? `<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="invCancelDecide('${id}',true)">✓ Approve cancel</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="invCancelDecide('${id}',false)">Keep</button>` : '<span style="font-size:11px;color:var(--ylw);margin-left:6px">⏳ Cancel requested</span>')
+        : `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Cancel this invoice (needs approval)" onclick="invCancelRequest('${id}')">✕</button>`;
       rows+=`<tr>
         <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.invoiceNo||id.slice(-6)}</strong></td>
         <td>${v.customer||'—'}${v.repName?`<div style="font-size:10px;color:var(--tx3)">💼 ${_esc(v.repName)}</div>`:''}</td>
-        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}</td>
-        <td>${badgeStatus(v.status||'issued')}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}${v.status!=='void'&&bal>0.005&&bal<(v.total||0)-0.005?`<div style="font-size:10px;color:var(--ylw)">Due ${fmt(bal)}</div>`:''}</td>
+        <td>${badgeStatus(v.status||'issued')}${crPending?`<div style="font-size:10px;color:var(--ylw)" title="${_esc(cr.reason||'')}">Cancel: ${_esc((cr.reason||'').slice(0,40))}</div>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" title="Print invoice (A4)" onclick="printInvoice('${id}')">🖨️</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Print receipt (thermal printer)" onclick="printReceipt('${id}')">🧾</button>
             ${(v.orderId||v.linkedOrderId)?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Open order" onclick="viewErpOrder('${_esc(v.orderId||v.linkedOrderId)}')">📋</button>`:''}
-            ${!['paid','void'].includes(v.status)?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="markInvoicePaid('${id}')">✅ Mark Paid</button>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}
-            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button></td>
+            ${payBtn}${cancelBtns}
+            ${admin && v.status==='void'?`<button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Delete this cancelled invoice" onclick="deleteRecord('invoices','${id}','invoices')">🗑</button>`:''}</td>
       </tr>`;
   });
   const chip = (k, lbl) => `<button class="btn ${st.kind === k ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="invSetRange('${k}')">${lbl}</button>`;
@@ -3814,6 +3843,156 @@ function _invRender() {
       <div class="card"><div class="twrap"><table id="invTbl2"><thead><tr><th>Invoice No.</th><th>Customer</th><th>Amount</th><th>Status</th><th>Date</th><th>Due</th><th></th></tr></thead>
       <tbody>${rows||`<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">${empty}</td></tr>`}</tbody></table></div></div>`;
 }
+
+// ── Payments on an invoice ─────────────────────────────────────
+// A payment is a collection for this invoice; the server applies it and
+// updates the invoice's paid amount, balance and status (functions/payments.js).
+let _ipInv = null;
+window.invPayment = async function(id) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    if (!s.exists()) return showToast('Invoice not found', 'error');
+    const v = s.data();
+    _ipInv = { id, ...v };
+    const bal = window.Receivables.balanceOf(v);
+    document.getElementById('ipTitle').textContent = `💳 Payments · ${v.invoiceNo || id}`;
+    const box = (l, val, c) => `<div><div style="font-size:11px;color:var(--tx3)">${l}</div><div style="font-family:'DM Mono',monospace;font-size:16px;${c ? 'color:' + c : ''}">${val}</div></div>`;
+    document.getElementById('ipSummary').innerHTML = box('Customer', _esc(v.customer || '—')) + box('Total', fmt(v.total || 0)) + box('Paid', fmt((v.total || 0) - bal), 'var(--acc)') + box('Balance', fmt(bal), bal > 0.005 ? 'var(--ylw)' : '');
+    document.getElementById('ipForm').style.display = bal > 0.005 && v.status !== 'void' ? '' : 'none';
+    document.getElementById('ipSave').style.display = bal > 0.005 && v.status !== 'void' ? '' : 'none';
+    document.getElementById('ipAmount').value = bal > 0.005 ? bal.toFixed(2) : '';
+    document.getElementById('ipDate').value = _localDate();
+    ['ipRef', 'ipNotes'].forEach(k => document.getElementById(k).value = '');
+    document.getElementById('ipHistory').innerHTML = '<div style="color:var(--tx3);font-size:12px">Loading payments…</div>';
+    openModal('mInvPay');
+    const [a, b] = await Promise.all([
+      getDocs(query(collection(_db, C('collections')), where('allocInvoiceIds', 'array-contains', id))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(_db, C('collections')), where('invoiceId', '==', id))).catch(() => ({ docs: [] })),
+    ]);
+    const seen = new Map();
+    [...a.docs, ...b.docs].forEach(d => seen.set(d.id, d.data()));
+    const rows = [...seen.values()].sort((x, y) => String(x.date || '').localeCompare(String(y.date || ''))).map(c => {
+      const share = (c.allocations || []).filter(x => x.invoiceId === id).reduce((t, x) => t + (x.amount || 0), 0);
+      return `<tr><td style="font-size:11px">${_esc(c.date || '')}</td><td>${_esc(c.method || '—')}${c.ref ? `<div style="font-size:10px;color:var(--tx3)">${_esc(c.ref)}</div>` : ''}</td>
+        <td style="font-size:11px">${_esc(c.repName || c.submittedByName || (c.source === 'erp' ? 'Office' : 'Sales App'))}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${fmt(share || c.amount || 0)}${share && share < (c.amount || 0) - 0.005 ? `<div style="font-size:10px;color:var(--tx3)">of ${fmt(c.amount)}</div>` : ''}</td>
+        <td>${badgeStatus(c.status || 'pending_erp')}</td></tr>`;
+    }).join('');
+    document.getElementById('ipHistory').innerHTML = rows ? `<div class="twrap"><table><thead><tr><th>Date</th><th>Method</th><th>By</th><th style="text-align:right">Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : (v.status === 'paid' && v.paidAmount === undefined ? '<div style="font-size:12px;color:var(--tx3)">Marked paid before payments were recorded.</div>' : '<div style="font-size:12px;color:var(--tx3)">No payments yet.</div>');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.saveInvPayment = async function() {
+  const v = _ipInv; if (!v) return;
+  const bal = window.Receivables.balanceOf(v);
+  const amount = Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100;
+  if (!(amount > 0)) return showToast('Enter the amount received', 'warn');
+  if (amount > bal + 0.005) return showToast(`More than the balance (${fmt(bal)})`, 'warn');
+  const btn = document.getElementById('ipSave'); btn.disabled = true;
+  try {
+    const ref = await addDoc(collection(_db, C('collections')), {
+      invoiceId: v.id, invoiceNo: v.invoiceNo || v.id, outletId: v.outletId || '', customer: v.customer || '', orderRef: v.orderId || v.linkedOrderId || '',
+      amount, method: document.getElementById('ipMethod').value, ref: document.getElementById('ipRef').value.trim(),
+      date: document.getElementById('ipDate').value || _localDate(), notes: document.getElementById('ipNotes').value.trim(),
+      repId: v.repId || '', repName: v.repName || '', submittedBy: uid(), submittedByName: _user?.name || '', source: 'erp',
+      status: 'pending_erp', createdAt: ts(),
+    });
+    // Received at the office: accepted at once (the cashier rules allow pending → accepted).
+    await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid() });
+    closeModal('mInvPay');
+    showToast(`Payment ${fmt(amount)} recorded ✓ — the invoice updates in a few seconds`, 'success');
+    setTimeout(() => { if (window.__curPage === 'invoices') invoices(); if (window.__curPage === 'receivables') receivables(); }, 2500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+};
+
+// ── Cancelling an invoice: requested, then approved by an ERP admin ──
+window.invCancelRequest = async function(id) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    const v = s.data() || {};
+    const bal = window.Receivables.balanceOf(v);
+    if ((v.total || 0) - bal > 0.005) return showToast('This invoice has payments. Make a return / credit note instead of cancelling.', 'warn');
+    const why = prompt(`Ask to cancel invoice ${v.invoiceNo || id}?\n\nAn ERP admin must approve it. Reason (required):`);
+    if (!why || !why.trim()) return;
+    await updateDoc(doc(_db, C('invoices'), id), { cancelRequest: { status: 'pending', reason: why.trim().slice(0, 200), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }, updatedAt: ts() });
+    showToast('Cancellation requested — waiting for approval', 'success');
+    invoices();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.invCancelDecide = async function(id, approve) {
+  try {
+    const s = await getDoc(doc(_db, C('invoices'), id));
+    const v = s.data() || {};
+    const cr = v.cancelRequest || {};
+    if (cr.status !== 'pending') return showToast('No cancellation waiting', 'info');
+    const decided = { ...cr, status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString() };
+    if (!approve) { await updateDoc(s.ref, { cancelRequest: decided, updatedAt: ts() }); showToast('Cancellation turned down', 'success'); return invoices(); }
+    const own = cr.by === uid() ? '\n\nYou asked for this yourself; approving it is recorded under your name.' : '';
+    if (!confirm(`Cancel invoice ${v.invoiceNo || id}?\nReason: ${cr.reason}${own}`)) return;
+    if ((v.total || 0) - window.Receivables.balanceOf(v) > 0.005) return showToast('This invoice has payments now. Use a return / credit note.', 'warn');
+    const orderId = v.orderId || v.linkedOrderId || '';
+    const os = orderId ? await getDoc(doc(_db, C('orders'), orderId)) : null;
+    if (os && os.exists() && os.data().status === 'delivered') return showToast('Delivered orders keep their invoice — use a return / credit note', 'warn');
+    await runTransaction(_db, async tx => {
+      tx.update(s.ref, { status: 'void', voidReason: cr.reason, voidedAt: decided.decidedAt, voidedBy: uid(), cancelRequest: decided, updatedAt: ts() });
+      if (os && os.exists() && os.data().invoiceId === id) tx.update(os.ref, { invoiceId: '', invoiceNo: '', invoiceVoided: v.invoiceNo || id, updatedAt: ts() });
+    });
+    showToast(`Invoice ${v.invoiceNo || id} cancelled`, 'warn');
+    invoices();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Receivables: open invoices by customer, aged by days past due ──
+async function receivables() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(collection(_db, C('invoices')));
+    window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
+    _rcvRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+}
+window.receivables = receivables;
+window.rcvSet = function(k, val) { window.__rcvState[k] = val; _rcvRender(); };
+window.rcvToggle = function(key) { const st = window.__rcvState; st.open = st.open === key ? '' : key; _rcvRender(); };
+function _rcvRender() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '' };
+  const all = window.__rcvDocs || [];
+  const A = window.Receivables.aging(all, { today: _localDate(), rep: st.rep, q: st.q });
+  window.__rcvAging = A;
+  const reps = {};
+  all.forEach(({ v }) => { if (v.repId) reps[v.repId] = v.repName || 'Rep'; });
+  const repOpts = Object.entries(reps).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${_esc(k)}"${st.rep === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  const B = window.Receivables.BUCKETS;
+  const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
+  const rows = A.customers.map(c => {
+    const open = st.open === c.key;
+    const inv = open ? `<tr><td colspan="${B.length + 2}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button></td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
+      ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
+      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td></tr>${inv}`;
+  }).join('');
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">Receivables</div><div class="page-sub">${A.total.count} open invoice(s) · ${A.customers.length} customer(s) · Outstanding ${fmt(A.total.all)}</div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Customer or invoice no." value="${_esc(st.q)}" onchange="rcvSet('q',this.value)">
+      <select class="finp" style="width:auto;min-width:160px" onchange="rcvSet('rep',this.value)"><option value="">💼 All sales reps</option>${repOpts}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
+      <button class="btn btn-ghost" onclick="rcvExport()">⬇️ Excel</button></div></div>
+    <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="${B.length + 2}" style="text-align:center;color:var(--tx3);padding:30px">Nothing outstanding 🎉</td></tr>`}</tbody></table></div></div>`;
+}
+window.rcvExport = async function() {
+  const A = window.__rcvAging; if (!A) return;
+  const label = Object.fromEntries(window.Receivables.BUCKETS.map(b => [b.key, b.label]));
+  const header = ['Customer', 'Invoice', 'Date', 'Due', 'Days late', 'Age', 'Sales rep', 'Total', 'Paid', 'Balance'];
+  const rows = [];
+  A.customers.forEach(c => c.invoices.forEach(i => rows.push([c.name, i.no, i.date, i.due, i.daysLate, label[i.bucket], i.rep, i.total, i.paid, i.balance])));
+  const name = `receivables-${_localDate()}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' ? null : v))], name + '.xlsx');
+};
 
 async function collections() {
   const mc = document.getElementById('mainContent');

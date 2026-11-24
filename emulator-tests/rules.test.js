@@ -329,6 +329,20 @@ describe('new roles: Regional Manager, DIC, Cashier, Driver', () => {
     await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { status: 'paid', paidAt: 'now', updatedAt: 'now' }));
     await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { total: 0 }));
     await assertFails(deleteDoc(doc(as('cashier'), 'stsb_invoices/i1')));
+    // Records a payment on an invoice: a collection, created waiting, then accepted
+    const pay = { invoiceId: 'i1', amount: 20, method: 'cash', source: 'erp', status: 'pending_erp', submittedBy: 'cashier' };
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_collections/p9'), { ...pay, submittedBy: 'admin' }), 'in their own name');
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_collections/p9'), { ...pay, status: 'accepted' }), 'not accepted straight away');
+    await assertSucceeds(setDoc(doc(as('cashier'), 'stsb_collections/p9'), pay));
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_collections/p9'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'cashier' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_collections/p9'), { allocations: [] }), 'the server applies it');
+    // Asks for a cancellation; cannot approve it or cancel directly
+    const cr = (o = {}) => ({ cancelRequest: { status: 'pending', reason: 'Wrong customer', by: 'cashier', byName: 'C', at: 'now', ...o }, updatedAt: 'now' });
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ by: 'admin' })), 'in their own name');
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ status: 'approved' })));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), { ...cr(), status: 'void' }), 'cannot cancel directly');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr()));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_invoices/i1'), cr({ reason: 'again' })), 'one request at a time');
     await assertSucceeds(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry')));
     await assertFails(getDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_rep')), 'bank-paid salaries are not the cashier\'s');
     await assertFails(updateDoc(doc(as('cashier'), 'stsb_hr_payslips/2026-11_lorry'), { net: 9 }));

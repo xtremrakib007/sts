@@ -2595,3 +2595,81 @@ exports.waCatalogStock = functions.firestore.document(`${erp.erpCol('inventory')
   } catch (e) { console.error('[WhatsApp catalogue] stock', e.message); await _waoStatus({ ok: false, error: e.message }); }
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// INVOICE PAYMENTS — an accepted collection pays invoices
+// (functions/payments.js). Its own invoice, its order's invoice, or the
+// outlet's oldest open invoices; the invoice's paid amount, balance and
+// status are recalculated from every accepted collection in one transaction.
+// ═══════════════════════════════════════════════════════════════
+const pay = require('./payments');
+const _invCol = () => db().collection(erp.erpCol('invoices'));
+const _collCol = () => db().collection(erp.erpCol('collections'));
+const _payLive = (c) => !!(c && c.status === 'accepted' && !c._deleted);
+
+async function _allocatedNow(tx, invoiceId) {
+  const q = await tx.get(_collCol().where('allocInvoiceIds', 'array-contains', invoiceId));
+  return pay.allocatedTo(invoiceId, q.docs.map((d) => d.data()));
+}
+function _invoicePatch(inv, allocated, nowIso) {
+  const st = pay.invoiceState(inv, allocated);
+  return { paidAmount: st.paidAmount, balance: st.balance, status: st.status, legacyPaid: st.legacyPaid,
+    ...(st.status === 'paid' && inv.status !== 'paid' ? { paidAt: nowIso } : {}), updatedAt: nowIso };
+}
+
+async function _allocateCollection(ref) {
+  const nowIso = new Date().toISOString();
+  await db().runTransaction(async (tx) => {
+    const cs = await tx.get(ref);
+    const c = cs.data();
+    if (!_payLive(c) || c.allocatedAt) return;
+    let invDocs = [];
+    let orderInvoice = '';
+    if (!c.invoiceId && c.orderRef) {
+      const o = await tx.get(db().doc(`${erp.erpCol('orders')}/${c.orderRef}`));
+      orderInvoice = o.exists ? (o.data().invoiceId || '') : '';
+    }
+    const target = c.invoiceId || orderInvoice;
+    if (target) {
+      const s = await tx.get(_invCol().doc(target));
+      if (s.exists) invDocs = [s];
+    } else if (c.outletId) {
+      invDocs = (await tx.get(_invCol().where('outletId', '==', c.outletId))).docs;
+    }
+    const open = invDocs.map((s) => ({ id: s.id, ...s.data() })).filter(pay.isOpen);
+    const paidNow = {};
+    for (const inv of open) paidNow[inv.id] = await _allocatedNow(tx, inv.id);
+    const cand = open.map((inv) => ({ ...inv, balance: pay.invoiceState(inv, paidNow[inv.id]).balance }))
+      .filter((x) => x.balance > 0.005).sort(pay.oldestFirst);
+    const { allocations, unapplied } = pay.allocate(c.amount, cand);
+    tx.update(ref, { allocations, allocInvoiceIds: allocations.map((a) => a.invoiceId), unapplied, allocatedAt: nowIso });
+    for (const a of allocations) {
+      const inv = open.find((i) => i.id === a.invoiceId);
+      tx.update(_invCol().doc(a.invoiceId), _invoicePatch(inv, paidNow[a.invoiceId] + a.amount, nowIso));
+    }
+  });
+}
+
+async function _recomputeInvoices(ids) {
+  const nowIso = new Date().toISOString();
+  for (const id of [...new Set(ids || [])]) {
+    await db().runTransaction(async (tx) => {
+      const s = await tx.get(_invCol().doc(id));
+      if (!s.exists) return;
+      const allocated = await _allocatedNow(tx, id);
+      tx.update(s.ref, _invoicePatch(s.data(), allocated, nowIso));
+    });
+  }
+}
+
+exports.applyCollectionToInvoices = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite(async (ch) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  if (_payLive(after) && !after.allocatedAt) return _allocateCollection(ch.after.ref);
+  // Stopped counting (rejected, deleted) or counts again: recalculate its invoices.
+  if (_payLive(after) !== _payLive(before)) {
+    const ids = [...((after && after.allocInvoiceIds) || []), ...((before && before.allocInvoiceIds) || [])];
+    if (ids.length) return _recomputeInvoices(ids);
+  }
+  return null;
+});
