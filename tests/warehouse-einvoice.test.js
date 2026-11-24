@@ -330,3 +330,11 @@ test('portal invoices: today by default, other dates on request', () => {
   for (const k of ['today', 'yesterday', 'week', 'month', 'all']) assert.match(p, new RegExp(`chip\\('${k}'`));
   assert.match(p, /onchange="invSetDate\('from',this\.value\)"/);
 });
+
+test('portal invoices: filter by sales rep', () => {
+  const p = read('public/portal/index.html');
+  assert.match(p, /const _invRepKey = v => v\.repId \|\| \(v\.repName \? 'name:' \+ v\.repName : '-'\);/);
+  assert.match(p, /const list = st\.rep \? inDates\.filter\(\(\{ v \}\) => _invRepKey\(v\) === st\.rep\) : inDates;/);
+  assert.match(p, /onchange="invSetRep\(this\.value\)"/);
+  assert.match(p, /<option value="-"\$\{st\.rep === '-' \? ' selected' : ''\}>No sales rep/);
+});
