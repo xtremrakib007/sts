@@ -1143,7 +1143,8 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       if (!ord || ord.outletId !== od.id || !proof.exists) { res.status(404).json({ error: 'No delivery photo for this order.' }); return; }
       const p = proof.data();
       const photo = typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : '';
-      res.json({ photo, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
+      const signature = typeof p.signature === 'string' && p.signature.startsWith('data:image/') ? p.signature : '';
+      res.json({ photo, signature, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
       return;
     }
     const repId = outlet.assignedRepId || outlet.assignedTo || outlet.repId || outlet.createdBy || '';

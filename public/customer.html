@@ -344,6 +344,7 @@
       .then((r) => r.json())
       .then((p) => {
         shade.querySelector('.box').innerHTML = (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
+          (p.signature ? `<img src="${esc(p.signature)}" alt="Signature" style="background:#fff;margin-top:8px;max-height:110px">` : '') +
           `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}
           <button class="refresh" style="margin-top:10px" id="podClose">${l.close}</button>`;
         document.getElementById('podClose').onclick = () => shade.remove();

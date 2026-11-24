@@ -797,7 +797,8 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && (_isDeliveryMan(ud()) || _isAdminOrSub(ud()))
         && request.resource.data.deliveredBy == request.auth.uid
-        && request.resource.data.get('photo', '').size() < 400000;
+        && request.resource.data.get('photo', '').size() < 400000
+        && request.resource.data.get('signature', '').size() < 100000;
       allow update, delete: if false;
     }
 
@@ -898,6 +899,14 @@ service cloud.firestore {
     }
 
     // Everyone's public key: the staff list of the chat.
+    // A person's own app preferences (e.g. favourite products when ordering).
+    match /userPrefs/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['favProducts', 'updatedAt'])
+        && request.resource.data.favProducts is list && request.resource.data.favProducts.size() <= 300;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
     match /chatKeys/{uid} {
       allow read: if chatStaff();
       allow create, update: if chatStaff() && request.auth.uid == uid

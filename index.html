@@ -1356,6 +1356,8 @@
                 <div id="ocOutletInfo"></div>
                 <div class="fgrp"><label class="flbl">Order Date</label> <input type="date" id="ordDate" class="finp"
                         style="font-size:15px;padding:13px 14px"></div>
+                <div class="fgrp"><label class="flbl">Delivery date (optional)</label> <input type="date" id="ordDelDate" class="finp"
+                        style="font-size:15px;padding:13px 14px"><div style="font-size:11px;color:var(--tx3);margin-top:3px">When the customer wants it. Blank: the office plans it.</div></div>
                 <div class="fgrp"><label class="flbl">Notes (optional)</label> <textarea id="ordNotes" class="finp"
                         placeholder="Special instructions..." style="min-height:72px"></textarea></div>
             </div>
@@ -1376,8 +1378,9 @@
             </div>
             <div id="ocOutletBanner"></div>
             <div class="oc-searchrow"><input
-                    id="ocSearch" class="finp" placeholder="🔍 Search products..."
-                    style="margin:0;font-size:14px;padding:9px 13px" oninput="ocSearchProducts()"><select
+                    id="ocSearch" class="finp" placeholder="🔍 Search products or barcode..."
+                    style="margin:0;font-size:14px;padding:9px 13px" oninput="ocSearchProducts()"><button class="btn btn-ghost" type="button"
+                    style="margin:0;padding:8px 11px" aria-label="Scan a product barcode" title="Scan a product barcode" onclick="openQRScanner('product')">📷</button><select
                     id="ocCatSel" class="finp" aria-label="Category" onchange="ocSetCat(this.value)"><option value="">All categories</option></select></div>
             <div id="ocCatBar"
                 style="display:flex;gap:8px;overflow-x:auto;padding:10px 14px;background:var(--s1);border-bottom:1px solid var(--bdr);flex-shrink:0;-webkit-overflow-scrolling:touch;scrollbar-width:none">
@@ -2230,10 +2233,10 @@
     <div class="moverlay" id="mQRScan">
         <div class="modal" style="max-width:360px">
             <div class="mhdr">
-                <div class="mttl">📷 Scan Outlet QR</div><button class="mcls" onclick="closeQRScanner()">✕</button>
+                <div class="mttl" id="qrTitle">📷 Scan Outlet QR</div><button class="mcls" onclick="closeQRScanner()">✕</button>
             </div>
             <div class="mbody" style="text-align:center;padding:16px">
-                <div style="font-size:12px;color:var(--tx2);margin-bottom:12px">Point the camera at an outlet QR code to
+                <div id="qrHint" style="font-size:12px;color:var(--tx2);margin-bottom:12px">Point the camera at an outlet QR code to
                     auto-open the order form</div>
                 <div
                     style="position:relative;border-radius:var(--r);overflow:hidden;border:2px solid var(--bdr);background:#000;aspect-ratio:1/1;max-width:300px;margin:0 auto 12px">
@@ -2245,7 +2248,7 @@
                     </div>
                 </div>
                 <div id="qrScanStatus" style="font-size:12px;color:var(--tx3)">Starting camera…</div>
-                <div style="margin-top:12px;font-size:11px;color:var(--tx3)">Or enter QR/outlet code manually:</div>
+                <div id="qrManualLbl" style="margin-top:12px;font-size:11px;color:var(--tx3)">Or enter QR/outlet code manually:</div>
                 <div style="display:flex;gap:7px;margin-top:6px"><input id="qrManualCode" class="finp"
                         placeholder="Outlet ID or URL" style="flex:1"> <button class="btn btn-primary btn-sm"
                         onclick="handleQRManual()">Go</button></div>

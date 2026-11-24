@@ -210,6 +210,8 @@ async function openNewOrder(preselectedOutletId=null) {
   const _oi=document.getElementById('ocOutletInfo');if(_oi)_oi.innerHTML='';
   document.getElementById('ordDate').value=todayStr();
   document.getElementById('ordNotes').value='';
+  { const dd=document.getElementById('ordDelDate'); if(dd){ dd.value=''; dd.min=todayStr(); } }
+  _ocQuick=''; _ocBought=new Set(); _ocLoadFavs();
 
   const oc=document.getElementById('orderCatalog');
   oc.style.display='flex';
@@ -250,9 +252,10 @@ async function _ocLoadAccount(outletId) {
   const orders = ordD.map(d => ({ _docId: d.id, ...d.data() }));
   const acct = { outletId,
     dues: OutletAccount.outletDues({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
-    last: OutletAccount.lastOrder(orders) };
+    last: OutletAccount.lastOrder(orders),
+    bought: [...new Set(orders.filter(o => o.status !== 'Cancelled').flatMap(o => (o.items || []).map(i => i.pid || i.productId)).filter(Boolean))] };
   // Another outlet may have been picked while this one loaded.
-  if (document.getElementById('ordOutlet')?.value === outletId) _ocAcct = acct;
+  if (document.getElementById('ordOutlet')?.value === outletId) { _ocAcct = acct; _ocBought = new Set(acct.bought); }
   return acct;
 }
 
@@ -402,6 +405,10 @@ function ocSetCat(cat) {
   document.getElementById('ocProductList')?.scrollTo({ top: 0 });
 }
 
+// Barcodes and SKU of a product (one barcode, a list, or a carton barcode)
+function _ocCodes(p){
+  return [p.barcode,p.ctnBarcode,p.sku,...(Array.isArray(p.barcodes)?p.barcodes:[])].filter(Boolean).map(x=>String(x).trim().toLowerCase());
+}
 function ocSearchProducts() {
   const q = (document.getElementById('ocSearch')?.value || '').toLowerCase().trim();
   if (!q) { ocRenderCatalog(); return; }
@@ -409,7 +416,8 @@ function ocSearchProducts() {
     (!_ocCatFilter || (p.category || 'Other') === _ocCatFilter) &&
     (p.name?.toLowerCase().includes(q) ||
      p.category?.toLowerCase().includes(q) ||
-     p.unit?.toLowerCase().includes(q))
+     p.unit?.toLowerCase().includes(q) ||
+     _ocCodes(p).some(c=>c.includes(q)))
   ));
   const list = document.getElementById('ocProductList');
   list.innerHTML = matches.length
@@ -429,8 +437,36 @@ function _ocIsOut(p){
 }
 const _ocSortStock=list=>[...list].sort((a,b)=>_ocIsOut(a)-_ocIsOut(b));
 
+// ── Favourites (this rep's, userPrefs/{uid}) and products this outlet bought before ──
+let _ocFavs=null, _ocBought=new Set(), _ocQuick='';
+async function _ocLoadFavs(){
+  if(_ocFavs||!CU) return;
+  try{ const s=await window.__SF.getDoc(rootDocRef('userPrefs',CU.uid)); _ocFavs=new Set((s.exists()&&s.data().favProducts)||[]); }
+  catch(e){ _ocFavs=new Set(); }
+}
+async function ocToggleFav(pid){
+  await _ocLoadFavs();
+  if(_ocFavs.has(pid)) _ocFavs.delete(pid); else _ocFavs.add(pid);
+  _ocRedrawCard(pid);
+  try{ await window.__SF.setDoc(rootDocRef('userPrefs',CU.uid),{favProducts:[..._ocFavs].slice(0,300),updatedAt:new Date().toISOString()}); }
+  catch(e){ showToast('Could not save favourite: '+e.message,'error'); }
+}
+function ocSetQuick(k){ _ocQuick=_ocQuick===k?'':k; const s=document.getElementById('ocSearch'); if(s) s.value=''; ocRenderCatalog(); }
+// A scanned barcode: open that product on the order screen
+function ocScanResult(raw){
+  const code=String(raw||'').trim().toLowerCase();
+  const p=allProducts.find(x=>_ocCodes(x).includes(code));
+  const s=document.getElementById('ocSearch');
+  if(!p){ if(s){s.value=raw;ocSearchProducts();} showToast('No product with barcode '+raw,'warn'); return; }
+  _ocQuick=''; _ocCatFilter='';
+  if(s){s.value=p.name;ocSearchProducts();}
+  if(!_ocDraft[p.id]&&!(ordItems.find(x=>x.pid===p.id))) ocOpenDraft(p.id);
+  document.getElementById('ocProd-'+p.id)?.scrollIntoView({block:'center'});
+}
+
 function ocRenderCatalog(){
-  const available=allProducts;
+  const available=_ocQuick==='fav'?allProducts.filter(p=>_ocFavs&&_ocFavs.has(p.id))
+    :_ocQuick==='bought'?allProducts.filter(p=>_ocBought.has(p.id)):allProducts;
   const grouped={};
   _ocSortStock(available).forEach(p=>{
     const c=p.category||'Other';
@@ -450,12 +486,18 @@ function ocRenderCatalog(){
 
   const bar=document.getElementById('ocCatBar');
   bar.style.display='flex';
-  bar.innerHTML=`<button class="oc-cat-pill${_ocCatFilter?'':' active'}" id="ocCat-all" onclick="ocScrollToAll()">🏷️ All</button>`+
+  bar.innerHTML=`<button class="oc-cat-pill${_ocQuick==='fav'?' active':''}" onclick="ocSetQuick('fav')">⭐ Favourites</button>`+
+    (_ocBought.size?`<button class="oc-cat-pill${_ocQuick==='bought'?' active':''}" onclick="ocSetQuick('bought')">🔁 Bought before</button>`:'')+
+    `<button class="oc-cat-pill${_ocCatFilter||_ocQuick?'':' active'}" id="ocCat-all" onclick="_ocQuick='';ocScrollToAll()">🏷️ All</button>`+
     allCats.map(c=>`<button class="oc-cat-pill${c===_ocCatFilter?' active':''}" id="ocCat-${CSS.escape(c)}" onclick="ocScrollToCat('${c.replace(/'/g,"\\'")}')">
       ${getCatEmoji(c)} ${c} <span style="font-size:10px;opacity:.6">${grouped[c].length}</span>
     </button>`).join('');
 
   const list=document.getElementById('ocProductList');
+  if(_ocQuick&&!available.length){
+    list.innerHTML=`<div style="text-align:center;padding:40px;color:var(--tx3)">${_ocQuick==='fav'?'No favourites yet. Tap ☆ on a product to add it.':'This outlet has no earlier orders.'}</div>`;
+    ocUpdateCartBtn(); return;
+  }
   list.innerHTML=cats.map(cat=>`
     <div class="oc-cat-section" data-cat="${cat}" id="ocSec-${cat.replace(/\s+/g,'_')}">
       <div class="oc-cat-heading">${getCatEmoji(cat)} ${cat}</div>
@@ -521,7 +563,7 @@ function ocProductCard(p){
     <div class="oc-row-main">
       <div class="oc-row-photo">${photo}</div>
       <div class="oc-row-info">
-        <div class="oc-row-name">${escH(p.name)}</div>
+        <div class="oc-row-name">${escH(p.name)}<button class="oc-fav" onclick="event.stopPropagation();ocToggleFav('${p.id}')" aria-label="Favourite" style="background:none;border:none;padding:0 0 0 6px;font-size:15px;cursor:pointer;color:${_ocFavs&&_ocFavs.has(p.id)?'var(--ylw)':'var(--tx3)'}">${_ocFavs&&_ocFavs.has(p.id)?'★':'☆'}</button></div>
         <div class="oc-row-price">${fmt(mainPrice)}${ctnSz > 0 && ctnPr ? '<span>/ctn</span>' : ''}</div>
         ${subPrice}
         <div class="oc-row-cat">${escH(p.category || '')} ${stockTag}</div>
@@ -1158,11 +1200,13 @@ async function saveOrder() {
   const ordId='ORD-'+uid6();
   const orderDate=document.getElementById('ordDate').value;
   const notes=document.getElementById('ordNotes').value;
+  const deliveryDate=document.getElementById('ordDelDate')?.value||'';
+  if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
 
   try {
     // ── 1. Save to app Firestore ─────────────────────────────────────────
     const _newOrdRef=await sfAdd('orders',{
-      id:ordId, outletId, items:[...ordItems], subtotal, total,
+      id:ordId, outletId, items:[...ordItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
       date:orderDate,

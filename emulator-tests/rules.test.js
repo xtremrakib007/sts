@@ -449,3 +449,19 @@ describe('audit trail', () => {
     await assertFails(deleteDoc(doc(as('owner'), 'audit_trail/e1')));
   });
 });
+
+describe('favourites and delivery proof signature', () => {
+  test('each person keeps only their own favourites', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'userPrefs/rep'), { favProducts: ['p1', 'p2'], updatedAt: 'now' }));
+    await assertSucceeds(getDoc(doc(as('rep'), 'userPrefs/rep')));
+    await assertFails(getDoc(doc(as('rep2'), 'userPrefs/rep')));
+    await assertFails(setDoc(doc(as('rep2'), 'userPrefs/rep'), { favProducts: [], updatedAt: 'now' }));
+    await assertFails(setDoc(doc(as('rep'), 'userPrefs/rep'), { favProducts: [], role: 'admin' }), 'nothing else in it');
+  });
+  test('a delivery proof may carry a small signature image', async () => {
+    const proof = (o = {}) => ({ orderId: 'O1', outcome: 'full', receiverName: 'Ah Seng', photo: '', deliveredBy: 'driver', at: 'now', ...o });
+    await assertSucceeds(setDoc(doc(as('driver'), 'deliveryProofs/o1'), proof({ signature: 'data:image/jpeg;base64,' + 'A'.repeat(5000) })));
+    await assertFails(setDoc(doc(as('driver'), 'deliveryProofs/o2'), proof({ signature: 'data:image/jpeg;base64,' + 'A'.repeat(120000) })), 'too big');
+    await assertFails(setDoc(doc(as('driver'), 'deliveryProofs/o3'), proof({ deliveredBy: 'rep' })), 'in their own name');
+  });
+});
