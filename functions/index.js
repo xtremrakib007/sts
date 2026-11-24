@@ -2673,3 +2673,54 @@ exports.applyCollectionToInvoices = functions.firestore.document(`${erp.erpCol('
   }
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// AUDIT TRAIL — critical changes recorded by the server (functions/audit.js):
+// prices, invoices, orders, stock, payments, credit notes, credit limits,
+// salaries, user roles and settings. audit_trail/{eventId}: one entry per
+// change, written once (a retried event cannot add a second), never by a
+// browser, readable by the owner and ERP admins only.
+// ═══════════════════════════════════════════════════════════════
+const audit = require('./audit');
+async function _auditWho(uid, cache) {
+  if (!uid) return { name: '', role: '' };
+  if (cache.has(uid)) return cache.get(uid);
+  const [s, u] = await Promise.all([db().doc(`stsb_users/${uid}`).get().catch(() => null), db().doc(`users/${uid}`).get().catch(() => null)]);
+  const d = (s && s.exists ? s.data() : null) || (u && u.exists ? u.data() : null) || {};
+  const who = { name: String(d.name || d.email || '').slice(0, 80), role: d.role || '' };
+  cache.set(uid, who);
+  return who;
+}
+// One named export per watched collection (the deploy lists exports by name).
+function _auditTrigger(name) {
+  const w = audit.WATCH.find((x) => x.name === name);
+  return functions.firestore.document(w.path).onWrite(async (ch, ctx) => {
+    const before = ch.before.exists ? ch.before.data() : null;
+    const after = ch.after.exists ? ch.after.data() : null;
+    const path = (ch.after.exists ? ch.after.ref : ch.before.ref).path;
+    const e = audit.entry(w, path, ctx.params.id, before, after);
+    if (!e) return null;
+    const who = await _auditWho(e.by, new Map());
+    await db().doc(`audit_trail/${ctx.eventId}`).create({
+      ...e, byName: who.name, byRole: who.role, zoneId: ctx.params.zone || (after || before || {}).zoneId || null,
+      at: FieldValue.serverTimestamp(), eventTime: ctx.timestamp || new Date().toISOString(),
+    }).catch((err) => { if (err.code !== 6) throw err; }); // 6 = already recorded (retry)
+    return null;
+  });
+}
+exports.auditTrailProducts = _auditTrigger('Products');
+exports.auditTrailZonePrices = _auditTrigger('ZonePrices');
+exports.auditTrailMinPrices = _auditTrigger('MinPrices');
+exports.auditTrailErpProducts = _auditTrigger('ErpProducts');
+exports.auditTrailInvoices = _auditTrigger('Invoices');
+exports.auditTrailErpOrders = _auditTrigger('ErpOrders');
+exports.auditTrailOrders = _auditTrigger('Orders');
+exports.auditTrailStockLedger = _auditTrigger('StockLedger');
+exports.auditTrailStockRequests = _auditTrigger('StockRequests');
+exports.auditTrailPayments = _auditTrigger('Payments');
+exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');
+exports.auditTrailOutlets = _auditTrigger('Outlets');
+exports.auditTrailEmployees = _auditTrigger('Employees');
+exports.auditTrailUsers = _auditTrigger('Users');
+exports.auditTrailErpUsers = _auditTrigger('ErpUsers');
+exports.auditTrailSettings = _auditTrigger('Settings');

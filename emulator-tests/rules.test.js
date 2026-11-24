@@ -436,3 +436,16 @@ describe('online shop chats and sign-ups', () => {
     await assertFails(updateDoc(doc(as('admin'), 'shopSignups/m601'), { status: 'rejected', reason: 'x', ...by }), 'decided already');
   });
 });
+
+describe('audit trail', () => {
+  test('only the owner reads it; nobody writes or deletes it', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'audit_trail/e1'), { kind: 'invoice', action: 'update', by: 'admin' });
+    });
+    await assertSucceeds(getDoc(doc(as('owner'), 'audit_trail/e1')));
+    for (const u of ['admin', 'sub', 'rep', 'cashier']) await assertFails(getDoc(doc(as(u), 'audit_trail/e1')), u);
+    await assertFails(setDoc(doc(as('owner'), 'audit_trail/e2'), { kind: 'x' }), 'not even the owner writes it');
+    await assertFails(updateDoc(doc(as('owner'), 'audit_trail/e1'), { action: 'nothing' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'audit_trail/e1')));
+  });
+});

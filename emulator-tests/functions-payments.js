@@ -1,4 +1,5 @@
-// Invoice payments with the real Cloud Function (applyCollectionToInvoices)
+// Invoice payments (applyCollectionToInvoices) and the audit trail (auditTrail*)
+// with the real Cloud Functions
 // in the Functions emulator. Needs: cd functions && npm ci. Run: npm run test:functions
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
 const admin = require('../functions/node_modules/firebase-admin');
@@ -58,6 +59,19 @@ const inv = (id) => db.doc(`stsb_invoices/${id}`).get().then((s) => s.data());
   await Promise.all([db.doc('stsb_collections/c5').set({ invoiceId: 'INV-2', amount: 25, status: 'accepted' }), db.doc('stsb_collections/c6').set({ invoiceId: 'INV-2', amount: 25, status: 'accepted' })]);
   const r7 = await until(async () => { const v = await inv('INV-2'); return v.status === 'paid' && v; });
   check('two at once: both counted, paid 50', r7 && r7.paidAmount === 50, await inv('INV-2'));
+
+  // 8. Audit trail: a price change names the person; payments applied by the server show as "server"
+  await db.doc('users/u2').set({ name: 'Rahman', role: 'admin', status: 'active' });
+  await db.doc('products/p1').set({ name: 'Milo 1kg', price: 20, updatedBy: 'u1' });
+  await db.doc('products/p1').update({ price: 22, updatedBy: 'u2', updatedAt: 'x' });
+  const pc = await until(async () => { const q = await db.collection('audit_trail').where('docPath', '==', 'products/p1').get(); return q.docs.map((d) => d.data()).find((e) => e.action === 'price change'); });
+  check('audit: price change by Rahman (admin), 20 → 22', pc && pc.byName === 'Rahman' && pc.byRole === 'admin' && pc.changes.price.from === 20 && pc.changes.price.to === 22, pc);
+  const ia = await until(async () => { const q = await db.collection('audit_trail').where('docPath', '==', 'stsb_invoices/INV-1').get(); return q.size >= 3 && q.docs.map((d) => d.data()); });
+  check('audit: invoice INV-1 history recorded, payment updates marked server', ia && ia.some((e) => e.action === 'create') && ia.some((e) => e.source === 'server' || /partial|paid/.test(e.action)), ia && ia.map((e) => [e.action, e.source]));
+  await db.doc('products/p1').update({ views: 5, updatedAt: 'y' });
+  await wait(1500);
+  const n = (await db.collection('audit_trail').where('docPath', '==', 'products/p1').get()).size;
+  check('audit: unimportant edits are not recorded', n === 2, n);
 
   console.log(results.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');
   process.exit(results.every(Boolean) ? 0 : 1);

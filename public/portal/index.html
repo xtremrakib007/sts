@@ -500,6 +500,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
     <div class="mbody">
       <div id="ipSummary" style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px"></div>
       <div id="ipHistory" style="margin-bottom:12px"></div>
+      <details id="ipAudit" style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12px;color:var(--tx3)">🛡️ Change history</summary><div id="ipAuditBody" style="margin-top:8px"></div></details>
       <div id="ipForm">
         <div class="frow">
           <div class="fgrp"><label class="flbl">Amount received *</label><input class="finp" id="ipAmount" type="number" step="0.01" min="0"></div>
@@ -1146,6 +1147,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
+      <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
     `;
   } else {
     nav.innerHTML = `
@@ -1171,6 +1173,7 @@ const pageConfig = {
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
   receivables:    {title:'Receivables',     icon:'⏳'},
+  auditTrail:     {title:'Audit Trail',     icon:'🛡️'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
@@ -1237,6 +1240,7 @@ window.goPage = function(page) {
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
+    auditTrail: () => window.auditTrail(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -3865,6 +3869,7 @@ window.invPayment = async function(id) {
     ['ipRef', 'ipNotes'].forEach(k => document.getElementById(k).value = '');
     document.getElementById('ipHistory').innerHTML = '<div style="color:var(--tx3);font-size:12px">Loading payments…</div>';
     openModal('mInvPay');
+    _auditFor('stsb_invoices/' + id, 'ipAudit', 'ipAuditBody');
     const [a, b] = await Promise.all([
       getDocs(query(collection(_db, C('collections')), where('allocInvoiceIds', 'array-contains', id))).catch(() => ({ docs: [] })),
       getDocs(query(collection(_db, C('collections')), where('invoiceId', '==', id))).catch(() => ({ docs: [] })),
@@ -3942,6 +3947,66 @@ window.invCancelDecide = async function(id, approve) {
     invoices();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
+
+// ── Audit trail (server-written, functions/audit.js) ─────────────
+const _AUD_KIND = { product: 'Product', zone_price: 'Zone price', min_price: 'Minimum price', erp_product: 'ERP product', invoice: 'Invoice',
+  erp_order: 'Order (ERP)', order: 'Order (app)', stock: 'Stock movement', stock_request: 'Stock request', payment: 'Payment',
+  credit_note: 'Credit note', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
+const _AUD_SRC = { erp: 'ERP', sales_app: 'Sales App', website: 'Website', whatsapp: 'WhatsApp', server: 'Automatic' };
+function _audChanges(ch) {
+  const keys = Object.keys(ch || {});
+  const fmtV = v => v === null || v === undefined || v === '' ? '—' : _esc(String(v));
+  const row = k => `<div style="font-size:11px"><span style="color:var(--tx3)">${_esc(k)}:</span> ${fmtV(ch[k].from)} → <strong>${fmtV(ch[k].to)}</strong></div>`;
+  if (keys.length <= 3) return keys.map(row).join('');
+  return keys.slice(0, 2).map(row).join('') + `<details><summary style="cursor:pointer;font-size:11px;color:var(--tx3)">+${keys.length - 2} more</summary>${keys.slice(2).map(row).join('')}</details>`;
+}
+function _audRow(e, withRecord) {
+  const at = e.at && e.at.toDate ? e.at.toDate() : new Date(e.eventTime || 0);
+  return `<tr><td style="font-size:11px;white-space:nowrap">${_localDate(at)}<div style="color:var(--tx3)">${at.toLocaleTimeString(LOC.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div></td>
+    <td style="font-size:12px">${e.byName ? _esc(e.byName) : e.by ? `<span style="font-family:'DM Mono',monospace;font-size:10px">${_esc(e.by.slice(0, 10))}…</span>` : e.source === 'server' ? 'System' : '<span style="color:var(--tx3)">not recorded</span>'}${e.byRole ? `<div style="font-size:10px;color:var(--tx3)">${_esc(e.byRole)}</div>` : ''}</td>
+    <td><span class="badge badge-gray">${_AUD_SRC[e.source] || _esc(e.source || '')}</span></td>
+    ${withRecord ? `<td style="font-size:12px">${_AUD_KIND[e.kind] || _esc(e.kind)}<div style="font-family:'DM Mono',monospace;font-size:11px">${_esc(e.ref || e.docId)}</div></td>` : ''}
+    <td style="font-size:12px">${_esc(e.action || '')}</td><td>${_audChanges(e.changes)}</td></tr>`;
+}
+async function _auditFor(docPath, wrapId, bodyId) {
+  const wrap = document.getElementById(wrapId), body = document.getElementById(bodyId);
+  if (!wrap || !body) return;
+  try {
+    const snap = await getDocs(query(collection(_db, 'audit_trail'), where('docPath', '==', docPath)));
+    const rows = snap.docs.map(d => d.data()).sort((a, b) => String(b.eventTime || '').localeCompare(String(a.eventTime || '')));
+    wrap.style.display = '';
+    body.innerHTML = rows.length ? `<div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>From</th><th>What</th><th>Changes</th></tr></thead><tbody>${rows.map(e => _audRow(e, false)).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3)">No changes recorded yet.</div>';
+  } catch (e) { wrap.style.display = 'none'; } // only the owner and ERP admins may read it
+}
+window.auditTrail = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__audState = window.__audState || { from: _localDate(), to: _localDate(), kind: '', q: '' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const from = new Date(st.from + 'T00:00:00'), to = new Date(st.to + 'T00:00:00'); to.setDate(to.getDate() + 1);
+    const snap = await getDocs(query(collection(_db, 'audit_trail'), where('at', '>=', Timestamp.fromDate(from)), where('at', '<', Timestamp.fromDate(to)), orderBy('at', 'desc'), limit(1000)));
+    window.__audRows = snap.docs.map(d => d.data());
+    _audRender(snap.size >= 1000);
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+};
+window.audSet = function(k, v, reload) { window.__audState[k] = v; if (reload) window.auditTrail(); else _audRender(); };
+function _audRender(capped) {
+  const mc = document.getElementById('mainContent');
+  const st = window.__audState;
+  const q = st.q.trim().toLowerCase();
+  const rows = (window.__audRows || []).filter(e => (!st.kind || e.kind === st.kind)
+    && (!q || [e.ref, e.docId, e.byName, e.by, e.action].some(x => String(x || '').toLowerCase().includes(q))));
+  const kinds = Object.entries(_AUD_KIND).map(([k, l]) => `<option value="${k}"${st.kind === k ? ' selected' : ''}>${l}</option>`).join('');
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Audit Trail</div><div class="page-sub">${rows.length} change(s) · recorded by the server; nobody can edit or delete them${capped ? ' · showing the latest 1000, narrow the dates to see more' : ''}</div></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="audSet('from',this.value,true)"></label>
+      <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="audSet('to',this.value,true)"></label>
+      <select class="finp" style="width:auto" onchange="audSet('kind',this.value)"><option value="">Everything</option>${kinds}</select>
+      <input class="finp" style="width:auto;flex:1;min-width:160px" placeholder="Search record, person or action" value="${_esc(st.q)}" onchange="audSet('q',this.value)">
+    </div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>From</th><th>Record</th><th>What</th><th>Changes</th></tr></thead>
+    <tbody>${rows.map(e => _audRow(e, true)).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No changes recorded for these dates.</td></tr>'}</tbody></table></div></div>`;
+}
 
 // ── Receivables: open invoices by customer, aged by days past due ──
 async function receivables() {

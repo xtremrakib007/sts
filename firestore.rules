@@ -818,6 +818,12 @@ service cloud.firestore {
       allow delete: if isSignedIn() && _isOwner(ud());
     }
 
+    // Server-written audit trail (functions/audit.js): owner and ERP admins
+    // read it; no browser can add, change or delete an entry.
+    match /audit_trail/{entryId} {
+      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
     match /audit_log/{entryId} {
       allow read: if isSignedIn() && _isAdminOrSub(ud());
       allow create: if isSignedIn() && isStfmUser()
