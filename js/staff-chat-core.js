@@ -251,8 +251,23 @@
     return (chat.memberNames && chat.memberNames[other]) || 'Staff';
   }
 
+  /** Ask the server to rebuild the staff list (it only does so when it is old). */
+  const requestDirectory = (ctx) => ctx.fs.setDoc(ctx.fs.doc(ctx.db, 'staffDirectoryRequests', ctx.me.uid), { at: ctx.fs.serverTimestamp() });
+
+  /** A notification asking someone to set up Staff Chat (once an hour per person). */
+  async function invite(ctx, to) {
+    const { fs, db, me } = ctx;
+    try {
+      await fs.setDoc(fs.doc(db, 'chatInvites', `${me.uid}_${to}`), { from: me.uid, fromName: String(me.name || 'Staff').slice(0, 80), to, at: fs.serverTimestamp() });
+      return true;
+    } catch (e) {
+      if (/permission/i.test(String(e.code || e.message))) return false; // invited in the last hour
+      throw e;
+    }
+  }
+
   const api = { MANAGERS, MAX_TEXT, canManageGroups, dmId, identityState, setupIdentity, restoreIdentity, changePin, refreshProfile,
-    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, readText, markRead, isUnread, title, ms };
+    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, readText, markRead, isUnread, title, ms, requestDirectory, invite };
   root.StaffChatCore = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis);

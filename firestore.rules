@@ -913,6 +913,30 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // All active staff who may chat (kept by functions/index.js: staffDirectory*).
+    match /staffDirectory/{doc} {
+      allow read: if chatStaff();
+      allow write: if false;
+    }
+    // "Please rebuild the staff list" (the function only rebuilds if it is old).
+    match /staffDirectoryRequests/{uid} {
+      allow create, update: if chatStaff() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+      allow read, delete: if false;
+    }
+    // Invite someone to set up Staff Chat: one per pair, at most once an hour.
+    match /chatInvites/{id} {
+      allow create, update: if chatStaff()
+        && id == request.auth.uid + '_' + request.resource.data.to
+        && request.resource.data.keys().hasOnly(['from', 'fromName', 'to', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string && request.resource.data.to != request.auth.uid
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 80
+        && request.resource.data.at == request.time
+        && (resource == null || request.time > resource.data.at + duration.value(1, 'h'));
+      allow read: if isSignedIn() && request.auth.uid == id.split('_')[0];
+      allow delete: if false;
+    }
     match /staffChats/{chatId} {
       // A missing chat may be looked up (so a private chat can be started once).
       allow get: if chatStaff() && (resource == null || request.auth.uid in resource.data.members);
