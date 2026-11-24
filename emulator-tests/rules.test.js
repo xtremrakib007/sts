@@ -4,7 +4,7 @@ const { test, before, beforeEach, after, describe } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, setLogLevel } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, query, where, setLogLevel } = require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
 
 setLogLevel('silent'); // denied writes are expected; keep the SDK quiet
@@ -626,5 +626,44 @@ describe('WhatsApp files (storage)', () => {
     const base = { kind: 'text', from: '60123456789', jid: '60123456789@s.whatsapp.net', name: 'A', waId: 'ABC', at: 'now', status: 'new', note: '' };
     await assertSucceeds(setDoc(doc(as('waSender'), 'waInbox/text_ABC'), { ...base, mediaPath: 'wa_media/60123456789/ABC.jpg', mime: 'image/jpeg', fileName: '', mediaType: 'image' }));
     await assertFails(setDoc(doc(as('waSender'), 'waInbox/text_DEF'), { ...base, waId: 'DEF', mediaPath: 'hr_docs/e1/contract.pdf' }), 'not another folder');
+  });
+});
+
+describe('customer price lists', () => {
+  const list = (by, extra = {}) => ({ name: 'Gold', active: true, outletIds: ['o1'], items: { p: { price: 18 } }, rules: [{ category: '', pct: 5 }],
+    notes: '', createdBy: by, createdAt: 'now', updatedBy: by, updatedAt: 'now', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'stsb_price_lists/l1'), list('owner')); });
+  });
+  test('the owner and Finance create and change them, stamped with their own id', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_price_lists/l2'), list('owner')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_price_lists/l3'), list('finance')));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_price_lists/l1'), { outletIds: ['o1', 'o2'], updatedBy: 'finance', updatedAt: 'later' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_price_lists/l1'), { outletIds: [], updatedBy: 'owner' }), 'someone else\'s stamp');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_price_lists/l4'), list('owner', { hack: 1 })), 'unknown field');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_price_lists/l4'), list('owner', { name: '' })), 'no name');
+    await assertSucceeds(deleteDoc(doc(as('finance'), 'stsb_price_lists/l1')));
+  });
+  test('admins, reps and other roles cannot change them; order takers read them', async () => {
+    for (const u of ['admin', 'sub', 'rep', 'cashier', 'wm', 'hrm', 'supp']) {
+      await assertFails(setDoc(doc(as(u), 'stsb_price_lists/x'), list(u)), u);
+      await assertFails(updateDoc(doc(as(u), 'stsb_price_lists/l1'), { name: 'Mine', updatedBy: u }), u);
+      await assertFails(deleteDoc(doc(as(u), 'stsb_price_lists/l1')), u);
+    }
+    for (const u of ['rep', 'admin', 'sub', 'finance', 'owner', 'wm', 'cashier']) await assertSucceeds(getDoc(doc(as(u), 'stsb_price_lists/l1')), u);
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'stsb_price_lists'), where('outletIds', 'array-contains', 'o1'))));
+    await assertFails(getDoc(doc(as('hrm'), 'stsb_price_lists/l1')));
+  });
+  test('Finance sees products, outlets and minimum prices for the lists, but cannot change them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'productMinPrices/p'), { minPrice: 5 });
+      await setDoc(doc(d, 'products/p'), { name: 'P', price: 10 });
+      await setDoc(doc(d, 'outlets/o1'), { name: 'Kedai' });
+    });
+    for (const p of ['productMinPrices/p', 'products/p', 'outlets/o1']) await assertSucceeds(getDoc(doc(as('finance'), p)), p);
+    await assertFails(setDoc(doc(as('finance'), 'productMinPrices/p'), { minPrice: 1, updatedBy: 'finance' }));
+    await assertFails(updateDoc(doc(as('finance'), 'products/p'), { price: 1, updatedBy: 'finance' }));
+    await assertFails(getDoc(doc(as('hrm'), 'productMinPrices/p')));
   });
 });

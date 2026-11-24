@@ -26,6 +26,7 @@ const WATCH = [
   { name: 'Expenses', path: 'stsb_expenses/{id}', kind: 'expense', fields: null },
   { name: 'JournalEntries', path: 'stsb_journal_requests/{id}', kind: 'journal_entry', fields: ['date', 'memo', 'lines', 'status', 'error'] },
   { name: 'DayCloses', path: 'stsb_day_closes/{id}', kind: 'day_close', fields: null },
+  { name: 'PriceLists', path: 'stsb_price_lists/{id}', kind: 'price_list', fields: null },
   { name: 'Outlets', path: 'outlets/{id}', kind: 'outlet', fields: ['name', 'creditLimit', 'payTerms', 'status', 'priceGroup', 'repId', 'routeId'] },
   { name: 'Employees', path: 'stsb_hr_employees/{id}', kind: 'employee', fields: null },
   { name: 'Users', path: 'users/{id}', kind: 'user', fields: ['role', 'status', 'zoneId', 'isOwner', 'permissions', 'name', 'email'] },

@@ -697,6 +697,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
+<script defer src="/vendor/price-lists.js"></script>
 <script defer src="/vendor/accounting.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
@@ -944,7 +945,7 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
+  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
@@ -1149,6 +1150,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
+      <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="staffAdvances" onclick="goPage('staffAdvances')"><span class="ico">💵</span> Staff Advances <span class="sb-badge" id="badgeAdv" style="display:none">0</span></div>
@@ -1206,6 +1208,7 @@ const pageConfig = {
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
   receivables:    {title:'Receivables',     icon:'⏳'},
+  priceLists:     {title:'Customer Price Lists', icon:'🏷️'},
   auditTrail:     {title:'Audit Trail',     icon:'🛡️'},
   businessOverview:{title:'Business Overview', icon:'📊'},
   syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
@@ -1283,6 +1286,7 @@ window.goPage = function(page) {
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
+    priceLists: () => window.priceLists(),
     auditTrail: () => window.auditTrail(),
     businessOverview: () => window.businessOverview(),
     syncMonitor: () => window.syncMonitor(),
@@ -4943,6 +4947,166 @@ function _audRender(capped) {
     <div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>From</th><th>Record</th><th>What</th><th>Changes</th></tr></thead>
     <tbody>${rows.map(e => _audRow(e, true)).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No changes recorded for these dates.</td></tr>'}</tbody></table></div></div>`;
 }
+
+// ── Customer price lists (/vendor/price-lists.js) ──
+// Own prices for chosen customers in the Sales App, WhatsApp orders and the
+// website: a fixed price per product and/or a % off a category or
+// everything. The lowest price wins; never below the minimum price. Only the
+// owner and Finance change them (Firestore rules); the audit trail records it.
+window.__pl = { lists: [], products: [], outlets: [], mins: {}, edit: null, q: '', pq: '' };
+window.priceLists = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [ls, prods, outs, mins] = await Promise.all([
+      _fsGetDocs(collection(_db, C('price_lists'))),
+      _allProducts().catch(() => []),
+      _fsGetDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] })),
+      _loadMinPrices(true),
+    ]);
+    Object.assign(window.__pl, {
+      lists: ls.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+      products: prods.filter(p => p._inApp !== false).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+      outlets: outs.docs.map(d => ({ id: d.id, name: d.data().name || d.id, area: d.data().area || d.data().address || '' })).sort((a, b) => String(a.name).localeCompare(String(b.name))),
+      mins, edit: null,
+    });
+    _plRender();
+  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+};
+function _plRuleText(l) {
+  return (l.rules || []).map(r => `${r.pct}% off ${r.category ? _esc(r.category) : 'everything'}`).join(', ');
+}
+function _plRender() {
+  const st = window.__pl, mc = document.getElementById('mainContent');
+  if (st.edit) return _plEditor();
+  const outName = Object.fromEntries(st.outlets.map(o => [o.id, o.name]));
+  const rows = st.lists.map(l => `<tr>
+      <td><strong>${_esc(l.name)}</strong>${l.notes ? `<div style="font-size:11px;color:var(--tx3)">${_esc(l.notes)}</div>` : ''}</td>
+      <td>${l.active === false ? '<span class="bdg bdg-red">Off</span>' : '<span class="bdg bdg-grn">On</span>'}</td>
+      <td title="${_esc((l.outletIds || []).map(id => outName[id] || id).join(', '))}">${(l.outletIds || []).length}</td>
+      <td>${Object.keys(l.items || {}).length}</td>
+      <td>${_plRuleText(l) || '—'}</td>
+      <td style="font-size:11px;color:var(--tx3)">${_esc(String(l.updatedAt || '').slice(0, 16).replace('T', ' '))}</td>
+      <td><button class="btn btn-ghost btn-sm" onclick="plEdit('${_esc(l.id)}')">✏️ Edit</button></td></tr>`).join('');
+  mc.innerHTML = `
+    <div class="card" style="padding:14px;margin-bottom:12px;font-size:13px;color:var(--tx2)">
+      Give chosen customers their own prices in the <strong>Sales App, WhatsApp orders and the website</strong>: a fixed price for a product,
+      or a % off a category or everything. A customer always pays the <strong>lowest</strong> of their lists and the normal or promotion price,
+      never below a product's minimum price. Vouchers and approved discounts still come off. Only the owner and Finance can change price lists.
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-primary" onclick="plEdit('')">+ New price list</button></div>
+    <div class="card"><div class="twrap"><table><thead><tr><th>Price list</th><th>Status</th><th>Customers</th><th>Fixed prices</th><th>% off</th><th>Changed</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No price lists yet.</td></tr>'}</tbody></table></div></div>`;
+}
+window.plEdit = function(id) {
+  const st = window.__pl;
+  const l = id ? st.lists.find(x => x.id === id) : null;
+  st.edit = l ? JSON.parse(JSON.stringify(l)) : { id: '', name: '', active: true, outletIds: [], items: {}, rules: [], notes: '' };
+  st.q = ''; st.pq = '';
+  _plRender();
+};
+window.plBack = function() { window.__pl.edit = null; _plRender(); };
+window.plField = function(k, v) { window.__pl.edit[k] = v; };
+window.plRule = function(i, k, v) { const r = window.__pl.edit.rules[i]; if (r) r[k] = k === 'pct' ? Number(v) || 0 : v; };
+window.plAddRule = function() { window.__pl.edit.rules.push({ category: '', pct: 5 }); _plEditor(); };
+window.plDelRule = function(i) { window.__pl.edit.rules.splice(i, 1); _plEditor(); };
+window.plOutlet = function(id, on) {
+  const e = window.__pl.edit, set = new Set(e.outletIds);
+  on ? set.add(id) : set.delete(id);
+  e.outletIds = [...set];
+  const c = document.getElementById('plOutCount'); if (c) c.textContent = e.outletIds.length;
+};
+window.plSearch = function(k, v) { window.__pl[k] = v; _plEditor(); const el = document.getElementById(k === 'q' ? 'plQ' : 'plPQ'); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } };
+window.plItem = function(pid, k, v) {
+  const e = window.__pl.edit;
+  const it = e.items[pid] = e.items[pid] || {};
+  const n = Number(v);
+  if (n > 0) it[k] = n; else delete it[k];
+};
+window.plAddItem = function(pid) {
+  if (!pid) return;
+  const e = window.__pl.edit, p = window.__pl.products.find(x => x.id === pid);
+  if (!e.items[pid]) e.items[pid] = { price: p ? Number(p.price) || 0 : 0 };
+  _plEditor();
+};
+window.plDelItem = function(pid) { delete window.__pl.edit.items[pid]; _plEditor(); };
+function _plEditor() {
+  const st = window.__pl, e = st.edit, mc = document.getElementById('mainContent');
+  const cats = [...new Set(st.products.map(p => p.category).filter(Boolean))].sort();
+  const sel = new Set(e.outletIds);
+  const q = st.q.trim().toLowerCase();
+  const outs = st.outlets.filter(o => !q || (o.name + ' ' + o.area).toLowerCase().includes(q));
+  // Chosen customers first, then the search results (at most 300 shown)
+  const shown = [...outs.filter(o => sel.has(o.id)), ...outs.filter(o => !sel.has(o.id))].slice(0, 300);
+  const byId = Object.fromEntries(st.products.map(p => [p.id, p]));
+  const pq = st.pq.trim().toLowerCase();
+  const addable = st.products.filter(p => !e.items[p.id] && (!pq || (p.name + ' ' + (p.sku || '')).toLowerCase().includes(pq))).slice(0, 200);
+  const base = (p) => PriceLists.basePrice(p || {});
+  mc.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><button class="btn btn-ghost btn-sm" onclick="plBack()">← Price lists</button>
+      <div style="flex:1;font-weight:700">${e.id ? 'Edit price list' : 'New price list'}</div></div>
+    <div class="card" style="padding:14px;margin-bottom:12px;display:grid;gap:10px">
+      <label>Name <input class="finp" maxlength="80" value="${_esc(e.name)}" oninput="plField('name',this.value)" placeholder="e.g. Hotels, Key accounts"></label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${e.active !== false ? 'checked' : ''} onchange="plField('active',this.checked)"> In use (untick to stop it without deleting)</label>
+      <label>Notes <input class="finp" maxlength="500" value="${_esc(e.notes || '')}" oninput="plField('notes',this.value)"></label>
+    </div>
+    <div class="card" style="padding:14px;margin-bottom:12px">
+      <div style="font-weight:700;margin-bottom:6px">% off</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Off the normal price (the zone's price where the customer's zone has one). A fixed price below wins for its product.</div>
+      ${e.rules.map((r, i) => `<div style="display:flex;gap:8px;margin-bottom:6px;align-items:center">
+        <select class="finp" style="flex:1" onchange="plRule(${i},'category',this.value)"><option value="">All products</option>${cats.map(c => `<option ${String(r.category).toLowerCase() === c.toLowerCase() ? 'selected' : ''}>${_esc(c)}</option>`).join('')}</select>
+        <input class="finp" type="number" min="0.01" max="99.99" step="0.01" style="width:90px" value="${_esc(r.pct)}" oninput="plRule(${i},'pct',this.value)"> %
+        <button class="btn btn-ghost btn-sm" onclick="plDelRule(${i})">✕</button></div>`).join('')}
+      <button class="btn btn-ghost btn-sm" onclick="plAddRule()">+ Add a % off</button>
+    </div>
+    <div class="card" style="padding:14px;margin-bottom:12px">
+      <div style="font-weight:700;margin-bottom:6px">Fixed prices (${Object.keys(e.items).length})</div>
+      <div class="twrap"><table><thead><tr><th>Product</th><th>Normal</th><th>Minimum</th><th>Price / pcs</th><th>Price / carton</th><th></th></tr></thead><tbody>
+      ${Object.entries(e.items).map(([pid, it]) => { const p = byId[pid], b = base(p), m = st.mins[pid];
+        return `<tr><td>${_esc(p ? p.name : pid)}${p ? '' : ' <span class="bdg bdg-red">not in catalogue</span>'}</td>
+        <td>${fmt(b.price)}${b.ctnSize > 1 ? `<div style="font-size:11px;color:var(--tx3)">${fmt(b.ctnPrice)} / ${b.ctnSize}</div>` : ''}</td>
+        <td>${m ? fmt(m) : '—'}</td>
+        <td><input class="finp" type="number" min="0" step="0.01" style="width:100px" value="${_esc(it.price || '')}" oninput="plItem('${_esc(pid)}','price',this.value)"></td>
+        <td>${b.ctnSize > 1 ? `<input class="finp" type="number" min="0" step="0.01" style="width:100px" placeholder="pcs × ${b.ctnSize}" value="${_esc(it.ctnPrice || '')}" oninput="plItem('${_esc(pid)}','ctnPrice',this.value)">` : '—'}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="plDelItem('${_esc(pid)}')">✕</button></td></tr>`; }).join('') || '<tr><td colspan="6" style="color:var(--tx3);text-align:center;padding:14px">None — add products below.</td></tr>'}
+      </tbody></table></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <input id="plPQ" class="finp" style="flex:1;min-width:160px" placeholder="Search a product to add" value="${_esc(st.pq)}" oninput="plSearch('pq',this.value)">
+        <select class="finp" style="flex:2;min-width:200px" onchange="plAddItem(this.value)"><option value="">+ Add a product (${addable.length}${addable.length === 200 ? '+' : ''})…</option>${addable.map(p => `<option value="${_esc(p.id)}">${_esc(p.name)} — ${fmt(p.price)}</option>`).join('')}</select>
+      </div>
+    </div>
+    <div class="card" style="padding:14px;margin-bottom:12px">
+      <div style="font-weight:700;margin-bottom:6px">Customers on this list (<span id="plOutCount">${e.outletIds.length}</span>)</div>
+      <input id="plQ" class="finp" placeholder="Search outlets" value="${_esc(st.q)}" oninput="plSearch('q',this.value)" style="margin-bottom:8px">
+      <div style="max-height:320px;overflow:auto;border:1px solid var(--bd);border-radius:8px;padding:6px">
+        ${shown.map(o => `<label style="display:flex;gap:8px;align-items:center;padding:4px 2px;font-size:13px"><input type="checkbox" ${sel.has(o.id) ? 'checked' : ''} onchange="plOutlet('${_esc(o.id)}',this.checked)"> ${_esc(o.name)} <span style="color:var(--tx3);font-size:11px">${_esc(o.area)}</span></label>`).join('') || '<div style="color:var(--tx3);padding:8px">No outlets match.</div>'}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:space-between">
+      ${e.id ? '<button class="btn btn-ghost" style="color:var(--red)" onclick="plDelete()">🗑️ Delete</button>' : '<span></span>'}
+      <button class="btn btn-primary" onclick="plSave()">💾 Save price list</button>
+    </div>`;
+}
+window.plSave = async function() {
+  const st = window.__pl, e = st.edit;
+  const res = PriceLists.cleanList(e, { products: st.products, minPrices: st.mins });
+  if (res.error) return showToast(res.error, 'error');
+  if (res.warnings.length && !confirm(res.warnings.join('\n') + '\n\nSave anyway?')) return;
+  const now = new Date().toISOString();
+  const id = e.id || doc(collection(_db, C('price_lists'))).id;
+  const data = { ...res.list, updatedBy: uid(), updatedAt: now, createdBy: e.createdBy || uid(), createdAt: e.createdAt || now };
+  try {
+    await setDoc(doc(_db, C('price_lists'), id), data);
+    showToast('✅ Price list saved — the website updates within a minute');
+    window.priceLists();
+  } catch (err) { showToast('Could not save: ' + err.message, 'error'); }
+};
+window.plDelete = async function() {
+  const e = window.__pl.edit;
+  if (!e.id || !confirm(`Delete the price list "${e.name}"? Its customers go back to normal prices.`)) return;
+  try { await deleteDoc(doc(_db, C('price_lists'), e.id)); showToast('Price list deleted'); window.priceLists(); }
+  catch (err) { showToast('Could not delete: ' + err.message, 'error'); }
+};
 
 // ── Receivables: open invoices by customer, aged by days past due ──
 async function receivables() {

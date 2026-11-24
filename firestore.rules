@@ -476,6 +476,8 @@ service cloud.firestore {
     match /outlets/{outletId} {
       allow read: if isSignedIn() && (
           _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDic(ud()) || _isCashier(ud())
+          // Finance: customer names on receivables, and who is on a price list
+          || isStsbFinance()
           // Portal: read all outlets (so they can pick delivery address etc.)
           || isPortalUser()
         );
@@ -518,7 +520,8 @@ service cloud.firestore {
     match /products/{productId} {
       // Portal users can read the product catalogue
       // Delivery men see it too (the in-app Catalogue is for every role).
-      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser());
+      // Finance reads it for the customer price lists.
+      allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser() || isStsbFinance());
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
       allow delete: if isSignedIn() && _isAdmin(ud());
@@ -675,6 +678,8 @@ service cloud.firestore {
     match /productMinPrices/{productId} {
       allow read, delete: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
       allow create, update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin()) && _priceStamped(['minPrice']);
+      // Finance sees them (price lists never go below them) but cannot change them.
+      allow read: if isStsbFinance();
     }
 
     // Written only by the Cloud Functions; admins read them (costs, minimum prices).
@@ -1485,6 +1490,21 @@ service cloud.firestore {
             && request.resource.data.status in ['accepted', 'rejected']
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy']));
+    }
+
+    // Customer price lists (js/price-lists.js): their own prices for chosen
+    // outlets, used by the Sales App, WhatsApp orders and the website. Staff
+    // who take orders read them; only the owner and Finance change them, and
+    // stamp updatedBy so the audit trail names them.
+    match /stsb_price_lists/{listId} {
+      allow read: if isStsbFinanceAdmin() || isStsbStaff() || isStsbCashier() || isStsbSupport()
+        || (isStfmUser() && (_isAdminOrSub(ud()) || _isFieldUser(ud())));
+      allow create, update: if isStsbFinanceAdmin()
+        && request.resource.data.get('updatedBy', '') == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'active', 'outletIds', 'items', 'rules', 'notes', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.outletIds is list && request.resource.data.items is map && request.resource.data.rules is list;
+      allow delete: if isStsbFinanceAdmin();
     }
 
     match /stsb_config/{configId} {

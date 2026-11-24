@@ -124,10 +124,12 @@ function cloudBatchRequest(item, companyName) {
  * @param {object|null} p.outlet The outlet with this number, or null.
  * @param {object|null} p.salesman {id, name} of that outlet's salesman.
  * @param {object} p.cfg
+ * @param {Object<string, {price: number}>} [p.customerPrices] productId → the
+ *   outlet's price-list price (functions/price-lists.js); the lower price wins
  * @param {number} p.nowMs
  * @return {{order: object|null, unmatched: string[], reason: string}}
  */
-function cartToOrder({channel, waOrderId, lines, phone, name, note, productsByRetailerId, outlet, salesman, cfg, nowMs}) {
+function cartToOrder({channel, waOrderId, lines, phone, name, note, productsByRetailerId, outlet, salesman, cfg, customerPrices, nowMs}) {
   const unmatched = [];
   const qty = new Map();
   for (const l of lines || []) {
@@ -141,11 +143,14 @@ function cartToOrder({channel, waOrderId, lines, phone, name, note, productsByRe
   if (!outlet && !cfg.anyone) return {order: null, unmatched, reason: 'not a customer'};
   const items = [...qty.entries()].map(([id, q]) => {
     const p = productsByRetailerId[id];
-    const price = waPrice(p, cfg);
+    const own = waPrice(p, cfg);
+    const cp = customerPrices && customerPrices[String(p.id || '')];
+    const price = cp && n(cp.price) > 0 && n(cp.price) < own ? r2(cp.price) : own;
     return {
       pid: String(p.id || ''), name: String(p.name || id), sku: String(p.sku || ''),
       qty: q, pcsQty: q, ctnQty: 0, ctnSize: 1, unit: String(p.unit || 'pcs').toLowerCase(),
       price, _lineTotal: r2(q * price),
+      ...(price < own && cp.listName ? {priceList: String(cp.listName).slice(0, 80)} : {}),
     };
   });
   const total = r2(items.reduce((s, it) => s + it._lineTotal, 0));

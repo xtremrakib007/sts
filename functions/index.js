@@ -544,7 +544,32 @@ async function _priceCheck(order, zid, trustAdmins = true) {
     if (p.exists) products[id] = p.data();
     if (o && o.exists) overrides[id] = o.data();
   }));
-  return pc.checkOrderPrices(order, products, overrides);
+  // The outlet's price lists: their lower prices are allowed (never below the minimum).
+  const customer = await _customerPrices(order.outletId, ids.filter((id) => products[id])
+    .map((id) => ({ id, ...products[id], ...(overrides[id] && overrides[id].price != null ? { price: overrides[id].price } : {}) })));
+  return pc.checkOrderPrices(order, products, overrides, customer);
+}
+
+// ── Customer price lists (js/price-lists.js, stsb_price_lists) ──
+const PL = require('./price-lists');
+async function _priceListsOf(outletId) {
+  if (!outletId) return [];
+  const snap = await db().collection(erp.erpCol('price_lists')).where('outletIds', 'array-contains', String(outletId)).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(PL.isActive);
+}
+async function _minPrices(ids) {
+  const out = {};
+  const refs = ids.map((id) => db().doc(`productMinPrices/${id}`));
+  for (let i = 0; i < refs.length; i += 300) {
+    (await db().getAll(...refs.slice(i, i + 300))).forEach((d) => { if (d.exists && Number(d.get('minPrice')) > 0) out[d.id] = Number(d.get('minPrice')); });
+  }
+  return out;
+}
+/** productId → the outlet's list price, for products a list makes cheaper. */
+async function _customerPrices(outletId, products, lists = null) {
+  const mine = lists || await _priceListsOf(outletId);
+  if (!mine.length || !products.length) return {};
+  return PL.pricesFor(mine, outletId, products, await _minPrices(products.map((p) => p.id)));
 }
 
 async function _bridgeOrder(change, ctx, zoneId) {
@@ -1314,9 +1339,77 @@ async function _fullShopSync(cfg, reason) {
   const removed = [...new Set(shopSnap.docs.map(d => d.data().erpProductId).filter(id => id && !ids.has(id)))];
   let changed = await _pushShopProducts(cfg, products, [], inv);
   for (let i = 0; i < removed.length; i += 30) changed += await _pushShopProducts(cfg, [], removed.slice(i, i + 30), inv);
+  changed += await _pushCustomerPrices(cfg, null, products);
   await _shopStatus({ ok: true, reason, products: products.length, changed, hidden: removed.length, error: '' });
   return changed;
 }
+
+// Customer price lists → the website: customerPrices/{outlet}__{sku}
+// ({outletId, sku, price, ctnPrice, listName}), read only by that outlet's
+// shop account; checkout (createOrder) charges the lowest price. Only
+// products a list makes cheaper get a doc; the rest are removed.
+const _cpId = (outletId, sku) => `${String(outletId).replace(/[^A-Za-z0-9_-]/g, '_')}__${sku}`.slice(0, 1400);
+async function _pushCustomerPrices(cfg, outletIds = null, onlyProducts = null) {
+  const lists = (await db().collection(erp.erpCol('price_lists')).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const outlets = outletIds || [...new Set(lists.filter(PL.isActive).flatMap((l) => (l.outletIds || []).map(String)))];
+  if (!outlets.length) return 0;
+  const products = onlyProducts || (await db().collection('products').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const skus = new Set(products.map((p) => shop.shopSku(p)));
+  const mins = await _minPrices(products.map((p) => p.id));
+  const zoneCache = {};
+  const zoned = async (zid) => {
+    if (!zid) return products;
+    if (!zoneCache[zid]) {
+      const ov = Object.fromEntries((await db().collection(`zones/${zid}/productOverrides`).get()).docs.map((d) => [d.id, d.data()]));
+      zoneCache[zid] = products.map((p) => (ov[p.id] && ov[p.id].price != null ? { ...p, price: ov[p.id].price } : p));
+    }
+    return zoneCache[zid];
+  };
+  const sdb = _shopDb(cfg.projectId);
+  const nowIso = new Date().toISOString();
+  let writes = 0;
+  for (const outletId of outlets) {
+    const outlet = await _loadOutlet(outletId, '');
+    const prods = await zoned(outlet.zoneId || outlet._zoneId || '');
+    const want = PL.pricesFor(lists, outletId, prods, mins);
+    const desired = {};
+    for (const p of prods) {
+      const cp = want[p.id];
+      if (!cp) continue;
+      const sku = shop.shopSku(p);
+      desired[_cpId(outletId, sku)] = { outletId: String(outletId), sku, price: cp.price, ctnPrice: cp.ctnPrice, listName: cp.listName };
+    }
+    const cur = await sdb.collection('customerPrices').where('outletId', '==', String(outletId)).get();
+    const batch = [];
+    const have = new Set();
+    cur.docs.forEach((d) => {
+      have.add(d.id);
+      const x = d.data();
+      if (onlyProducts && !skus.has(x.sku)) return;
+      const w = desired[d.id];
+      if (!w) batch.push([d.ref, null]);
+      else if (w.price !== x.price || w.ctnPrice !== x.ctnPrice || w.listName !== x.listName) batch.push([d.ref, { ...w, updatedAt: nowIso }]);
+    });
+    for (const [id, w] of Object.entries(desired)) if (!have.has(id)) batch.push([sdb.doc(`customerPrices/${id}`), { ...w, updatedAt: nowIso }]);
+    for (let i = 0; i < batch.length; i += 400) {
+      const b = sdb.batch();
+      batch.slice(i, i + 400).forEach(([ref, data]) => (data ? b.set(ref, data) : b.delete(ref)));
+      await b.commit();
+    }
+    writes += batch.length;
+  }
+  return writes;
+}
+
+// A price list changed: the website prices of the outlets on it (before and after).
+exports.shopSyncPriceList = functions.firestore.document(`${erp.erpCol('price_lists')}/{listId}`).onWrite(async (change) => {
+  const cfg = await _shopCfg();
+  if (!cfg.enabled) return null;
+  const ids = new Set([...((change.before.exists && change.before.get('outletIds')) || []), ...((change.after.exists && change.after.get('outletIds')) || [])].map(String));
+  try { if (ids.size) await _pushCustomerPrices(cfg, [...ids]); }
+  catch (e) { console.error('[ERP→shop] price list', e.message); await _shopStatus({ ok: false, error: `Price list: ${e.message}` }); }
+  return null;
+});
 
 // Shop orders → Sales App orders. Idempotent: the app order id is fixed per
 // shop order, and the shop order is marked only after the app order exists.
@@ -1794,6 +1887,12 @@ exports.shopSyncProduct = functions.firestore.document('products/{productId}').o
   try {
     if (!change.after.exists) await _pushShopProducts(cfg, [], [ctx.params.productId]);
     else await _pushShopProducts(cfg, [{ id: ctx.params.productId, ...change.after.data() }]);
+    // A new price or category changes what the price lists give.
+    const b = change.before.exists ? change.before.data() : {};
+    const a = change.after.exists ? change.after.data() : null;
+    if (a && (b.price !== a.price || b.ctnPrice !== a.ctnPrice || b.ctnSize !== a.ctnSize || b.category !== a.category || b.sku !== a.sku)) {
+      await _pushCustomerPrices(cfg, null, [{ id: ctx.params.productId, ...a }]);
+    }
   } catch (e) { console.error('[ERP→shop] product', ctx.params.productId, e.message); await _shopStatus({ ok: false, error: e.message }); }
   return null;
 });
@@ -2466,7 +2565,19 @@ async function _waCreateOrder(cfg, { channel, waOrderId, lines, phone, name, not
     const r = await db().doc(`users/${m.salesmanId}`).get().catch(() => null);
     salesman = { id: m.salesmanId, name: r && r.exists ? (r.data().name || '') : '' };
   }
-  const res = wao.cartToOrder({ channel, waOrderId, lines, phone, name, note, productsByRetailerId: byRid, outlet, salesman, cfg, nowMs: Date.now() });
+  // The outlet's own price list, when it is lower (its zone price is the normal price).
+  let customerPrices = {};
+  if (outlet) {
+    const want = new Set((lines || []).map((l) => String(l.retailerId || '').trim().toUpperCase()));
+    let inCart = products.filter((p) => want.has(wao.retailerId(p)));
+    const zid = outlet.zoneId || outlet._zoneId;
+    if (zid && inCart.length) {
+      const ov = await db().getAll(...inCart.map((p) => db().doc(`zones/${zid}/productOverrides/${p.id}`)));
+      inCart = inCart.map((p, i) => (ov[i].exists && ov[i].get('price') != null ? { ...p, price: ov[i].get('price') } : p));
+    }
+    customerPrices = await _customerPrices(outlet.id, inCart).catch((e) => { console.warn('[WhatsApp order] price list', e.message); return {}; });
+  }
+  const res = wao.cartToOrder({ channel, waOrderId, lines, phone, name, note, productsByRetailerId: byRid, outlet, salesman, cfg, customerPrices, nowMs: Date.now() });
   if (!res.order) return res;
   await ref.create({ ...res.order, createdAt: FieldValue.serverTimestamp() }).catch((e) => { if (e.code !== 6) throw e; });
   return res;
@@ -2738,6 +2849,7 @@ exports.auditTrailSupplierReturns = _auditTrigger('SupplierReturns');
 exports.auditTrailExpenses = _auditTrigger('Expenses');
 exports.auditTrailJournalEntries = _auditTrigger('JournalEntries');
 exports.auditTrailDayCloses = _auditTrigger('DayCloses');
+exports.auditTrailPriceLists = _auditTrigger('PriceLists');
 exports.auditTrailOutlets = _auditTrigger('Outlets');
 exports.auditTrailEmployees = _auditTrigger('Employees');
 exports.auditTrailUsers = _auditTrigger('Users');

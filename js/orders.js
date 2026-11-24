@@ -291,6 +291,7 @@ async function ocOutletChanged() {
   const id = document.getElementById('ordOutlet')?.value || '';
   const box = document.getElementById('ocOutletInfo');
   _ocAcct = null;
+  _ocLoadPL(id);
   if (!box) return;
   if (!id) { box.innerHTML = ''; return; }
   box.innerHTML = '<div style="font-size:12px;color:var(--tx3);padding:4px 0 12px">Loading the outlet\'s account…</div>';
@@ -319,7 +320,7 @@ async function _ocRenderBanner() {
 async function ocRepeatLastOrder() {
   const id = document.getElementById('ordOutlet')?.value || '';
   if (!id) { showToast('Select an outlet first', 'warn'); return; }
-  const a = await _ocLoadAccount(id);
+  const [a] = await Promise.all([_ocLoadAccount(id), _ocLoadPL(id)]);
   if (!a.last) { showToast('No earlier order for this outlet', 'info'); return; }
   if ((ordItems.length || ordRequests.length) && !confirm('Replace the products already in the cart with the last order?')) return;
   const plan = OutletAccount.repeatPlan(a.last, pid => allProducts.find(p => p.id === pid), _ocIsOut);
@@ -536,6 +537,7 @@ let _ocDraft = {}; // pid → { ctnQty, pcsQty, discount: {type, value} } being 
 function _ocCtnSize(p) { return Number(p.ctnSize ?? p.ctn_size) || 1; }
 
 function ocProductCard(p){
+  p = _ocP(p);
   const out = _ocIsOut(p);
   const item = (out ? ordRequests : ordItems).find(x=>x.pid===p.id);
   const draft = _ocDraft[p.id];
@@ -635,6 +637,7 @@ function _ocLineText(item) {
 
 // A cart line for a product and quantity (null when the quantity is 0).
 function _ocBuildItem(p, ctnQty, pcsQty, discount) {
+  p = _ocP(p);
   const size = _ocCtnSize(p);
   ctnQty = Math.max(0, Math.floor(ctnQty || 0));
   pcsQty = Math.max(0, Math.floor(pcsQty || 0));
@@ -646,6 +649,7 @@ function _ocBuildItem(p, ctnQty, pcsQty, discount) {
   const item = {
     pid: p.id, name: p.name, sku: p.sku || '',
     price: p.price, ctnPrice: ctnPr,
+    ...(p.listPrice ? { priceList: p.listPrice.name } : {}),
     qty: totalPcs, ctnQty, pcsQty,
     ctnSize: size, unit: p.unit || 'pcs',
     qtyDisplay: ctnQty > 0 ? (pcsQty > 0 ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`) : `${totalPcs}pcs`,
@@ -653,6 +657,39 @@ function _ocBuildItem(p, ctnQty, pcsQty, discount) {
   };
   if (discount && discount.type) item.discount = _ocDiscAmount(discount, item._lineTotal);
   return item;
+}
+
+// ── The outlet's own price list (js/price-lists.js, stsb_price_lists) ──
+// Loaded when an outlet is picked; its lower prices replace the catalog
+// price on the cards, the quick picker and the cart. The server checks the
+// order against the same lists.
+let _ocPL = { outletId: '', prices: {}, loading: '' };
+function _ocP(p) {
+  const PL = typeof PriceLists !== 'undefined' ? PriceLists : null;
+  if (!p || !PL) return p;
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (_ocPL.outletId !== id && _ocPL.loading !== id) _ocLoadPL(id);
+  return _ocPL.outletId === id ? PL.priced(p, _ocPL.prices) : p;
+}
+async function _ocLoadPL(id) {
+  if (_ocPL.outletId === id) return;
+  _ocPL.loading = id;
+  let prices = {};
+  if (id && typeof PriceLists !== 'undefined') {
+    try {
+      const docs = await sfGet('stsb_price_lists', [window.__SF.where('outletIds', 'array-contains', id)]);
+      prices = PriceLists.pricesFor(docs.map(d => ({ id: d.id, ...d.data() })), id, allProducts);
+    } catch (e) { console.warn('[order] price list:', e.message); }
+  }
+  if (_ocPL.loading !== id) return; // another outlet was picked meanwhile
+  _ocPL = { outletId: id, prices, loading: '' };
+  // Lines already in the cart take the outlet's prices; the products on screen too.
+  ordItems.slice().forEach(it => { const p = allProducts.find(x => x.id === it.pid); if (p) _ocSetItem(p, it.ctnQty, it.pcsQty); });
+  if (document.getElementById('ocStep2')?.style.display === 'flex' && typeof ocRenderCatalog === 'function') ocRenderCatalog();
+  if (document.getElementById('ocStep3')?.style.display === 'flex' && typeof ocRenderCart === 'function') ocRenderCart();
+  if (typeof ocUpdateCartBtn === 'function') ocUpdateCartBtn();
+  const n = Object.keys(prices).length;
+  if (n) showToast(`🏷️ ${n} product${n === 1 ? '' : 's'} at this customer's own price`, 'info');
 }
 
 // Puts a line in the cart (replacing that product's line), or removes it at 0.
@@ -823,7 +860,7 @@ function ocUpdateCartBtn(){
 
 // ── Quantity Picker ──────────────────────────────────────────────────────────
 function openQtyPicker(pid){
-  const p=allProducts.find(x=>x.id===pid);
+  const p=_ocP(allProducts.find(x=>x.id===pid));
   if(!p)return;
   qpProduct=p;
 

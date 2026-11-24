@@ -56,6 +56,7 @@ const JS_FILES = [
   'js/broadcast.js',
   'js/misc.js',
   'js/price-floor.js',
+  'js/price-lists.js',                     // Customer price lists (tests/price-lists.test.js)
   'js/delivery-status.js',
   'js/catalogue.js',
   'js/shop-chats.js',                      // Shop Chats for admins / RMs
@@ -108,6 +109,7 @@ const VENDOR_FILES = {
   'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
+  'js/price-lists.js': 'vendor/price-lists.js',
   'functions/accounting.js': 'vendor/accounting.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',
