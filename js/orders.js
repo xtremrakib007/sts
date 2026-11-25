@@ -1394,7 +1394,7 @@ async function _discountPriceSummary(o){
     const {where}=window.__SF;
     const [mins,prevDocs]=await Promise.all([
       loadMinPrices(),
-      sfGet('orders',[where('outletId','==',o.outletId)]).catch(()=>[]),
+      sfGet('orders',[where('outletId','==',o.outletId)]).catch((e)=>{noteLoadFail(e,'orders');return [];}),
     ]);
     const prev=prevDocs.map(d=>({_docId:d.id,...d.data()}));
     const chk=PriceFloor.priceCheck(o.items||[],mins,PriceFloor.lastPrices(prev,o.id||o._docId));

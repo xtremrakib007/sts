@@ -149,7 +149,7 @@ async function scanMergeProducts() {
       window.__SF.getDocs(rootCol('products')),
       ...zonesToScan.map(z =>
         window.__SF.getDocs(window.__SF.collection(db(), `zones/${z.id}/products`))
-          .catch(() => ({ docs: [] }))
+          .catch((e) => { noteLoadFail(e, 'products (zone ' + z.id + ')'); return { docs: [] }; })
       )
     ]);
     rootSnap.docs.forEach(d => {

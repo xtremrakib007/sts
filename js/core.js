@@ -223,7 +223,7 @@ async function _withZoneOnlyDocs(colName, rootDocs, getter, constraints = []) {
   const out = [...rootDocs];
   const snaps = await Promise.all(zids.map(z => {
     const ref = constraints.length ? window.__SF.query(zoneColRef(z, colName), ...constraints) : zoneColRef(z, colName);
-    return getter(ref).catch(() => ({ docs: [] }));
+    return getter(ref).catch((e) => { noteLoadFail(e, colName + ' (zone ' + z + ')'); return { docs: [] }; });
   }));
   snaps.forEach((snap, i) => snap.docs.forEach(d => {
     if (seen.has(d.id)) return;
@@ -398,6 +398,26 @@ const _sfMemo = new Map();
 const _SF_MEMO_MS = 30000;
 function _sfMemoSet(colName, docs) { _sfMemo.set(_zoneReadPath(colName), { t: Date.now(), docs }); }
 
+// ── Load states (js/load-state.js; PRD §5.1) ──
+// A read that fails is not shown as an empty list without a word: the
+// person sees why (no permission / no connection / …) with a reference
+// that is also in the Error Log, and can retry. One notice per kind of
+// problem every 15 s, so a page with many lists does not flood them.
+const _loadNoticeAt = {};
+function noteLoadFail(e, what) {
+  try {
+    const LS = typeof LoadState !== 'undefined' ? LoadState : null;
+    const kind = LS ? LS.errorKind(e) : 'other';
+    const ref = LS ? LS.newRef() : '';
+    console.warn('[load]', what, kind, ref, e && e.message);
+    if (typeof window !== 'undefined' && window.stsbLogError) window.stsbLogError('load', `${ref} ${kind} ${what}: ${(e && e.message) || e}`, e && e.stack);
+    if (Date.now() - (_loadNoticeAt[kind] || 0) < 15000 || typeof showToast !== 'function') return;
+    _loadNoticeAt[kind] = Date.now();
+    const t = LS ? LS.describe(kind) : { title: 'Could not load', body: '' };
+    showToast(`${kind === 'permission' ? '🔒' : kind === 'offline' ? '📡' : '⚠️'} ${t.title}: some information did not load. ${kind === 'offline' ? 'Pull down or reopen the page to retry.' : ''} Ref ${ref}`, kind === 'permission' ? 'info' : 'warn');
+  } catch (x) { /* never break the page */ }
+}
+
 async function sfGet(colName, constraints=[]) {
   try {
     const {getDocs, query} = window.__SF;
@@ -414,7 +434,7 @@ async function sfGet(colName, constraints=[]) {
     if (key) _sfMemo.set(key, { t: Date.now(), docs });
     return docs;
   } catch(e) {
-    console.warn('sfGet', colName, e.message);
+    noteLoadFail(e, colName);
     return [];
   }
 }

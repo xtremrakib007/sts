@@ -862,12 +862,15 @@ service cloud.firestore {
 
     // Error log: each signed-in user records their own app errors; admins read.
     match /error_log/{entryId} {
-      allow read: if isSignedIn() && _isAdminOrSub(ud());
-      allow create: if isSignedIn() && isStfmUser()
+      // ERP admins too; failed loads carry a reference (ref) the person was shown.
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn() && (isStfmUser() || stsbProfile().get('role', '') != '')
         && request.resource.data.keys().hasOnly(['kind','message','stack','page','appVersion','platform','userAgent',
-                                                  'userId','userName','userRole','timestamp','ts_client'])
+                                                  'userId','userName','userRole','timestamp','ts_client','ref','app','code'])
         && request.resource.data.get('userId', '') == request.auth.uid
-        && request.resource.data.get('kind', '') in ['error','promise','console','toast']
+        && request.resource.data.get('kind', '') in ['error','promise','console','toast','load']
+        && request.resource.data.get('ref', '') is string && request.resource.data.get('ref', '').size() <= 12
+        && request.resource.data.get('code', '') is string && request.resource.data.get('code', '').size() <= 60
         && request.resource.data.get('message', '') is string
         && request.resource.data.get('message', '').size() <= 1000
         && request.resource.data.get('stack', '') is string
