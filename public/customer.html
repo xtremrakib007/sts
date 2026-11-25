@@ -333,23 +333,44 @@
       ${pays ? `<h2>${l.payments}</h2><table><thead><tr><th>${l.date}</th><th>${l.payment}</th><th class="n">${l.amount}</th></tr></thead><tbody>${pays}</tbody></table>` : ''}
       <table><tbody><tr class="tot"><td>${l.balanceDue}</td><td class="n">${rm(d.balance)}</td></tr></tbody></table>`);
   }
+  // Delivery photo in a dialog: Close is always there (also while loading or
+  // on an error), Escape and a tap outside close it, focus goes into the
+  // dialog and back to the button that opened it.
   function showPod(id) {
     const l = L();
+    const opener = document.activeElement;
     const shade = document.createElement('div');
     shade.className = 'shade';
-    shade.innerHTML = `<div class="box"><div class="sk" style="height:220px"></div></div>`;
-    shade.onclick = (e) => { if (e.target === shade) shade.remove(); };
+    shade.setAttribute('role', 'dialog');
+    shade.setAttribute('aria-modal', 'true');
+    shade.setAttribute('aria-label', l.podPhoto);
+    shade.innerHTML = `<div class="box"><div class="pod-body"><div class="sk" style="height:220px"></div></div>
+      <button class="refresh" style="margin-top:10px" type="button" data-close>${l.close}</button></div>`;
+    const close = () => {
+      document.removeEventListener('keydown', onKey);
+      shade.remove();
+      if (opener && opener.focus) opener.focus();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      // Keep Tab inside the dialog
+      if (e.key === 'Tab') { e.preventDefault(); shade.querySelector('[data-close]').focus(); }
+    };
+    shade.onclick = (e) => { if (e.target === shade) close(); };
+    shade.querySelector('[data-close]').onclick = close;
+    document.addEventListener('keydown', onKey);
     document.body.appendChild(shade);
+    shade.querySelector('[data-close]').focus();
+    const body = shade.querySelector('.pod-body');
     fetch('/api/customer-portal?t=' + encodeURIComponent(t) + '&pod=' + encodeURIComponent(id), {cache: 'no-store'})
       .then((r) => r.json())
       .then((p) => {
-        shade.querySelector('.box').innerHTML = (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
+        if (!shade.isConnected) return;
+        body.innerHTML = (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
           (p.signature ? `<img src="${esc(p.signature)}" alt="Signature" style="background:#fff;margin-top:8px;max-height:110px">` : '') +
-          `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}
-          <button class="refresh" style="margin-top:10px" id="podClose">${l.close}</button>`;
-        document.getElementById('podClose').onclick = () => shade.remove();
+          `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}`;
       })
-      .catch(() => { shade.querySelector('.box').innerHTML = `<p>${l.offline}</p>`; });
+      .catch(() => { if (shade.isConnected) body.innerHTML = `<p>${l.offline}</p>`; });
   }
 
   function bindLang() {

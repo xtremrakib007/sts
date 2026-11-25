@@ -698,6 +698,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
+<script defer src="/vendor/load-state.js"></script>
 <script defer src="/vendor/accounting.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
@@ -1256,6 +1257,62 @@ const pageConfig = {
 };
 
 // Storeman, DIC and Cashier may open only their own pages (MODE_PAGES).
+// ── Load states (/vendor/load-state.js; PRD §5.1) ──
+// A read that fails is never shown as "nothing there": the page keeps what
+// did load and a notice says what is missing, why (no permission / no
+// connection / …), offers Retry and gives a reference (E-XXXXXX) that is
+// also in the Error Log, so the office can look it up.
+window.__loadFails = [];
+function _logFail(e, ref, kind, where) {
+  try {
+    if (!_db || !_user || !window.LoadState) return;
+    const entry = LoadState.logEntry({ e, ref, kind, where, app: 'erp' });
+    addDoc(collection(_db, 'error_log'), { ...entry, platform: 'erp', userAgent: navigator.userAgent.slice(0, 200),
+      userId: uid(), userName: _user?.name || _user?.email || '', userRole: _user?.role || _appRole || '',
+      appVersion: '', timestamp: serverTimestamp(), ts_client: Date.now() }).catch(() => {});
+  } catch (x) { /* logging must never break the page */ }
+}
+function _noteLoadFail(e, what) {
+  const LS = window.LoadState;
+  const kind = LS ? LS.errorKind(e) : 'other';
+  const ref = LS ? LS.newRef() : 'E-' + Date.now().toString(36).toUpperCase();
+  console.warn(`[load] ${what || window.__curPage}: ${kind} ${ref}`, e);
+  window.__loadFails.push({ kind, ref, what: what || '' });
+  _logFail(e, ref, kind, `${window.__curPage || ''}${what ? ' · ' + what : ''}`);
+  clearTimeout(window.__loadBannerT);
+  window.__loadBannerT = setTimeout(_showLoadBanner, 400);
+}
+// .catch(_soft(fallback)): the page carries on with the fallback, and the failure is shown.
+const _soft = (fallback, what) => (e) => { _noteLoadFail(e, what); return typeof fallback === 'function' ? fallback() : fallback; };
+function _showLoadBanner() {
+  const LS = window.LoadState, sum = LS && LS.summarize(window.__loadFails);
+  const mc = document.getElementById('mainContent');
+  if (!sum || !mc) return;
+  const t = LS.describe(sum.kind);
+  let el = document.getElementById('loadBanner');
+  if (!el || !mc.contains(el)) { el = document.createElement('div'); el.id = 'loadBanner'; mc.prepend(el); }
+  el.setAttribute('role', 'alert');
+  el.style.cssText = `border:1px solid ${sum.kind === 'permission' ? 'var(--bdr)' : 'var(--ylw)'};background:${sum.kind === 'permission' ? 'var(--s2)' : 'rgba(245,166,35,.08)'};border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap`;
+  el.innerHTML = `<span style="font-size:16px">${sum.kind === 'permission' ? '🔒' : sum.kind === 'offline' ? '📡' : '⚠️'}</span>
+    <div style="flex:1;min-width:200px"><strong>${_esc(t.title)}</strong> — ${sum.kind === 'permission' ? 'some information on this page is hidden for your role.' : 'part of this page did not load, so what you see may be incomplete.'}
+      <div style="color:var(--tx3)">${_esc(t.body)} Reference <code>${_esc(sum.ref)}</code>${sum.count > 1 ? ` (${sum.count} lists)` : ''}</div></div>
+    ${sum.kind === 'permission' ? '' : `<button class="btn btn-ghost btn-sm" onclick="goPage(window.__curPage)">↻ Retry</button>`}`;
+}
+// The whole page failed: a clear message, Retry and the reference, never a blank page.
+function _errBox(e, what) {
+  const LS = window.LoadState;
+  const kind = LS ? LS.errorKind(e) : 'other', ref = LS ? LS.newRef() : '';
+  const t = LS ? LS.describe(kind) : { title: 'Could not load', body: '' };
+  console.error(`[page] ${window.__curPage}: ${ref}`, e);
+  _logFail(e, ref, kind, `${window.__curPage || ''}${what ? ' · ' + what : ''}`);
+  return `<div role="alert" style="padding:32px 16px;text-align:center">
+    <div style="font-size:28px;margin-bottom:8px">${kind === 'permission' ? '🔒' : kind === 'offline' ? '📡' : '⚠️'}</div>
+    <div style="font-size:15px;font-weight:700">${_esc(t.title)}</div>
+    <div style="font-size:12px;color:var(--tx3);margin:6px auto 12px;max-width:420px">${_esc(t.body)}</div>
+    ${kind === 'auth' ? '<button class="btn btn-primary" onclick="location.reload()">Sign in again</button>' : kind === 'permission' ? '' : '<button class="btn btn-primary" onclick="goPage(window.__curPage)">↻ Retry</button>'}
+    <div style="font-size:11px;color:var(--tx3);margin-top:12px">Reference <code>${_esc(ref)}</code>${kind === 'other' ? ` · ${_esc(String(e && e.message || e).slice(0, 160))}` : ''}</div></div>`;
+}
+
 window.goPage = function(page) {
   if (_limited() && !MODE_PAGES[_appRole].includes(page)) page = MODE_HOME[_appRole];
   // Not in the company's plan (/vendor/plan.js)
@@ -1263,6 +1320,7 @@ window.goPage = function(page) {
   // LHDN e-Invoice is for Malaysian companies only.
   if (!LOC.eInvoice) { document.querySelector('.sb-item[data-page="einvoiceRequests"]')?.remove(); if (page === 'einvoiceRequests') page = 'invoices'; }
   window.__curPage = page;
+  window.__loadFails = []; clearTimeout(window.__loadBannerT);
   const cfg = pageConfig[page] || {};
   document.getElementById('topbarTitle').textContent = cfg.icon + ' ' + cfg.title;
   document.querySelectorAll('.sb-item').forEach(i => i.classList.toggle('active', i.dataset.page === page));
@@ -1425,15 +1483,15 @@ async function updateBadges() {
   try {
     if (_appRole === 'store' || _appRole === 'dic') return;
     if (_appRole === 'cashier') {
-      const c = await getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0}));
+      const c = await getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};});
       setBadge('badgeColl', c.size); return;
     }
     const [discSnap, collSnap, soSnap, einvSnap, advSnap] = await Promise.all([
-      getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(()=>({size:0})),
-      getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0})),
-      getDocs(query(collection(_db, C('orders')), where('status','==','pending'))).catch(()=>({size:0})),
-      LOC.eInvoice ? getDocs(query(collection(_db, C('einvoice_requests')), where('status','==','pending'))).catch(()=>({size:0})) : { size: 0 },
-      getDocs(query(collection(_db, C('staff_advances')), where('status','==','pending'))).catch(()=>({size:0})),
+      getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};}),
+      getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};}),
+      getDocs(query(collection(_db, C('orders')), where('status','==','pending'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};}),
+      LOC.eInvoice ? getDocs(query(collection(_db, C('einvoice_requests')), where('status','==','pending'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};}) : { size: 0 },
+      getDocs(query(collection(_db, C('staff_advances')), where('status','==','pending'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};}),
     ]);
     setBadge('badgeDiscount', discSnap.size);
     setBadge('badgeColl', collSnap.size);
@@ -1483,12 +1541,12 @@ async function prepModal(type) {
     document.getElementById('invCustInfo').textContent = '';
     document.getElementById('invLineItems').innerHTML = '';
     // Outlets and the whole product catalogue, searchable in the form.
-    const [outs, prods] = await Promise.all([getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] })), _allProducts().catch(() => [])]);
+    const [outs, prods] = await Promise.all([getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }))), _allProducts().catch(_soft(() => []))]);
     window.__invOutlets = outs.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     window.__invCatalog = prods.filter(p => p.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     _invCustCombo();
     // Salesmen (Sales App users, older setups also in stsb_users)
-    const [ua, ub] = await Promise.all([getDocs(collection(_db, 'users')).catch(() => ({ docs: [] })), getDocs(collection(_db, C('users'))).catch(() => ({ docs: [] }))]);
+    const [ua, ub] = await Promise.all([getDocs(collection(_db, 'users')).catch(_soft(() => ({ docs: [] }))), getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] })))]);
     const reps = {};
     [...ua.docs, ...ub.docs].forEach(d => { const v = d.data(); if (['salesman', 'sales_rep'].includes(v.role) && v.active !== false && v.status !== 'inactive') reps[d.id] = v.name || v.email || d.id; });
     window.__invReps = reps;
@@ -1546,7 +1604,7 @@ window.addSoLine = async function() {
   // Load products for dropdown
   let prodOptions = '<option value="">— Select product —</option>';
   try {
-    const ps = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const ps = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     ps.forEach(d => {
       const v = d.data();
       prodOptions += `<option value="${d.id}" data-price="${v.price||0}" data-maxdiscount="${v.maxDiscount||0}" data-name="${v.name}">${v.name} — ${fmt(v.price||0)}</option>`;
@@ -2426,11 +2484,11 @@ async function dashboard() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const [invSnap, ordSnap, pendDiscSnap, pendCollSnap, invSnap2] = await Promise.all([
-      getDocs(collection(_db, C('inventory'))).catch(()=>({size:0,forEach:()=>{}})),
+      getDocs(collection(_db, C('inventory'))).catch(_soft(()=>({size:0,forEach:()=>{}}))),
       getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'), limit(5))).catch(()=>null),
-      getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(()=>({size:0})),
-      getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(()=>({size:0})),
-      getDocs(collection(_db, C('invoices'))).catch(()=>({size:0,forEach:()=>{}})),
+      getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(_soft(()=>({size:0}))),
+      getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(_soft(()=>({size:0}))),
+      getDocs(collection(_db, C('invoices'))).catch(_soft(()=>({size:0,forEach:()=>{}}))),
     ]);
     let totalStock=0,lowStock=0;
     invSnap.forEach(d=>{const v=d.data();totalStock+=v.qty||0;if((v.qty||0)<=(v.minStock||0))lowStock++;});
@@ -2463,7 +2521,7 @@ async function dashboard() {
         <div class="twrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th><th>Discount</th><th>Delivery</th><th>Date</th></tr></thead>
         <tbody>${recentRows}</tbody></table></div></div>`:''}
     `;
-  } catch(e) { document.getElementById('mainContent').innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { document.getElementById('mainContent').innerHTML=`${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -2512,7 +2570,7 @@ function _invStatus(v) {
 window.__wh = null;
 async function _loadWarehouses(force) {
   if (window.__wh && !force) return window.__wh;
-  const snap = await getDocs(collection(_db, C('warehouses'))).catch(() => ({ docs: [] }));
+  const snap = await getDocs(collection(_db, C('warehouses'))).catch(_soft(() => ({ docs: [] })));
   const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
   const main = docs.find(w => w.id === 'main') || { id: 'main', name: 'Main warehouse', active: true, zoneIds: [] };
   window.__wh = [{ ...main, name: main.name || 'Main warehouse', active: true }, ...docs.filter(w => w.id !== 'main').sort((a, b) => String(a.name).localeCompare(String(b.name)))];
@@ -2543,7 +2601,7 @@ window.warehouses = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [whs, inv, zs] = await Promise.all([_loadWarehouses(true), getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, 'zones')).catch(() => ({ docs: [] }))]);
+    const [whs, inv, zs] = await Promise.all([_loadWarehouses(true), getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, 'zones')).catch(_soft(() => ({ docs: [] })))]);
     window.__whZones = zs.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
     const items = inv.docs.map(d => ({ id: d.id, ...d.data() }));
     const zoneName = Object.fromEntries(window.__whZones.map(z => [z.id, z.name]));
@@ -2564,7 +2622,7 @@ window.warehouses = async function() {
         <button class="btn btn-primary" onclick="editWarehouse('')">+ Add warehouse</button></div></div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Warehouse</th><th>Status</th><th>Serves zones</th><th style="text-align:right">Items</th><th style="text-align:right">Units</th><th class="adm-only" style="text-align:right">Value</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
 window.editWarehouse = function(id) {
@@ -2658,7 +2716,7 @@ async function inventory() {
   try {
     const [snap, pendSnap] = await Promise.all([
       getDocs(collection(_db, C('inventory'))).then(async (x) => { await _loadWarehouses(true); return x; }),
-      getDocs(query(collection(_db, C('stock_requests')), where('status','==','pending_approval'))).catch(()=>({size:0})),
+      getDocs(query(collection(_db, C('stock_requests')), where('status','==','pending_approval'))).catch(_soft(()=>({size:0}))),
     ]);
     _invCache = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
     let value = 0, low = 0, out = 0;
@@ -2705,7 +2763,7 @@ async function inventory() {
       </div>
       <div class="card"><div class="twrap"><table id="invTbl"><thead><tr><th>Item</th><th>Category</th><th style="text-align:right">On hand</th><th style="text-align:right">Reserved</th><th style="text-align:right">Available</th><th style="text-align:right">Reorder</th><th class="adm-only" style="text-align:right">Avg cost</th><th class="adm-only" style="text-align:right">Value</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows||'<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:30px">No inventory items yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // Modal built on demand in the portal's modal style.
@@ -2820,7 +2878,7 @@ window.stockLedger = async function() {
         <button class="btn btn-ghost" onclick="exportLedgerCsv()">⬇️ CSV</button><button class="btn btn-ghost" onclick="goPage('inventory')">← Inventory</button></div></div>
       <div class="card"><div class="twrap"><table id="ledgerTbl"><thead><tr><th>When</th><th>Item</th><th>Movement</th><th style="text-align:right">Qty</th><th style="text-align:right">Balance</th><th class="adm-only" style="text-align:right">Value</th><th>Ref / reason</th><th>By</th></tr></thead>
       <tbody>${_ledgerRows(window.__ledgerRows, true)||'<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No movements yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 };
 
 // ═══════════════════════════════════════════
@@ -2935,7 +2993,7 @@ window.stockApprovals = async function() {
         <button class="btn btn-ghost" onclick="goPage('inventory')">← Inventory</button></div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Requested</th><th>Item</th><th>Movement</th><th>Change</th><th>Value</th><th>Reason</th><th>By</th><th></th></tr></thead>
       <tbody>${rows||'<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for approval</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 };
 
 window.decideStockRequest = async function(reqId, decision) {
@@ -3041,8 +3099,8 @@ async function _deliveryMen() {
   // Delivery staff live in the Sales App users collection (same project);
   // older setups may also list them in stsb_users.
   const [a, b] = await Promise.all([
-    getDocs(query(collection(_db, 'users'), where('role', '==', 'delivery_man'))).catch(() => ({ docs: [] })),
-    getDocs(query(collection(_db, C('users')), where('role', '==', 'delivery_man'))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(_db, 'users'), where('role', '==', 'delivery_man'))).catch(_soft(() => ({ docs: [] }))),
+    getDocs(query(collection(_db, C('users')), where('role', '==', 'delivery_man'))).catch(_soft(() => ({ docs: [] }))),
   ]);
   const map = {};
   [...a.docs, ...b.docs].forEach(d => { const v = d.data(); map[d.id] = v.name || v.email || d.id; });
@@ -3051,7 +3109,7 @@ async function _deliveryMen() {
 
 // Lorry drivers (role 'driver'): drive; the delivery man hands over the goods.
 async function _drivers() {
-  const snap = await getDocs(query(collection(_db, 'users'), where('role', '==', 'driver'))).catch(() => ({ docs: [] }));
+  const snap = await getDocs(query(collection(_db, 'users'), where('role', '==', 'driver'))).catch(_soft(() => ({ docs: [] })));
   const map = {};
   snap.docs.forEach(d => { const v = d.data(); if (v.status !== 'disabled') map[d.id] = v.name || v.email || d.id; });
   return map;
@@ -3123,7 +3181,7 @@ async function deliveryPlanner() {
         <th><input type="checkbox" onchange="document.querySelectorAll('.pl-chk').forEach(c=>{if(c.closest('tr').style.display!=='none')c.checked=this.checked})"></th>
         <th>Order</th><th>Customer</th><th>Ordered</th><th>Due</th><th>Delivery man / driver</th><th style="text-align:right">Total</th><th>Terms</th><th>Status</th></tr></thead>
         <tbody>${html || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">Nothing due — all caught up 🎉</td></tr>'}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 window.plannerAction = async function(action) {
@@ -3248,7 +3306,7 @@ async function returns() {
         <tbody>${rRows || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:24px">No returns yet</td></tr>'}</tbody></table></div></div>
       <div class="card"><div style="font-weight:700;padding:12px 14px 8px">Credit notes</div><div class="twrap"><table><thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Order</th><th style="text-align:right">Amount</th><th></th></tr></thead>
         <tbody>${cRows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:24px">No credit notes yet</td></tr>'}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 window.openReturn = async function(orderId) {
@@ -3480,7 +3538,7 @@ window.printInvoice = async function(invoiceId, fmt) {
     if (oid) await updateDoc(doc(_db, C('orders'), oid), { einvoiceToken: v.einvoiceToken }).catch(() => {});
   }
   const einvQr = LOC.eInvoice && v.einvoiceToken && v.status !== 'void' ? _qrSvg(_einvUrl(v.invoiceNo || invoiceId, v.einvoiceToken), 3) : '';
-  const outlet = v.outletId ? await getDoc(doc(_db, 'outlets', v.outletId)).then(d => d.exists() ? d.data() : {}).catch(() => ({})) : {};
+  const outlet = v.outletId ? await getDoc(doc(_db, 'outlets', v.outletId)).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}))) : {};
   const w = window.open('', '_blank');
   if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
   if (fmt === 'receipt') {
@@ -3540,7 +3598,7 @@ async function _requestedOf(o) {
 async function _requestedItemsHtml(orderId, o) {
   const req = await _requestedOf(o);
   if (!req.length) return '';
-  const inv = await getDocs(collection(_db, C('inventory'))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []);
+  const inv = await getDocs(collection(_db, C('inventory'))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(_soft(() => []));
   const onOrder = r => (o.items || []).some(it => (r.productId && it.productId === r.productId) || (r.sku && it.sku === r.sku));
   const canEdit = !_orderEditBlock(o);
   window.__reqItems = { orderId, req };
@@ -3822,7 +3880,7 @@ async function salesOrders() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     // Customer orders (placed on the online shop, source 'online_shop') are
     // kept apart from salesmen's orders here; stock, picking, delivery and
     // invoices handle both the same way.
@@ -3895,7 +3953,7 @@ async function salesOrders() {
       </table></div></div>`;
     window.__soEmpty = tab === 'customer' ? 'No customer orders yet — orders placed on stfreshmart.my appear here.' : 'No orders yet';
     _soRender();
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // Sales Orders: the salesman's discount — amount and the products it is on.
@@ -3958,7 +4016,7 @@ async function discounts() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(()=>({forEach:()=>{},size:0}));
+    const snap = await getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(_soft(()=>({forEach:()=>{},size:0})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -3981,7 +4039,7 @@ async function discounts() {
         <thead><tr><th>Order ID</th><th>Customer</th><th>Subtotal</th><th>Discount</th><th>Net Total</th><th>Date</th><th>Action</th></tr></thead>
         <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">✅ No pending discount approvals</td></tr>'}</tbody>
       </table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // Invoices: today's by default; pick dates (or a quick range) to see others,
@@ -3991,10 +4049,10 @@ async function invoices() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('invoices')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('invoices')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     window.__invDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
     _invRender();
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 const _invDay = v => String(v.date || _localDate(v.createdAt) || '').slice(0, 10);
 function _invRange(kind) {
@@ -4085,8 +4143,8 @@ window.invPayment = async function(id) {
     openModal('mInvPay');
     _auditFor('stsb_invoices/' + id, 'ipAudit', 'ipAuditBody');
     const [a, b] = await Promise.all([
-      getDocs(query(collection(_db, C('collections')), where('allocInvoiceIds', 'array-contains', id))).catch(() => ({ docs: [] })),
-      getDocs(query(collection(_db, C('collections')), where('invoiceId', '==', id))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(_db, C('collections')), where('allocInvoiceIds', 'array-contains', id))).catch(_soft(() => ({ docs: [] }))),
+      getDocs(query(collection(_db, C('collections')), where('invoiceId', '==', id))).catch(_soft(() => ({ docs: [] }))),
     ]);
     const seen = new Map();
     [...a.docs, ...b.docs].forEach(d => seen.set(d.id, d.data()));
@@ -4174,7 +4232,7 @@ window.approveHQOrder = async function(id) {
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 async function _suppliersList() {
-  const s = await getDocs(collection(_db, C('suppliers'))).catch(() => ({ docs: [] }));
+  const s = await getDocs(collection(_db, C('suppliers'))).catch(_soft(() => ({ docs: [] })));
   return s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }
 const _termDays = t => { const m = String(t || '').match(/(\d+)/); return m ? Number(m[1]) : /cod|cash/i.test(String(t || '')) ? 0 : 30; };
@@ -4216,7 +4274,7 @@ async function saveBill() {
   if (!supplierId || !billNo || !(total > 0)) return showToast('Choose the supplier, and enter the invoice no. and total', 'warn');
   const btn = document.getElementById('blSave'); btn.disabled = true;
   try {
-    const dup = await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId), where('billNo', '==', billNo))).catch(() => ({ size: 0 }));
+    const dup = await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId), where('billNo', '==', billNo))).catch(_soft(() => ({ size: 0 })));
     if (dup.size) { btn.disabled = false; return showToast(`Bill ${billNo} from ${supplierName} is already recorded`, 'warn'); }
     const ref = doc(collection(_db, C('purchase_invoices')));
     await runTransaction(_db, async tx => {
@@ -4331,9 +4389,9 @@ window.returnToSupplier = async function(billId) {
 // One supplier's statement: bills, payments, returns, running balance
 window.supplierStatement = async function(supplierId) {
   const [s, b, p, r] = await Promise.all([getDoc(doc(_db, C('suppliers'), supplierId)),
-    getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] })),
-    getDocs(query(collection(_db, C('supplier_payments')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] })),
-    getDocs(query(collection(_db, C('supplier_returns')), where('supplierId', '==', supplierId))).catch(() => ({ docs: [] }))]);
+    getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId))).catch(_soft(() => ({ docs: [] }))),
+    getDocs(query(collection(_db, C('supplier_payments')), where('supplierId', '==', supplierId))).catch(_soft(() => ({ docs: [] }))),
+    getDocs(query(collection(_db, C('supplier_returns')), where('supplierId', '==', supplierId))).catch(_soft(() => ({ docs: [] })))]);
   const rows = [
     ...b.docs.map(d => d.data()).filter(x => x.status !== 'void').map(x => ({ date: x.date, what: `Bill ${x.billNo}${x.hqRef ? ' (PO ' + x.hqRef + ')' : ''}`, plus: _n(x.total) })),
     ...p.docs.map(d => d.data()).map(x => ({ date: x.date, what: `Payment · ${x.method}${x.ref ? ' ' + x.ref : ''}`, minus: _n(x.amount) })),
@@ -4350,12 +4408,12 @@ window.purchaseBills = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [b, p] = await Promise.all([getDocs(collection(_db, C('purchase_invoices'))), getDocs(collection(_db, C('supplier_payments'))).catch(() => ({ docs: [] }))]);
+    const [b, p] = await Promise.all([getDocs(collection(_db, C('purchase_invoices'))), getDocs(collection(_db, C('supplier_payments'))).catch(_soft(() => ({ docs: [] })))]);
     window.__pbBills = b.docs.map(d => ({ id: d.id, ...d.data() }));
     window.__pbPays = p.docs.map(d => ({ id: d.id, ...d.data() }));
     window.__pbState = window.__pbState || { sup: '', status: 'open', q: '' };
     _pbRender();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.pbSet = function(k, v) { window.__pbState[k] = v; _pbRender(); };
 function _pbRender() {
@@ -4393,7 +4451,7 @@ window.stockValue = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [inv, hq] = await Promise.all([getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, C('hq_orders'))).catch(() => ({ docs: [] }))]);
+    const [inv, hq] = await Promise.all([getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, C('hq_orders'))).catch(_soft(() => ({ docs: [] })))]);
     const V = window.Payables.valuation(inv.docs.map(d => ({ id: d.id, v: d.data() })));
     const days = window.__svDays || 60;
     const W = window.Payables.expiryWatch(hq.docs.map(d => ({ id: d.id, v: d.data() })), _localDate(), days);
@@ -4405,7 +4463,7 @@ window.stockValue = async function() {
         <select class="finp" style="width:auto" onchange="window.__svDays=+this.value;stockValue()">${[30, 60, 90, 180].map(n => `<option value="${n}"${n === days ? ' selected' : ''}>${n} days</option>`).join('')}</select>
         <div style="font-size:11px;color:var(--tx3)">From expiry dates entered when goods were received. Write off expired goods with a stock movement of type “Expired”.</div></div>
         ${W.length ? `<div class="twrap"><table><thead><tr><th>Item</th><th style="text-align:right">Qty received</th><th>Expiry</th><th>Received</th><th>PO / supplier</th></tr></thead><tbody>${W.map(x => `<tr><td>${_esc(x.name)}</td><td style="text-align:right">${_qty(x.qty)}</td><td style="color:${x.expired ? 'var(--red)' : 'var(--ylw)'}">${_esc(x.expiryDate)}${x.expired ? ' · expired' : ''}</td><td style="font-size:11px">${_esc(x.received)}</td><td style="font-size:12px">${_esc(x.ref)} · ${_esc(x.supplier)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--acc);font-size:13px">Nothing expiring in this time.</div>'}</div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
 // ═══════════════════════════════════════════
@@ -4449,7 +4507,7 @@ window.expensesPage = async function() {
         </tbody></table></div></div>
         <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">By account</div>${Object.entries(byAcc).sort((a, b) => b[1] - a[1]).map(([a, v]) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${_esc(_acName(a))}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`).join('') || '<div style="color:var(--tx3);font-size:12px">—</div>'}</div>
       </div><style>@media(max-width:800px){.ex-grid{grid-template-columns:1fr!important}}</style>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.newExpense = function() {
   _stockModal('mExpense', '🧾 New expense', `
@@ -4485,7 +4543,7 @@ window.cashbook = async function() {
   const st = window.__cbState = window.__cbState || { acc: 1000, from: _monthStart(), to: _localDate() };
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [J, rec, closes] = await Promise.all([_journalAll(), getDocs(collection(_db, C('bank_recon'))).catch(() => ({ docs: [] })), getDocs(collection(_db, C('day_closes'))).catch(() => ({ docs: [] }))]);
+    const [J, rec, closes] = await Promise.all([_journalAll(), getDocs(collection(_db, C('bank_recon'))).catch(_soft(() => ({ docs: [] }))), getDocs(collection(_db, C('day_closes'))).catch(_soft(() => ({ docs: [] })))]);
     window.__cbJournal = J;
     const recon = new Set(rec.docs.map(d => d.id));
     const L = AC().ledger(J, st.acc, st.from, st.to);
@@ -4511,7 +4569,7 @@ window.cashbook = async function() {
       </tbody></table></div></div>
       ${bank ? '' : `<div class="card" style="padding:14px;margin-top:12px"><div style="font-weight:700;margin-bottom:8px">Recent day closings</div>${closeRows.length ? `<div class="twrap"><table><thead><tr><th>Date</th><th style="text-align:right">Books</th><th style="text-align:right">Counted</th><th style="text-align:right">Over / short</th><th>By</th></tr></thead><tbody>${closeRows.map(c => `<tr><td>${_esc(c.date)}</td><td style="text-align:right">${fmt(c.bookCash)}</td><td style="text-align:right">${fmt(c.countedCash)}</td><td style="text-align:right;color:${Math.abs(c.difference) > 0.005 ? 'var(--red)' : 'var(--acc)'}">${fmt(c.difference)}</td><td style="font-size:12px">${_esc(c.byName || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No day closed yet.</div>'}</div>`}`;
     window._cbRecDiff = () => { const v = parseFloat(document.getElementById('cbStmt').value); const el = document.getElementById('cbRecDiff'); if (!el) return; if (!Number.isFinite(v)) { el.textContent = ''; return; } const d = Math.round((AC().ledger(J, 1010, '', st.to).closing - unrecNet - v) * 100) / 100; el.textContent = Math.abs(d) < 0.005 ? '✅ Reconciled' : `Difference ${fmt(d)}`; el.style.color = Math.abs(d) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.cbReconcile = async function(entryId, on) {
   try {
@@ -4574,7 +4632,7 @@ window.journalPage = async function() {
         ${list.slice(0, 500).map(e => (e.lines || []).map((l, i) => `<tr${i === 0 ? ' style="border-top:2px solid var(--bdr)"' : ''}>${i === 0 ? `<td rowspan="${e.lines.length}" style="font-size:11px;vertical-align:top">${_esc(e.date)}</td><td rowspan="${e.lines.length}" style="font-size:12px;vertical-align:top">${_esc(e.memo)}<div style="font-size:10px;color:var(--tx3)">${e.auto ? '⚙️ ' + _esc(e.sourceType) : '✍️ ' + _esc(e.createdByName || 'manual')}${e.sourceRef ? ' · ' + _esc(e.sourceRef) : ''}</div></td>` : ''}
           <td style="font-size:12px${l.credit ? ';padding-left:24px' : ''}">${l.account} · ${_esc(_acName(l.account))}</td><td style="text-align:right">${l.debit ? fmt(l.debit) : ''}</td><td style="text-align:right">${l.credit ? fmt(l.credit) : ''}</td></tr>`).join('')).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:30px">No entries in these dates.</td></tr>'}
       </tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.ledgerRebuild = async function() {
   if (!confirm('Post all past records (invoices, payments, stock, bills, expenses, payroll) to the books?\n\nOnly what is missing is posted, so it is safe to run again.')) return;
@@ -4630,7 +4688,7 @@ window.finReports = async function() {
     const J = await _journalAll();
     window.__frJ = J;
     _frRender();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.frSet = function(k, v) { window.__frState[k] = v; _frRender(); };
 function _frRender() {
@@ -4705,11 +4763,11 @@ const _wiStop = (all) => { (all ? _wiUnsub : _wiUnsub.slice(1)).forEach(u => { t
 const _wiTail = p => String(p || '').replace(/\D/g, '').slice(-9);
 async function _wiLoadRefs() {
   if (!_wiOutlets) {
-    const o = await getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }));
+    const o = await getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })));
     _wiOutlets = {}; o.docs.forEach(d => { const v = d.data(); [v.phone, v.whatsapp].filter(Boolean).forEach(p => { _wiOutlets[_wiTail(p)] = { id: d.id, name: v.name || '' }; }); });
   }
   if (!_wiStaff) {
-    const u = await getDocs(collection(_db, C('users'))).catch(() => ({ docs: [] }));
+    const u = await getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] })));
     _wiStaff = u.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => ['admin', 'super_admin', 'support', 'cashier'].includes(x.role) || x.isOwner).map(x => ({ id: x.id, name: x.name || x.email || x.id }));
     if (!_wiStaff.find(x => x.id === uid())) _wiStaff.unshift({ id: uid(), name: _user?.name || 'Me' });
   }
@@ -4821,7 +4879,7 @@ window.waCampaigns = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [cs, ob, contacts] = await Promise.all([getDocs(collection(_db, C('wa_campaigns'))), getDocs(query(collection(_db, 'waOutbox'), where('event', '==', 'promo'))).catch(() => ({ docs: [] })), getDocs(collection(_db, 'waContacts')).catch(() => ({ docs: [] }))]);
+    const [cs, ob, contacts] = await Promise.all([getDocs(collection(_db, C('wa_campaigns'))), getDocs(query(collection(_db, 'waOutbox'), where('event', '==', 'promo'))).catch(_soft(() => ({ docs: [] }))), getDocs(collection(_db, 'waContacts')).catch(_soft(() => ({ docs: [] })))]);
     const rep = {};
     ob.docs.forEach(d => { const m = d.data(); const r = rep[m.campaignId] = rep[m.campaignId] || { sent: 0, delivered: 0, read: 0, failed: 0, waiting: 0 };
       if (m.deliveryStatus === 'read') r.read++; else if (m.deliveryStatus === 'delivered') r.delivered++; else if (m.status === 'sent') r.sent++; else if (['failed', 'invalid_number', 'opted_out', 'expired'].includes(m.status)) r.failed++; else r.waiting++; });
@@ -4838,10 +4896,10 @@ window.waCampaigns = async function() {
         <td style="white-space:nowrap">${c.status === 'draft' ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="waCampaignSet('${c.id}','approved')">✓ Approve</button>` : ''}${['draft', 'approved'].includes(c.status) ? `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="waCampaignSet('${c.id}','cancelled')">Cancel</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No campaigns yet.</td></tr>'}
       </tbody></table></div></div>
       <div style="font-size:11px;color:var(--tx3);margin-top:8px">Customers agree by replying START (or you record their consent); STOP or BERHENTI stops offers at once. Every offer ends with “Reply STOP to stop offers”. With the Cloud API, Meta charges for marketing conversations.</div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.waNewCampaign = async function() {
-  const [z, outs] = await Promise.all([getDocs(collection(_db, 'zones')).catch(() => ({ docs: [] })), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
+  const [z, outs] = await Promise.all([getDocs(collection(_db, 'zones')).catch(_soft(() => ({ docs: [] }))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })))]);
   const cats = [...new Set(outs.docs.map(d => d.data().category).filter(Boolean))].sort();
   const reps = {}; outs.docs.forEach(d => { const v = d.data(); if (v.assignedRepId) reps[v.assignedRepId] = v.assignedRepName || v.assignedRepId; });
   const soon = new Date(Date.now() + 3600e3); const local = `${_localDate(soon)}T${String(soon.getHours()).padStart(2, '0')}:00`;
@@ -4890,11 +4948,11 @@ window.businessOverview = async function() {
   const none = () => ({ docs: [] });
   try {
     const [inv, col, cn, ord, stock, outs, zones, pay, exp] = await Promise.all([
-      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('collections'))).catch(none),
-      getDocs(collection(_db, C('credit_notes'))).catch(none), getDocs(collection(_db, C('orders'))).catch(none),
-      getDocs(collection(_db, C('inventory'))).catch(none), getDocs(collection(_db, 'outlets')).catch(none),
-      getDocs(collection(_db, 'zones')).catch(none),
-      getDocs(collection(_db, C('purchase_invoices'))).catch(none), getDocs(collection(_db, C('expenses'))).catch(none),
+      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('collections'))).catch(_soft(none)),
+      getDocs(collection(_db, C('credit_notes'))).catch(_soft(none)), getDocs(collection(_db, C('orders'))).catch(_soft(none)),
+      getDocs(collection(_db, C('inventory'))).catch(_soft(none)), getDocs(collection(_db, 'outlets')).catch(_soft(none)),
+      getDocs(collection(_db, 'zones')).catch(_soft(none)),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(none)), getDocs(collection(_db, C('expenses'))).catch(_soft(none)),
     ]);
     const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
     window.__boData = {
@@ -4908,7 +4966,7 @@ window.businessOverview = async function() {
     };
     window.__boState = window.__boState || { kind: 'today', ...window.MgmtDashboard.period('today', _localDate()), rep: '', outlet: '', category: '', zone: '' };
     _boRender();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.boRange = function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); _boRender(); };
 window.boSet = function(k, v) { const st = window.__boState; st[k] = v; if (k === 'from' || k === 'to') st.kind = ''; _boRender(); };
@@ -4991,11 +5049,11 @@ window.syncMonitor = async function() {
   try {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [ao, eo, ac, ec, shop, rspos, wao, dues, errs] = await Promise.all([
-      getDocs(collection(_db, 'orders')).catch(none), getDocs(collection(_db, C('orders'))).catch(none),
-      getDocs(collection(_db, 'collections')).catch(none), getDocs(collection(_db, C('collections'))).catch(none),
+      getDocs(collection(_db, 'orders')).catch(_soft(none)), getDocs(collection(_db, C('orders'))).catch(_soft(none)),
+      getDocs(collection(_db, 'collections')).catch(_soft(none)), getDocs(collection(_db, C('collections'))).catch(_soft(none)),
       getDoc(doc(_db, C('config'), 'shopSync')).catch(() => null), getDoc(doc(_db, C('config'), 'rsposLink')).catch(() => null),
       getDoc(doc(_db, C('config'), 'waOrders')).catch(() => null), getDoc(doc(_db, C('config'), 'duesReminder')).catch(() => null),
-      getDocs(query(collection(_db, 'error_log'), orderBy('timestamp', 'desc'), limit(15))).catch(none),
+      getDocs(query(collection(_db, 'error_log'), orderBy('timestamp', 'desc'), limit(15))).catch(_soft(none)),
     ]);
     const now = Date.now(), M = window.SyncMonitor;
     const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
@@ -5025,7 +5083,7 @@ window.syncMonitor = async function() {
       <div class="card" style="padding:14px;margin-bottom:12px" id="bkCard"></div>
       <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">🐞 Latest app errors</div>${errRows ? `<div class="twrap"><table><thead><tr><th>When</th><th>Who</th><th>Error</th></tr></thead><tbody>${errRows}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">None recorded.</div>'}</div>`;
     _backupCard();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 // Nightly Firestore backup to a Cloud Storage bucket (docs/OPERATIONS.md)
 async function _backupCard() {
@@ -5086,7 +5144,7 @@ window.auditTrail = async function() {
     const snap = await getDocs(query(collection(_db, 'audit_trail'), where('at', '>=', Timestamp.fromDate(from)), where('at', '<', Timestamp.fromDate(to)), orderBy('at', 'desc'), limit(1000)));
     window.__audRows = snap.docs.map(d => d.data());
     _audRender(snap.size >= 1000);
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.audSet = function(k, v, reload) { window.__audState[k] = v; if (reload) window.auditTrail(); else _audRender(); };
 function _audRender(capped) {
@@ -5119,8 +5177,8 @@ window.priceLists = async function() {
   try {
     const [ls, prods, outs, mins] = await Promise.all([
       _fsGetDocs(collection(_db, C('price_lists'))),
-      _allProducts().catch(() => []),
-      _fsGetDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] })),
+      _allProducts().catch(_soft(() => [])),
+      _fsGetDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }))),
       _loadMinPrices(true),
     ]);
     Object.assign(window.__pl, {
@@ -5130,7 +5188,7 @@ window.priceLists = async function() {
       mins, edit: null,
     });
     _plRender();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 function _plRuleText(l) {
   return (l.rules || []).map(r => `${r.pct}% off ${r.category ? _esc(r.category) : 'everything'}`).join(', ');
@@ -5272,12 +5330,12 @@ async function receivables() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] }))]);
+    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })))]);
     window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
     // Customer groups (several outlets, one owner): set on the outlet in the Sales App
     window.__rcvGroups = Object.fromEntries(outs.docs.filter(d => d.data().customerGroup).map(d => [d.id, d.data().customerGroup]));
     _rcvRender();
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 window.receivables = receivables;
 window.rcvSet = function(k, val) { window.__rcvState[k] = val; _rcvRender(); };
@@ -5327,7 +5385,7 @@ async function collections() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('collections')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('collections')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='',pending=0,accepted=0;
     snap.forEach(d=>{
       const v=d.data();
@@ -5355,7 +5413,7 @@ async function collections() {
       ${pending>0?`<div class="alert alert-yellow">⏳ <strong>${pending}</strong> collection(s) from Sales App are waiting acceptance. <strong>Delivery cannot be confirmed until collection is accepted for COD orders.</strong></div>`:''}
       <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th><th>Amount</th><th>Method</th><th>Order Ref</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No collections yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -5376,7 +5434,7 @@ async function deliveryReport() {
   try {
     const [ordSnap, outSnap, dms] = await Promise.all([
       getDocs(query(collection(_db, 'orders'), where('status', 'in', ['Assigned', 'In Transit', 'Delivered', 'Failed']))),
-      getDocs(collection(_db, 'outlets')).catch(() => ({ docs: [] })),
+      getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }))),
       _deliveryMen(),
     ]);
     const outlets = Object.fromEntries(outSnap.docs.map(d => [d.id, d.data()]));
@@ -5507,7 +5565,7 @@ async function dispatch() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('orders')), where('status','in',['processing','dispatched','delivered']))).catch(()=>({forEach:()=>{},size:0}));
+    const snap = await getDocs(query(collection(_db, C('orders')), where('status','in',['processing','dispatched','delivered']))).catch(_soft(()=>({forEach:()=>{},size:0})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -5547,7 +5605,7 @@ async function dispatch() {
       document.getElementById('dispTopSheet').style.display = showId==='dispTopSheet' ? '' : 'none';
       if (showId==='dispTopSheet') renderTopSheet();
     };
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -5599,7 +5657,7 @@ async function renderTopSheet() {
     };
 
   } catch(e) {
-    container.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`;
+    container.innerHTML = `${_errBox(e)}`;
   }
 }
 
@@ -5640,11 +5698,11 @@ async function _buildTopSheetBody(dateStr, repFilterUid, dmMap) {
   if (!body) return;
   body.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">Loading…</div>';
   const [ordSnap, collSnap, coSnap, appProds, erpProds] = await Promise.all([
-    getDocs(query(collection(_db, C('orders')), where('status', 'in', ['pending', 'processing', 'dispatched', 'delivered']))).catch(() => ({ docs: [] })),
-    getDocs(collection(_db, C('collections'))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(_db, C('orders')), where('status', 'in', ['pending', 'processing', 'dispatched', 'delivered']))).catch(_soft(() => ({ docs: [] }))),
+    getDocs(collection(_db, C('collections'))).catch(_soft(() => ({ docs: [] }))),
     getDoc(doc(_db, C('config'), 'company')).catch(() => null),
-    getDocs(collection(_db, 'products')).catch(() => ({ docs: [] })),
-    getDocs(collection(_db, C('products'))).catch(() => ({ docs: [] })),
+    getDocs(collection(_db, 'products')).catch(_soft(() => ({ docs: [] }))),
+    getDocs(collection(_db, C('products'))).catch(_soft(() => ({ docs: [] }))),
   ]);
   // Carton sizes from the catalogue, for invoice lines that did not record one.
   const sizes = {};
@@ -5767,8 +5825,8 @@ async function suppliers() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const [snap, billSnap] = await Promise.all([
-      getDocs(query(collection(_db, C('suppliers')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]})),
-      getDocs(collection(_db, C('purchase_invoices'))).catch(()=>({docs:[]})),
+      getDocs(query(collection(_db, C('suppliers')), orderBy('name'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]}))),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(()=>({docs:[]}))),
     ]);
     const bal = window.Payables ? window.Payables.supplierBalances(billSnap.docs.map(d => ({ id: d.id, ...d.data() })), _localDate()) : {};
     let rows='';
@@ -5789,7 +5847,7 @@ async function suppliers() {
       <div class="srch-bar"><input class="srch-inp" placeholder="Search…" oninput="filterTable(this,'supTbl')"><button class="btn btn-primary" onclick="prepModal('supplier');openModal('mSupplier')">+ Add Supplier</button></div></div>
       <div class="card"><div class="twrap"><table id="supTbl"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Terms</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows||'<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No suppliers yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 
@@ -5851,7 +5909,7 @@ async function priceHistory() {
         <div class="rtab ${tab === 'discounts' ? 'active' : ''}" onclick="window.__phTab='discounts';priceHistory()">✂️ Discount decisions</div>
       </div>
       <div class="card"><div class="twrap">${body}</div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 async function salesmanOrdersReport() {
@@ -5859,10 +5917,10 @@ async function salesmanOrdersReport() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading orders…</div>';
   try {
     const today = _localDate();
-    const usersSnap = await getDocs(collection(_db, C('users'))).catch(() => ({forEach:()=>{}}));
+    const usersSnap = await getDocs(collection(_db, C('users'))).catch(_soft(() => ({forEach:()=>{}})));
     const userNames = {};
     usersSnap.forEach(d => { const u=d.data(); userNames[d.id]=u.name||u.email||d.id; });
-    const snap = await getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'))).catch(() => ({forEach:()=>{},size:0}));
+    const snap = await getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'))).catch(_soft(() => ({forEach:()=>{},size:0})));
     const all = [];
     snap.forEach(d => all.push({id:d.id,...d.data()}));
     const salesmen = [...new Set(all.map(o => o.repId || o.salesmanId || o.salesRepId || o.createdBy).filter(Boolean))];
@@ -6303,7 +6361,7 @@ window.__rep = window.__rep || { tab: 'sales', preset: 'month', from: _repRange(
 async function _loadReportData(force) {
   const cache = window.__repData;
   if (!force && cache && Date.now() - cache.at < 120000) return cache;
-  const all = c => getDocs(collection(_db, C(c))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []);
+  const all = c => getDocs(collection(_db, C(c))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(_soft(() => []));
   const [orders, collections, creditNotes, ledger, items] = await Promise.all([
     all('orders'), all('collections'), all('credit_notes'), all('stock_ledger'), all('inventory')]);
   return (window.__repData = { at: Date.now(), orders, collections, creditNotes, ledger, items });
@@ -6331,7 +6389,7 @@ async function reports(force) {
         </div></div>
       <div class="rtabs">${tabs}</div>
       <div id="repBody">${body}</div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 window._repPreset = function(p) {
   window.__rep.preset = p;
@@ -6560,8 +6618,8 @@ window.printStatement = async function(key, from, to) {
   try {
     const data = window.__repData || await _loadReportData(false);
     const [co, outlet] = await Promise.all([
-      getDoc(doc(_db, C('config'), 'company')).then(d => (d.exists() ? d.data() : {})).catch(() => ({})),
-      key.startsWith('name:') ? Promise.resolve({}) : getDoc(doc(_db, 'outlets', key)).then(d => (d.exists() ? d.data() : {})).catch(() => ({})),
+      getDoc(doc(_db, C('config'), 'company')).then(d => (d.exists() ? d.data() : {})).catch(_soft(() => ({}))),
+      key.startsWith('name:') ? Promise.resolve({}) : getDoc(doc(_db, 'outlets', key)).then(d => (d.exists() ? d.data() : {})).catch(_soft(() => ({}))),
     ]);
     const s = ReportsCore.statement({ ...data, key, from, to });
     w.document.open();
@@ -6647,7 +6705,7 @@ async function picking() {
     window.__pickOrders = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
     if (first || !document.activeElement || !mc.contains(document.activeElement)) _pickRender();
     first = false;
-  }, e => { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; });
+  }, e => { mc.innerHTML = `${_errBox(e)}`; });
 }
 
 function _pickFiltered() {
@@ -6769,7 +6827,7 @@ async function storeRequests() {
         <div class="srch-bar"><button class="btn btn-primary" onclick="goPage('inventory')">🏬 Stock Levels</button></div></div>
       <div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Item</th><th>Movement</th><th style="text-align:right">Qty</th><th>Ref / reason</th><th>Status</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No requests yet</td></tr>'}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -6812,7 +6870,7 @@ async function einvoiceRequests() {
       </div>
       <div class="card"><div class="twrap"><table id="einvTbl"><thead><tr><th>Received</th><th>Invoice</th><th>Buyer</th><th>TIN / ID</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No requests</td></tr>'}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 window.openEinvRequest = function(id) {
@@ -6939,7 +6997,7 @@ async function staffAdvances() {
       </div>
       <div class="rtabs">${tabBtn('requests', `Requests (${pending.length})`)}${tabBtn('active', `Active (${live.length})`)}${tabBtn('deductions', 'Monthly deductions')}${tabBtn('all', `All (${all.length})`)}</div>
       <div class="card"><div class="twrap">${body}</div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 const _advFind = id => (window.__advRows || []).find(x => x.id === id);
@@ -7088,8 +7146,8 @@ window.openAdvDetail = function(id) {
 // Admin records an advance on a staff member's behalf (already agreed).
 window.openNewAdvance = async function() {
   const [a, b] = await Promise.all([
-    getDocs(collection(_db, 'users')).catch(() => ({ docs: [] })),
-    getDocs(collection(_db, C('users'))).catch(() => ({ docs: [] })),
+    getDocs(collection(_db, 'users')).catch(_soft(() => ({ docs: [] }))),
+    getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] }))),
   ]);
   const staff = {};
   [...a.docs, ...b.docs].forEach(d => { const v = d.data(); if (v.active !== false && v.status !== 'inactive') staff[d.id] = { name: v.name || v.email || d.id, role: v.role || '', zoneId: v.zoneId || null }; });
@@ -7206,7 +7264,7 @@ window.loadWhatsApp = async function() {
     const [cs, ss, rs, sv] = await Promise.all([
       getDoc(doc(_db, C('config'), 'whatsapp')),
       getDoc(doc(_db, 'waStatus', 'sender')).catch(() => null),
-      _fsGetDocs(query(collection(_db, 'waOutbox'), orderBy('createdAt', 'desc'), limit(15))).catch(() => ({ docs: [] })),
+      _fsGetDocs(query(collection(_db, 'waOutbox'), orderBy('createdAt', 'desc'), limit(15))).catch(_soft(() => ({ docs: [] }))),
       getDoc(doc(_db, 'waStatus', 'server')).catch(() => null),
     ]);
     if (cs.exists()) c = cs.data();
@@ -7350,7 +7408,7 @@ window.loadWaOrders = async function() {
   let c = {}, items = [];
   try {
     const d = await getDoc(_waoRef()); if (d.exists()) c = d.data();
-    items = (await _fsGetDocs(query(collection(_db, 'waCatalog'), limit(1000))).catch(() => ({ docs: [] }))).docs.map((x) => x.data());
+    items = (await _fsGetDocs(query(collection(_db, 'waCatalog'), limit(1000))).catch(_soft(() => ({ docs: [] })))).docs.map((x) => x.data());
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
   const st = c.status, cl = c.cloud || {}, mode = c.mode || 'web';
   const live = items.filter((i) => !i.removed);
@@ -7612,7 +7670,7 @@ async function settings() {
   try {
     const coDoc = await getDoc(doc(_db, C('config'), 'company'));
     if (coDoc.exists()) coData = coDoc.data();
-    const ps = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const ps = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     ps.forEach(d => prods.push({id:d.id,...d.data()}));
   } catch(ex) {}
   const prodRows = prods.map(p=>`<tr>
@@ -7826,7 +7884,7 @@ async function salesDashboard() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const myOrd = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()), orderBy('createdAt','desc'), limit(5))).catch(()=>({size:0,forEach:()=>{}}));
+    const myOrd = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()), orderBy('createdAt','desc'), limit(5))).catch(_soft(()=>({size:0,forEach:()=>{}})));
     let total=0,pending=0,discPending=0;
     let ordRows='';
     myOrd.forEach(d=>{
@@ -7857,14 +7915,14 @@ async function salesDashboard() {
       <div class="twrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th><th>Discount</th><th>Delivery</th><th>Date</th></tr></thead>
       <tbody>${ordRows}</tbody></table></div></div>`:''}
     `;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 async function myOrders() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -7889,14 +7947,14 @@ async function myOrders() {
         <thead><tr><th>ID</th><th>Customer</th><th>Amount</th><th>Status</th><th>Discount</th><th>Delivery</th><th>Collection</th><th>Date</th><th>Note</th></tr></thead>
         <tbody>${rows||'<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">No orders yet — create your first order</td></tr>'}</tbody>
       </table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 async function myCollections() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('collections')), where('submittedBy','==',uid()), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('collections')), where('submittedBy','==',uid()), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -7916,14 +7974,14 @@ async function myCollections() {
       <div class="alert alert-blue">📌 <strong>Important:</strong> Your collection submissions remain pending until ERP accepts them. For COD orders, delivery cannot be confirmed by ERP until your collection is accepted.</div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th><th>Amount</th><th>Method</th><th>Order Ref</th><th>Status</th><th>Date</th><th>Notes</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No collections submitted yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 async function myDeliveries() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()))).catch(()=>({forEach:()=>{},size:0}));
+    const snap = await getDocs(query(collection(_db, C('orders')), where('repId','==',uid()))).catch(_soft(()=>({forEach:()=>{},size:0})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -7951,7 +8009,7 @@ async function myDeliveries() {
       <div class="alert alert-yellow">🚚 <strong>Note:</strong> Delivery confirmation is done by ERP, not the Sales App. For COD orders, ERP can only confirm delivery after accepting your collection.</div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Order ID</th><th>Customer</th><th>Payment</th><th>Delivery Status</th><th>Collection</th><th>ERP Status</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No deliveries yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -8062,7 +8120,7 @@ async function products() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   if (_appRole === 'erp') return erpProducts();
   try {
-    const snap = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('products')), orderBy('name'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let cards='';
     snap.forEach(d=>{
       const v=d.data();
@@ -8080,7 +8138,7 @@ async function products() {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px">
         ${cards||'<div style="color:var(--tx3);grid-column:1/-1;text-align:center;padding:30px">No products configured yet — ERP admin needs to add products in Settings</div>'}
       </div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // ── Import past Sales App data (server-side, erpBackfill function) ──
@@ -8113,8 +8171,8 @@ function _watchBackfill() {
 // catalogue lives) + ERP-only fields (stsb_products, e.g. cost). Same id.
 async function _allProducts() {
   const [app, erp] = await Promise.all([
-    getDocs(collection(_db, 'products')).catch(() => ({ docs: [] })),
-    getDocs(collection(_db, C('products'))).catch(() => ({ docs: [] })),
+    getDocs(collection(_db, 'products')).catch(_soft(() => ({ docs: [] }))),
+    getDocs(collection(_db, C('products'))).catch(_soft(() => ({ docs: [] }))),
   ]);
   const byId = new Map();
   app.docs.forEach(d => byId.set(d.id, { id: d.id, ...d.data(), _inApp: true }));
@@ -8414,7 +8472,7 @@ async function erpProducts() {
         <button class="btn btn-primary" onclick="newProduct()">+ Add Product</button></div></div>
       <div class="card"><div class="twrap"><table id="prodTbl"><thead><tr><th>Product</th><th>Category</th><th>Unit</th><th style="text-align:right">Price</th><th style="text-align:right">Cost</th> <th style="text-align:right">Margin</th><th style="text-align:right" title="Minimum selling price per pc (admins only)">🔒 Min price</th><th style="text-align:right">Max disc.</th><th style="text-align:right">Available</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:30px">No products yet</td></tr>'}</tbody></table></div></div>`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -8424,7 +8482,7 @@ async function hqOrders() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('hq_orders')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('hq_orders')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='';
     snap.forEach(d=>{
       const v=d.data();
@@ -8450,7 +8508,7 @@ async function hqOrders() {
       </div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Ref</th><th>Supplier</th><th>Items</th><th>Priority</th><th>Status</th><th>Expected</th><th>Actions</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No HQ orders yet</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 // ═══════════════════════════════════════════
@@ -8466,10 +8524,10 @@ async function reorder() {
     if (!window.Reorder) throw new Error('Reorder logic not loaded — reload the page');
     const st = window.__ro, today = _localDate();
     const since = new Date(Date.now() - (st.days + 1) * 86400e3).toISOString();
-    const all = c => getDocs(collection(_db, C(c))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => []);
+    const all = c => getDocs(collection(_db, C(c))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(_soft(() => []));
     const [items, ledger, hq] = await Promise.all([
       all('inventory'),
-      getDocs(query(collection(_db, C('stock_ledger')), where('at', '>=', since))).then(s => s.docs.map(d => d.data())).catch(() => []),
+      getDocs(query(collection(_db, C('stock_ledger')), where('at', '>=', since))).then(s => s.docs.map(d => d.data())).catch(_soft(() => [])),
       all('hq_orders'),
     ]);
     const rows = window.Reorder.suggest({ items, ledger, hqOrders: hq, today, ...st });
@@ -8503,7 +8561,7 @@ async function reorder() {
             ${r.ctnSize > 1 ? `<div style="font-size:10px;color:var(--tx3)">${_qty(r.cartons)} ctn × ${r.ctnSize}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`).join('')
       : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">✅ Nothing to reorder — every item has enough stock for the delivery time and buffer at its current sales rate.</div>'}`;
-  } catch (e) { mc.innerHTML = `<div style="color:var(--red);padding:20px">Error: ${_esc(e.message)}</div>`; }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
 
 window.createReorderDrafts = async function() {
@@ -8516,7 +8574,7 @@ window.createReorderDrafts = async function() {
   const drafts = window.Reorder.draftOrders(rows);
   if (!confirm(`Create ${drafts.length} draft HQ order(s)?\n\n${drafts.map(d => `• ${d.supplier || 'No supplier set'}: ${d.items.length} item(s)`).join('\n')}\n\nThey are drafts: check them on HQ Orders and press "Place order".`)) return;
   try {
-    let count = (await getDocs(collection(_db, C('hq_orders'))).catch(() => ({ size: 0 }))).size;
+    let count = (await getDocs(collection(_db, C('hq_orders'))).catch(_soft(() => ({ size: 0 })))).size;
     for (const d of drafts) {
       count++;
       await addDoc(collection(_db, C('hq_orders')), {
@@ -8546,7 +8604,9 @@ window.viewHQDraft = async function(id) {
 };
 
 window.openHQOrderModal = async function() {
-  const count = (await getDocs(collection(_db, C('hq_orders'))).catch(()=>({size:0}))).size;
+  let count;
+  try { count = (await getDocs(collection(_db, C('hq_orders')))).size; }
+  catch (e) { showToast('Could not number the new purchase order: ' + LoadState.describe(LoadState.errorKind(e)).title + '. Try again.', 'error'); return; }
   // Build simple inline form
   const mc = document.getElementById('mainContent');
   const existing = mc.innerHTML;
@@ -8626,7 +8686,7 @@ async function transfers() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('transfers')), orderBy('createdAt','desc'))).catch(()=>({forEach:()=>{},size:0,empty:true,docs:[]}));
+    const snap = await getDocs(query(collection(_db, C('transfers')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='';
     const typeLabel = { send_to_hq:'↑ To HQ', receive_from_hq:'↓ From HQ', zone_transfer:'↔ Zone', return:'🔄 Return' };
     snap.forEach(d=>{
@@ -8648,7 +8708,7 @@ async function transfers() {
       </div>
       <div class="card"><div class="twrap"><table><thead><tr><th>Type</th><th>Product</th><th>Qty</th><th>From</th><th>To</th><th>Status</th><th>Date</th><th></th></tr></thead>
       <tbody>${rows||'<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No transfers recorded</td></tr>'}</tbody></table></div></div>`;
-  } catch(e) { mc.innerHTML=`<div style="color:var(--red);padding:20px">Error: ${e.message}</div>`; }
+  } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
 window.openTransferModal = function() {

@@ -57,6 +57,7 @@ const JS_FILES = [
   'js/misc.js',
   'js/price-floor.js',
   'js/price-lists.js',                     // Customer price lists (tests/price-lists.test.js)
+  'js/load-state.js',                      // Failed loads shown, not hidden (tests/load-state.test.js)
   'js/delivery-status.js',
   'js/catalogue.js',
   'js/shop-chats.js',                      // Shop Chats for admins / RMs
@@ -110,6 +111,7 @@ const VENDOR_FILES = {
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',
+  'js/load-state.js': 'vendor/load-state.js',
   'functions/accounting.js': 'vendor/accounting.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',

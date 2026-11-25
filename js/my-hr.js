@@ -22,7 +22,7 @@ async function loadMyHr() {
   if (team) team.style.display = isAdmin() ? '' : 'none';
   box.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">Loading…</div>';
   const { collection, query, where, getDocs, getDoc, doc } = window.__SF;
-  const mine = (c, extra = []) => getDocs(query(collection(db(), c), where('uid', '==', CU.uid), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+  const mine = (c, extra = []) => getDocs(query(collection(db(), c), where('uid', '==', CU.uid), ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((e) => { noteLoadFail(e, c); return []; });
   try {
     const [empSnap, cfgSnap, leave, claims, slips] = await Promise.all([
       getDoc(doc(db(), HR_COL.emp, CU.uid)).catch(() => null),
@@ -251,7 +251,7 @@ function saveMySlip() {
 async function _hrTeam(box) {
   const { collection, query, where, getDocs } = window.__SF;
   const zone = isOwner() ? [] : CU.zoneId ? [where('zoneId', '==', CU.zoneId)] : [];
-  const pending = (c) => getDocs(query(collection(db(), c), where('status', '==', 'pending'), ...zone)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
+  const pending = (c) => getDocs(query(collection(db(), c), where('status', '==', 'pending'), ...zone)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((e) => { noteLoadFail(e, c); return []; });
   const [lv, cl] = await Promise.all([pending(HR_COL.leave), pending(HR_COL.claims)]);
   const btns = (which, id) => `<div style="display:flex;gap:7px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','rejected')">Reject</button><button class="btn btn-primary btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','approved')">Approve</button></div>`;
   box.innerHTML = `<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Requests from your team waiting for approval. Payroll is run in the ERP.</div>

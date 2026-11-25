@@ -692,3 +692,19 @@ describe('warehouses', () => {
     await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_inventory/i1'), { minStock: 3 }));
   });
 });
+
+describe('error log (failed loads with a reference)', () => {
+  const { serverTimestamp } = require('firebase/firestore');
+  const entry = (u, extra = {}) => ({ kind: 'load', ref: 'E-7K2QX9', app: 'erp', code: 'permission-denied', message: 'permission: no', stack: '',
+    page: 'invoices', platform: 'erp', userAgent: 'x', userId: u, userName: u, userRole: 'r', appVersion: '', timestamp: serverTimestamp(), ts_client: 1, ...extra });
+  test('everyone signed in records their own; owners and ERP admins read', async () => {
+    for (const u of ['rep', 'finance', 'owner', 'wm']) await assertSucceeds(addDoc(collection(as(u), 'error_log'), entry(u)), u);
+    await assertFails(addDoc(collection(as('rep'), 'error_log'), entry('owner')), 'not in someone else\'s name');
+    await assertFails(addDoc(collection(as('rep'), 'error_log'), entry('rep', { kind: 'hack' })));
+    await assertFails(addDoc(collection(as('rep'), 'error_log'), entry('rep', { ref: 'E-'.padEnd(20, 'X') })));
+    await assertFails(addDoc(collection(as('rep'), 'error_log'), entry('rep', { extra: 1 })));
+    await assertSucceeds(getDocs(collection(as('owner'), 'error_log')));
+    await assertFails(getDocs(collection(as('rep'), 'error_log')));
+    await assertFails(getDocs(collection(as('finance'), 'error_log')));
+  });
+});
