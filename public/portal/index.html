@@ -438,6 +438,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
       </div>
       <div class="frow">
         <div class="fgrp"><label class="flbl">In Sales App</label><select class="finp" id="productStatus"><option value="in_stock">Available to order</option><option value="out_of_stock">Hidden — out of stock / discontinued</option></select></div>
+        <div style="font-size:11px;color:var(--tx3);margin:-4px 0 10px">Stock is not typed here: use <strong>📥</strong> on the Products or Inventory page (goods received, opening stock), so every change is in Stock Movements.</div>
       </div>
       <div class="fgrp"><label class="flbl">Notes</label><textarea class="finp" id="productNotes" rows="2" placeholder="Description, specs..."></textarea></div>
     </div>
@@ -2253,6 +2254,8 @@ window.saveProduct = async function() {
     closeModal('mProduct');
     if (window.__curPage==='settings') settings();
     if (window.__curPage==='products') products();
+    // Stock is never typed on the product: it goes through the stock ledger.
+    if (isNew && confirm(`${name} is saved. Add its opening stock now?`)) openStockMove(id, 'receipt');
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
@@ -2782,7 +2785,7 @@ window.openStockMove = async function(invId, type) {
   const d = await getDoc(doc(_db, C('inventory'), invId));
   if (!d.exists()) { showToast('Item not found','error'); return; }
   const v = d.data();
-  const types = type === 'receipt' ? ['receipt','return_in','transfer_in'] : ['adjust_out','damage','expiry','adjust_in','transfer_out'];
+  const types = type === 'receipt' ? (_n(v.qty) === 0 && !v.lastMovementAt && _appRole !== 'store' ? ['opening','receipt','return_in','transfer_in'] : ['receipt','return_in','transfer_in']) : ['adjust_out','damage','expiry','adjust_in','transfer_out'];
   await _loadWarehouses();
   _stockModal('mStockMove', `${type==='receipt'?'📥 Receive':'⚖️ Adjust'} — ${_esc(v.name)}`, `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:12px">On hand <strong style="color:var(--tx)">${_qty(v.qty)} ${_esc(v.unit||'')}</strong> · reserved ${_qty(v.reservedQty)} · avg cost ${fmt(_n(v.avgCost)||_n(v.costPrice))}</div>
@@ -8452,7 +8455,7 @@ async function erpProducts() {
         <td style="text-align:right;font-family:'DM Mono',monospace">${mins[v.id] ? `<span style="color:${_n(v.price) < mins[v.id] ? 'var(--red)' : 'var(--tx)'}" title="${_n(v.price) < mins[v.id] ? 'Selling price is below the minimum' : 'Minimum selling price per pc'}">${fmt(mins[v.id])}</span>` : '<span style="color:var(--tx3)">—</span>'}</td>
         <td style="text-align:right">${_n(v.maxDiscount) ? _n(v.maxDiscount) + '%' : '—'}</td>
         <td style="text-align:right;font-family:'DM Mono',monospace">${avail == null ? '<span style="color:var(--tx3)">not stocked</span>' : `<a href="#" onclick="event.preventDefault();openStockHistory('${st.id}')" style="color:${avail <= 0 ? 'var(--red)' : 'var(--tx)'}">${_qty(avail)}</a>`}</td>
-        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="editProduct('${v.id}')">✏️</button>
+        <td style="white-space:nowrap">${st ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:11px" title="Add stock (goods received, opening stock)" onclick="openStockMove('${st.id}','receipt')">📥</button> ` : ''}<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="editProduct('${v.id}')">✏️</button>
           <button class="btn btn-danger" style="padding:4px 8px;font-size:11px" onclick="deleteProduct('${v.id}')">🗑</button></td></tr>`;
     }).join('');
     mc.innerHTML = `

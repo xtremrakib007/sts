@@ -70,3 +70,11 @@ test('customer portal photo: Escape, tap outside, Close always there, focus retu
   assert.match(c, /if \(opener && opener\.focus\) opener\.focus\(\);/);
   assert.match(c, /shade\.onclick = \(e\) => \{ if \(e\.target === shade\) close\(\); \};/);
 });
+
+test('ERP products: stock is added through the stock ledger, from the product too', () => {
+  const p = read('public/portal/index.html');
+  assert.match(p, /title="Add stock \(goods received, opening stock\)" onclick="openStockMove\('\$\{st\.id\}','receipt'\)"/);
+  assert.match(p, /if \(isNew && confirm\(`\$\{name\} is saved\. Add its opening stock now\?`\)\) openStockMove\(id, 'receipt'\);/);
+  assert.match(p, /_appRole !== 'store' \? \['opening','receipt'/);
+  assert.match(p, /Stock is not typed here: use <strong>📥<\/strong>/);
+});
