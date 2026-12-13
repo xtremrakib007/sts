@@ -17,7 +17,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'out', 'coverage', 'saas', 'tests', 'emulator-tests', 'STSB-ERP', 'android-config', '.github', 'docs']);
-const SKIP_PATHS = [/^public\/(package(-lock)?\.json|functions\/|\.well-known\/)/, /^public\/(js|min|vendor)\//, /^www\//, /^public\/[^/]+\.(js|map)$/, /^android\/app\/build\//, /^android\/\.gradle\//, /^android\/build\//, /^android\/app\/src\/main\/assets\/public\//];
+const SKIP_PATHS = [/^public\/(package(-lock)?\.json|functions\/|\.well-known\/)/, /^public\/(js|min|vendor)\//, /^www\//, /^public\/[^/]+\.(js|map)$/, /^android\/app\/build\//, /^android\/\.gradle\//, /^android\/build\//, /^android\/app\/src\/main\/assets\/public\//,
+  // The shop's Android app and its website link are Sairah's own (Play Store listing).
+  /^android-twa\//, /^scripts\/assetlinks\.mjs$/];
 const TEXT = /\.(js|mjs|cjs|ts|tsx|json|html|css|xml|gradle|md|txt|yml|yaml|rules|properties|webmanifest|svg|reference)$|^\.firebaserc$|^[^.]+$/;
 
 const Countries = require('../js/countries.js');

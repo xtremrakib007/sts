@@ -1806,6 +1806,9 @@ async function _registerShopCustomer(cfg, outlet, nowIso) {
   const ref = sdb.doc(`users/${uid}`);
   const cur = await ref.get();
   if (cur.exists && cur.data().role && cur.data().role !== 'customer') return 'skipped';
+  // The customer closed their shop account (shop functions/account-delete.js): never make
+  // the login again from the outlet; signing up again on the shop clears this.
+  if ((await sdb.doc(`deletedAccounts/${uid}`).get()).exists) return 'skipped';
   let created = false;
   try {
     await app.auth().getUser(uid);

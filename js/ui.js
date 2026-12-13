@@ -224,10 +224,10 @@ window.addEventListener('load',()=>{
 });
 
 
-// ═══════════════ ONLINE SHOP TAB (www.stfreshmart.my) ═══════════════
+// ═══════════════ ONLINE SHOP TAB (sairahtrading.my) ═══════════════
 // The Catalogue's second tab (the native product list is js/catalogue.js).
 // Loaded once, on first opening the tab, and kept between visits.
-const CATALOGUE_URL='https://www.stfreshmart.my/';
+const CATALOGUE_URL='https://sairahtrading.my/';
 function loadShopWeb(force){
   const f=document.getElementById('catalogueFrame'),msg=document.getElementById('catalogueMsg');
   if(!f)return;

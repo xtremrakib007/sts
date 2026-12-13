@@ -20,9 +20,9 @@ const DEFAULT_CONFIG = {
   portalBase: 'https://sales.stfreshmart.my/customer?t=',
   // A website guest has no portal: their updates link to the shop's order
   // tracking page instead (order number + their phone).
-  trackBase: 'https://www.stfreshmart.my/track?ref=',
+  trackBase: 'https://sairahtrading.my/track?ref=',
   // A product page on the shop, for "back in stock" messages.
-  productBase: 'https://www.stfreshmart.my/product?id=',
+  productBase: 'https://sairahtrading.my/product?id=',
 };
 
 /**
