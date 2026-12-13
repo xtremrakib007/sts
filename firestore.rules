@@ -1462,6 +1462,12 @@ service cloud.firestore {
       allow read: if isStsbFinanceAdmin();
       allow write: if false;
     }
+    // Month totals of the journal, kept by the server with each entry;
+    // the accounting reports read them instead of the whole journal.
+    match /stsb_journal_months/{monthId} {
+      allow read: if isStsbFinanceAdmin();
+      allow write: if false;
+    }
     match /stsb_journal_requests/{reqId} {
       allow read: if isStsbFinanceAdmin();
       allow create: if isStsbFinanceAdmin()

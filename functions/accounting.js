@@ -214,7 +214,118 @@
     return out;
   }
 
-  const api = { CHART, typeOf, nameOf, moneyAccount, postingsFor, netByAccount, journalDelta, balanced, balances, trialBalance, profitAndLoss, balanceSheet, ledger, cashFlow };
+  // ── Month totals: the reports read these instead of the whole journal ──
+  // The server adds every entry's net per account (in cents) to the total
+  // of its month, in the same transaction that writes the entry. A report
+  // then reads the month totals it can use whole, plus only the entries of
+  // the dates it needs (journalPlan), and journalView turns the totals into
+  // one summary entry per month, so the report functions above give the
+  // same figures as from the whole journal. An entry whose date is not
+  // YYYY-MM-DD has no month: it is kept whole in the "odd" list.
+  const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  /** 'YYYY-MM' of an entry date, or '' when the date is not YYYY-MM-DD. */
+  const monthOf = (date) => (isDay(date) ? date.slice(0, 7) : '');
+  const cents = (n) => Math.round(num(n) * 100);
+  /** Net per account in cents (debit − credit), accounts with nothing left out. */
+  function centsByAccount(lines) {
+    const m = {};
+    for (const l of lines || []) { const c = cents(l.debit) - cents(l.credit); if (c) m[l.account] = (m[l.account] || 0) + c; }
+    for (const a of Object.keys(m)) if (!m[a]) delete m[a];
+    return m;
+  }
+  /** { months: { 'YYYY-MM': { net: { account: cents }, count } }, odd: [entries without a month] } */
+  function monthTotals(entries) {
+    const months = {}, odd = [];
+    for (const e of entries || []) {
+      const m = monthOf(e.date);
+      if (!m) { odd.push(e); continue; }
+      const t = months[m] = months[m] || { net: {}, count: 0 };
+      t.count++;
+      for (const [a, c] of Object.entries(centsByAccount(e.lines))) t.net[a] = (t.net[a] || 0) + c;
+    }
+    for (const t of Object.values(months)) for (const a of Object.keys(t.net)) if (!t.net[a]) delete t.net[a];
+    return { months, odd };
+  }
+
+  /**
+   * Month totals from the docs of the month-totals collection ([{ id, v }]):
+   * a month is kept in several docs (YYYY-MM_n) that are added up here.
+   * Returns null until the server has built them (doc _status done).
+   */
+  function readMonthDocs(docs) {
+    const by = new Map((docs || []).map((d) => [d.id, d.v || {}]));
+    if ((by.get('_status') || {}).status !== 'done') return null;
+    const months = {};
+    for (const [id, v] of by) {
+      if (!/^\d{4}-\d{2}_\d+$/.test(id) || !v.month) continue;
+      const m = months[v.month] = months[v.month] || {};
+      for (const [a, c] of Object.entries(v.net || {})) m[a] = (m[a] || 0) + (Number(c) || 0);
+    }
+    return { months, odd: (by.get('_odd') || {}).list || [] };
+  }
+
+  /**
+   * Which month totals and which entry dates a report needs.
+   *   asAt  (to):        everything up to `to` (trial balance, balance sheet)
+   *   period (from, to): from `from` to `to` (profit & loss)
+   *   since (from, to):  before `from` as an opening, then from..to (ledger, cash flow)
+   *   range (from, to):  the entries from..to themselves, no totals (journal list)
+   * Returns { all } when a date is not YYYY-MM-DD (read the whole journal), or
+   * { after, before, none, ranges }: totals of the months m with after < m < before
+   * (null = no limit; none = no months), and the entries dated in each [lo, hi]
+   * (null = no limit). A month's entries are dated m-00 to m-99.
+   */
+  function journalPlan(kind, from, to) {
+    from = from || ''; to = to || '';
+    if ((from && !isDay(from)) || (to && !isDay(to))) return { all: true };
+    const fm = from.slice(0, 7), tm = to.slice(0, 7);
+    const none = { none: true, after: null, before: null };
+    if (kind === 'range') return { ...none, ranges: from && to && from > to ? [] : [[from || null, to || null]] };
+    if (kind === 'asAt' || (kind === 'period' && !from)) return to ? { after: null, before: tm, ranges: [[tm + '-00', to]] } : { after: null, before: null, ranges: [] };
+    if (kind === 'period') {
+      if (!to) return { after: fm, before: null, ranges: [[from, fm + '-99']] };
+      if (from > to) return { ...none, ranges: [] };
+      if (fm === tm) return { ...none, ranges: [[from, to]] };
+      return { after: fm, before: tm, ranges: [[from, fm + '-99'], [tm + '-00', to]] };
+    }
+    // Entries of from's month before `from` make the opening, even when `to` is earlier
+    if (kind === 'since') return from ? { after: null, before: fm, ranges: [[fm + '-00', !to ? null : to >= from ? to : from]] } : { ...none, ranges: [[null, to || null]] };
+    return { all: true };
+  }
+
+  /** One entry standing for a month's total (dated m-00, before the month's first day). */
+  function monthEntry(month, net) {
+    const lines = Object.keys(net || {}).filter((a) => net[a]).map(Number).sort((x, y) => x - y)
+      .map((a) => ({ account: a, debit: net[a] > 0 ? net[a] / 100 : 0, credit: net[a] < 0 ? -net[a] / 100 : 0 }));
+    return { id: '', date: month + '-00', ref: '', memo: 'Month total ' + month, lines, monthTotal: true };
+  }
+
+  /**
+   * The entries a report works from: month totals as plan says, the entries
+   * read for its date ranges and the odd entries, each entry once.
+   * @param {object} plan journalPlan()
+   * @param {object} months { 'YYYY-MM': net } month totals
+   * @param {object[]} entries entries read for plan.ranges (with id)
+   * @param {object[]} odd entries without a month (with id)
+   */
+  function journalView(plan, months, entries, odd) {
+    const out = [];
+    if (!plan.none) {
+      for (const m of Object.keys(months || {}).sort()) {
+        if ((plan.after === null || m > plan.after) && (plan.before === null || m < plan.before)) out.push(monthEntry(m, months[m]));
+      }
+    }
+    const seen = new Set();
+    for (const e of [...(entries || []), ...(odd || [])]) {
+      const k = e.id || JSON.stringify(e);
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(e);
+    }
+    return out;
+  }
+
+  const api = { CHART, typeOf, nameOf, moneyAccount, postingsFor, netByAccount, journalDelta, balanced, balances, trialBalance, profitAndLoss, balanceSheet, ledger, cashFlow,
+    isDay, monthOf, centsByAccount, monthTotals, readMonthDocs, journalPlan, monthEntry, journalView };
   root.Accounting = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
