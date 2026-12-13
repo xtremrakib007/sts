@@ -5,7 +5,8 @@
 # branch, which the console reads. The branch holds only that file.
 #
 # Secrets: SAAS_PLATFORM_SA_KEY (companies), FIREBASE_SERVICE_ACCOUNT_STFM_SALES
-# (Sairah, read only).
+# (Sairah, read only), RSPOS_PLATFORM_SECRET with the variable RSPOS_API_URL
+# (RsPOS shops, optional).
 name: "SaaS: status"
 
 on:
@@ -47,7 +48,7 @@ jobs:
           if [ -z "$SA_KEY" ]; then
             echo "SAAS_PLATFORM_SA_KEY is not set: other companies are left out."
             echo "PLATFORM_ACCOUNT=0" >> "$GITHUB_ENV"
-            [ -z "$SAIRAH_ACCOUNT" ] && echo "SKIP=1" >> "$GITHUB_ENV"
+            [ -z "$SAIRAH_ACCOUNT" ] && [ -z "${{ vars.RSPOS_API_URL }}" ] && echo "SKIP=1" >> "$GITHUB_ENV"
             exit 0
           fi
           printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
@@ -55,6 +56,9 @@ jobs:
           rm -f "$RUNNER_TEMP/sa.json"
       - name: Collect
         if: env.SKIP != '1'
+        env:
+          RSPOS_API_URL: ${{ vars.RSPOS_API_URL }}
+          RSPOS_PLATFORM_SECRET: ${{ secrets.RSPOS_PLATFORM_SECRET }}
         run: node saas/status.js --out "$RUNNER_TEMP/status.json"
       - name: Keep it on the saas-status branch
         if: env.SKIP != '1'

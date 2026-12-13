@@ -58,6 +58,8 @@ dialog h3{margin:0 0 4px;font-size:16px}
     <div class="row" style="justify-content:space-between;margin-bottom:4px"><div class="muted" id="asOf"></div><button class="btn" id="refreshBtn">↻ Refresh numbers</button></div>
     <div class="tabs" id="tabs"></div>
     <div id="list"></div>
+    <h2 id="posHead" hidden style="font-size:16px;margin:18px 0 8px">🧾 RsPOS shops</h2>
+    <div id="posList"></div>
     <div class="card"><div class="row" style="justify-content:space-between"><b>Recent work</b><button class="btn" id="runsBtn">↻</button></div><ul class="runs" id="runs" style="padding-left:18px;margin:8px 0 0"></ul></div>
   </section>
 </main>
@@ -94,7 +96,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { /* private mode */ } } };
-  let repo = store.get('saas_repo') || 'xtremrakib007/sts', token = store.get('saas_token'), all = [], tab = 'all', current = null;
+  let repo = store.get('saas_repo') || 'xtremrakib007/sts', token = store.get('saas_token'), all = [], pos = [], posError = '', tab = 'all', current = null;
 
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => { t.style.display = 'none'; }, 4000); }
   async function gh(path, { method = 'GET', body } = {}) {
@@ -111,13 +113,16 @@ dialog h3{margin:0 0 4px;font-size:16px}
     let status = null;
     try { const s = await gh(`/repos/${repo}/contents/status.json?ref=saas-status`); if (s) status = JSON.parse(C.decode(s.content)); } catch (e) { /* no numbers yet */ }
     all = C.rows(tenants.filter(Boolean), status);
+    pos = C.posRows(status);
+    posError = (status && status.posError) || '';
     $('asOf').textContent = status ? `Numbers from ${new Date(status.at).toLocaleString()}` : 'No numbers yet — press "Refresh numbers"';
     render();
     runs();
   }
 
   function render() {
-    const counts = { all: all.length, due: all.filter((r) => C.badge(r).tone === 'amber').length, locked: all.filter((r) => C.badge(r).tone === 'red').length };
+    const tone = (t) => all.filter((r) => C.badge(r).tone === t).length + pos.filter((r) => C.posBadge(r).tone === t).length;
+    const counts = { all: all.length + pos.length, due: tone('amber'), locked: tone('red') };
     $('tabs').innerHTML = [['all', 'All'], ['due', 'Payment due'], ['locked', 'Locked']].map(([k, l]) => `<span class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${l} (${counts[k]})</span>`).join('');
     const shown = all.filter((r) => tab === 'all' || (tab === 'due' ? C.badge(r).tone === 'amber' : C.badge(r).tone === 'red'));
     $('list').innerHTML = shown.map((r) => { const b = C.badge(r); return `<div class="card co">
@@ -130,6 +135,21 @@ dialog h3{margin:0 0 4px;font-size:16px}
         ? `<div class="row"><button class="btn" data-act="sairahSite" data-id="${esc(r.id)}">Deploy site</button><button class="btn" data-act="sairahBackend" data-id="${esc(r.id)}">Deploy backend</button><button class="btn" data-act="sairahApk" data-id="${esc(r.id)}">Android app</button></div>`
         : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>`}
     </div>`; }).join('') || `<div class="card muted">${all.length ? 'Nothing here.' : 'No companies yet. Press "＋ New company".'}</div>`;
+    renderPos();
+  }
+
+  // RsPOS shops: one Firebase project for every shop (repository rspos). Online
+  // payments update them by themselves; these buttons are for bank transfers,
+  // trials and suspensions ("SaaS: RsPOS plan").
+  function renderPos() {
+    const shown = pos.filter((r) => tab === 'all' || (tab === 'due' ? C.posBadge(r).tone === 'amber' : C.posBadge(r).tone === 'red'));
+    $('posHead').hidden = !pos.length && !posError;
+    $('posList').innerHTML = (posError ? `<div class="note">⚠️ RsPOS: ${esc(posError)}</div>` : '') + shown.map((r) => { const b = C.posBadge(r); return `<div class="card co">
+      <div class="row" style="justify-content:space-between"><h2>${esc(r.name)}</h2><span class="badge t-${b.tone}">${esc(b.text)}</span></div>
+      <div class="muted">${esc(r.plan || 'no plan')} · ${esc(r.currency)}${r.billedBy === 'platform' ? ` · billed with ${esc(r.platformCompany)}'s plan` : ''}${r.username ? ` · owner signs in as ${esc(r.username)}` : ''}${r.closure ? ' · closure requested' : ''}</div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">${esc(r.id)}</div>
+      <div class="row"><button class="btn" data-pos="extendTrial" data-shop="${esc(r.id)}">+14 days trial</button><button class="btn primary" data-pos="recordPayment" data-shop="${esc(r.id)}">Record payment</button>${r.state === 'suspended' ? `<button class="btn" data-pos="reactivate" data-shop="${esc(r.id)}">Reactivate</button>` : `<button class="btn" data-pos="suspend" data-shop="${esc(r.id)}">Suspend</button>`}</div>
+    </div>`; }).join('');
   }
 
   async function runs() {
@@ -177,8 +197,23 @@ dialog h3{margin:0 0 4px;font-size:16px}
     } catch (err) { $('newErr').textContent = err.message; } finally { $('newGo').disabled = false; }
   };
   document.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-tab],[data-act]'); if (!t) return;
+    const t = e.target.closest('[data-tab],[data-act],[data-pos]'); if (!t) return;
     if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
+    if (t.dataset.pos) {
+      const r = pos.find((x) => x.id === t.dataset.shop); if (!r) return;
+      try {
+        const op = t.dataset.pos;
+        if (op === 'extendTrial' && confirm(`Give ${r.name} 14 more days of trial?`)) await start('pos', { shop: r.id, op, days: 14 }, `${r.name}: trial extended — refresh the numbers to see it`);
+        if (op === 'recordPayment') {
+          const months = prompt(`Record a payment for ${r.name}\nHow many months paid?`, '1'); if (!months) return;
+          const plan = prompt('Plan (starter, business, enterprise)', r.plan && r.plan !== 'trial' ? r.plan : 'starter'); if (!plan) return;
+          await start('pos', { shop: r.id, op, months, plan: plan.trim().toLowerCase() }, `${r.name}: payment recorded`);
+        }
+        if (op === 'suspend' && confirm(`Suspend ${r.name}? Its tills stop taking sales.`)) await start('pos', { shop: r.id, op }, `${r.name} suspended`);
+        if (op === 'reactivate') await start('pos', { shop: r.id, op }, `${r.name} reactivated`);
+      } catch (err) { toast(err.message); }
+      return;
+    }
     const r = all.find((x) => x.id === t.dataset.id); if (!r) return;
     try {
       if (t.dataset.act === 'plan') openPlan(r);

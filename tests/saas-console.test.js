@@ -55,7 +55,7 @@ test('buttons: the workflow and its inputs, checked', () => {
   for (const [kind, file] of Object.entries(C.WORKFLOWS)) {
     const y = fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8');
     assert.match(y, /workflow_dispatch:/, file);
-    const sample = { plan: { id: 'a-co', status: 'due', due: '2026-01-01', users: '3', modules: 'hr', message: 'm' }, deploy: { id: 'a-co', part: 'all' }, apk: { id: 'a-co' }, create: { id: 'a-co', name: 'A Ltd', short: 'AL', domain: 'a.com' }, status: {}, sairahSite: { id: 'sairah' }, sairahBackend: { id: 'sairah' }, sairahApk: { id: 'sairah' } }[kind];
+    const sample = { plan: { id: 'a-co', status: 'due', due: '2026-01-01', users: '3', modules: 'hr', message: 'm' }, deploy: { id: 'a-co', part: 'all' }, apk: { id: 'a-co' }, create: { id: 'a-co', name: 'A Ltd', short: 'AL', domain: 'a.com' }, status: {}, pos: { shop: 'aaaaaa1', op: 'recordPayment', months: '2', plan: 'starter' }, sairahSite: { id: 'sairah' }, sairahBackend: { id: 'sairah' }, sairahApk: { id: 'sairah' } }[kind];
     for (const k of Object.keys(C.inputs(kind, sample))) assert.match(y, new RegExp(`\\n      ${k}:`), `${file} has input ${k}`);
   }
 });

@@ -6,6 +6,7 @@
 //   /api/billplz  Billplz's callback (Malaysia)
 //   /api/stripe   Stripe's webhook (every other country)
 //   billingDaily  each morning: new Billplz bills for periods ending within 7 days
+//   RsPOS added to a plan: RSPOS_API_URL (.env) and RSPOS_PLATFORM_SECRET (secret)
 'use strict';
 const functions = require('firebase-functions/v1');
 const admin = require('firebase-admin');
@@ -14,7 +15,7 @@ const { create } = require('./handlers.js');
 admin.initializeApp();
 const fs = admin.firestore();
 
-const SECRETS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'BILLPLZ_API_KEY', 'BILLPLZ_X_SIGNATURE', 'SAAS_GITHUB_TOKEN'];
+const SECRETS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'BILLPLZ_API_KEY', 'BILLPLZ_X_SIGNATURE', 'SAAS_GITHUB_TOKEN', 'RSPOS_PLATFORM_SECRET'];
 
 /** Firestore in the small shape the handlers use. */
 const db = {

@@ -197,7 +197,40 @@ Companies sign up and pay by themselves on `https://<project>.web.app/` (the pla
 
 **Sairah's numbers (staff and orders):** "SaaS: status" reads them with Sairah's own key. To allow it, give that service account the **Cloud Datastore Viewer** role on `stfm-sales`, in Google Cloud console → IAM. This is a read-only role. Until then, Sairah's card says the role is missing.
 
+## RsPOS: one sign-up and one console (stage 8)
+**RsPOS** (the shop till, repository `rspos`, web app `RsPOS2/`) is sold here too. Unlike the Sales App + ERP, it runs every shop in **one** Firebase project, and takes its own payments (Billplz for MYR, Stripe otherwise; see `RsPOS2/SELLING_RSPOS.md` there).
+
+**On the sign-up page:**
+- **Add RsPOS** (a tick under the plans) adds `addons.pos` from `saas/prices.json` to the plan's price. It is paid together with the plan, in one Billplz bill or one Stripe subscription. The prices are **placeholders**.
+- When the company is set up (straight away in Malaysia, after the Stripe checkout elsewhere), the platform creates its RsPOS shop through RsPOS's `payApi/platform`. The shop uses the plan `addons.pos.plan` and has the same trial end.
+- **The owner's RsPOS username is the company id** (or `<id>-pos` if that was taken; the console shows it). The first time, the owner sets a password with *Forgot password* on the RsPOS sign-in page.
+- **Every payment carries over:**
+  - paid → the shop is paid up to the same day;
+  - payment due or failed → the shop's owner sees *Pay now* with the same link.
+
+  In RsPOS the shop says "paid together with your STSB plan" instead of its own *Pay online*.
+- To sell from the ERP's stock, link the shop in ERP → Settings → RsPOS.
+- If RsPOS is down at set-up, the sign-up still goes through; the error is kept on the company (`posError` in the platform's Firestore). Then create the shop by hand from the RsPOS superadmin.
+- **Only a till for one shop?** Set `posSignupUrl` in `saas/prices.json` to RsPOS's own sign-up page (e.g. `https://<rspos site>/signup`). The page then links to it. RsPOS takes those shops' payments itself.
+
+**In the owner console:** below the companies is the list **RsPOS shops**: every shop, its plan and standing (locked, selling stopped and overdue first), who it is billed with, and its owner's username. Its buttons start **"SaaS: RsPOS plan"** (`saas/pos.js`):
+- *+14 days trial*;
+- *Record payment* (months and plan, for a bank transfer);
+- *Suspend* / *Reactivate*.
+
+Online payments need none of these. The numbers come with "SaaS: status".
+
+**Setting it up:**
+1. In RsPOS, set the secret `RSPOS_PLATFORM_SECRET`: a random text of at least 24 characters, e.g. `openssl rand -hex 24`.
+2. Here, add the **secret** `RSPOS_PLATFORM_SECRET` with the same value.
+3. Add the **variable** `RSPOS_API_URL` = `https://us-central1-<rspos project>.cloudfunctions.net/payApi`.
+4. Run **"SaaS: platform"**. Without these, the RsPOS tick says it cannot be added yet and the console shows no RsPOS shops.
+5. **One Stripe account for both** is fine: RsPOS's card payments carry `product: rspos`, and the platform ignores them (`stripeAction`).
+
+`tests/saas-pos.test.js` covers all of this with a stand-in RsPOS.
+
 ## Next stages
-All seven SaaS stages are done. Possible next steps:
+All eight SaaS stages are done. Possible next steps:
 - translate the admin pages and the ERP;
-- more country payroll packs.
+- more country payroll packs;
+- link a bundled RsPOS shop to the company's ERP by itself once both are deployed.
