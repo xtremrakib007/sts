@@ -1,0 +1,62 @@
+# SaaS stage 8: change an RsPOS shop's plan (the owner console's RsPOS buttons).
+# Run by hand: Actions → "SaaS: RsPOS plan".
+#   extendTrial    the trial runs `days` longer (default 14)
+#   recordPayment  a bank transfer received: paid `months` more, on `plan`
+#   suspend        the shop's tills stop taking sales now
+#   reactivate     back to how it was before the suspension
+# Online payments (Billplz / Stripe) need none of this: RsPOS updates itself.
+# Calls RsPOS's payApi/platform (saas/pos.js).
+#
+# Needs: variable RSPOS_API_URL, secret RSPOS_PLATFORM_SECRET.
+name: "SaaS: RsPOS plan"
+
+on:
+  workflow_dispatch:
+    inputs:
+      shop:
+        description: RsPOS shop id (from the console)
+        required: true
+      op:
+        description: What to do
+        type: choice
+        options: [extendTrial, recordPayment, suspend, reactivate]
+      days:
+        description: Trial days to add (extendTrial)
+        required: false
+      months:
+        description: Months paid (recordPayment)
+        required: false
+      plan:
+        description: Plan, e.g. starter, business, enterprise (recordPayment; blank = keep)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saas-pos-${{ inputs.shop }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Change the plan
+        env:
+          RSPOS_API_URL: ${{ vars.RSPOS_API_URL }}
+          RSPOS_PLATFORM_SECRET: ${{ secrets.RSPOS_PLATFORM_SECRET }}
+          SHOP: ${{ inputs.shop }}
+          OP: ${{ inputs.op }}
+          DAYS: ${{ inputs.days }}
+          MONTHS: ${{ inputs.months }}
+          PLAN: ${{ inputs.plan }}
+        run: |
+          args=("$SHOP" --op "$OP")
+          [ -n "$DAYS" ] && args+=(--days "$DAYS")
+          [ -n "$MONTHS" ] && args+=(--months "$MONTHS")
+          [ -n "$PLAN" ] && args+=(--plan "$PLAN")
+          node saas/pos.js "${args[@]}"

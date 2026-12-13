@@ -14,6 +14,9 @@
 #             SAAS_DISPATCH_TOKEN  a GitHub token allowed to run this repository's workflows
 #   variables BILLPLZ_COLLECTION_ID, BILLPLZ_SANDBOX (true while testing),
 #             SIGNUP_DAILY_LIMIT (default 10)
+# RsPOS added to a plan (optional): variable RSPOS_API_URL
+#   (https://us-central1-<rspos project>.cloudfunctions.net/payApi) and secret
+#   RSPOS_PLATFORM_SECRET (the same value as RsPOS's secret of that name).
 # See saas/README.md → "Stage 6".
 name: "SaaS: platform"
 
@@ -51,6 +54,8 @@ jobs:
       BILLPLZ_COLLECTION_ID: ${{ vars.BILLPLZ_COLLECTION_ID }}
       BILLPLZ_SANDBOX: ${{ vars.BILLPLZ_SANDBOX }}
       SIGNUP_DAILY_LIMIT: ${{ vars.SIGNUP_DAILY_LIMIT }}
+      RSPOS_API_URL: ${{ vars.RSPOS_API_URL }}
+      RSPOS_PLATFORM_SECRET: ${{ secrets.RSPOS_PLATFORM_SECRET }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +90,7 @@ jobs:
               echo "BILLPLZ_COLLECTION_ID=$BILLPLZ_COLLECTION_ID"
               echo "BILLPLZ_SANDBOX=${BILLPLZ_SANDBOX:-false}"
               echo "SIGNUP_DAILY_LIMIT=${SIGNUP_DAILY_LIMIT:-10}"
+              echo "RSPOS_API_URL=$RSPOS_API_URL"
             } > "$d/functions/.env"
             (cd "$d/functions" && npm install --omit=dev --no-audit --no-fund)
           else
@@ -105,7 +111,7 @@ jobs:
           printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           cd "$RUNNER_TEMP/platform"
-          for name in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET BILLPLZ_API_KEY BILLPLZ_X_SIGNATURE SAAS_GITHUB_TOKEN; do
+          for name in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET BILLPLZ_API_KEY BILLPLZ_X_SIGNATURE SAAS_GITHUB_TOKEN RSPOS_PLATFORM_SECRET; do
             value="${!name}"
             [ -z "$value" ] && value="not-configured"
             printf '%s' "$value" | npx --yes firebase-tools@13.29.1 functions:secrets:set "$name" --data-file=- --project "$PROJECT" --non-interactive --force > /dev/null

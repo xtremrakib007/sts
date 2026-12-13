@@ -80,6 +80,16 @@ function appSteps(projectId, parts, root = ROOT) {
   return steps;
 }
 
+/**
+ * Sets the bucket's CORS (storage-cors.json). gcloud uses the deploy key when
+ * GOOGLE_APPLICATION_CREDENTIALS is set (the workflows), else its own login.
+ * @return {string|false} false when it failed
+ */
+function corsStep(bucket, root, run) {
+  const env = process.env.GOOGLE_APPLICATION_CREDENTIALS ? `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=${JSON.stringify(process.env.GOOGLE_APPLICATION_CREDENTIALS)} ` : '';
+  return run('bash', ['-c', `${env}gcloud storage buckets update gs://${bucket} --cors-file=${JSON.stringify(path.join(root, 'storage-cors.json'))} --quiet`], { stream: true, allowFail: true });
+}
+
 function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfreshmart"), out = path.join(__dirname, "..", "..", "build"), dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), root = ROOT } = {}) {
   if (!validId(id) && id !== 'sairah') throw new Error(`Not a company id: "${id}"`);
   if (only && !['app', 'shop', 'hosting', 'backend'].includes(only)) throw new Error('--only is app, shop, hosting or backend');
@@ -121,9 +131,18 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
       const ok = fb(step.args, dir, step.warnOnly ? { allowFail: true } : {});
       if (ok === false && step.warnOnly) warn(step.warnOnly);
     }
+    // Staff Chat downloads encrypted files in the browser, which the bucket
+    // allows only with a CORS setting (storage-cors.json: GET, any site; the
+    // Storage rules still decide who may read).
+    if (parts.includes('backend')) {
+      const ok = corsStep(t.firebase.app.storageBucket || `${pid}.firebasestorage.app`, root, run);
+      if (ok === false) warn(`Storage CORS not set on ${t.firebase.app.storageBucket || pid}: files in Staff Chat may not open in the browser. Give the deploy service account Storage Admin, or run: gcloud storage buckets update gs://${t.firebase.app.storageBucket || pid + '.firebasestorage.app'} --cors-file=storage-cors.json`);
+    }
     // The company's plan (modules, staff limit, payment status) → its config/subscription.
     // Sairah has none: everything included.
     if (!sairah) require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
+    // RsPOS bought with the plan: link the ERP to its shop (once its functions are live).
+    if (!sairah && parts.includes('backend')) require('./pos-link.js').link(t, { dryRun, log, run });
   }
   if (kinds.includes('shop')) {
     if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);

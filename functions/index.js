@@ -1615,7 +1615,7 @@ async function _importShopChats(sdb) {
     // Not stamped: the latest message fetched stands in for it.
     const last = msgs.docs.length ? msgs.docs[msgs.docs.length - 1].data() : null;
     if (!chat.lastAt && last) {
-      copy.lastText = String(last.text || '').slice(0, 140);
+      copy.lastText = shx.chatSummary(last);
       copy.lastFrom = last.from === 'staff' ? 'staff' : 'customer';
       copy.staffUnread = last.from !== 'staff';
       if (last.at && typeof last.at.toMillis === 'function') maxMs = Math.max(maxMs, last.at.toMillis());
@@ -1624,7 +1624,7 @@ async function _importShopChats(sdb) {
     for (const m of msgs.docs) {
       const made = await SHOP_CHATS().doc(c.id).collection('messages').doc(m.id)
         .create(shx.messageCopy(m.data(), _iso(m.data().at))).then(() => true).catch((e) => { if (e.code !== 6) throw e; return false; });
-      if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${String(m.data().text || '').slice(0, 80)}`);
+      if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${shx.chatSummary(m.data()).slice(0, 80)}`);
       if (made && m.data().from === 'customer') newsChats.add(c.id);
     }
   }
@@ -1730,7 +1730,7 @@ exports.shopChatReply = functions.firestore.document('shopChats/{chatId}/message
     .create({ ...reply, at: admin.firestore.FieldValue.serverTimestamp() })
     .catch((e) => { if (e.code !== 6) throw e; });
   await snap.ref.update({ sentAt: new Date().toISOString() });
-  await SHOP_CHATS().doc(ctx.params.chatId).set({ staffUnread: false, lastText: reply.text.slice(0, 140), lastFrom: 'staff' }, { merge: true });
+  await SHOP_CHATS().doc(ctx.params.chatId).set({ staffUnread: false, lastText: shx.chatSummary(reply), lastFrom: 'staff' }, { merge: true });
   return null;
 });
 
@@ -2467,6 +2467,44 @@ exports.rsposSyncConfig = functions.runWith({ timeoutSeconds: 300, memory: '512M
     }
     return null;
   });
+
+// ONE LOGIN — POST /api/rspos-sso (hosting rewrite): "Open RsPOS" from the
+// ERP or the Sales App. Checks the person's login here, writes a one-time
+// ticket to the linked RsPOS project and answers with the address to open;
+// RsPOS swaps the ticket for a sign-in as their own RsPOS account
+// (RsPOS2/functions/sso.js). Same rules as the shop's catalogue login.
+exports.rsposSso = functions.https.onRequest(async (req, res) => {
+  const origin = req.get('Origin') || '';
+  if (origin && sso.allowedOrigin(origin)) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Max-Age', '3600');
+  }
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  if (origin && !sso.allowedOrigin(origin)) { res.status(403).json({ error: 'Not allowed' }); return; }
+  const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+  if (!m) { res.status(401).json({ error: 'Log in first.' }); return; }
+  try {
+    let decoded;
+    try { decoded = await admin.auth().verifyIdToken(m[1], true); } catch (e) { res.status(401).json({ error: 'Log in again.' }); return; }
+    const us = await db().doc(`users/${decoded.uid}`).get();
+    const u = us.exists ? us.data() : null;
+    if (!sso.canUseShopSso(u)) { res.status(403).json({ error: 'Your role does not open RsPOS from here.' }); return; }
+    const cfg = await _rsposCfg();
+    const problem = rspos.ssoProblem(cfg);
+    if (problem) { res.status(409).json({ error: problem }); return; }
+    const ticket = sso.newTicket();
+    await _rsposDb(cfg.projectId).doc(`ssoTickets/${ticket}`).set(rspos.ssoTicketDoc(decoded.uid, { ...u, email: u.email || decoded.email }, cfg, Date.now(), process.env.GCLOUD_PROJECT));
+    res.json({ url: rspos.ssoUrl(cfg, ticket) });
+  } catch (e) {
+    console.error('[rsposSso]', e);
+    res.status(500).json({ error: 'Could not open RsPOS: ' + (e.message || 'unknown error') });
+  }
+});
 
 exports.rsposSyncProduct = functions.firestore.document('products/{productId}').onWrite(async (change, ctx) => {
   const cfg = await _rsposCfg();

@@ -610,6 +610,25 @@ service cloud.firestore {
     // shopChatReply function sends to the shop. Copies are server-written.
     // Read and answered by Admins, Regional Managers and the Owner (ERP and
     // Sales App → Shop Chats); they are the ones notified of a new chat.
+    // A file or product card in a shop chat (the same checks as js/chat-attach.js).
+    function shopChatFileOk(f) {
+      return f is map && f.keys().hasOnly(['url', 'name', 'type', 'size', 'kind'])
+        && f.url is string && f.url.size() <= 2000
+        && f.url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[A-Za-z0-9._-]+/o/[^ ]+')
+        && f.name is string && f.name.size() > 0 && f.name.size() <= 120
+        && f.type is string && f.type.matches('image/(jpeg|png|webp|gif|heic|heif)|video/(mp4|quicktime|webm|3gpp)|audio/(mpeg|mp4|aac|ogg|webm|wav|x-m4a)|application/(pdf|zip|msword|vnd[.]ms-excel|vnd[.]ms-powerpoint|vnd[.]openxmlformats-officedocument[.](wordprocessingml[.]document|spreadsheetml[.]sheet|presentationml[.]presentation))|text/(plain|csv)')
+        && f.size is int && f.size > 0 && f.size <= 20 * 1024 * 1024
+        && f.kind in ['image', 'video', 'audio', 'doc'];
+    }
+    function shopChatCardOk(c) {
+      return c is map && (
+        (c.keys().hasOnly(['type']) && c.type == 'promotions')
+        || (c.keys().hasOnly(['type', 'id', 'name', 'imageUrl']) && c.type == 'product'
+          && c.id is string && c.id.matches('[A-Za-z0-9._-]{1,100}')
+          && c.name is string && c.name.size() > 0 && c.name.size() <= 200
+          && c.imageUrl is string && c.imageUrl.size() <= 2000
+          && (c.imageUrl == '' || c.imageUrl.matches('https://.+'))));
+    }
     match /shopChats/{chatId} {
       allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
       allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
@@ -618,12 +637,17 @@ service cloud.firestore {
       allow create, delete: if false;
       match /messages/{msgId} {
         allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
+        // A reply: text, a file (uploaded to shopChatFiles/, see storage.rules)
+        // and/or a product card (js/chat-attach.js). The ERP's shopChatReply
+        // sends it to the customer.
         allow create: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
-          && request.resource.data.keys().hasOnly(['from', 'text', 'by', 'byUid', 'at'])
+          && request.resource.data.keys().hasOnly(['from', 'text', 'by', 'byUid', 'at', 'file', 'card'])
           && request.resource.data.from == 'staff'
           && request.resource.data.byUid == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+          && (request.resource.data.text.size() > 0 || 'file' in request.resource.data || 'card' in request.resource.data)
+          && (!('file' in request.resource.data) || shopChatFileOk(request.resource.data.file))
+          && (!('card' in request.resource.data) || shopChatCardOk(request.resource.data.card))
           && request.resource.data.by is string && request.resource.data.by.size() <= 80;
         allow update, delete: if false;
       }

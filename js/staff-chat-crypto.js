@@ -131,8 +131,27 @@
     return JSON.parse(dec.decode(pt));
   }
 
+  // ── Files ──
+  // Each file has its own random AES-256-GCM key. The key and iv travel inside
+  // the (encrypted) message, so only the chat's members can open the file;
+  // Storage holds ciphertext only. The chat id and the file's path are bound
+  // in, so a stored file cannot be passed off as another.
+  const fileAad = (chatId, path) => enc.encode(`staffchat-file|${chatId}|${path}`);
+  /** Encrypts file bytes: { ct: Uint8Array, k: base64 key, iv: base64 }. */
+  async function encryptFile(bytes, chatId, path) {
+    const raw = rnd(32), iv = rnd(12);
+    const key = await subtle().importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt']);
+    const ct = await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: fileAad(chatId, path) }, key, bytes);
+    return { ct: new Uint8Array(ct), k: b64(raw), iv: b64(iv) };
+  }
+  /** The file's bytes back; throws if anything was changed. */
+  async function decryptFile(ct, k, iv, chatId, path) {
+    const key = await subtle().importKey('raw', unb64(k), { name: 'AES-GCM' }, false, ['decrypt']);
+    return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(iv), additionalData: fileAad(chatId, path) }, key, ct));
+  }
+
   const api = { PIN_RE, PIN_ITER, b64, unb64, newIdentity, fingerprint, backupPrivate, restorePrivate, lockPrivate, wrapInfo,
-    newChatKey, wrapFor, unwrapRaw, importChatKey, encryptMsg, decryptMsg };
+    newChatKey, wrapFor, unwrapRaw, importChatKey, encryptMsg, decryptMsg, encryptFile, decryptFile };
   root.StaffChatCrypto = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis);

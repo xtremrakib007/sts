@@ -170,3 +170,13 @@ the Sales App → Users. Each sees only their pages in the ERP.
   recovery is on.
 - WhatsApp conversations and staff chat: kept; delete a person's data on
   request through the Firebase console after checking with management.
+
+## 8. Chat files, products and promotions
+
+Staff Chat and Shop Chats can send photos, videos, voice/audio files, documents (PDF, Word, Excel, PowerPoint, ZIP, text/CSV) and product cards. Shop Chats can also send the shop's Promotions page.
+
+- **Staff Chat** files are encrypted in the browser before upload, like the messages. They are stored at `staffChatFiles/{chatId}/…` as ciphertext; only chat members can read them. Limit: 25 MB.
+- **Shop Chats** files are ordinary Storage files at `shopChatFiles/{chatId}/…` (staff only), and the link is copied to the shop. Limit: 20 MB. Photos over 1.5 MB are shrunk to 2048 px.
+- **Storage rules** must be deployed (`firebase deploy --only storage`), or uploads are refused.
+- **Bucket CORS:** staff chat downloads need CORS on the Storage bucket. The SaaS deploy applies `storage-cors.json` itself when the deploy key has Storage Admin. Otherwise, run this once per bucket:
+  `gcloud storage buckets update gs://<bucket> --cors-file=storage-cors.json`

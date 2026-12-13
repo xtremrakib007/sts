@@ -48,6 +48,9 @@ on:
       pay_url:
         description: Payment link for the "Pay now" button (optional)
         required: false
+      rspos:
+        description: RsPOS shop bought with the plan, "<shop id>:<username>" (set by sign-up; optional)
+        required: false
 
 permissions:
   contents: write
@@ -78,6 +81,7 @@ jobs:
           EMAIL: ${{ inputs.email }}
           DUE: ${{ inputs.due }}
           PAY_URL: ${{ inputs.pay_url }}
+          RSPOS: ${{ inputs.rspos }}
         run: |
           if [ ! -f "saas/tenants/$ID.json" ]; then
             args=(new "$ID" --name "$NAME" --short "$SHORT" --country "$COUNTRY")
@@ -86,6 +90,7 @@ jobs:
             [ -n "$EMAIL" ] && args+=(--email "$EMAIL")
             [ -n "$DUE" ] && args+=(--due "$DUE")
             [ -n "$PAY_URL" ] && args+=("--pay-url=$PAY_URL")
+            [ -n "$RSPOS" ] && args+=(--rspos "$RSPOS")
             node saas/provision.js "${args[@]}"
           else
             echo "Using the existing saas/tenants/$ID.json"

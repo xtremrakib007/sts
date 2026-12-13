@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign up</title>
-<meta name="description" content="Sales App, ERP, HR and online shop for your company — sign up and start a free trial.">
+<meta name="description" content="Sales App, ERP, HR, online shop and RsPOS shop tills for your company — sign up and start a free trial.">
 <style>
 :root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;--red:#b91c1c;--redbg:#fde8e8}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#17201b;--tx:#e8efe9;--tx2:#b4c1b8;--tx3:#8a978e;--bdr:#29352e;--acc:#4ade80;--accbg:#173323;--red:#fca5a5;--redbg:#3b1717}}
@@ -42,7 +42,7 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
   <div id="done" class="note" hidden></div>
   <form id="f" novalidate>
     <h1>Run your sales team in one app</h1>
-    <p class="sub">Sales App for your field staff, an ERP for the office, HR &amp; payroll and an online shop — your company's own copy, with your name and logo.</p>
+    <p class="sub">Sales App for your field staff, an ERP for the office, HR &amp; payroll, an online shop and RsPOS tills for your shop counter — your company's own copy, with your name and logo.</p>
     <p class="sub" id="trial"></p>
 
     <h2>1. Where is your company?</h2>
@@ -62,6 +62,12 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
       <label><input type="radio" name="period" value="year">Yearly <span class="hint" style="color:inherit">(2 months free)</span></label>
     </div>
     <div class="plans" id="plans" style="margin-top:10px"></div>
+    <div id="posWrap" hidden style="margin-top:10px">
+      <label class="plan" style="display:block"><input type="checkbox" name="pos" id="pos" value="true">
+        <b>Add RsPOS</b> <span class="price" id="posPrice"></span>
+        <div class="hint" id="posNote"></div></label>
+    </div>
+    <p class="small" id="posOnly" hidden></p>
 
     <h2>3. Your company</h2>
     <div class="grid">
@@ -101,6 +107,19 @@ function drawPlans() {
       <div class="hint">Up to ${esc(p.userLimit)} staff accounts</div>
       <ul>${p.modules.map((m) => `<li>${esc(MODS[m] || m)}</li>`).join('')}</ul></label>`;
   }).join('');
+  const add = (PRICES.addons || {}).pos;
+  let posQ = null;
+  try { posQ = add ? SaasBilling.quote(PRICES, chosen, country(), period(), { pos: true }) : null; } catch (e) { /* no RsPOS price here */ }
+  $('#posWrap').hidden = !posQ;
+  if (!posQ) $('#pos').checked = false;
+  if (posQ) {
+    $('#posPrice').textContent = `+ ${money(posQ.currency, posQ.pos.amount)} / ${period() === 'year' ? 'year' : 'month'}`;
+    $('#posNote').textContent = `${add.note}. Billed together with your plan; your RsPOS sign-in is your company id.`;
+  }
+  if (PRICES.posSignupUrl && /^https:\/\//.test(PRICES.posSignupUrl)) {
+    $('#posOnly').hidden = false;
+    $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsPOS on its own</a>.`;
+  }
   const pr = SaasBilling.provider(country());
   $('#payNote').textContent = pr === 'billplz'
     ? 'You pay through Billplz (FPX online banking or card, in RM).'
@@ -110,6 +129,7 @@ function drawPlans() {
 
 function showDone() {
   const p = new URLSearchParams(location.search);
+  try { if (sessionStorage.getItem('signup_pos') === '1') p.set('pos', '1'); } catch (e) { /* private mode */ }
   const id = p.get('done'), cancelled = p.get('cancelled');
   if (!id && !cancelled) return false;
   const safe = (x) => /^[a-z][a-z0-9-]{2,19}$/.test(x || '') ? x : '';
@@ -117,7 +137,8 @@ function showDone() {
   el.hidden = false;
   if (id && safe(id)) {
     el.innerHTML = `<h1>Thank you!</h1><p>We are setting up your system. It is usually ready within a day; we email you when it is.</p>
-      <p>Your Sales App will be at <b>https://${esc(safe(id))}-app.web.app</b> and the ERP at <b>https://${esc(safe(id))}-app.web.app/portal</b>. The first person to open the Sales App sets up the owner account.</p>`;
+      <p>Your Sales App will be at <b>https://${esc(safe(id))}-app.web.app</b> and the ERP at <b>https://${esc(safe(id))}-app.web.app/portal</b>. The first person to open the Sales App sets up the owner account.</p>
+      ${p.get('pos') === '1' ? `<p><b>RsPOS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsPOS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
     $('#f').hidden = true;
   } else {
     el.innerHTML = '<b>The payment was not finished.</b> You can try again below.';
@@ -127,6 +148,7 @@ function showDone() {
 
 $('#country').addEventListener('change', () => { $('#otherWrap').hidden = $('#country').value !== 'XX'; drawPlans(); });
 $('#countryOther').addEventListener('input', drawPlans);
+$('#plans').addEventListener('change', drawPlans);
 document.querySelectorAll('input[name=period]').forEach((r) => r.addEventListener('change', drawPlans));
 $('#cid').addEventListener('input', (e) => {
   e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
@@ -135,7 +157,7 @@ $('#cid').addEventListener('input', (e) => {
 $('#f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target));
-  const body = { ...fd, country: country() };
+  const body = { ...fd, country: country(), pos: $('#pos').checked };
   delete body.countryOther;
   $('#err').hidden = true;
   $('#go').disabled = true;
@@ -144,6 +166,7 @@ $('#f').addEventListener('submit', async (e) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.payUrl) throw new Error(j.error || 'Something went wrong — please try again later');
     if (!/^https:\/\//.test(j.payUrl)) throw new Error('Something went wrong — please try again later');
+    try { sessionStorage.setItem('signup_pos', body.pos ? '1' : ''); } catch (e2) { /* private mode */ }
     location.href = j.payUrl;
   } catch (err) {
     $('#err').textContent = err.message;

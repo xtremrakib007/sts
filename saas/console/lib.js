@@ -11,6 +11,7 @@
     apk: 'saas-apk.yml',
     create: 'saas-new-company.yml',
     status: 'saas-status.yml',
+    pos: 'saas-pos-plan.yml',
     // Sairah (company #1): its own workflows, with its own keys
     sairahSite: 'deploy.yaml',
     sairahBackend: 'firebase-backend-deploy.yml',
@@ -73,10 +74,47 @@
   /** "12 / 30 staff" (or what is known). */
   const staffText = (r) => (r.staff == null ? (r.userLimit ? `limit ${r.userLimit} staff` : 'no limit') : r.userLimit ? `${r.staff} / ${r.userLimit} staff` : `${r.staff} staff`);
 
+  // ───────── RsPOS shops (stage 8; status.json → pos) ─────────
+  const POS_GRACE_DAYS = 7;
+  const DAY = 86400000;
+  /** A shop's standing, as RsPOS works it out (RsPOS2/src/lib/subscription.js). */
+  function posState(sub, now = Date.now()) {
+    if (!sub) return { state: 'active', endsAt: '' };
+    if (sub.status === 'suspended') return { state: 'suspended', endsAt: '' };
+    const end = sub.status === 'trial' ? sub.trialEndsAt : sub.paidUntil;
+    const t = end ? Date.parse(end) : 0;
+    if (!t) return { state: 'active', endsAt: '' };
+    const endsAt = new Date(t).toISOString().slice(0, 10);
+    if (now < t) return { state: sub.status === 'trial' ? 'trial' : 'active', endsAt };
+    return { state: now < t + POS_GRACE_DAYS * DAY ? 'grace' : 'expired', endsAt };
+  }
+  /** One row per RsPOS shop: stopped first, then in grace, then by end date. */
+  function posRows(status, now = Date.now()) {
+    const rank = { suspended: 0, expired: 1, grace: 2, trial: 3, active: 4 };
+    return ((status && status.pos) || []).filter((c) => c && c.id).map((c) => {
+      const sub = c.subscription || null;
+      const st = posState(sub, now);
+      return {
+        id: c.id, name: c.name || c.id, currency: c.currency || '', state: st.state, endsAt: st.endsAt,
+        plan: (sub && sub.plan) || '', billedBy: (sub && sub.billedBy) || '', platformCompany: c.platformCompany || '',
+        username: c.ownerUsername || '', payDue: !!(sub && sub.payUrl), closure: !!c.closureRequested, createdVia: c.createdVia || '',
+      };
+    }).sort((a, b) => rank[a.state] - rank[b.state] || (a.endsAt || '9').localeCompare(b.endsAt || '9') || a.name.localeCompare(b.name));
+  }
+  /** The coloured label on an RsPOS shop. */
+  function posBadge(r) {
+    if (r.state === 'suspended') return { text: 'Locked', tone: 'red' };
+    if (r.state === 'expired') return { text: `Selling stopped (ended ${r.endsAt})`, tone: 'red' };
+    if (r.state === 'grace') return { text: `Overdue since ${r.endsAt}`, tone: 'amber' };
+    if (r.payDue) return { text: 'Payment due', tone: 'amber' };
+    if (r.state === 'trial') return { text: r.endsAt ? `Trial until ${r.endsAt}` : 'Trial', tone: 'blue' };
+    return { text: r.endsAt ? `Paid until ${r.endsAt}` : 'Active', tone: 'green' };
+  }
+
   /** Workflow inputs for a button, checked; throws a message for the person. */
   function inputs(kind, v) {
     const id = String(v.id || '').trim();
-    if (kind !== 'status' && !ID.test(id)) throw new Error('Company id: 3–20 lower-case letters, digits or dashes, starting with a letter');
+    if (kind !== 'status' && kind !== 'pos' && !ID.test(id)) throw new Error('Company id: 3–20 lower-case letters, digits or dashes, starting with a letter');
     if (kind === 'plan') {
       const out = { id, status: v.status || 'keep' };
       if (!['keep', 'active', 'due', 'suspended'].includes(out.status)) throw new Error('Choose a payment status');
@@ -107,6 +145,21 @@
       return out;
     }
     if (kind === 'status') return {};
+    if (kind === 'pos') {
+      const shop = String(v.shop || '');
+      if (!/^[\w-]{6,64}$/.test(shop)) throw new Error('RsPOS shop id missing');
+      const op = String(v.op || '');
+      if (!['extendTrial', 'recordPayment', 'suspend', 'reactivate'].includes(op)) throw new Error('Unknown RsPOS action');
+      const out = { shop, op };
+      if (op === 'extendTrial') { const d = v.days === '' || v.days == null ? 14 : Number(v.days); if (!(Number.isInteger(d) && d >= 1 && d <= 90)) throw new Error('Days: 1–90'); out.days = String(d); }
+      if (op === 'recordPayment') {
+        const m = Number(v.months);
+        if (!(Number.isInteger(m) && m >= 1 && m <= 36)) throw new Error('Months paid: 1–36');
+        out.months = String(m);
+        if (v.plan) { if (!/^[a-z]{3,20}$/.test(v.plan)) throw new Error('Plan like starter'); out.plan = v.plan; }
+      }
+      return out;
+    }
     if (kind === 'sairahSite' || kind === 'sairahBackend' || kind === 'sairahApk') return {};
     throw new Error('Unknown action');
   }
@@ -127,7 +180,7 @@
       .map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, at: r.created_at, url: r.html_url }));
   }
 
-  const api = { WORKFLOWS, MODULES, decode, rows, badge, staffText, inputs, dispatch, saasRuns };
+  const api = { WORKFLOWS, MODULES, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
   root.SaasConsole = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,14 +6,21 @@
 // Firestore (platform project):
 //   signups/{id}    the form, status: 'payment' | 'setting_up' | 'done'
 //   companies/{id}  country, provider, plan, period, paidUntil,
-//                   stripeCustomer, stripeSubscription, billplzBillId, billFor
+//                   stripeCustomer, stripeSubscription, billplzBillId, billFor,
+//                   pos (RsPOS added), posCompanyId, posUsername, posError
+//
+// RsPOS (repository rspos) added to a plan: its shop is created through
+// RsPOS's payApi/platform when the company is set up, and every payment of
+// the plan is passed on to it (paid until / payment due). RSPOS_API_URL and
+// RSPOS_PLATFORM_SECRET; RsPOS's functions/payments.js is the other side.
 'use strict';
 const B = require('./billing.js');
 
 /**
  * deps: { db, http(url, {method, headers, body}) → {status, json}, env, prices, today() }
  * env:  STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BILLPLZ_API_KEY, BILLPLZ_COLLECTION_ID,
- *       BILLPLZ_X_SIGNATURE, BILLPLZ_SANDBOX, GITHUB_TOKEN, SAAS_REPO, PUBLIC_URL
+ *       BILLPLZ_X_SIGNATURE, BILLPLZ_SANDBOX, GITHUB_TOKEN, SAAS_REPO, PUBLIC_URL,
+ *       RSPOS_API_URL (https://…/payApi), RSPOS_PLATFORM_SECRET
  */
 function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOString().slice(0, 10) }) {
   // A key the owner has not set up is stored as "not-configured": never use that text as a key.
@@ -34,6 +41,46 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     if (r.status >= 300) throw new Error(`GitHub ${file}: ${r.status}`);
   }
   const setPlan = (id, v) => workflow('saas-set-plan.yml', { id, status: 'keep', ...v });
+
+  // ───────── RsPOS (added to a plan) ─────────
+  const posReady = () => /^https:\/\//.test(env.RSPOS_API_URL || '') && String(env.RSPOS_PLATFORM_SECRET || '').length >= 24;
+  async function rspos(body) {
+    const r = await http(`${env.RSPOS_API_URL}/platform`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-rspos-platform-secret': env.RSPOS_PLATFORM_SECRET }, body: JSON.stringify(body) });
+    if (r.status >= 300) throw new Error(`RsPOS ${body.action}${body.op ? ' ' + body.op : ''}: ${(r.json && r.json.error) || r.status}`);
+    return r.json || {};
+  }
+  /**
+   * Create the company's RsPOS shop (once), under the company's own name and logo.
+   * Returns "<shop id>:<username>" for its profile (the deploy links the ERP to it),
+   * or '' — a failure is kept on the company for the console; it never stops the sign-up.
+   */
+  async function createPos(s, trialEnds, paidUntil = '') {
+    try {
+      const q = B.quote(prices, s.plan, s.country, s.period, { pos: true });
+      const r = await rspos({
+        action: 'create', platformCompany: s.id, companyName: s.name, ownerName: s.name, email: s.email, phone: s.phone || '', currency: q.pos.currency, plan: q.pos.plan, trialEnds,
+        shortName: s.short || '', logoUrl: `https://${s.id}-app.web.app/icon-512.png`,
+      });
+      if (paidUntil) await rspos({ action: 'set', platformCompany: s.id, op: 'paidUntil', until: paidUntil });
+      await db.update(`companies/${s.id}`, { posCompanyId: r.companyId || '', posUsername: r.username || '', posError: '' });
+      return r.companyId ? `${r.companyId}${r.username ? ':' + r.username : ''}` : '';
+    } catch (e) {
+      console.error(e);
+      await db.update(`companies/${s.id}`, { posError: String(e.message || e).slice(0, 200) });
+      return '';
+    }
+  }
+  /** Set a company up: its RsPOS shop first (when bought), so the new profile carries it. */
+  async function setUp(s, extra, trialEnds, paidUntil = '') {
+    const pos = s.pos ? await createPos(s, trialEnds, paidUntil) : '';
+    await newCompany(s, { ...extra, ...(pos ? { rspos: pos } : {}) });
+  }
+  /** Pass a payment (or a payment due) on to the company's RsPOS shop. */
+  async function posFollow(id, v) {
+    const c = await db.get(`companies/${id}`);
+    if (!c || !c.pos || !posReady()) return;
+    try { await rspos({ action: 'set', platformCompany: id, ...v }); } catch (e) { console.error(e); await db.update(`companies/${id}`, { posError: String(e.message || e).slice(0, 200) }); }
+  }
   const newCompany = (s, extra = {}) => workflow('saas-new-company.yml', {
     id: s.id, name: s.name, short: s.short, country: s.country, plan: s.plan, email: s.email, ...(s.domain ? { domain: s.domain } : {}), ...extra,
   });
@@ -45,7 +92,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
       customer_email: s.email,
       success_url: `${env.PUBLIC_URL}/?done=${s.id}`,
       cancel_url: `${env.PUBLIC_URL}/?cancelled=${s.id}`,
-      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${q.name} plan — ${s.name}` } } } },
+      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${q.name} plan${q.pos ? ' + RsPOS' : ''} — ${s.name}` } } } },
       metadata: { company: s.id },
       subscription_data: { metadata: { company: s.id }, ...(trialDays ? { trial_period_days: trialDays } : {}) },
     });
@@ -56,7 +103,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   async function billplzBill(s, q, dueAt) {
     const body = form({
       collection_id: env.BILLPLZ_COLLECTION_ID, email: s.email, mobile: s.phone || '', name: s.name.slice(0, 255),
-      amount: q.minor, due_at: dueAt, description: `${q.name} plan (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
+      amount: q.minor, due_at: dueAt, description: `${q.name} plan${q.pos ? ' + RsPOS' : ''} (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
       callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${env.PUBLIC_URL}/?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
     });
     const r = await http(`${billplzBase()}/api/v3/bills`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env.BILLPLZ_API_KEY}:`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body });
@@ -71,6 +118,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const s = B.signupInput(body || {}, prices);
     const key = s.quote.provider === 'stripe' ? env.STRIPE_SECRET_KEY : env.BILLPLZ_API_KEY;
     if (!key) return { status: 400, json: { error: 'Online sign-up is not open for this country yet — please contact us' } };
+    if (s.pos && !posReady()) return { status: 400, json: { error: 'RsPOS cannot be added online yet — sign up without it, or contact us' } };
     const reserved = new Set(['sairah', 'demo', 'admin', 'www', 'api', 'test', ...String(env.RESERVED_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)]);
     if (reserved.has(s.id)) return { status: 409, json: { error: 'That company id is taken — choose another' } };
     const [taken, takenSignup] = await Promise.all([db.get(`companies/${s.id}`), db.get(`signups/${s.id}`)]);
@@ -86,7 +134,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const q = s.quote;
     const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays) : await billplzBill(s, q, trialEnd || day);
     const company = {
-      id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount,
+      id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount, pos: !!s.pos,
       paidUntil: trialEnd, trialEnd, payUrl: pay.url, createdAt: new Date().toISOString(),
       ...(pay.bill ? { billplzBillId: pay.bill, billFor: trialEnd || day } : { stripeSession: pay.session }),
     };
@@ -97,17 +145,18 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     await db.set(`signups/${s.id}`, { ...fields, ip: ipKey, status: now ? 'setting_up' : 'payment', at: new Date().toISOString() });
     if (now) {
       await db.set(`companies/${s.id}`, company);
-      await newCompany(s, { due: trialEnd, pay_url: pay.url });
+      await setUp(s, { due: trialEnd, pay_url: pay.url }, trialEnd);
     } else {
       await db.set(`pending/${s.id}`, company);
     }
-    return { status: 200, json: { ok: true, payUrl: pay.url, trialEnd, appUrl: `https://${s.id}-app.web.app`, provider: q.provider } };
+    return { status: 200, json: { ok: true, payUrl: pay.url, trialEnd, appUrl: `https://${s.id}-app.web.app`, provider: q.provider, ...(s.pos ? { posUsername: s.id } : {}) } };
   }
 
   /** The company is paid up to `until`: active, the next payment due then. */
   async function paidUntil(id, until, extra = {}) {
     await db.update(`companies/${id}`, { paidUntil: until, lastPaidAt: new Date().toISOString(), ...extra });
     await setPlan(id, { status: 'active', due: until, pay_url: '' });
+    await posFollow(id, { op: 'paidUntil', until });
   }
   /** First payment without a trial: now set the company up. */
   async function startIfPending(id, until) {
@@ -117,7 +166,8 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     await db.set(`companies/${id}`, { ...p, paidUntil: until });
     await db.del(`pending/${id}`);
     await db.update(`signups/${id}`, { status: 'setting_up' });
-    await newCompany(s, { due: until });
+    // With a trial (card saved, nothing paid yet) the shop is on trial too; otherwise it is paid already.
+    await setUp({ ...s, pos: !!(s.pos || p.pos) }, { due: until }, until, p.trialEnd && until === p.trialEnd ? '' : until);
     return true;
   }
 
@@ -142,10 +192,11 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const done = [];
     for (const c of due) {
       const s = (await db.get(`signups/${c.id}`)) || { id: c.id, name: c.id, email: c.email };
-      const q = B.quote(prices, c.plan, c.country, c.period);
+      const q = B.quote(prices, c.plan, c.country, c.period, { pos: !!c.pos });
       const bill = await billplzBill(s, q, c.paidUntil);
       await db.update(`companies/${c.id}`, { billplzBillId: bill.bill, billFor: c.paidUntil, payUrl: bill.url });
       await setPlan(c.id, { due: c.paidUntil, pay_url: bill.url });
+      await posFollow(c.id, { op: 'due', payUrl: bill.url });
       done.push(c.id);
     }
     return done;
@@ -169,12 +220,12 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
       if (await startIfPending(a.company, a.paidUntil)) return { status: 200, text: 'OK' };
       await paidUntil(a.company, a.paidUntil);
     }
-    if (a.kind === 'failed') await setPlan(a.company, { status: 'due', due: today(), pay_url: a.payUrl });
+    if (a.kind === 'failed') { await setPlan(a.company, { status: 'due', due: today(), pay_url: a.payUrl }); await posFollow(a.company, { op: 'due', payUrl: a.payUrl }); }
     if (a.kind === 'cancelled') { await db.update(`companies/${a.company}`, { cancelled: true }); await setPlan(a.company, { status: 'active', due: a.until || today() }); }
     return { status: 200, text: 'OK' };
   }
 
-  return { signup, billplzCallback, renewals, stripeWebhook, workflow };
+  return { signup, billplzCallback, renewals, stripeWebhook, workflow, rspos, posReady };
 }
 
 module.exports = { create };

@@ -1,14 +1,118 @@
 {
-  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD.",
+  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsPOS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsPOS's own sign-up, which takes its own payments); blank hides the link.",
   "trialDays": 14,
   "graceDays": 7,
   "plans": {
-    "starter": { "name": "Starter", "modules": ["sales"], "userLimit": 10,
-      "prices": { "MYR": { "month": 199, "year": 1990 }, "SGD": { "month": 69, "year": 690 }, "INR": { "month": 3999, "year": 39990 }, "USD": { "month": 49, "year": 490 } } },
-    "pro": { "name": "Pro", "modules": ["sales", "erp", "hr"], "userLimit": 30,
-      "prices": { "MYR": { "month": 499, "year": 4990 }, "SGD": { "month": 159, "year": 1590 }, "INR": { "month": 8999, "year": 89990 }, "USD": { "month": 119, "year": 1190 } } },
-    "business": { "name": "Business", "modules": ["sales", "erp", "hr", "shop"], "userLimit": 100,
-      "prices": { "MYR": { "month": 999, "year": 9990 }, "SGD": { "month": 319, "year": 3190 }, "INR": { "month": 17999, "year": 179990 }, "USD": { "month": 239, "year": 2390 } } }
+    "starter": {
+      "name": "Starter",
+      "modules": [
+        "sales"
+      ],
+      "userLimit": 10,
+      "prices": {
+        "MYR": {
+          "month": 199,
+          "year": 1990
+        },
+        "SGD": {
+          "month": 69,
+          "year": 690
+        },
+        "INR": {
+          "month": 3999,
+          "year": 39990
+        },
+        "USD": {
+          "month": 49,
+          "year": 490
+        }
+      }
+    },
+    "pro": {
+      "name": "Pro",
+      "modules": [
+        "sales",
+        "erp",
+        "hr"
+      ],
+      "userLimit": 30,
+      "prices": {
+        "MYR": {
+          "month": 499,
+          "year": 4990
+        },
+        "SGD": {
+          "month": 159,
+          "year": 1590
+        },
+        "INR": {
+          "month": 8999,
+          "year": 89990
+        },
+        "USD": {
+          "month": 119,
+          "year": 1190
+        }
+      }
+    },
+    "business": {
+      "name": "Business",
+      "modules": [
+        "sales",
+        "erp",
+        "hr",
+        "shop"
+      ],
+      "userLimit": 100,
+      "prices": {
+        "MYR": {
+          "month": 999,
+          "year": 9990
+        },
+        "SGD": {
+          "month": 319,
+          "year": 3190
+        },
+        "INR": {
+          "month": 17999,
+          "year": 179990
+        },
+        "USD": {
+          "month": 239,
+          "year": 2390
+        }
+      }
+    }
   },
-  "currencies": { "MY": "MYR", "SG": "SGD", "IN": "INR" }
+  "currencies": {
+    "MY": "MYR",
+    "SG": "SGD",
+    "IN": "INR"
+  },
+  "addons": {
+    "pos": {
+      "name": "RsPOS till",
+      "plan": "business",
+      "note": "Point of sale for your shop counter: up to 5 tills, linked to the ERP stock",
+      "prices": {
+        "MYR": {
+          "month": 149,
+          "year": 1490
+        },
+        "SGD": {
+          "month": 49,
+          "year": 490
+        },
+        "INR": {
+          "month": 2499,
+          "year": 24990
+        },
+        "USD": {
+          "month": 39,
+          "year": 390
+        }
+      }
+    }
+  },
+  "posSignupUrl": ""
 }
