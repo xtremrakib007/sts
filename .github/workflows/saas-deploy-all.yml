@@ -105,6 +105,9 @@ jobs:
         env:
           ID: ${{ matrix.id }}
           PART: ${{ needs.list.outputs.part }}
+          # RsPOS bought with the plan: the ERP is linked to its shop (saas/pos-link.js, stage 9).
+          RSPOS_PROJECT: ${{ vars.RSPOS_PROJECT }}
+          RSPOS_APP_URL: ${{ vars.RSPOS_APP_URL }}
         run: |
           only=()
           [ "$PART" != "all" ] && only=(--only "$PART")

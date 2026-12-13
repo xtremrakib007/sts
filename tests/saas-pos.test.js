@@ -178,3 +178,103 @@ test('saas/pos.js: checked calls to RsPOS with the shared secret', async () => {
   const denied = await P.list({ env, fetchFn: async () => ({ ok: false, status: 401, json: async () => ({ error: 'not allowed' }) }) });
   assert.match(denied.error, /401: not allowed/);
 });
+
+// ───────── Stage 9: auto-link, one login, the company's brand on RsPOS ─────────
+const L = require('../saas/pos-link.js');
+const R = require('../functions/rspos-link.js');
+
+test('sign-up with RsPOS: the shop is created first, under the company\'s name and logo, and its id goes into the new profile', async () => {
+  const w = world();
+  await w.h.signup({ ...form, short: 'KMS' }, '1.2.3.4');
+  const [mk] = w.pos();
+  assert.equal(mk.logoUrl, 'https://kedai-app.web.app/icon-512.png');
+  assert.equal(mk.shortName, 'KMS');
+  const gh = w.calls.filter((c) => c.url.includes('api.github.com'));
+  const iCreate = w.calls.findIndex((c) => c.url.startsWith(RSPOS));
+  const iNew = w.calls.findIndex((c) => c.url.includes('saas-new-company.yml'));
+  assert.ok(iCreate >= 0 && iCreate < iNew, 'RsPOS shop before the new-company workflow');
+  assert.equal(JSON.parse(gh.find((c) => c.url.includes('saas-new-company.yml')).body).inputs.rspos, 'pos-uuid-1:kedai');
+  const plain = world();
+  await plain.h.signup({ ...form, pos: false }, '1.2.3.4');
+  assert.equal(JSON.parse(plain.calls.find((c) => c.url.includes('saas-new-company.yml')).body).inputs.rspos, undefined);
+});
+
+test('the profile keeps the RsPOS shop; the new-company workflow passes it on', () => {
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/saas-new-company.yml'), 'utf8');
+  assert.match(wf, /\n      rspos:/);
+  assert.match(wf, /--rspos "\$RSPOS"/);
+  const prov = fs.readFileSync(path.join(ROOT, 'saas/provision.js'), 'utf8');
+  assert.match(prov, /t\.rspos = \{ companyId/);
+  for (const f of ['saas-deploy.yml', 'saas-deploy-all.yml']) {
+    const y = fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8');
+    assert.match(y, /RSPOS_PROJECT: \$\{\{ vars\.RSPOS_PROJECT \}\}/, f);
+    assert.match(y, /RSPOS_APP_URL: \$\{\{ vars\.RSPOS_APP_URL \}\}/, f);
+  }
+});
+
+test('auto-link: the ERP gets access to RsPOS and its link settings, once', () => {
+  const env = { RSPOS_PROJECT: 'rspos-prod', RSPOS_APP_URL: 'https://pos.example.com/' };
+  const t = { id: 'kedai', firebase: { app: { projectId: 'kedai-app' } }, rspos: { companyId: 'pos-uuid-1', username: 'kedai' } };
+  assert.deepEqual(L.wanted(t, env), { enabled: true, companyId: 'pos-uuid-1', projectId: 'rspos-prod', appUrl: 'https://pos.example.com' });
+  assert.equal(L.wanted({ ...t, rspos: undefined }, env), null, 'no RsPOS shop: nothing to link');
+
+  const fake = (current) => {
+    const calls = [];
+    const run = (cmd, args, o = {}) => {
+      calls.push([cmd, ...args]);
+      if (cmd === 'gcloud' && args[0] === 'auth') return 'tok';
+      if (cmd === 'curl' && !args.includes('PATCH')) return current ? { fields: { enabled: { booleanValue: current.enabled }, companyId: { stringValue: current.companyId }, projectId: { stringValue: current.projectId }, appUrl: { stringValue: current.appUrl }, updatedBy: { stringValue: current.updatedBy || 'saas' } } } : (o.json ? null : false);
+      return '';
+    };
+    return { run, calls };
+  };
+  const f1 = fake(null);
+  assert.equal(L.link(t, { run: f1.run, env, log: () => {} }), 'linked');
+  const iam = f1.calls.find((c) => c[0] === 'gcloud' && c[1] === 'projects');
+  assert.deepEqual(iam.slice(1, 5), ['projects', 'add-iam-policy-binding', 'rspos-prod', '--member=serviceAccount:kedai-app@appspot.gserviceaccount.com']);
+  assert.ok(iam.includes('--role=roles/datastore.user'));
+  const patch = f1.calls.find((c) => c.includes('PATCH'));
+  assert.match(patch.find((a) => a.startsWith('https://')), /projects\/kedai-app\/databases\/\(default\)\/documents\/stsb_config\/rsposLink\?updateMask\.fieldPaths=enabled/);
+  const body = JSON.parse(patch[patch.indexOf('--data') + 1]).fields;
+  assert.deepEqual([body.enabled.booleanValue, body.companyId.stringValue, body.projectId.stringValue, body.appUrl.stringValue, body.updatedBy.stringValue], [true, 'pos-uuid-1', 'rspos-prod', 'https://pos.example.com', 'saas']);
+
+  const f2 = fake({ enabled: true, companyId: 'pos-uuid-1', projectId: 'rspos-prod', appUrl: 'https://pos.example.com' });
+  assert.equal(L.link(t, { run: f2.run, env, log: () => {} }), 'unchanged');
+  assert.ok(!f2.calls.some((c) => c.includes('PATCH')), 'no rewrite (it would start a full sync every deploy)');
+
+  assert.equal(L.needsWrite({ enabled: false, companyId: 'pos-uuid-1', updatedBy: 'uid123' }, L.wanted(t, env)), false, 'switched off by a person: left off');
+  assert.equal(L.needsWrite({ enabled: true, companyId: 'other', updatedBy: 'uid123' }, L.wanted(t, env)), true);
+
+  const logs = [];
+  assert.match(L.link(t, { run: fake(null).run, env: {}, log: (m) => logs.push(m) }), /set the variable RSPOS_PROJECT/);
+  const denied = (cmd, args) => (cmd === 'gcloud' && args[0] === 'projects' ? false : '');
+  assert.match(L.link(t, { run: denied, env, log: () => {} }), /Project IAM Admin/);
+});
+
+test('deploy links the ERP after the backend is deployed (not on a hosting-only deploy)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'saas/deploy.js'), 'utf8');
+  assert.match(src, /if \(!sairah && parts\.includes\('backend'\)\) require\('\.\/pos-link\.js'\)\.link\(t/);
+});
+
+test('one login: "Open RsPOS" writes a one-time ticket to RsPOS and opens its /sso page', () => {
+  const cfg = R.linkConfig({ enabled: true, companyId: 'pos-uuid-1', projectId: 'rspos-prod', appUrl: 'https://pos.example.com/' });
+  assert.equal(cfg.appUrl, 'https://pos.example.com');
+  assert.equal(R.ssoProblem(cfg), '');
+  assert.match(R.ssoProblem(R.linkConfig({ ...cfg, appUrl: '' })), /web address/);
+  assert.match(R.ssoProblem(R.linkConfig({ ...cfg, enabled: false })), /not linked/);
+  assert.equal(R.linkConfig({ appUrl: 'javascript:alert(1)' }).appUrl, '');
+  const doc = R.ssoTicketDoc('u1', { email: 'Boss@Kedai.MY', name: 'Boss', role: 'super_admin' }, cfg, 1000, 'kedai-app');
+  assert.deepEqual(doc, { companyId: 'pos-uuid-1', stsbUid: 'u1', stsbProject: 'kedai-app', email: 'boss@kedai.my', name: 'Boss', stsbRole: 'super_admin', createdAtMs: 1000, expiresAtMs: 1000 + R.SSO_TTL_MS });
+  const t = 'a'.repeat(64);
+  assert.equal(R.ssoUrl(cfg, t), `https://pos.example.com/sso#t=${t}`, 'the ticket travels in the URL fragment');
+
+  const idx = fs.readFileSync(path.join(ROOT, 'functions/index.js'), 'utf8');
+  const fn = idx.slice(idx.indexOf('exports.rsposSso'), idx.indexOf('exports.rsposSyncProduct'));
+  assert.match(fn, /verifyIdToken\(m\[1\], true\)/, 'checks the login (and that it is not revoked)');
+  assert.match(fn, /sso\.canUseShopSso\(u\)/, 'only active staff roles');
+  assert.match(fn, /ssoTickets\/\$\{ticket\}/);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8')).hosting.rewrites.some((r) => r.source === '/api/rspos-sso' && r.function === 'rsposSso'));
+  const portal = fs.readFileSync(path.join(ROOT, 'public/portal/index.html'), 'utf8');
+  assert.match(portal, /window\.openRspos = async function/);
+  assert.match(portal, /data-rspos-open/);
+});

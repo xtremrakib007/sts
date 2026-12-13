@@ -229,8 +229,39 @@ Online payments need none of these. The numbers come with "SaaS: status".
 
 `tests/saas-pos.test.js` covers all of this with a stand-in RsPOS.
 
+## RsPOS joined to the ERP, one login, the company's own brand (stage 9)
+A company that signs up with **Add RsPOS** now gets all three with no hand work:
+
+1. **Auto-link to the ERP.** The platform creates the RsPOS shop *before* it starts "SaaS: new company". The shop's id goes into the profile (`"rspos": {"companyId", "username"}`; by hand: `--rspos "<shop id>[:<username>]"` on `saas/provision.js` or the *rspos* box of the workflow). After each deploy that includes the backend, `saas/pos-link.js`:
+   - gives the company's ERP service account (`<id>-app@appspot.gserviceaccount.com`) **Cloud Datastore User** on the RsPOS project;
+   - writes `stsb_config/rsposLink` in the ERP (shop id, RsPOS project, RsPOS web address). The ERP then starts its first full stock sync.
+
+   It writes only when something differs, and it leaves a link a person switched off alone. To run it by hand: `node saas/pos-link.js <id> [--dry-run]`.
+2. **One login.** ERP staff with a role allowed into the shop (the same roles as the website's SSO) see **Apps → 🧾 Open RsPOS ↗** in the ERP sidebar. It works like this:
+   - The ERP (`/api/rspos-sso`, function `rsposSso`) writes a one-time ticket into RsPOS's `ssoTickets`. The ticket lasts 2 minutes and holds the person's e-mail and role.
+   - The ERP opens `https://<rspos>/sso#t=<ticket>`.
+   - RsPOS (`redeemSsoTicket`) deletes the ticket and checks that the company is still linked. It signs in the shop member with that e-mail, or else the shop owner if the person is the ERP's super admin.
+
+   Anyone else is refused. The ERP's Settings → RsPOS tab has the RsPOS web address and an *Open RsPOS* button.
+3. **The company's brand.** A shop made by the platform keeps the company's name, short name and logo (`https://<id>-app.web.app/icon-512.png`) in `brands/<company id>`.
+   - Inside RsPOS, the sidebar and tab title show them, with "POS · RsPos" under the name.
+   - The sign-in page shows them at `https://<rspos>/login?c=<company id>`; send owners that link.
+
+**Setting it up (once):**
+1. Add the **variables** `RSPOS_PROJECT` (the RsPOS Firebase project id) and `RSPOS_APP_URL` (e.g. `https://<rspos project>.web.app`).
+2. In the RsPOS Google Cloud project, give the deploy service account (the one in the secret `SAAS_PLATFORM_SA_KEY`) the role **Project IAM Admin**, so that it can grant each new ERP access.
+3. In the RsPOS project, give its functions' service account the role **Service Account Token Creator** on itself. `redeemSsoTicket` signs custom tokens.
+4. Deploy RsPOS's functions, rules and web app, then run **"SaaS: deploy all"** here. Companies that already exist get linked if their profile has `rspos`.
+
+**Security, please read:**
+- Every linked ERP has Datastore access to the **whole shared** RsPOS project, not only its own shop. A company's ERP code could therefore read or write other shops' data, or write a ticket for another shop.
+- That is acceptable only because company projects are run and deployed by you and customers cannot run their own code in them.
+- If that ever changes, replace the direct access with a per-shop HTTP API with its own secret, as `erpLinkMovement` already does in the other direction.
+
+`tests/saas-pos.test.js` covers the order of creation, the link (with a stand-in `gcloud`/`curl`), the ticket and the ERP button. RsPOS's `tests/unit/sso.cjs` covers redeeming.
+
 ## Next stages
-All eight SaaS stages are done. Possible next steps:
+All nine SaaS stages are done. Possible next steps:
 - translate the admin pages and the ERP;
 - more country payroll packs;
-- link a bundled RsPOS shop to the company's ERP by itself once both are deployed.
+- a per-shop RsPOS API in place of the shared Datastore access (see stage 9).

@@ -124,6 +124,8 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     // The company's plan (modules, staff limit, payment status) → its config/subscription.
     // Sairah has none: everything included.
     if (!sairah) require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
+    // RsPOS bought with the plan: link the ERP to its shop (once its functions are live).
+    if (!sairah && parts.includes('backend')) require('./pos-link.js').link(t, { dryRun, log, run });
   }
   if (kinds.includes('shop')) {
     if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);

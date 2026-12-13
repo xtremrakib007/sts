@@ -49,17 +49,31 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     if (r.status >= 300) throw new Error(`RsPOS ${body.action}${body.op ? ' ' + body.op : ''}: ${(r.json && r.json.error) || r.status}`);
     return r.json || {};
   }
-  /** Create the company's RsPOS shop (once). A failure is kept on the company for the console; it never stops the sign-up. */
+  /**
+   * Create the company's RsPOS shop (once), under the company's own name and logo.
+   * Returns "<shop id>:<username>" for its profile (the deploy links the ERP to it),
+   * or '' — a failure is kept on the company for the console; it never stops the sign-up.
+   */
   async function createPos(s, trialEnds, paidUntil = '') {
     try {
       const q = B.quote(prices, s.plan, s.country, s.period, { pos: true });
-      const r = await rspos({ action: 'create', platformCompany: s.id, companyName: s.name, ownerName: s.name, email: s.email, phone: s.phone || '', currency: q.pos.currency, plan: q.pos.plan, trialEnds });
+      const r = await rspos({
+        action: 'create', platformCompany: s.id, companyName: s.name, ownerName: s.name, email: s.email, phone: s.phone || '', currency: q.pos.currency, plan: q.pos.plan, trialEnds,
+        shortName: s.short || '', logoUrl: `https://${s.id}-app.web.app/icon-512.png`,
+      });
       if (paidUntil) await rspos({ action: 'set', platformCompany: s.id, op: 'paidUntil', until: paidUntil });
       await db.update(`companies/${s.id}`, { posCompanyId: r.companyId || '', posUsername: r.username || '', posError: '' });
+      return r.companyId ? `${r.companyId}${r.username ? ':' + r.username : ''}` : '';
     } catch (e) {
       console.error(e);
       await db.update(`companies/${s.id}`, { posError: String(e.message || e).slice(0, 200) });
+      return '';
     }
+  }
+  /** Set a company up: its RsPOS shop first (when bought), so the new profile carries it. */
+  async function setUp(s, extra, trialEnds, paidUntil = '') {
+    const pos = s.pos ? await createPos(s, trialEnds, paidUntil) : '';
+    await newCompany(s, { ...extra, ...(pos ? { rspos: pos } : {}) });
   }
   /** Pass a payment (or a payment due) on to the company's RsPOS shop. */
   async function posFollow(id, v) {
@@ -131,8 +145,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     await db.set(`signups/${s.id}`, { ...fields, ip: ipKey, status: now ? 'setting_up' : 'payment', at: new Date().toISOString() });
     if (now) {
       await db.set(`companies/${s.id}`, company);
-      await newCompany(s, { due: trialEnd, pay_url: pay.url });
-      if (s.pos) await createPos(s, trialEnd);
+      await setUp(s, { due: trialEnd, pay_url: pay.url }, trialEnd);
     } else {
       await db.set(`pending/${s.id}`, company);
     }
@@ -153,9 +166,8 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     await db.set(`companies/${id}`, { ...p, paidUntil: until });
     await db.del(`pending/${id}`);
     await db.update(`signups/${id}`, { status: 'setting_up' });
-    await newCompany(s, { due: until });
     // With a trial (card saved, nothing paid yet) the shop is on trial too; otherwise it is paid already.
-    if (p.pos) await createPos(s, until, p.trialEnd && until === p.trialEnd ? '' : until);
+    await setUp({ ...s, pos: !!(s.pos || p.pos) }, { due: until }, until, p.trialEnd && until === p.trialEnd ? '' : until);
     return true;
   }
 
