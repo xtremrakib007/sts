@@ -282,3 +282,37 @@ test('outlet address auto-fill: lookup hosts allowed by the CSP, native GPS, no 
   assert.doesNotMatch(js, /'User-Agent'/, 'a User-Agent header forces a CORS preflight the lookup refuses');
   assert.match(js, /_getPositionNative\(\)/, 'APK uses the native GPS plugin');
 });
+
+test('ERP login never makes anyone admin by default; a doubtful profile is refused', async () => {
+  const portal = read('public/portal/index.html');
+  assert.doesNotMatch(portal, /role:\s*'admin',\s*name:\s*user\.email/, 'no made-up admin profile');
+  assert.doesNotMatch(portal, /role !== ''\)/, 'an empty role is not let through');
+  // Run the real resolver with a fake Firestore.
+  const start = portal.indexOf('// ── Who is signing in ──');
+  const end = portal.indexOf('async function denyPortalLogin');
+  assert.ok(start > 0 && end > start);
+  const make = new Function('getDoc', 'doc', 'C', '_db',
+    portal.slice(start, end) + '\nreturn { resolvePortalProfile, normalizePortalRole };');
+  const run = (docs, app = 'erp', fail = false) => {
+    const getDoc = async (path) => {
+      if (fail) throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+      return { exists: () => path in docs, data: () => docs[path] };
+    };
+    const doc = (_db, col, id) => `${col}/${id}`;
+    const C = (n) => 'stsb_' + n;
+    return make(getDoc, doc, C, {}).resolvePortalProfile({ uid: 'u1', email: 'a@b.c' }, app);
+  };
+  // Scoped profile first; shared only when it is missing.
+  let r = await run({ 'stsb_users/u1': { role: 'Super-Admin' }, 'users/u1': { role: 'storeman' } });
+  assert.deepEqual([r.ok, r.profile.role], [true, 'super_admin']);
+  r = await run({ 'users/u1': { role: 'superadmin' } });
+  assert.deepEqual([r.ok, r.profile.role], [true, 'super_admin']);
+  // Refused: no profile, no role, unknown role, wrong app, failed read.
+  assert.match((await run({})).error, /No staff profile/);
+  assert.match((await run({ 'stsb_users/u1': { name: 'x' } })).error, /no role/);
+  assert.match((await run({ 'stsb_users/u1': { role: 'owner2' } })).error, /Access denied/);
+  assert.match((await run({ 'stsb_users/u1': { role: 'storeman' } }, 'sales')).error, /Access denied/);
+  r = await run({ 'stsb_users/u1': { role: 'admin' } }, 'erp', true);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /permission-denied/);
+});
