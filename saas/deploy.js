@@ -59,18 +59,41 @@ function missing(t, kind) {
  * @param {string} root repository folder
  * @return {string}
  */
-function backendTargets(root = ROOT) {
+function functionNames(root = ROOT) {
   const src = fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8');
   const names = [...new Set([...src.matchAll(/^exports\.([A-Za-z_$][\w$]*)\s*=/gm)].map((m) => m[1]))];
   if (!names.length) throw new Error('No functions found in functions/index.js');
-  return ['firestore:rules', ...names.map((n) => `functions:${n}`)].join(',');
+  return names;
+}
+function backendTargets(root = ROOT) {
+  return ['firestore:rules', ...functionNames(root).map((n) => `functions:${n}`)].join(',');
+}
+
+// Google allows only so many function updates a minute ("Quota Exceeded"):
+// about 190 functions at once failed most of them. They go in batches, with a
+// pause between, and every batch is tried even if one fails.
+const FUNCTION_BATCH = 30;
+const BATCH_PAUSE_SECONDS = 75;
+/**
+ * The --only lists of the batches: Firestore rules with the first.
+ * @return {string[]}
+ */
+function backendBatches(root = ROOT, size = FUNCTION_BATCH) {
+  const names = functionNames(root).map((n) => `functions:${n}`);
+  const out = [];
+  for (let i = 0; i < names.length; i += size) out.push(names.slice(i, i + size));
+  out[0].unshift('firestore:rules');
+  return out.map((b) => b.join(','));
 }
 
 function appSteps(projectId, parts, root = ROOT) {
   const steps = [];
   if (parts.includes('hosting')) steps.push({ args: ['deploy', '--only', 'hosting', '--project', projectId, '--non-interactive'] });
   if (parts.includes('backend')) {
-    steps.push({ args: ['deploy', '--only', backendTargets(root), '--project', projectId, '--non-interactive'] });
+    backendBatches(root).forEach((only, i) => {
+      if (i) steps.push({ pause: BATCH_PAUSE_SECONDS });
+      steps.push({ args: ['deploy', '--only', only, '--project', projectId, '--non-interactive'], batch: i + 1 });
+    });
     // Indexes on their own and only a warning: an index made in the console but
     // missing from firestore.indexes.json makes firebase-tools ask to delete it
     // (never done here: no --force), which must not hold back the functions.
@@ -127,9 +150,12 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
       } else log(`  $ node saas/rebrand.js ${id} ${dir}`);
       sh('npm ci && npm ci --prefix functions && npm run build', dir);
     }
+    const failed = [];
     for (const step of appSteps(pid, parts)) {
-      const ok = fb(step.args, dir, step.warnOnly ? { allowFail: true } : {});
+      if (step.pause) { run('sleep', [String(step.pause)]); continue; }
+      const ok = fb(step.args, dir, step.warnOnly || step.batch ? { allowFail: true } : {});
       if (ok === false && step.warnOnly) warn(step.warnOnly);
+      if (ok === false && step.batch) { failed.push(step.batch); log(`✖ Functions batch ${step.batch} failed — see the log above; carrying on with the rest.`); }
     }
     // Staff Chat downloads encrypted files in the browser, which the bucket
     // allows only with a CORS setting (storage-cors.json: GET, any site; the
@@ -143,6 +169,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     if (!sairah) require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
     // RsPOS bought with the plan: link the ERP to its shop (once its functions are live).
     if (!sairah && parts.includes('backend')) require('./pos-link.js').link(t, { dryRun, log, run });
+    if (failed.length) throw new Error(`Functions batch${failed.length > 1 ? 'es' : ''} ${failed.join(', ')} of ${backendBatches(root).length} not deployed (see the log above). The rest were.`);
   }
   if (kinds.includes('shop')) {
     if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);
@@ -161,7 +188,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps, backendTargets };
+module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, FUNCTION_BATCH, BATCH_PAUSE_SECONDS };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

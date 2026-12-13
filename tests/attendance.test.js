@@ -92,11 +92,13 @@ test('check-in and check-out save the photo link and location; lists show a map 
   const wf = read('.github/workflows/firebase-backend-deploy.yml');
   assert.match(wf, /node saas\/deploy\.js sairah --only backend/, 'the backend deploys through saas/deploy.js');
   // saas/deploy.js: functions and Firestore rules first, Storage rules on their own and only a warning
-  const steps = require('../saas/deploy.js').appSteps('stfm-sales', ['backend']);
-  assert.deepEqual(steps.map((x) => x.args[2].split(',')[0]), ['firestore:rules', 'firestore:indexes', 'storage'], 'functions and Firestore rules deploy without indexes or Storage');
+  const all = require('../saas/deploy.js').appSteps('stfm-sales', ['backend']);
+  const steps = all.filter((x) => x.args && !x.batch);
+  assert.equal(all[0].args[2].split(',')[0], 'firestore:rules', 'Firestore rules go with the first functions batch');
+  assert.deepEqual(steps.map((x) => x.args[2].split(',')[0]), ['firestore:indexes', 'storage'], 'functions and Firestore rules deploy without indexes or Storage');
   // Its own functions by name: other functions in the project (the STSB-ERP bridge) are never offered for deletion
-  const targets = steps[0].args[2].split(',');
+  const targets = all.filter((x) => x.batch).flatMap((x) => x.args[2].split(','));
   assert.ok(targets.includes('functions:shopOrderPing') || targets.filter((x) => x.startsWith('functions:')).length > 20, 'each function named');
   assert.ok(!targets.includes('functions') && !targets.some((x) => /salesOrderCreated|syncUserToErp/.test(x)), 'never all functions, never the bridge');
-  assert.ok(!steps[0].warnOnly && steps[1].warnOnly && steps[2].warnOnly, 'indexes and Storage rules deploy separately and cannot block');
+  assert.ok(steps[0].warnOnly && steps[1].warnOnly, 'indexes and Storage rules deploy separately and cannot block');
 });
