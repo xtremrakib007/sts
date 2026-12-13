@@ -711,7 +711,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
-import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
 //  MULTI-TENANT CONFIGURATION
@@ -2522,6 +2522,16 @@ window.setStatus = async function(coll, id, status, refresh) {
 // ═══════════════════════════════════════════
 //  PAGE RENDERERS — ERP
 // ═══════════════════════════════════════════
+// How many invoices, and how many not marked paid: from the live copy when this
+// user has one, otherwise counted by the database (no invoice is downloaded).
+async function _invoiceCounts() {
+  const path = C('invoices');
+  try {
+    if (_liveSnaps.has(path)) { const s = _liveSnaps.get(path); let paid = 0; s.forEach(d => { if (d.data().status === 'paid') paid++; }); return { size: s.size, unpaid: s.size - paid }; }
+    const [all, paid] = await Promise.all([getCountFromServer(collection(_db, path)), getCountFromServer(query(collection(_db, path), where('status', '==', 'paid')))]);
+    return { size: all.data().count, unpaid: all.data().count - paid.data().count };
+  } catch (e) { return _soft(() => ({ size: 0, unpaid: 0 }))(e); }
+}
 async function dashboard() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
@@ -2531,12 +2541,11 @@ async function dashboard() {
       getDocs(query(collection(_db, C('orders')), orderBy('createdAt','desc'), limit(5))).catch(()=>null),
       getDocs(query(collection(_db, C('orders')), where('discountStatus','==','pending'))).catch(_soft(()=>({size:0}))),
       getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch(_soft(()=>({size:0}))),
-      getDocs(collection(_db, C('invoices'))).catch(_soft(()=>({size:0,forEach:()=>{}}))),
+      _invoiceCounts(),
     ]);
     let totalStock=0,lowStock=0;
     invSnap.forEach(d=>{const v=d.data();totalStock+=v.qty||0;if((v.qty||0)<=(v.minStock||0))lowStock++;});
-    let totalInv=0,unpaid=0;
-    invSnap2.forEach(d=>{const v=d.data();totalInv+=v.total||0;if(v.status!=='paid')unpaid++;});
+    const unpaid=invSnap2.unpaid;
     let recentRows='';
     if (ordSnap && !ordSnap.empty) {
       ordSnap.forEach(d=>{
@@ -4580,6 +4589,34 @@ async function _journalAll() {
   const s = await getDocs(collection(_db, C('journal')));
   return s.docs.map(d => ({ id: d.id, ...d.data() }));
 }
+// The reports read the journal's month totals (kept by the server with each
+// entry) and only the entries of the dates they need (Accounting.journalPlan),
+// so a report costs about the same however many years of entries there are.
+// Until the server has built the totals, they read the whole journal as before.
+async function _jnMonths() {
+  const s = await _fsGetDocs(collection(_db, C('journal_months'))).catch(() => null);
+  return s ? AC().readMonthDocs(s.docs.map(d => ({ id: d.id, v: d.data() }))) : null;
+}
+async function _jnRange(lo, hi, accounts) {
+  const w = [];
+  if (lo !== null) w.push(where('date', '>=', lo));
+  if (hi !== null) w.push(where('date', '<=', hi));
+  if (accounts) w.push(accounts.length === 1 ? where('accounts', 'array-contains', accounts[0]) : where('accounts', 'array-contains-any', accounts));
+  const s = await _fsGetDocs(query(collection(_db, C('journal')), ...w));
+  return s.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+/** The journal entries a report needs: kind 'asAt' | 'period' | 'since' | 'range' (see Accounting.journalPlan). */
+async function _journalFor(kind, from, to, accounts) {
+  const plan = AC().journalPlan(kind, from, to);
+  const M = plan.all ? null : await _jnMonths();
+  if (!M) return _journalAll();
+  const parts = await Promise.all(plan.ranges.map(([lo, hi]) => _jnRange(lo, hi, accounts)));
+  return AC().journalView(plan, M.months, [].concat(...parts), M.odd);
+}
+/** Balance of one account at the end of a day. */
+async function _acClosing(account, day) {
+  return AC().ledger(await _journalFor('asAt', '', day, [account]), account, '', day).closing;
+}
 const _monthStart = () => _localDate().slice(0, 8) + '01';
 
 // ── Expenses ──
@@ -4588,7 +4625,8 @@ window.expensesPage = async function() {
   const st = window.__exState = window.__exState || { from: _monthStart(), to: _localDate() };
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(collection(_db, C('expenses')));
+    // Only the expenses dated in the range (the same test as before, done by the database)
+    const snap = st.from > st.to ? { docs: [] } : await getDocs(query(collection(_db, C('expenses')), where('date', '>=', st.from), where('date', '<=', st.to)));
     const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const list = all.filter(x => x.date >= st.from && x.date <= st.to).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const live = list.filter(x => x.status !== 'void');
@@ -4644,11 +4682,15 @@ window.cashbook = async function() {
   const st = window.__cbState = window.__cbState || { acc: 1000, from: _monthStart(), to: _localDate() };
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [J, rec, closes] = await Promise.all([_journalAll(), getDocs(collection(_db, C('bank_recon'))).catch(_soft(() => ({ docs: [] }))), getDocs(collection(_db, C('day_closes'))).catch(_soft(() => ({ docs: [] })))]);
-    window.__cbJournal = J;
+    const bank = st.acc === 1010;
+    // Cash: the month totals before the start date plus this account's entries.
+    // Bank: every bank line up to the end date, because reconciliation lists
+    // each line not yet ticked, however old (still only bank lines).
+    const [J, rec, closes] = await Promise.all([bank ? _journalFor('since', '', st.to, [1010]) : _journalFor('since', st.from, st.to, [st.acc]),
+      bank ? getDocs(collection(_db, C('bank_recon'))).catch(_soft(() => ({ docs: [] }))) : { docs: [] },
+      bank ? { docs: [] } : getDocs(query(collection(_db, C('day_closes')), orderBy('date', 'desc'), limit(10))).catch(_soft(() => ({ docs: [] })))]);
     const recon = new Set(rec.docs.map(d => d.id));
     const L = AC().ledger(J, st.acc, st.from, st.to);
-    const bank = st.acc === 1010;
     const unrec = bank ? AC().ledger(J, 1010, '', st.to).rows.filter(r => !recon.has(r.id)) : [];
     const unrecNet = unrec.reduce((t, r) => t + r.debit - r.credit, 0);
     const closeRows = closes.docs.map(d => d.data()).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
@@ -4678,10 +4720,9 @@ window.cbReconcile = async function(entryId, on) {
     else await deleteDoc(doc(_db, C('bank_recon'), entryId));
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
-window.dayClose = function() {
-  const J = window.__cbJournal || [];
+window.dayClose = async function() {
   const date = _localDate();
-  const book = AC().ledger(J, 1000, '', date).closing;
+  const book = await _acClosing(1000, date);
   _stockModal('mDayClose', '🔒 Close the day — cash count', `
     <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="dcDate" type="date" value="${date}" onchange="_dcBook()"></div>
       <div class="fgrp"><label class="flbl">Cash in the books</label><input class="finp" id="dcBook" disabled value="${book.toFixed(2)}"></div></div>
@@ -4690,12 +4731,15 @@ window.dayClose = function() {
     <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="dcNote" maxlength="160"></div>
     <div style="font-size:11px;color:var(--tx3)">A difference is posted to “Cash over / short” so the books match the drawer.</div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mDayClose')">Cancel</button><button class="btn btn-primary" id="dcSave">🔒 Close the day</button>`);
-  window._dcBook = () => { const d = document.getElementById('dcDate').value || date; const b = AC().ledger(J, 1000, '', d).closing; document.getElementById('dcBook').value = b.toFixed(2); const c = parseFloat(document.getElementById('dcCount').value); const el = document.getElementById('dcDiff'); if (!Number.isFinite(c)) { el.textContent = ''; return; } const diff = Math.round((c - b) * 100) / 100; el.textContent = Math.abs(diff) < 0.005 ? '✅ Matches the books' : diff > 0 ? `Over by ${fmt(diff)}` : `Short by ${fmt(-diff)}`; el.style.color = Math.abs(diff) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+  const books = { [date]: book };
+  window._dcBook = async () => { const d = document.getElementById('dcDate').value || date; if (!(d in books)) { try { books[d] = await _acClosing(1000, d); } catch (e) { showToast('Error: ' + e.message, 'error'); return; } } if ((document.getElementById('dcDate').value || date) !== d) return; const b = books[d]; document.getElementById('dcBook').value = b.toFixed(2); const c = parseFloat(document.getElementById('dcCount').value); const el = document.getElementById('dcDiff'); if (!Number.isFinite(c)) { el.textContent = ''; return; } const diff = Math.round((c - b) * 100) / 100; el.textContent = Math.abs(diff) < 0.005 ? '✅ Matches the books' : diff > 0 ? `Over by ${fmt(diff)}` : `Short by ${fmt(-diff)}`; el.style.color = Math.abs(diff) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
   document.getElementById('dcSave').onclick = async () => {
     const d = document.getElementById('dcDate').value || date;
     const counted = parseFloat(document.getElementById('dcCount').value);
     if (!Number.isFinite(counted)) return showToast('Enter the cash counted', 'warn');
-    const bookCash = AC().ledger(J, 1000, '', d).closing, difference = Math.round((counted - bookCash) * 100) / 100;
+    let bookCash;
+    try { bookCash = await _acClosing(1000, d); } catch (e) { return showToast('Error: ' + e.message, 'error'); }
+    const difference = Math.round((counted - bookCash) * 100) / 100;
     try {
       const ref = doc(_db, C('day_closes'), d);
       if ((await getDoc(ref)).exists()) return showToast(`${d} is already closed`, 'warn');
@@ -4716,12 +4760,13 @@ window.journalPage = async function() {
   const st = window.__jnState = window.__jnState || { from: _monthStart(), to: _localDate(), q: '' };
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [J, rb] = await Promise.all([_journalAll(), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null)]);
+    // The entries in the dates, and the totals up to the end date for the balance check
+    const [J, JT, rb] = await Promise.all([_journalFor('range', st.from, st.to), _journalFor('asAt', '', st.to), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null)]);
     const q = st.q.trim().toLowerCase();
     const list = J.filter(e => e.date >= st.from && e.date <= st.to && (!q || [e.memo, e.sourceRef, e.sourceType].some(x => String(x || '').toLowerCase().includes(q))))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const r = rb && rb.exists() ? rb.data() : null;
-    const tb = AC().trialBalance(J, st.to);
+    const tb = AC().trialBalance(JT, st.to);
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">Journal</div><div class="page-sub">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${tb.balanced ? '✅ books balance' : '⚠️ books do not balance'} · posted by the system from your records, plus manual entries</div></div>
         <div class="srch-bar"><button class="btn btn-ghost" onclick="ledgerRebuild()">↻ Post past records</button><button class="btn btn-primary" onclick="newJournal()">+ Journal entry</button></div></div>
       ${r ? `<div class="alert alert-blue" style="margin-bottom:10px">Posting past records: <strong>${_esc(r.status)}</strong>${r.progress ? ' · ' + Object.entries(r.progress).map(([k, v]) => `${k} ${v.posted}/${v.records}`).join(', ') : ''}${r.error ? ' · ' + _esc(r.error) : ''}</div>` : ''}
@@ -4786,15 +4831,18 @@ window.finReports = async function() {
   const st = window.__frState = window.__frState || { tab: 'pl', from: _monthStart(), to: _localDate(), acc: 1100 };
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const J = await _journalAll();
-    window.__frJ = J;
-    _frRender();
+    // Each report reads only what it needs (see _journalFor)
+    const J = st.tab === 'pl' ? await _journalFor('period', st.from, st.to)
+      : st.tab === 'bs' || st.tab === 'tb' ? await _journalFor('asAt', '', st.to)
+      : st.tab === 'gl' ? await _journalFor('since', st.from, st.to, [Number(st.acc)])
+      : await _journalFor('since', st.from, st.to, [1000, 1010]);
+    _frRender(J);
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
-window.frSet = function(k, v) { window.__frState[k] = v; _frRender(); };
-function _frRender() {
+window.frSet = function(k, v) { window.__frState[k] = v; finReports(); };
+function _frRender(J) {
   const mc = document.getElementById('mainContent');
-  const st = window.__frState, J = window.__frJ || [], A = AC();
+  const st = window.__frState, A = AC();
   const tabs = [['pl', 'Profit & Loss'], ['bs', 'Balance Sheet'], ['tb', 'Trial Balance'], ['gl', 'General Ledger'], ['cf', 'Cash Flow']];
   const money = v => `<td style="text-align:right;font-family:'DM Mono',monospace">${fmt(v)}</td>`;
   const sect = (title, rows, totalLbl, total) => `<tr><td colspan="2" style="font-weight:700;padding-top:14px">${title}</td></tr>${rows.map(r => `<tr><td style="padding-left:18px">${r.account ? r.account + ' · ' : ''}${_esc(r.name)}</td>${money(r.amount)}</tr>`).join('')}${totalLbl ? `<tr style="font-weight:700"><td>${totalLbl}</td>${money(total)}</tr>` : ''}`;
@@ -5048,29 +5096,61 @@ window.businessOverview = async function() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the figures…</div>';
   const none = () => ({ docs: [] });
   try {
-    const [inv, col, cn, ord, stock, outs, zones, pay, exp] = await Promise.all([
-      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('collections'))).catch(_soft(none)),
-      getDocs(collection(_db, C('credit_notes'))).catch(_soft(none)), getDocs(collection(_db, C('orders'))).catch(_soft(none)),
+    // Invoices and orders are read whole: the page also shows what is owed and
+    // waiting now, which can go back any number of months. Payments, credit
+    // notes and expenses are read for the dates shown (_boPeriod).
+    const [inv, ord, stock, outs, zones, pay, anyExp] = await Promise.all([
+      getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, C('orders'))).catch(_soft(none)),
       getDocs(collection(_db, C('inventory'))).catch(_soft(none)), getDocs(collection(_db, 'outlets')).catch(_soft(none)),
       getDocs(collection(_db, 'zones')).catch(_soft(none)),
-      getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(none)), getDocs(collection(_db, C('expenses'))).catch(_soft(none)),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(none)),
+      // Whether any expense was ever recorded (the expense tiles say so when not)
+      getDocs(query(collection(_db, C('expenses')), where('status', '!=', 'void'), limit(1))).catch(_soft(none)),
     ]);
     const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
     window.__boData = {
-      invoices: pick(inv), collections: pick(col),
-      creditNotes: cn.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) })),
+      invoices: pick(inv), collections: [], creditNotes: [],
       orders: ord.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().createdAt) })),
       inventory: pick(stock),
       outlets: Object.fromEntries(outs.docs.map(d => [d.id, { zoneId: d.data().zoneId || '', name: d.data().name || '' }])),
       zones: Object.fromEntries(zones.docs.map(d => [d.id, d.data().name || d.id])),
-      payables: pick(pay).filter(({ v }) => v.status !== 'void'), expenses: pick(exp).filter(({ v }) => v.status !== 'void'),
+      payables: pick(pay).filter(({ v }) => v.status !== 'void'), expenses: [], periodKey: null, anyExpenses: anyExp.docs.length > 0,
     };
     window.__boState = window.__boState || { kind: 'today', ...window.MgmtDashboard.period('today', _localDate()), rep: '', outlet: '', category: '', zone: '' };
+    await _boPeriod();
     _boRender();
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
-window.boRange = function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); _boRender(); };
-window.boSet = function(k, v) { const st = window.__boState; st[k] = v; if (k === 'from' || k === 'to') st.kind = ''; _boRender(); };
+// Records dated in [lo, hi] (dates or ISO times, compared as text). From the
+// live copy when this user keeps one (no extra reads), otherwise by query.
+async function _readDated(name, field, lo, hi) {
+  const path = C(name);
+  if (_liveSnaps.has(path)) return _liveSnaps.get(path).docs;
+  return (await _fsGetDocs(query(collection(_db, path), where(field, '>=', lo), where(field, '<=', hi)))).docs;
+}
+// Payments and expenses count only in the period shown, credit notes in it and
+// the period before (the comparison), so only those are read, again when the
+// dates change. Summarize still checks every date itself.
+async function _boPeriod() {
+  const st = window.__boState, D = window.__boData, M = window.MgmtDashboard;
+  const [from, to] = st.from > st.to ? [st.to, st.from] : [st.from, st.to];
+  if (!D || D.periodKey === from + '|' + to) return;
+  const prevFrom = M.previous({ from, to }).from, end = to + '\uf8ff';
+  const soft = p => p.catch(_soft(() => []));
+  const [col, cnByTime, cnByDate, exp] = await Promise.all([
+    soft(_readDated('collections', 'date', from, end)),
+    // A credit note's day is its local date (from createdAt, a UTC time): a day either side
+    soft(_readDated('credit_notes', 'createdAt', M.addDays(prevFrom, -1), M.addDays(to, 1) + '\uf8ff')),
+    soft(_readDated('credit_notes', 'date', prevFrom, end)),
+    soft(_readDated('expenses', 'date', from, end))]);
+  const cn = new Map([...cnByTime, ...cnByDate].map(d => [d.id, d]));
+  D.collections = col.map(d => ({ id: d.id, v: d.data() }));
+  D.creditNotes = [...cn.values()].map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) }));
+  D.expenses = exp.map(d => ({ id: d.id, v: d.data() })).filter(({ v }) => v.status !== 'void');
+  D.periodKey = from + '|' + to;
+}
+window.boRange = async function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); await _boPeriod(); _boRender(); };
+window.boSet = async function(k, v) { const st = window.__boState; st[k] = v; if (k === 'from' || k === 'to') st.kind = ''; await _boPeriod(); _boRender(); };
 function _boRender() {
   const mc = document.getElementById('mainContent');
   const D = window.__boData, st = window.__boState;
@@ -5117,13 +5197,13 @@ function _boRender() {
       ${tile('Payments collected', fmt(R.collected), 'accepted, in the period', 'var(--acc)', 'collections')}
       ${tile('Customers owe (now)', fmt(R.receivable), `${fmt(R.overdue)} overdue`, R.overdue > 0 ? 'var(--red)' : 'var(--acc)', 'receivables')}
       ${tile('We owe suppliers (now)', D.payables.length ? fmt(R.payable) : later('starts with purchase invoices'), '', 'var(--ora)')}
-      ${tile('Operating expenses', D.expenses.length ? fmt(R.expenses) : later('starts with accounting'), '', 'var(--ora)')}
+      ${tile('Operating expenses', D.anyExpenses ? fmt(R.expenses) : later('starts with accounting'), '', 'var(--ora)')}
     </div>
     ${sect('Profit (estimate)')}
     <div class="kpi-grid">
       ${tile('Cost of goods sold', fmt(pr.cost), pr.costCoverage !== null ? `${pr.costCoverage}% of lines have a cost` : '', 'var(--tx3)')}
       ${tile('Gross profit', fmt(pr.gross), pr.margin !== null ? `${pr.margin}% margin` : '', pr.gross >= 0 ? 'var(--acc)' : 'var(--red)')}
-      ${tile('Net profit', D.expenses.length ? fmt(pr.net) : later('needs expenses (accounting)'), 'gross profit − expenses', 'var(--acc)')}
+      ${tile('Net profit', D.anyExpenses ? fmt(pr.net) : later('needs expenses (accounting)'), 'gross profit − expenses', 'var(--acc)')}
     </div>
     <div style="font-size:11px;color:var(--tx3);margin-top:4px">Cost uses each product's average cost in the stock file. Lines without a cost count as zero cost, so profit is overstated until every product has one.</div>
     ${sect('Orders and stock')}

@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 const functions = require('firebase-functions/v1');
 const admin     = require('firebase-admin');
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, FieldPath } = require('firebase-admin/firestore');
 
 // The company's country: time zone, money, phone numbers (countries.js).
 const { LOC } = require('./countries');
@@ -2931,7 +2931,88 @@ exports.auditTrailSettings = _auditTrigger('Settings');
 // ═══════════════════════════════════════════════════════════════
 const acc = require('./accounting');
 const _JOURNAL = () => db().collection(erp.erpCol('journal'));
+// Month totals of the journal (acc.monthTotals): the accounting reports read
+// these and only the entries of the dates they need. Each month is split in
+// _JSHARDS docs YYYY-MM_n (a busy day's postings then rarely wait on each
+// other): { month, net: { account: cents }, count }, added up by the reader.
+// Doc _odd: { list } entries whose date is not YYYY-MM-DD. Doc _status:
+// { status: 'done' } once built; until then the reports read the journal.
+const _JMONTHS = () => db().collection(erp.erpCol('journal_months'));
+const _JSHARDS = 10;
 const _todayLocal = () => dues.localParts(new Date()).day;
+
+// Add a new journal entry to its month, in the transaction that writes it,
+// so the totals and the journal never disagree (a retried posting finds the
+// entry already there and posts nothing).
+function _countInMonth(tx, id, entry) {
+  const m = acc.monthOf(entry.date);
+  if (!m) return tx.set(_JMONTHS().doc('_odd'), { list: FieldValue.arrayUnion({ id, ...entry }) }, { merge: true });
+  const net = Object.fromEntries(Object.entries(acc.centsByAccount(entry.lines)).map(([a, c]) => [a, FieldValue.increment(c)]));
+  return tx.set(_JMONTHS().doc(`${m}_${Math.floor(Math.random() * _JSHARDS)}`), { month: m, net, count: FieldValue.increment(1) }, { merge: true });
+}
+
+// Work out the month totals from the journal: once after this is deployed
+// (the scheduled check below), and again when stsb_config/journalTotals is
+// set to { status: 'requested' }. Each month is recounted in a transaction
+// that first reads its totals: a posting to that month meanwhile waits for
+// it and is then added on top, so nothing is counted twice or missed.
+async function _buildJournalTotals(force) {
+  const statusRef = _JMONTHS().doc('_status');
+  const claimed = await db().runTransaction(async (tx) => {
+    const s = await tx.get(statusRef);
+    const v = s.exists ? s.data() : {};
+    if (v.status === 'running' && Date.now() - Date.parse(v.startedAt || 0) < 15 * 60e3) return false;
+    if (v.status === 'done' && !force) return false;
+    tx.set(statusRef, { status: 'running', startedAt: new Date().toISOString() });
+    return true;
+  });
+  if (!claimed) return null;
+  try {
+    const months = new Set(), oddIds = [];
+    let last = null, entries = 0;
+    for (;;) {
+      let q = _JOURNAL().orderBy(FieldPath.documentId()).select('date').limit(1000);
+      if (last) q = q.startAfter(last);
+      const page = await q.get();
+      for (const d of page.docs) { const m = acc.monthOf(d.get('date')); if (m) months.add(m); else oddIds.push(d.id); }
+      entries += page.size;
+      if (page.size < 1000) break;
+      last = page.docs[page.size - 1];
+    }
+    for (const m of [...months].sort()) {
+      await db().runTransaction(async (tx) => {
+        const refs = Array.from({ length: _JSHARDS }, (_, n) => _JMONTHS().doc(`${m}_${n}`));
+        await tx.getAll(...refs);
+        const snap = await tx.get(_JOURNAL().where('date', '>=', m + '-00').where('date', '<=', m + '-99'));
+        const t = acc.monthTotals(snap.docs.map((d) => d.data())).months[m] || { net: {}, count: 0 };
+        const builtAt = new Date().toISOString();
+        refs.forEach((ref, n) => (n ? tx.delete(ref) : tx.set(ref, { month: m, net: t.net, count: t.count, builtAt })));
+      });
+    }
+    await db().runTransaction(async (tx) => {
+      const ref = _JMONTHS().doc('_odd');
+      const cur = await tx.get(ref);
+      const docs = oddIds.length ? await tx.getAll(...oddIds.map((id) => _JOURNAL().doc(id))) : [];
+      const byId = new Map(((cur.exists && cur.data().list) || []).map((e) => [e.id, e]));
+      for (const d of docs) if (d.exists) byId.set(d.id, { id: d.id, ...d.data() });
+      tx.set(ref, { list: [...byId.values()].sort((x, y) => (x.id < y.id ? -1 : 1)) });
+    });
+    await statusRef.set({ status: 'done', builtAt: new Date().toISOString(), entries, months: months.size, odd: oddIds.length });
+  } catch (e) {
+    await statusRef.set({ status: 'failed', error: String(e.message || e).slice(0, 300), at: new Date().toISOString() });
+  }
+  return null;
+}
+exports.journalTotalsCheck = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }).pubsub.schedule('every 6 hours').timeZone(LOC.timeZone)
+  .onRun(() => _buildJournalTotals(false));
+exports.journalTotalsRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }).firestore.document(`${erp.erpCol('config')}/journalTotals`).onWrite(async (ch) => {
+  if (!ch.after.exists || ch.after.data().status !== 'requested') return null;
+  await ch.after.ref.update({ status: 'running', at: new Date().toISOString() });
+  await _buildJournalTotals(true);
+  const s = (await _JMONTHS().doc('_status').get()).data() || {};
+  await ch.after.ref.update({ status: s.status || 'failed', at: new Date().toISOString(), ...(s.error ? { error: s.error } : {}) });
+  return null;
+});
 
 async function _postLedger(kind, key, data) {
   const want = acc.postingsFor(kind, data);
@@ -2941,12 +3022,15 @@ async function _postLedger(kind, key, data) {
     if (!delta.length) return 0;
     if (!acc.balanced(delta)) throw new Error(`Unbalanced posting for ${key}`);
     const correction = posted.size > 0;
-    tx.set(_JOURNAL().doc(), {
+    const ref = _JOURNAL().doc();
+    const entry = {
       date: (!correction && want.date) || _todayLocal(), sourceType: kind, sourceKey: key, sourceRef: want.ref || '',
       memo: (correction ? 'Correction · ' : '') + (want.memo || ''), lines: delta,
       accounts: [...new Set(delta.map((l) => l.account))], total: delta.reduce((s, l) => s + l.debit, 0),
       auto: true, createdAt: new Date().toISOString(),
-    });
+    };
+    tx.set(ref, entry);
+    _countInMonth(tx, ref.id, entry);
     return 1;
   });
 }
@@ -2985,9 +3069,11 @@ exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_
   const ref = _JOURNAL().doc(`manual_${ctx.params.id}`);
   await db().runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) return;
-    tx.set(ref, { date: r.date, sourceType: 'manual', sourceKey: `manual:${ctx.params.id}`, sourceRef: String(r.ref || '').slice(0, 60),
+    const entry = { date: r.date, sourceType: 'manual', sourceKey: `manual:${ctx.params.id}`, sourceRef: String(r.ref || '').slice(0, 60),
       memo: String(r.memo || 'Journal entry').slice(0, 200), lines, accounts: [...new Set(lines.map((l) => l.account))],
-      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString() });
+      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString() };
+    tx.set(ref, entry);
+    _countInMonth(tx, ref.id, entry);
     tx.update(snap.ref, { status: 'posted', journalId: ref.id });
   });
   return null;
