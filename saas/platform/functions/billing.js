@@ -7,7 +7,7 @@
 //   stripeVerify()          a Stripe webhook is genuine (Stripe-Signature)
 //   stripeAction()          what a Stripe event means for the company's plan
 //   periodEnd()             the paid-until date after a payment
-//   signupInput()           the sign-up form, checked
+//   signupInput()           the sign-up form, checked (RsPOS added or not)
 (function (root) {
   'use strict';
   const crypto = typeof require === 'function' ? require('crypto') : null;
@@ -16,11 +16,15 @@
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const COUNTRIES = ['MY', 'BD', 'IN', 'SG', 'NP', 'PK', 'TH'];
 
+  /** The currency an RsPOS shop keeps its books in (RsPOS: MYR, SGD, IDR or USD). */
+  const posCurrency = (currency) => (['MYR', 'SGD', 'IDR', 'USD'].includes(currency) ? currency : 'USD');
+
   /** Which payment provider a country uses. */
   const provider = (country) => (String(country).toUpperCase() === 'MY' ? 'billplz' : 'stripe');
 
-  /** The plan, its price and currency (smallest unit too) for a country and period. */
-  function quote(prices, planId, country, period) {
+  /** The plan, its price and currency (smallest unit too) for a country and period.
+   *  opts.pos: RsPOS added to the plan (prices.addons.pos), billed together. */
+  function quote(prices, planId, country, period, opts = {}) {
     const plan = (prices.plans || {})[planId];
     if (!plan) throw new Error('Unknown plan');
     if (!['month', 'year'].includes(period)) throw new Error('Monthly or yearly');
@@ -28,9 +32,17 @@
     let currency = (prices.currencies || {})[c] || 'USD';
     if (!plan.prices[currency]) currency = 'USD';
     if (c === 'MY' && currency !== 'MYR') throw new Error('Malaysia pays in MYR');
-    const amount = Number(plan.prices[currency][period]);
+    let amount = Number(plan.prices[currency][period]);
     if (!(amount > 0)) throw new Error('No price for this plan');
-    return { planId, name: plan.name, modules: plan.modules, userLimit: plan.userLimit, currency, period, amount, minor: Math.round(amount * 100), provider: provider(c) };
+    let pos = null;
+    if (opts.pos) {
+      const add = (prices.addons || {}).pos;
+      const ap = add && add.prices && add.prices[currency] && Number(add.prices[currency][period]);
+      if (!(ap > 0)) throw new Error('No price for RsPOS in this currency');
+      pos = { name: add.name, plan: add.plan || 'business', amount: ap, currency: posCurrency(currency) };
+      amount += ap;
+    }
+    return { planId, name: plan.name, modules: plan.modules, userLimit: plan.userLimit, currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos };
   }
 
   /** 'YYYY-MM-DD' + n days, or + 1 month / 1 year (end of month kept). */
@@ -90,6 +102,9 @@
    */
   function stripeAction(event) {
     const o = (event && event.data && event.data.object) || {};
+    // RsPOS's own card payments (same Stripe account) carry product "rspos": its functions handle them.
+    const meta = (o.metadata && o.metadata.company && o.metadata) || (o.subscription_details && o.subscription_details.metadata) || (o.lines && o.lines.data && o.lines.data[0] && o.lines.data[0].metadata) || {};
+    if (meta.product === 'rspos') return null;
     const company = (o.metadata && o.metadata.company) || (o.subscription_details && o.subscription_details.metadata && o.subscription_details.metadata.company) || (o.lines && o.lines.data && o.lines.data[0] && o.lines.data[0].metadata && o.lines.data[0].metadata.company) || '';
     const day = (sec) => (sec ? new Date(sec * 1000).toISOString().slice(0, 10) : '');
     switch (event && event.type) {
@@ -123,11 +138,12 @@
     const phone = String(v.phone || '').replace(/[^\d+]/g, '').slice(0, 20);
     const domain = String(v.domain || '').trim().toLowerCase();
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new Error('Domain like rahman.com.bd');
-    const q = quote(prices, String(v.plan || ''), country, v.period === 'year' ? 'year' : 'month');
-    return { id, name, short, country, email, phone, domain, plan: q.planId, period: q.period, quote: q };
+    const pos = v.pos === true || v.pos === 'true' || v.pos === 'on';
+    const q = quote(prices, String(v.plan || ''), country, v.period === 'year' ? 'year' : 'month', { pos });
+    return { id, name, short, country, email, phone, domain, plan: q.planId, period: q.period, pos, quote: q };
   }
 
-  const api = { COUNTRIES, provider, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
+  const api = { COUNTRIES, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
   root.SaasBilling = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

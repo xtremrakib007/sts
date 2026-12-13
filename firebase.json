@@ -30,6 +30,10 @@
         "function": "shopSso"
       },
       {
+        "source": "/api/rspos-sso",
+        "function": "rsposSso"
+      },
+      {
         "source": "/api/shop-login-code",
         "function": "shopLoginCode"
       },

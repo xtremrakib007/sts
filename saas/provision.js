@@ -65,6 +65,12 @@ function newTenant(id, o) {
   if (priced) { t.modules = [...priced.modules]; if (!o.users) t.plan.userLimit = priced.userLimit; }
   if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); t.plan.status = 'active'; t.plan.dueDate = o.due; }
   if (o.payUrl) { if (!/^https:\/\//.test(o.payUrl)) throw new Error('--pay-url must start with https://'); t.plan.payUrl = o.payUrl; }
+  // RsPOS bought with the plan (stage 9): "<shop id>[:<owner username>]"; deploy.js links the ERP to it.
+  if (o.rspos) {
+    const [companyId, username = ''] = String(o.rspos).split(':');
+    if (!/^[\w-]{6,128}$/.test(companyId) || (username && !/^[a-z0-9._-]{3,30}$/.test(username))) throw new Error('--rspos is "<RsPOS shop id>[:<username>]"');
+    t.rspos = { companyId, ...(username ? { username } : {}) };
+  }
   if (!t.company.place) delete t.company.place;
   if (!t.company.region) delete t.company.region;
   fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
@@ -200,7 +206,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

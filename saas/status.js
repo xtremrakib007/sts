@@ -9,6 +9,8 @@
 // Needs gcloud signed in as the platform service account. Sairah (company #1)
 // is read with its own service account, when SAIRAH_ACCOUNT names it (an
 // account gcloud is signed in with); without it Sairah is left out.
+// RsPOS shops (stage 8) are added as "pos" when RSPOS_API_URL and
+// RSPOS_PLATFORM_SECRET are set (saas/pos.js).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -77,7 +79,14 @@ module.exports = { collect, companyStatus, plain, fields };
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const outAt = argv.indexOf('--out');
-  const res = collect({ dryRun: argv.includes('--dry-run') });
-  const json = JSON.stringify(res, null, 2) + '\n';
-  if (outAt >= 0) fs.writeFileSync(path.resolve(argv[outAt + 1]), json); else process.stdout.write(json);
+  (async () => {
+    const res = collect({ dryRun: argv.includes('--dry-run') });
+    if (process.env.RSPOS_API_URL && !argv.includes('--dry-run')) {
+      const pos = await require('./pos.js').list();
+      res.pos = pos.shops;
+      if (pos.error) res.posError = pos.error;
+    }
+    const json = JSON.stringify(res, null, 2) + '\n';
+    if (outAt >= 0) fs.writeFileSync(path.resolve(argv[outAt + 1]), json); else process.stdout.write(json);
+  })().catch((e) => { console.error(e); process.exit(1); });
 }

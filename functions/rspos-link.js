@@ -30,6 +30,8 @@ const DEFAULT_CONFIG = {
   branchId: '',
   // Till price = Sales App price + this markup % (a product's own posPrice wins).
   markupPct: 0,
+  // RsPOS's web address, for "Open RsPOS" (one login). Set by the SaaS deploy.
+  appUrl: '',
 };
 
 // RsPOS movements that change the ERP's stock. Goods received, adjustments,
@@ -46,6 +48,7 @@ function linkConfig(raw) {
   c.projectId = String(c.projectId || '').trim() || DEFAULT_CONFIG.projectId;
   c.branchId = String(c.branchId || '').trim();
   c.markupPct = Math.max(0, n(c.markupPct));
+  c.appUrl = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(c.appUrl || '').replace(/\/$/, '')) ? String(c.appUrl).replace(/\/$/, '') : '';
   return c;
 }
 
@@ -56,6 +59,37 @@ function linkProblem(c) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(c.companyId)) return 'Enter the RsPOS company id';
   return '';
 }
+
+// ───────── One login: "Open RsPOS" from the ERP / Sales App ─────────
+// The ERP writes a one-time ticket to the RsPOS project (ssoTickets/{ticket});
+// RsPOS's redeemSsoTicket (RsPOS2/functions/sso.js) swaps it for a sign-in
+// as the RsPOS member with the same email (or the owner, for super_admin).
+const SSO_TTL_MS = 2 * 60 * 1000;
+
+/** Why "Open RsPOS" cannot work, or ''. */
+function ssoProblem(c) {
+  const p = linkProblem(c);
+  if (p) return p === 'off' ? 'RsPOS is not linked to this ERP' : p;
+  if (!c.appUrl) return 'RsPOS web address is not set (ERP → Settings → RsPOS)';
+  return '';
+}
+
+/** The ticket written to RsPOS. */
+function ssoTicketDoc(uid, u, c, now, project = '') {
+  return {
+    companyId: c.companyId,
+    stsbUid: String(uid),
+    stsbProject: String(project || ''),
+    email: String((u && u.email) || '').trim().toLowerCase().slice(0, 200),
+    name: String((u && (u.name || u.email)) || '').slice(0, 120),
+    stsbRole: String((u && u.role) || ''),
+    createdAtMs: now,
+    expiresAtMs: now + SSO_TTL_MS,
+  };
+}
+
+/** Where the browser goes: the ticket in the URL fragment (never sent to a server). */
+const ssoUrl = (c, ticket) => `${c.appUrl}/sso#t=${ticket}`;
 
 /** The RsPOS product document id for an ERP product. */
 const posProductId = (p) => `erp_${String(p.id || '').replace(/[^A-Za-z0-9_-]/g, '_')}`.slice(0, 120);
@@ -189,4 +223,5 @@ function sameSecret(a, b) {
 module.exports = {
   DEFAULT_CONFIG, POS_TYPES, linkConfig, linkProblem, posProductId, invFor, sellable, tillPrice,
   posProduct, samePosProduct, invForPosProduct, posPosting, postedId, sameSecret,
+  SSO_TTL_MS, ssoProblem, ssoTicketDoc, ssoUrl,
 };
