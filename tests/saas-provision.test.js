@@ -113,7 +113,7 @@ test('deploy: needs the settings; builds and deploys the app and the shop to the
   D.deploy('demo', { dryRun: true, only: fs.existsSync(path.join(shop, 'package.json')) ? undefined : 'app', shopRepo: shop, run: (c, a) => { calls.push([c, ...a].join(' ')); return ''; }, log: () => {} });
   assert.ok(calls.some((c) => c.includes('npm run build')));
   assert.ok(calls.some((c) => c.includes('deploy --only hosting --project demo-niaga-app --non-interactive')));
-  assert.ok(calls.some((c) => c.includes(`deploy --only ${D.backendTargets()} --project demo-niaga-app --non-interactive`)));
+  for (const b of D.backendBatches()) assert.ok(calls.some((c) => c.includes(`deploy --only ${b} --project demo-niaga-app --non-interactive`)));
   assert.ok(calls.some((c) => c.includes('deploy --only firestore:indexes --project demo-niaga-app --non-interactive')));
   assert.ok(calls.some((c) => c.includes('deploy --only storage --project demo-niaga-app --non-interactive')));
   assert.ok(!calls.some((c) => c.includes('--force')), 'a deploy never deletes live functions by itself');
@@ -129,15 +129,28 @@ test('deploy Sairah: this repository as built, its own project, the same steps a
   assert.deepEqual(hosting.map((x) => x.line), [`bash -c cd ${JSON.stringify(path.join(__dirname, '..'))} && npx --yes firebase-tools@13.29.1 deploy --only hosting --project stfm-sales --non-interactive`]);
   const backend = [];
   D.deploy('sairah', { only: 'backend', dryRun: true, run: run(backend), log: () => {} });
-  assert.deepEqual(backend.slice(0, 3).map((x) => x.line.split('&& ')[1]), [
-    `npx --yes firebase-tools@13.29.1 deploy --only ${D.backendTargets()} --project stfm-sales --non-interactive`,
-    'npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
-    'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive',
-  ]);
+  // Functions in batches with a pause between (Google's update quota), then indexes and Storage rules.
+  const batches = D.backendBatches();
+  assert.ok(batches.length > 1 && batches.every((b) => b.split(',').length <= D.FUNCTION_BATCH + 1));
+  assert.deepEqual(batches.join(',').split(',').sort(), D.backendTargets().split(',').sort(), 'every function, and the rules, exactly once');
+  const expected = [];
+  batches.forEach((b, i) => {
+    if (i) expected.push(`sleep ${D.BATCH_PAUSE_SECONDS}`);
+    expected.push(`npx --yes firebase-tools@13.29.1 deploy --only ${b} --project stfm-sales --non-interactive`);
+  });
+  expected.push('npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
+    'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive');
+  const n = expected.length;
+  assert.deepEqual(backend.slice(0, n).map((x) => x.line.startsWith('sleep') ? x.line : x.line.split('&& ')[1]), expected);
+  assert.ok(backend.filter((x) => /deploy --only (firestore:rules|functions:)/.test(x.line)).every((x) => x.o.allowFail), 'a failed batch does not stop the others');
   // Then the bucket's CORS (Staff Chat downloads files in the browser): only a warning if it fails
-  assert.equal(backend.length, 4);
-  assert.match(backend[3].line, /^bash -c (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\S+ )?gcloud storage buckets update gs:\/\/stfm-sales\.firebasestorage\.app --cors-file=".*storage-cors\.json" --quiet$/);
-  assert.equal(backend[3].o.allowFail, true);
+  assert.equal(backend.length, n + 1);
+  assert.match(backend[n].line, /^bash -c (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\S+ )?gcloud storage buckets update gs:\/\/stfm-sales\.firebasestorage\.app --cors-file=".*storage-cors\.json" --quiet$/);
+  assert.equal(backend[n].o.allowFail, true);
+  // A failed batch: the others still run, then the deploy fails naming it.
+  const partial = [];
+  assert.throws(() => D.deploy('sairah', { only: 'backend', run: run(partial, `--only ${batches[1]} `), log: () => {} }), /Functions batch 2 of \d+ not deployed/);
+  assert.ok(partial.some((x) => x.line.includes(`--only ${batches[batches.length - 1]} `)), 'later batches still deployed');
   const corsLogs = [];
   D.deploy('sairah', { only: 'backend', run: run([], 'gcloud storage buckets'), log: (m) => corsLogs.push(m) });
   assert.ok(corsLogs.some((m) => /Storage CORS not set/.test(m)));
