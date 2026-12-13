@@ -5,6 +5,8 @@ rules_version = '2';
 //   users/{uid}/…       profile and cover photos (Sales App profile page)
 //   attendance/{uid}/…  check-in / check-out selfies
 //   claims/{uid}/…      expense claim receipts (My HR)
+//   shopChatFiles/…     files staff send in Shop Chats
+//   staffChatFiles/…    Staff Chat files (encrypted)
 // Everything else is closed. Server code (Admin SDK) is not bound by these.
 // Tested in emulator-tests/rules.test.js.
 // ═══════════════════════════════════════════════════════════════
@@ -73,6 +75,46 @@ service firebase.storage {
       allow create: if isHrStaff() && resource == null && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
       allow update: if false;
+    }
+
+    // Shop chats (Sales App / ERP → Shop Chats): files staff send to a
+    // customer. The customer opens them by their download link (written in the
+    // message and copied to the shop), so only staff need the rules here.
+    function isShopChatStaff() {
+      let p = erpProfile();
+      return signedIn() && (
+        profile().get('role', '') in ['admin', 'sub_admin', 'super_admin']
+        || p.get('role', '') == 'super_admin'
+        || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true)
+        || (p.get('role', '') == 'support' && p.get('status', 'active') == 'active'));
+    }
+    match /shopChatFiles/{chatId}/{file} {
+      allow read: if isShopChatStaff();
+      allow create: if isShopChatStaff() && resource == null
+        && file.matches('[A-Za-z0-9]{16,40}')
+        && request.resource.size > 0 && request.resource.size <= 20 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif)|video/(mp4|quicktime|webm|3gpp)|audio/(mpeg|mp4|aac|ogg|webm|wav|x-m4a)|application/(pdf|zip|msword|vnd[.]ms-excel|vnd[.]ms-powerpoint|vnd[.]openxmlformats-officedocument[.](wordprocessingml[.]document|spreadsheetml[.]sheet|presentationml[.]presentation))|text/(plain|csv)');
+      allow update, delete: if false;
+    }
+
+    // Staff Chat files: encrypted in the sender's browser (js/staff-chat-core.js),
+    // so only ciphertext is stored. The chat's members read and add them.
+    function isChatMember(chatId) {
+      let p = erpProfile();
+      return signedIn()
+        && p.get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic',
+             'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager']
+        && p.get('status', 'active') == 'active'
+        && firestore.exists(/databases/(default)/documents/staffChats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/staffChats/$(chatId)).data.members;
+    }
+    match /staffChatFiles/{chatId}/{file} {
+      allow read: if isChatMember(chatId);
+      allow create: if isChatMember(chatId) && resource == null
+        && file.matches('[A-Za-z0-9]{16,40}')
+        && request.resource.size > 0 && request.resource.size <= 25 * 1024 * 1024 + 64
+        && request.resource.contentType == 'application/octet-stream';
+      allow update, delete: if false;
     }
 
     match /{allPaths=**} {

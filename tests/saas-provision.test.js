@@ -129,11 +129,18 @@ test('deploy Sairah: this repository as built, its own project, the same steps a
   assert.deepEqual(hosting.map((x) => x.line), [`bash -c cd ${JSON.stringify(path.join(__dirname, '..'))} && npx --yes firebase-tools@13.29.1 deploy --only hosting --project stfm-sales --non-interactive`]);
   const backend = [];
   D.deploy('sairah', { only: 'backend', dryRun: true, run: run(backend), log: () => {} });
-  assert.deepEqual(backend.map((x) => x.line.split('&& ')[1]), [
+  assert.deepEqual(backend.slice(0, 3).map((x) => x.line.split('&& ')[1]), [
     `npx --yes firebase-tools@13.29.1 deploy --only ${D.backendTargets()} --project stfm-sales --non-interactive`,
     'npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
     'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive',
   ]);
+  // Then the bucket's CORS (Staff Chat downloads files in the browser): only a warning if it fails
+  assert.equal(backend.length, 4);
+  assert.match(backend[3].line, /^bash -c (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\S+ )?gcloud storage buckets update gs:\/\/stfm-sales\.firebasestorage\.app --cors-file=".*storage-cors\.json" --quiet$/);
+  assert.equal(backend[3].o.allowFail, true);
+  const corsLogs = [];
+  D.deploy('sairah', { only: 'backend', run: run([], 'gcloud storage buckets'), log: (m) => corsLogs.push(m) });
+  assert.ok(corsLogs.some((m) => /Storage CORS not set/.test(m)));
   for (const x of [...hosting, ...backend]) {
     assert.doesNotMatch(x.line, /--force|rebrand|npm run build|demo|config\/subscription/, 'no copy, no rebuild, no plan, never deletes functions');
   }

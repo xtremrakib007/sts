@@ -10,11 +10,15 @@
 (function (root) {
   'use strict';
   const Core = () => root.StaffChatCore;
+  const A = () => root.ChatAttach;
+  // Photos up to this size open by themselves in the chat; bigger ones on a tap.
+  const AUTO_IMG = 8 * 1024 * 1024;
   const S = {
     ctx: null, el: null, opts: {}, dir: {}, dirLoaded: false, chats: [], chatsLoaded: false,
     unsubDir: null, unsubChats: null, unsubMsgs: null, openId: '', msgs: [], texts: new Map(),
     state: '', search: '', onUnread: [], pendingOpen: '', healing: new Set(),
     people: {}, unsubPeople: null, askedPeople: false,
+    files: new Map(), pending: null, sending: false,
   };
 
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -116,6 +120,12 @@
     S.unsubDir = S.unsubChats = S.unsubMsgs = S.unsubPeople = null;
     S.people = {}; S.askedPeople = false;
     S.dir = {}; S.chats = []; S.texts.clear(); S.openId = ''; S.dirLoaded = S.chatsLoaded = false;
+    forgetFiles();
+  }
+  function forgetFiles() {
+    for (const v of S.files.values()) if (v && v.url) { try { URL.revokeObjectURL(v.url); } catch (e) { /* gone */ } }
+    S.files.clear();
+    S.pending = null;
   }
   // The chat on screen right now (counts as read).
   const visibleOpenId = () => (S.el && S.el.isConnected && S.openId && document.visibilityState !== 'hidden' ? S.openId : '');
@@ -260,7 +270,9 @@
     const pane = $('#stcPane');
     pane.innerHTML = `<div class="stc-head" id="stcHead"></div>
       <div class="stc-msgs" id="stcMsgs"><div class="stc-empty">Loading…</div></div>
+      <div id="stcPending"></div>
       <div class="stc-send">
+        <div class="stc-attach"><button class="btn btn-ghost" id="stcAttach" title="Send a photo, file or product">📎</button></div>
         <textarea id="stcText" class="finp" rows="1" maxlength="${Core().MAX_TEXT}" placeholder="Message"></textarea>
         <button class="btn btn-primary" id="stcSendBtn" title="Send">➤</button>
       </div>`;
@@ -269,6 +281,9 @@
     ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
     ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } };
     $('#stcSendBtn').onclick = send;
+    $('#stcAttach').onclick = attachMenu;
+    S.pending = null;
+    if (A()) A().injectCss();
     const { fs, db } = S.ctx;
     S.unsubMsgs = fs.onSnapshot(fs.query(fs.collection(db, 'staffChats', id, 'messages'), fs.orderBy('at', 'desc'), fs.limit(200)), (snap) => {
       if (S.openId !== id) return;
@@ -282,6 +297,7 @@
   }
 
   function closeChat() {
+    S.pending = null;
     if (S.unsubMsgs) { try { S.unsubMsgs(); } catch (e) { /* gone */ } S.unsubMsgs = null; }
     S.openId = '';
     const wrap = S.el && S.el.querySelector('.stc');
@@ -313,7 +329,9 @@
     let changed = false;
     for (const m of S.msgs) {
       if (S.texts.has(m.id)) continue;
-      S.texts.set(m.id, await Core().readText(S.ctx, c, m));
+      const b = await Core().readBody(S.ctx, c, m);
+      S.texts.set(m.id, b);
+      if (b && b.f && isImage(b.f) && b.f.s <= AUTO_IMG) loadFile(c, m.id, b.f);
       changed = true;
     }
     if (changed && S.openId === id) rerenderMsgs();
@@ -331,10 +349,10 @@
       const day = dayOf(m.at);
       let out = '';
       if (day && day !== lastDay) { out += `<div class="stc-day">${esc(dayLabel(m.at))}</div>`; lastDay = day; lastBy = ''; }
-      const t = S.texts.has(m.id) ? S.texts.get(m.id) : undefined;
-      const body = t === undefined ? '<i class="stc-dim">🔒 …</i>'
-        : t === null ? '<i class="stc-dim">🔒 This message can\'t be opened on this phone</i>'
-        : `<span class="stc-txt" translate="no">${esc(t)}</span>`;
+      const b = S.texts.has(m.id) ? S.texts.get(m.id) : undefined;
+      const body = b === undefined ? '<i class="stc-dim">🔒 …</i>'
+        : b === null ? '<i class="stc-dim">🔒 This message can\'t be opened on this phone</i>'
+        : bodyHtml(m.id, b);
       const showName = c.type === 'group' && !mine && m.by !== lastBy;
       lastBy = m.by;
       out += `<div class="stc-msg${mine ? ' mine' : ''}"><div class="stc-bub">
@@ -343,6 +361,7 @@
       return out;
     }).join('');
     box.innerHTML = html || '<div class="stc-empty">🔒 Messages here are end-to-end encrypted. Say hello!</div>';
+    box.querySelectorAll('[data-file]').forEach((el) => { el.onclick = (e) => { e.preventDefault(); fileTap(el.dataset.file); }; });
     if (nearBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = '1'; }
   }
 
@@ -350,17 +369,164 @@
     const ta = $('#stcText');
     const text = (ta && ta.value || '').trim();
     const c = S.chats.find((x) => x.id === S.openId);
-    if (!text || !c) return;
+    const file = S.pending;
+    if ((!text && !file) || !c || S.sending) return;
     const btn = $('#stcSendBtn');
     btn.disabled = true;
+    S.sending = true;
     try {
-      await Core().send(S.ctx, c, text);
+      if (file) {
+        drawPending('Encrypting and sending…');
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        await Core().sendFile(S.ctx, c, { bytes, name: file.name, type: file.type }, text);
+        S.pending = null;
+        drawPending();
+      } else await Core().send(S.ctx, c, text);
       ta.value = ''; ta.style.height = 'auto';
       const box = $('#stcMsgs'); if (box) box.dataset.seen = '';
     } catch (e) {
       toast(e.message === 'NO_KEY' ? 'This phone has no key for this chat yet. Ask someone in it to open the chat, then try again.'
         : 'Not sent: ' + e.message, 'error');
-    } finally { btn.disabled = false; ta.focus(); }
+      drawPending();
+    } finally { S.sending = false; btn.disabled = false; ta.focus(); }
+  }
+
+  // ── Files and products ──
+  const isImage = (f) => /^image\/(jpeg|png|webp|gif)$/i.test(String(f && f.m || ''));
+  const kindOf = (f) => (A() ? A().kindOf(f && f.m) : 'doc');
+  const sizeText = (n) => (A() ? A().sizeText(n) : `${n} B`);
+
+  function bodyHtml(id, b) {
+    let out = '';
+    if (b.f) {
+      const f = b.f, st = S.files.get(id);
+      const icon = A() ? A().iconFor(f.m, f.n) : '📄';
+      if (isImage(f) && st && st.url) out += `<a class="cha-img" href="#" data-file="${esc(id)}"><img src="${esc(st.url)}" alt="${esc(f.n)}"></a>`;
+      else if (kindOf(f) === 'video' && st && st.url) out += `<video class="cha-vid" src="${esc(st.url)}" controls></video>`;
+      else if (kindOf(f) === 'audio' && st && st.url) out += `<audio class="cha-aud" src="${esc(st.url)}" controls></audio>`;
+      else {
+        const note = st && st.busy ? 'Opening…' : st && st.err ? '⚠️ ' + st.err : `${sizeText(f.s)} · tap to open`;
+        out += `<a class="cha-doc" href="#" data-file="${esc(id)}"><span class="cha-ico">${icon}</span><span class="cha-dn"><b translate="no">${esc(f.n)}</b><small>🔒 ${esc(note)}</small></span></a>`;
+      }
+    }
+    if (b.p) {
+      const p = b.p;
+      const img = /^https:\/\//.test(String(p.photo || '')) ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : '<span class="cha-ico">🛒</span>';
+      const money = (n) => (root.LOC && typeof root.LOC.money === 'function' ? root.LOC.money(n) : Number(n).toFixed(2));
+      const price = Number(p.price) > 0 ? `${money(Number(p.price))}${p.unit ? ' / ' + p.unit : ''}` : '';
+      out += `<div class="cha-card">${img}<span class="cha-dn"><b translate="no">${esc(p.name)}</b><small>${esc([p.sku, price].filter(Boolean).join(' · '))}</small></span></div>`;
+    }
+    if (b.t) out += `<span class="stc-txt" translate="no">${esc(b.t)}</span>`;
+    return out || '<i class="stc-dim">(empty)</i>';
+  }
+
+  /** Downloads and decrypts one file; shown when ready. */
+  async function loadFile(chat, id, f) {
+    if (S.files.has(id) && !S.files.get(id).err) return S.files.get(id);
+    S.files.set(id, { busy: true });
+    try {
+      const bytes = await Core().openFile(S.ctx, chat, f);
+      const url = URL.createObjectURL(new Blob([bytes], { type: f.m || 'application/octet-stream' }));
+      S.files.set(id, { url });
+    } catch (e) {
+      S.files.set(id, { err: /permission|unauthorized/i.test(String(e.code || e.message)) ? 'not allowed' : 'could not open' });
+    }
+    if (S.openId === chat.id) rerenderMsgs();
+    return S.files.get(id);
+  }
+
+  async function fileTap(id) {
+    const c = S.chats.find((x) => x.id === S.openId);
+    const b = S.texts.get(id);
+    if (!c || !b || !b.f) return;
+    const st = S.files.get(id);
+    if (st && st.url) {
+      if (kindOf(b.f) === 'doc' || isImage(b.f)) {
+        const a = document.createElement('a');
+        a.href = st.url; a.target = '_blank'; a.rel = 'noopener';
+        if (!isImage(b.f) && !/pdf/i.test(b.f.m)) a.download = b.f.n;
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      return;
+    }
+    if (st && st.busy) return;
+    const done = await loadFile(c, id, b.f);
+    if (done && done.url && kindOf(b.f) === 'doc') fileTap(id);
+  }
+
+  function drawPending(note) {
+    const box = $('#stcPending');
+    if (!box) return;
+    const f = S.pending;
+    if (!f) { box.innerHTML = ''; return; }
+    const icon = A() ? A().iconFor(f.type, f.name) : '📄';
+    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${icon} <b translate="no">${esc(f.name)}</b> · ${esc(sizeText(f.size))}${note ? ' · ' + esc(note) : ' · add a caption, then ➤'}
+      <button class="btn btn-ghost btn-sm cha-x" id="stcPendX" title="Remove">✕</button></div>`;
+    const x = $('#stcPendX');
+    if (x) x.onclick = () => { S.pending = null; drawPending(); };
+  }
+
+  async function chooseFile(accept) {
+    if (!A()) return;
+    let f = await A().pickFile(accept);
+    if (!f) return;
+    const bad = A().staffProblem(f);
+    if (bad) { toast(bad, 'error'); return; }
+    f = await A().shrinkImage(f);
+    S.pending = f;
+    drawPending();
+    const ta = $('#stcText'); if (ta) ta.focus();
+  }
+
+  function attachMenu() {
+    const wrap = S.el.querySelector('.stc-attach');
+    const old = wrap.querySelector('.cha-menu');
+    if (old) { old.remove(); return; }
+    const canProducts = typeof S.opts.products === 'function';
+    const menu = document.createElement('div');
+    menu.className = 'cha-menu';
+    menu.innerHTML = `<button data-a="media">📷 Photo or video</button><button data-a="file">📄 Document or file</button>${canProducts ? '<button data-a="product">🛒 Product</button>' : ''}`;
+    wrap.appendChild(menu);
+    const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('click', close, true); } };
+    setTimeout(() => document.addEventListener('click', close, true), 0);
+    menu.querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        menu.remove(); document.removeEventListener('click', close, true);
+        if (b.dataset.a === 'media') chooseFile('image/*,video/*');
+        else if (b.dataset.a === 'file') chooseFile('');
+        else pickProduct();
+      };
+    });
+  }
+
+  async function pickProduct() {
+    let all = [];
+    try { all = ((await S.opts.products()) || []).filter((p) => p && p.id && p.name); } catch (e) { toast('Could not load products: ' + e.message, 'error'); return; }
+    const m = modal(`<div class="stc-mh"><b>Send a product</b><button class="btn btn-ghost btn-sm" data-close>✕</button></div>
+      <input id="stcProdQ" class="finp" placeholder="Search by name or SKU">
+      <div class="cha-pick" id="stcProds"></div>`);
+    const draw = () => {
+      const q = m.querySelector('#stcProdQ').value.trim().toLowerCase();
+      const list = all.filter((p) => !q || String(p.name).toLowerCase().includes(q) || String(p.sku || '').toLowerCase().includes(q)).slice(0, 60);
+      m.querySelector('#stcProds').innerHTML = list.map((p) => `<div class="cha-card" data-id="${esc(p.id)}">${/^https:\/\//.test(String(p.photo || '')) ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : '<span class="cha-ico">🛒</span>'}
+        <span class="cha-dn"><b translate="no">${esc(p.name)}</b><small>${esc(p.sku || '')}</small></span></div>`).join('') || '<div class="stc-empty">No products match.</div>';
+      m.querySelectorAll('#stcProds .cha-card').forEach((row) => {
+        row.onclick = async () => {
+          const p = all.find((x) => String(x.id) === row.dataset.id);
+          const c = S.chats.find((x) => x.id === S.openId);
+          if (!p || !c) return;
+          closeModal();
+          const ta = $('#stcText');
+          try {
+            await Core().sendProduct(S.ctx, c, p, ta ? ta.value.trim() : '');
+            if (ta) { ta.value = ''; ta.style.height = 'auto'; }
+          } catch (e) { toast('Not sent: ' + e.message, 'error'); }
+        };
+      });
+    };
+    m.querySelector('#stcProdQ').oninput = draw;
+    draw();
+    setTimeout(() => { const i = m.querySelector('#stcProdQ'); if (i) i.focus(); }, 50);
   }
 
   // ── Windows over the chat ──
@@ -554,6 +720,8 @@
 .stc-dim{color:var(--tx3);font-size:12px}.stc-msg.mine .stc-dim{color:rgba(255,255,255,.8)}
 .stc-send{display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr);align-items:flex-end}
 .stc-send textarea{flex:1;resize:none;margin:0;min-height:40px;max-height:120px}
+.stc-attach{position:relative}
+.stc-msg.mine .cha-doc,.stc-msg.mine .cha-card{background:rgba(255,255,255,.18)}
 .stc-empty,.stc-wait{color:var(--tx3);font-size:13px;padding:24px;text-align:center;margin:auto}
 .stc-gate{max-width:380px;margin:24px auto;padding:24px;background:var(--s1);border:1px solid var(--bdr);border-radius:16px;display:flex;flex-direction:column;gap:10px;text-align:center}
 .stc-gate h3{margin:0;font-size:18px}.stc-gate p{font-size:13px;color:var(--tx2);margin:0;line-height:1.5}.stc-gate .finp{text-align:center;letter-spacing:4px;font-size:18px}

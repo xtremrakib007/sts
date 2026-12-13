@@ -701,6 +701,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/price-lists.js"></script>
 <script defer src="/vendor/load-state.js"></script>
 <script defer src="/vendor/accounting.js"></script>
+<script defer src="/vendor/chat-attach.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
 <script defer src="/vendor/staff-chat.js"></script>
@@ -709,7 +710,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script type="module">
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
@@ -1096,6 +1097,11 @@ function _staffChatCtx() {
   return {
     fs: { collection, doc, getDoc, getDocs: _fsGetDocs, setDoc, updateDoc, writeBatch, serverTimestamp, query, where, orderBy, limit, onSnapshot },
     db: _db, me: { uid: _user.uid, name: _user.name || 'Staff', role: _user.role }, keys: _staffChatKeys,
+    // Staff Chat files: encrypted in the browser before upload (vendor/staff-chat-core.js).
+    st: {
+      upload: (path, bytes) => _stUpload(_stRef(getStorage(_db.app), path), bytes, { contentType: 'application/octet-stream' }),
+      download: async (path) => new Uint8Array(await _stBytes(_stRef(getStorage(_db.app), path))),
+    },
   };
 }
 function _staffChatBadge(n) {
@@ -1116,7 +1122,11 @@ window.staffChat = function(openId) {
   const ctx = _staffChatCtx();
   if (!ctx) { document.getElementById('staffChatRoot').innerHTML = '<div style="color:var(--tx3);padding:24px">Staff chat is loading… open the page again in a moment.</div>'; return; }
   if (openId) window.StaffChatUI.open(openId);
-  window.StaffChatUI.mount(document.getElementById('staffChatRoot'), ctx, { toast: (m, t) => window.showToast(m, t || 'success') });
+  window.StaffChatUI.mount(document.getElementById('staffChatRoot'), ctx, {
+    toast: (m, t) => window.showToast(m, t || 'success'),
+    // Products for the 🛒 card (the same list as ERP → Products).
+    products: async () => (await _allProducts()).map((p) => ({ id: p.id, name: p.name, sku: p.sku, unit: p.unit, price: p.price, photo: p.photo })),
+  });
 };
 function _buildSidebarBase() {
   const nav = document.getElementById('sbNav');
@@ -2950,6 +2960,8 @@ window.shopChats = function(openId) {
 };
 window.shopChats.open = function(id) {
   window.__chatOpen = id;
+  window.__chatFile = null;
+  if (window.ChatAttach) window.ChatAttach.injectCss();
   // Keep the list's listener (the first); replace the open chat's.
   _chatUnsubs.slice(1).forEach((u) => { try { u(); } catch (e) { /* gone */ } });
   _chatUnsubs = _chatUnsubs.slice(0, 1);
@@ -2957,7 +2969,9 @@ window.shopChats.open = function(id) {
   if (!pane) return;
   pane.innerHTML = `<div id="chatHead" style="padding:10px 12px;border-bottom:1px solid var(--bdr)"></div>
     <div id="chatMsgs" style="flex:1;overflow:auto;padding:12px;max-height:55vh;background:var(--bg2,transparent)"></div>
-    <div style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr)">
+    <div id="chatPending"></div>
+    <div style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr);align-items:flex-end">
+      <div style="position:relative"><button class="btn btn-ghost" title="Send a photo, file or product" onclick="shopChats.attach(this)">📎</button></div>
       <textarea id="chatReply" class="finp" rows="2" maxlength="1000" placeholder="Type your reply…" style="flex:1;resize:none" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();shopChats.send()}"></textarea>
       <button class="btn btn-primary" onclick="shopChats.send()">Send</button></div>`;
   _chatUnsubs.push(onSnapshot(doc(_db, 'shopChats', id), (d) => {
@@ -2975,24 +2989,78 @@ window.shopChats.open = function(id) {
     box.innerHTML = snap.docs.map((d) => { const m = d.data(); const mine = m.from === 'staff'; return `
       <div style="display:flex;${mine ? 'justify-content:flex-end' : ''};margin-bottom:6px">
         <div style="max-width:78%;padding:6px 10px;border-radius:10px;font-size:13px;white-space:pre-wrap;${mine ? 'background:var(--acc);color:#fff' : 'background:var(--sf2,#f1f5f9)'}">
-          <span translate="no">${_esc(m.text || '')}</span>
+          ${window.ChatAttach ? window.ChatAttach.fileHtml(m.file) + window.ChatAttach.cardHtml(m.card) : ''}${m.text ? `<span translate="no">${_esc(m.text)}</span>` : ''}
           <div style="font-size:10px;opacity:.7;margin-top:2px">${mine && m.by ? _esc(m.by) + ' · ' : ''}${_esc(_chatWhen(m.at))}${m.error ? ' · ⚠️ ' + _esc(m.error) : ''}</div>
         </div></div>`; }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
     box.scrollTop = box.scrollHeight;
   }));
   document.querySelectorAll('#chatList > div').forEach((el) => { el.style.borderColor = el.getAttribute('onclick').includes(id) ? 'var(--acc)' : 'var(--bdr)'; });
 };
+// A reply: text, and/or a file (uploaded to shopChatFiles/) or a product card
+// (vendor/chat-attach.js). shopChatReply sends it on to the customer.
+async function _shopChatPost(extra) {
+  const t = document.getElementById('chatReply');
+  const text = (t?.value || '').trim();
+  await addDoc(collection(_db, 'shopChats', window.__chatOpen, 'messages'), {
+    from: 'staff', text: text.slice(0, 1000), by: (_user?.name || _user?.email || 'Staff').slice(0, 80),
+    byUid: uid(), at: new Date().toISOString(), ...extra,
+  });
+  if (t) t.value = '';
+}
+function _shopChatPending(note) {
+  const box = document.getElementById('chatPending');
+  const f = window.__chatFile, A = window.ChatAttach;
+  if (!box) return;
+  if (!f || !A) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${A.iconFor(f.type, f.name)} <b translate="no">${_esc(f.name)}</b> · ${_esc(A.sizeText(f.size))}${note ? ' · ' + _esc(note) : ' · add a message, then Send'}
+    <button class="btn btn-ghost cha-x" style="padding:2px 8px" onclick="window.__chatFile=null;shopChats.pending()">✕</button></div>`;
+}
+window.shopChats.pending = _shopChatPending;
 window.shopChats.send = async function() {
   const t = document.getElementById('chatReply');
   const text = (t?.value || '').trim();
-  if (!text || !window.__chatOpen) return;
+  const file = window.__chatFile;
+  if ((!text && !file) || !window.__chatOpen || window.__chatSending) return;
+  window.__chatSending = true;
   try {
-    await addDoc(collection(_db, 'shopChats', window.__chatOpen, 'messages'), {
-      from: 'staff', text: text.slice(0, 1000), by: (_user?.name || _user?.email || 'Staff').slice(0, 80),
-      byUid: uid(), at: new Date().toISOString(),
-    });
-    t.value = '';
-  } catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+    let extra = {};
+    if (file) {
+      _shopChatPending('Uploading…');
+      extra = { file: await window.ChatAttach.uploadShopFile({
+        put: (path, blob, type) => _stUpload(_stRef(getStorage(_db.app), path), blob, { contentType: type }),
+        url: (path) => _stUrl(_stRef(getStorage(_db.app), path)),
+      }, window.__chatOpen, file) };
+    }
+    await _shopChatPost(extra);
+    window.__chatFile = null;
+    _shopChatPending();
+  } catch (e) { showToast('Could not send: ' + e.message, 'error'); _shopChatPending(); }
+  finally { window.__chatSending = false; }
+};
+/** 📎: a photo or video, a document, a product or the Promotions page. */
+window.shopChats.attach = function(btn) {
+  const A = window.ChatAttach;
+  if (!A || !window.__chatOpen) return;
+  const choose = async (accept) => {
+    let f = await A.pickFile(accept);
+    if (!f) return;
+    f = await A.shrinkImage(f);
+    const bad = A.shopProblem(f);
+    if (bad) { showToast(bad, 'error'); return; }
+    window.__chatFile = f;
+    _shopChatPending();
+    document.getElementById('chatReply')?.focus();
+  };
+  const post = (extra) => _shopChatPost(extra).catch((e) => showToast('Could not send: ' + e.message, 'error'));
+  A.menu(btn, [
+    { label: '📷 Photo or video', run: () => choose('image/*,video/*') },
+    { label: '📄 Document', run: () => choose(A.SHOP_ACCEPT) },
+    { label: '🛒 Product', run: async () => {
+      const p = await A.pickProduct(_allProducts().catch((e) => { showToast('Could not load products: ' + e.message, 'error'); return []; }));
+      if (p) post({ card: A.productCard(p) });
+    } },
+    { label: '🏷️ Promotions page', run: () => post({ card: { type: 'promotions' } }) },
+  ]);
 };
 
 window.stockApprovals = async function() {

@@ -71,6 +71,59 @@ function shopRequestPatch(erpReq) {
 const SHOP_REQUEST_DONE = ['posted', 'failed', 'rejected'];
 
 // ── Chats ───────────────────────────────────────────────────────
+// A message may carry a file (a Firebase Storage download link) and/or a
+// product card besides its text. The same checks as js/chat-attach.js
+// (tests/chat-attach.test.js keeps them equal).
+const CHAT_FILE_MAX = 20 * 1024 * 1024;
+const CHAT_FILE_TYPES = /^(image\/(jpeg|png|webp|gif|heic|heif)|video\/(mp4|quicktime|webm|3gpp)|audio\/(mpeg|mp4|aac|ogg|webm|wav|x-m4a)|application\/(pdf|zip|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation))|text\/(plain|csv))$/;
+const CHAT_FILE_URL = /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[A-Za-z0-9._-]+\/o\/[^\s"'<>]+$/;
+
+/**
+ * A message's file, checked (null when there is none or it is not allowed).
+ * @param {object} f
+ * @return {object|null}
+ */
+function chatFile(f) {
+  if (!f || typeof f !== 'object' || typeof f.url !== 'string' || f.url.length > 2000 || !CHAT_FILE_URL.test(f.url)) return null;
+  const type = String(f.type || '').toLowerCase();
+  const size = Math.floor(Number(f.size) || 0);
+  if (!CHAT_FILE_TYPES.test(type) || !(size > 0 && size <= CHAT_FILE_MAX)) return null;
+  const name = (String(f.name || '').replace(/[\\/]/g, '_').replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').trim() || 'file').slice(-120);
+  const kind = /^image\//.test(type) ? 'image' : /^video\//.test(type) ? 'video' : /^audio\//.test(type) ? 'audio' : 'doc';
+  return { url: f.url, name, type, size, kind };
+}
+
+/**
+ * A message's product / Promotions card, checked (null when none).
+ * @param {object} c
+ * @return {object|null}
+ */
+function chatCard(c) {
+  if (!c || typeof c !== 'object') return null;
+  if (c.type === 'promotions') return { type: 'promotions' };
+  if (c.type !== 'product' || !/^[A-Za-z0-9._-]{1,100}$/.test(String(c.id || ''))) return null;
+  const name = str(c.name, 200).trim();
+  if (!name) return null;
+  const img = typeof c.imageUrl === 'string' && /^https:\/\//.test(c.imageUrl) && c.imageUrl.length <= 2000 ? c.imageUrl : '';
+  return { type: 'product', id: String(c.id), name, imageUrl: img };
+}
+
+/**
+ * The line a chat list shows for a message (its text, or what it carries).
+ * @param {object} m
+ * @return {string}
+ */
+function chatSummary(m) {
+  const t = str(m && m.text, 1000).trim();
+  if (t) return t.slice(0, 140);
+  const f = chatFile(m && m.file);
+  if (f) return ({ image: '📷 Photo', video: '🎬 Video', audio: '🎵 Voice note' }[f.kind] || `📄 ${f.name}`).slice(0, 140);
+  const c = chatCard(m && m.card);
+  if (c && c.type === 'product') return `🛒 ${c.name}`.slice(0, 140);
+  if (c) return '🏷️ Promotions';
+  return '';
+}
+
 /**
  * The ERP's copy of a shop chat (shopChats/{chatId}).
  * @param {object} c shop chats doc
@@ -98,12 +151,15 @@ function chatCopy(c, nowIso) {
  * @return {object}
  */
 function messageCopy(m, atIso) {
+  const file = chatFile(m.file), card = chatCard(m.card);
   return {
     from: m.from === 'staff' ? 'staff' : 'customer',
     text: str(m.text, 1000),
     by: str(m.by, 80),
     at: atIso,
     viaShop: true,
+    ...(file ? { file } : {}),
+    ...(card ? { card } : {}),
   };
 }
 
@@ -116,8 +172,13 @@ function messageCopy(m, atIso) {
 function replyForShop(m, byName) {
   if (!m || m.viaShop || m.from !== 'staff') return null;
   const text = str(m.text, 1000).trim();
-  if (!text) return null;
-  return { from: 'staff', text, by: str(byName || m.by || 'Staff', 80), viaErp: true };
+  const file = chatFile(m.file), card = chatCard(m.card);
+  if (!text && !file && !card) return null;
+  return {
+    from: 'staff', text, by: str(byName || m.by || 'Staff', 80), viaErp: true,
+    ...(file ? { file } : {}),
+    ...(card ? { card } : {}),
+  };
 }
 
 // ── Sign-ups ────────────────────────────────────────────────────
@@ -180,4 +241,5 @@ module.exports = {
   photoFromShop,
   SHOP_STOCK_TYPES, invIdFor, erpStockRequest, shopRequestPatch, SHOP_REQUEST_DONE,
   chatCopy, messageCopy, replyForShop, signupCopy, outletPrefill,
+  chatFile, chatCard, chatSummary, CHAT_FILE_MAX, CHAT_FILE_TYPES, CHAT_FILE_URL,
 };
