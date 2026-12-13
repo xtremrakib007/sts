@@ -60,6 +60,7 @@ const JS_FILES = [
   'js/load-state.js',                      // Failed loads shown, not hidden (tests/load-state.test.js)
   'js/delivery-status.js',
   'js/catalogue.js',
+  'js/chat-attach.js',                     // Chat photos, files and product cards (tests/chat-attach.test.js)
   'js/shop-chats.js',                      // Shop Chats for admins / RMs
   'js/staff-chat-crypto.js',               // Staff chat: end-to-end encryption (tests/staff-chat-crypto.test.js)
   'js/staff-chat-core.js',                 // Staff chat: keys, chats, groups (emulator-tests/staff-chat.test.js)
@@ -113,6 +114,7 @@ const VENDOR_FILES = {
   'js/price-lists.js': 'vendor/price-lists.js',
   'js/load-state.js': 'vendor/load-state.js',
   'functions/accounting.js': 'vendor/accounting.js',
+  'js/chat-attach.js': 'vendor/chat-attach.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',
   'js/staff-chat.js': 'vendor/staff-chat.js',

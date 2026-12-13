@@ -6,7 +6,8 @@
 // sends it back to the customer on the shop. Lists and messages update live.
 (function () {
   'use strict';
-  let _listUnsub = null, _chatUnsubs = [], _openId = '';
+  let _listUnsub = null, _chatUnsubs = [], _openId = '', _pending = null, _sending = false;
+  const A = () => window.ChatAttach;
   const F = () => window.__SF;
   const stopChat = () => { _chatUnsubs.forEach((u) => { try { u(); } catch (e) { /* gone */ } }); _chatUnsubs = []; };
   // Local date and time (the app's own helpers); the raw text if unreadable.
@@ -77,11 +78,15 @@
     if (!pane) return;
     pane.innerHTML = `<div id="scHead" class="sc-head"></div>
       <div id="scMsgs" class="sc-msgs"><div style="color:var(--tx3);font-size:13px">Loading…</div></div>
+      <div id="scPending"></div>
       <div class="sc-send">
+        <div style="position:relative"><button class="btn btn-ghost" id="scAttach" title="Send a photo, file or product" onclick="shopChatAttach(this)">📎</button></div>
         <textarea id="scReply" class="finp" rows="2" maxlength="1000" placeholder="Type your reply…" style="flex:1;resize:none"
           onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendShopChat()}"></textarea>
         <button class="btn btn-primary" onclick="sendShopChat()">Send</button>
       </div>`;
+    _pending = null;
+    if (A()) A().injectCss();
     const f = F();
     _chatUnsubs.push(f.onSnapshot(rootDocRef('shopChats', id), (d) => {
       const c = d.data() || {};
@@ -99,7 +104,7 @@
       box.innerHTML = snap.docs.map((d) => {
         const m = d.data(); const mine = m.from === 'staff';
         return `<div style="display:flex;${mine ? 'justify-content:flex-end' : ''};margin-bottom:6px">
-          <div class="sc-bub${mine ? ' mine' : ''}"><span translate="no">${esc(m.text || '')}</span>
+          <div class="sc-bub${mine ? ' mine' : ''}">${A() ? A().fileHtml(m.file) + A().cardHtml(m.card) : ''}${m.text ? `<span translate="no" style="white-space:pre-wrap">${esc(m.text)}</span>` : ''}
           <div style="font-size:10px;opacity:.75;margin-top:2px">${mine && m.by ? esc(m.by) + ' · ' : ''}${esc(when(m.at))}${m.error ? ' · ⚠️ ' + esc(m.error) : ''}</div></div></div>`;
       }).join('') || '<div style="color:var(--tx3);font-size:13px">No messages.</div>';
       box.scrollTop = box.scrollHeight;
@@ -116,22 +121,81 @@
     if (pane) pane.innerHTML = '<div style="margin:auto;color:var(--tx3);font-size:13px">Choose a chat.</div>';
   }
 
+  // A reply: text, and/or a file (uploaded here, shopChatFiles/) or a product
+  // card. The ERP's shopChatReply sends it to the customer on the shop.
+  async function _post(extra) {
+    const t = document.getElementById('scReply');
+    const text = (t?.value || '').trim();
+    const f = F();
+    await f.addDoc(f.collection(db(), 'shopChats', _openId, 'messages'), {
+      from: 'staff', text: text.slice(0, 1000), by: String(CU?.name || CU?.email || 'Staff').slice(0, 80),
+      byUid: CU.uid, at: new Date().toISOString(), ...extra,
+    });
+    if (t) t.value = '';
+  }
+
   async function sendShopChat() {
     const t = document.getElementById('scReply');
     const text = (t?.value || '').trim();
-    if (!text || !_openId) return;
-    const f = F();
+    if ((!text && !_pending) || !_openId || _sending) return;
+    _sending = true;
     try {
-      await f.addDoc(f.collection(db(), 'shopChats', _openId, 'messages'), {
-        from: 'staff', text: text.slice(0, 1000), by: String(CU?.name || CU?.email || 'Staff').slice(0, 80),
-        byUid: CU.uid, at: new Date().toISOString(),
-      });
-      t.value = '';
-    } catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+      let extra = {};
+      if (_pending) {
+        _drawPending('Uploading…');
+        const f = F();
+        const file = await A().uploadShopFile({
+          put: (path, blob, type) => f.uploadBytes(f.storageRef(f.storage, path), blob, { contentType: type }),
+          url: (path) => f.getDownloadURL(f.storageRef(f.storage, path)),
+        }, _openId, _pending);
+        extra = { file };
+      }
+      await _post(extra);
+      _pending = null;
+      _drawPending();
+    } catch (e) { showToast('Could not send: ' + e.message, 'error'); _drawPending(); }
+    finally { _sending = false; }
   }
+
+  function _drawPending(note) {
+    const box = document.getElementById('scPending');
+    if (!box) return;
+    if (!_pending || !A()) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${A().iconFor(_pending.type, _pending.name)} <b translate="no">${esc(_pending.name)}</b> · ${esc(A().sizeText(_pending.size))}${note ? ' · ' + esc(note) : ' · add a message, then Send'}
+      <button class="btn btn-ghost btn-sm cha-x" onclick="shopChatClearFile()">✕</button></div>`;
+  }
+
+  async function _chooseFile(accept) {
+    let file = await A().pickFile(accept);
+    if (!file) return;
+    file = await A().shrinkImage(file);
+    const bad = A().shopProblem(file);
+    if (bad) { showToast(bad, 'error'); return; }
+    _pending = file;
+    _drawPending();
+    document.getElementById('scReply')?.focus();
+  }
+
+  /** 📎: a photo or video, a document, a product or the Promotions page. */
+  function shopChatAttach(btn) {
+    if (!A() || !_openId) return;
+    A().menu(btn, [
+      { label: '📷 Photo or video', run: () => _chooseFile('image/*,video/*') },
+      { label: '📄 Document', run: () => _chooseFile(A().SHOP_ACCEPT) },
+      { label: '🛒 Product', run: async () => {
+        const p = await A().pickProduct((typeof allProducts !== 'undefined' ? allProducts : []).filter((x) => x.status !== 'inactive'));
+        if (!p) return;
+        try { await _post({ card: A().productCard(p) }); } catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+      } },
+      { label: '🏷️ Promotions page', run: async () => {
+        try { await _post({ card: { type: 'promotions' } }); } catch (e) { showToast('Could not send: ' + e.message, 'error'); }
+      } },
+    ]);
+  }
+  function shopChatClearFile() { _pending = null; _drawPending(); }
 
   // Unread count on the home tile from the start, for the people who answer.
   function watchShopChatBadge() { if (canShopChat() && document.getElementById('scList')) loadShopChats(); }
 
-  Object.assign(window, { canShopChat, loadShopChats, openShopChat, closeShopChat, sendShopChat, watchShopChatBadge });
+  Object.assign(window, { canShopChat, loadShopChats, openShopChat, closeShopChat, sendShopChat, watchShopChatBadge, shopChatAttach, shopChatClearFile });
 })();

@@ -98,6 +98,47 @@ describe('staff chat keys', () => {
   });
 });
 
+describe('files and products', () => {
+  test('a file is encrypted before upload; only the chat opens it; products travel in the message', async () => {
+    const p = await ready('rep', 'driver', 'rep2');
+    const dir = await directory(p.rep);
+    const id = await Core.openDm(p.rep, 'driver', dir);
+    // Storage stand-in: what the server would hold
+    const bucket = new Map();
+    const st = { upload: async (path, bytes) => { bucket.set(path, Uint8Array.from(bytes)); }, download: async (path) => bucket.get(path) };
+    p.rep.st = st; p.driver.st = st; p.rep2.st = st;
+    const pdf = new TextEncoder().encode('%PDF-1.4 delivery order DO-1001 for Kedai Ali');
+    await Core.sendFile(p.rep, await chatOf(p.rep, id), { bytes: pdf, name: 'DO-1001.pdf', type: 'application/pdf' }, 'DO for tomorrow');
+    await Core.sendProduct(p.rep, await chatOf(p.rep, id), { id: 'p1', name: 'Milo 1kg', sku: 'MILO1', unit: 'PCS', price: 21.5, photo: 'https://x/y.png' });
+
+    const [path] = [...bucket.keys()];
+    assert.match(path, new RegExp(`^staffChatFiles/${id}/[a-z0-9]{16,40}$`));
+    const stored = Buffer.from(bucket.get(path)).toString('latin1');
+    assert.ok(!stored.includes('Kedai Ali') && !stored.includes('PDF'), 'Storage holds ciphertext only');
+
+    const chat = await chatOf(p.driver, id);
+    const s = await getDocs(query(collection(p.driver.db, 'staffChats', id, 'messages'), orderBy('at')));
+    const [fileMsg, prodMsg] = s.docs.map((m) => m.data());
+    assert.ok(!JSON.stringify(fileMsg).includes('DO-1001'), 'not even the file name is readable in Firestore');
+    const body = await Core.readBody(p.driver, chat, fileMsg);
+    assert.equal(body.t, 'DO for tomorrow');
+    assert.equal(body.f.n, 'DO-1001.pdf');
+    assert.deepEqual(Buffer.from(await Core.openFile(p.driver, chat, body.f)), Buffer.from(pdf));
+    assert.equal((await Core.readBody(p.driver, chat, prodMsg)).p.name, 'Milo 1kg');
+    assert.equal(await Core.readText(p.driver, chat, fileMsg), 'DO for tomorrow', 'old screens still read the text');
+
+    // Someone outside the chat cannot open the message, so has no key for the file
+    assert.equal(await Core.readBody(p.rep2, chat, fileMsg), null);
+    // A file key cannot open another chat's file, and a changed file is refused
+    await assert.rejects(Core.openFile(p.driver, chat, { ...body.f, p: 'staffChatFiles/other/abc' }), /Not a file of this chat/);
+    const bad = bucket.get(path).slice(); bad[bad.length - 1] ^= 1; bucket.set(path, bad);
+    await assert.rejects(Core.openFile(p.driver, chat, body.f));
+    // Too big, empty
+    await assert.rejects(Core.sendFile(p.rep, chat, { bytes: new Uint8Array(0), name: 'x' }), /empty/);
+    await assert.rejects(Core.sendFile(p.rep, chat, { bytes: { length: Core.MAX_FILE + 1 }, name: 'x' }), /too big/);
+  });
+});
+
 describe('private chats', () => {
   test('two people read each other; nobody else; nothing in plain text', async () => {
     const p = await ready('rep', 'driver', 'rep2');

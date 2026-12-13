@@ -418,6 +418,21 @@ describe('online shop chats and sign-ups', () => {
     }
     await assertFails(getDoc(doc(as('driver'), 'shopChats/c1')));
   });
+  test('a reply may carry a checked file or product card instead of text', async () => {
+    const url = 'https://firebasestorage.googleapis.com/v0/b/demo-stfm.appspot.com/o/shopChatFiles%2Fc1%2Fx?alt=media&token=t';
+    const file = { url, name: 'price list.pdf', type: 'application/pdf', size: 3000, kind: 'doc' };
+    const card = { type: 'product', id: 'MILO-1KG', name: 'Milo 1kg', imageUrl: 'https://x/y.png' };
+    await assertSucceeds(addDoc(collection(as('admin'), 'shopChats/c1/messages'), reply({ by: 'admin', byUid: 'admin', text: '', file })));
+    await assertSucceeds(addDoc(collection(as('admin'), 'shopChats/c1/messages'), reply({ by: 'admin', byUid: 'admin', card })));
+    await assertSucceeds(addDoc(collection(as('admin'), 'shopChats/c1/messages'), reply({ by: 'admin', byUid: 'admin', text: '', card: { type: 'promotions' } })));
+    const bad = (over) => addDoc(collection(as('admin'), 'shopChats/c1/messages'), reply({ by: 'admin', byUid: 'admin', text: '', ...over }));
+    await assertFails(bad({}), 'nothing at all');
+    await assertFails(bad({ file: { ...file, url: 'https://evil.example/a.pdf' } }), 'a link elsewhere');
+    await assertFails(bad({ file: { ...file, type: 'text/html' } }), 'a web page');
+    await assertFails(bad({ file: { ...file, size: 21 * 1024 * 1024 } }), 'too big');
+    await assertFails(bad({ card: { ...card, id: '../x' } }), 'a bad product id');
+    await assertFails(bad({ card: { ...card, price: 1 } }), 'extra card fields');
+  });
   test('the owner reads chats, replies as staff and marks them read; salesmen cannot', async () => {
     await assertSucceeds(getDoc(doc(as('owner'), 'shopChats/c1')));
     await assertSucceeds(addDoc(collection(as('owner'), 'shopChats/c1/messages'), reply()));
@@ -607,6 +622,38 @@ describe('employee documents (storage)', () => {
     await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/x.exe'), new Uint8Array(10), { contentType: 'application/octet-stream' }), 'PDF or photo only');
     await assertFails(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(10), pdf), 'no replacing');
     await assertSucceeds(deleteObject(ref(st('hrm'), 'hr_docs/e1/contract.pdf')));
+  });
+});
+
+describe('chat files (storage)', () => {
+  const st = (uid) => env.authenticatedContext(uid).storage();
+  const proxied = !!(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
+  const skip = proxied && 'HTTPS_PROXY is set; emulator cross-service rules cannot run behind a proxy';
+  test('shop chat files: admins, RMs, the owner and Support send and open them; nobody else', { skip }, async () => {
+    const pdf = { contentType: 'application/pdf' };
+    for (const who of ['admin', 'sub', 'owner', 'supp']) {
+      await assertSucceeds(uploadBytes(ref(st(who), `shopChatFiles/c1/file${who}abcdefghijkl`), new Uint8Array(100), pdf), who);
+      await assertSucceeds(getBytes(ref(st(who), `shopChatFiles/c1/file${who}abcdefghijkl`)), who);
+    }
+    for (const who of ['rep', 'driver', 'finance']) {
+      await assertFails(uploadBytes(ref(st(who), 'shopChatFiles/c1/abcdefghijklmnop99'), new Uint8Array(100), pdf), who);
+      await assertFails(getBytes(ref(st(who), 'shopChatFiles/c1/fileadminabcdefghijkl')), who);
+    }
+    await assertFails(uploadBytes(ref(st('admin'), 'shopChatFiles/c1/fileadminabcdefghijkl'), new Uint8Array(10), pdf), 'no replacing');
+    await assertFails(uploadBytes(ref(st('admin'), 'shopChatFiles/c1/abcdefghijklmnop77'), new Uint8Array(10), { contentType: 'text/html' }), 'no web pages');
+    await assertFails(uploadBytes(ref(st('admin'), 'shopChatFiles/c1/../x'), new Uint8Array(10), pdf), 'a plain id');
+  });
+  test('staff chat files: only the chat\'s members, and only encrypted bytes', { skip }, async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'staffChats/rep_rep2'), { type: 'dm', members: ['rep', 'rep2'], kv: 1 }));
+    const enc = { contentType: 'application/octet-stream' };
+    const path = 'staffChatFiles/rep_rep2/abcdefghijklmnop1234';
+    await assertSucceeds(uploadBytes(ref(st('rep'), path), new Uint8Array(100), enc));
+    await assertSucceeds(getBytes(ref(st('rep2'), path)));
+    await assertFails(getBytes(ref(st('admin'), path)), 'not even an admin');
+    await assertFails(uploadBytes(ref(st('admin'), 'staffChatFiles/rep_rep2/abcdefghijklmnop5678'), new Uint8Array(10), enc), 'not a member');
+    await assertFails(uploadBytes(ref(st('rep'), 'staffChatFiles/rep_rep2/abcdefghijklmnop5678'), new Uint8Array(10), { contentType: 'image/jpeg' }), 'ciphertext only');
+    await assertFails(uploadBytes(ref(st('rep'), path), new Uint8Array(10), enc), 'no replacing');
+    await assertFails(uploadBytes(ref(st('rep'), 'staffChatFiles/nochat/abcdefghijklmnop5678'), new Uint8Array(10), enc), 'no such chat');
   });
 });
 

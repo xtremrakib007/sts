@@ -1615,7 +1615,7 @@ async function _importShopChats(sdb) {
     // Not stamped: the latest message fetched stands in for it.
     const last = msgs.docs.length ? msgs.docs[msgs.docs.length - 1].data() : null;
     if (!chat.lastAt && last) {
-      copy.lastText = String(last.text || '').slice(0, 140);
+      copy.lastText = shx.chatSummary(last);
       copy.lastFrom = last.from === 'staff' ? 'staff' : 'customer';
       copy.staffUnread = last.from !== 'staff';
       if (last.at && typeof last.at.toMillis === 'function') maxMs = Math.max(maxMs, last.at.toMillis());
@@ -1624,7 +1624,7 @@ async function _importShopChats(sdb) {
     for (const m of msgs.docs) {
       const made = await SHOP_CHATS().doc(c.id).collection('messages').doc(m.id)
         .create(shx.messageCopy(m.data(), _iso(m.data().at))).then(() => true).catch((e) => { if (e.code !== 6) throw e; return false; });
-      if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${String(m.data().text || '').slice(0, 80)}`);
+      if (made && m.data().from === 'customer') news.push(`${chat.name || 'Customer'}: ${shx.chatSummary(m.data()).slice(0, 80)}`);
       if (made && m.data().from === 'customer') newsChats.add(c.id);
     }
   }
@@ -1730,7 +1730,7 @@ exports.shopChatReply = functions.firestore.document('shopChats/{chatId}/message
     .create({ ...reply, at: admin.firestore.FieldValue.serverTimestamp() })
     .catch((e) => { if (e.code !== 6) throw e; });
   await snap.ref.update({ sentAt: new Date().toISOString() });
-  await SHOP_CHATS().doc(ctx.params.chatId).set({ staffUnread: false, lastText: reply.text.slice(0, 140), lastFrom: 'staff' }, { merge: true });
+  await SHOP_CHATS().doc(ctx.params.chatId).set({ staffUnread: false, lastText: shx.chatSummary(reply), lastFrom: 'staff' }, { merge: true });
   return null;
 });
 

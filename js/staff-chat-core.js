@@ -8,6 +8,7 @@
 //   db:   the Firestore instance,
 //   me:   { uid, name, role },
 //   keys: where this phone keeps its private key { get(uid), set(uid, {priv, fp}), del(uid) },
+//   st:   files (optional) { upload(path, Uint8Array), download(path) → Uint8Array }
 // }
 //
 // Firestore (rules in firestore.rules):
@@ -16,11 +17,13 @@
 //   staffChats/{id}         { type:'dm'|'group', name, members[], memberNames{}, createdBy, kv,
 //                             locks: { v<kv>: { <uid>: wrap } }, lastAt, lastBy, lastByName, readAt{} }
 //   staffChats/{id}/messages/{m}  { by, byName, at, kv, iv, ct }   — no plain text anywhere
+// Storage: staffChatFiles/{chatId}/{id}   encrypted files (storage.rules)
 (function (root) {
   'use strict';
   const C = root.StaffChatCrypto || (typeof require === 'function' ? require('./staff-chat-crypto.js') : null);
   const MANAGERS = ['admin', 'sub_admin', 'super_admin'];
   const MAX_TEXT = 4000;
+  const MAX_FILE = 25 * 1024 * 1024;
   const canManageGroups = (role) => MANAGERS.includes(role);
   const dmId = (a, b) => [a, b].sort().join('_');
   const vk = (kv) => 'v' + kv;
@@ -211,13 +214,22 @@
   }
 
   // ── Messages ───────────────────────────────────────────────────────
+  // The encrypted body: { t: text, f?: file, p?: product }
+  //   f = { p: storage path, n: name, m: type, s: size, k: file key, iv }
+  //       (the bytes are in Storage, encrypted with k: staff-chat-crypto.js)
+  //   p = { id, name, sku, unit, price, photo }   a Sales App product
   async function send(ctx, chat, text) {
-    const { fs, db, me } = ctx;
     const t = String(text || '').trim();
     if (!t) return null;
+    return _post(ctx, chat, { t });
+  }
+
+  async function _post(ctx, chat, body) {
+    const { fs, db, me } = ctx;
+    const t = String(body.t || '').trim();
     if (t.length > MAX_TEXT) throw new Error(`Message too long (most ${MAX_TEXT} characters).`);
     const { key } = await chatKey(ctx, chat, chat.kv);
-    const e = await C.encryptMsg(key, { t }, chat.id, me.uid);
+    const e = await C.encryptMsg(key, { ...body, t }, chat.id, me.uid);
     const byName = String(me.name || 'Staff').slice(0, 80);
     const chatRef = fs.doc(db, 'staffChats', chat.id);
     const msgRef = fs.doc(fs.collection(db, 'staffChats', chat.id, 'messages'));
@@ -228,12 +240,65 @@
     return msgRef.id;
   }
 
-  /** The text of a message, or null when this phone cannot open it. */
-  async function readText(ctx, chat, msg) {
+  const randomId = () => {
+    const a = new Uint8Array(15);
+    (root.crypto || globalThis.crypto).getRandomValues(a);
+    return Array.from(a, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 24);
+  };
+  const filePrefix = (chat) => `staffChatFiles/${chat.id}/`;
+
+  /**
+   * Sends a file: encrypted here, the ciphertext uploaded with ctx.st.upload,
+   * the key sent inside the encrypted message.
+   * file = { bytes: Uint8Array, name, type }; caption optional.
+   */
+  async function sendFile(ctx, chat, file, caption) {
+    if (!ctx.st || typeof ctx.st.upload !== 'function') throw new Error('Files cannot be sent from here.');
+    const bytes = file && file.bytes;
+    if (!bytes || !bytes.length) throw new Error('That file is empty.');
+    if (bytes.length > MAX_FILE) throw new Error(`That file is too big (most ${Math.round(MAX_FILE / 1048576)} MB).`);
+    await chatKey(ctx, chat, chat.kv); // no key: fail before uploading
+    const path = filePrefix(chat) + randomId();
+    const e = await C.encryptFile(bytes, chat.id, path);
+    await ctx.st.upload(path, e.ct);
+    const name = String(file.name || 'file').replace(/[\\/]/g, '_').slice(-120) || 'file';
+    const f = { p: path, n: name, m: String(file.type || 'application/octet-stream').slice(0, 120), s: bytes.length, k: e.k, iv: e.iv };
+    return _post(ctx, chat, { t: caption || '', f });
+  }
+
+  /** Sends a product card (a Sales App product). */
+  function sendProduct(ctx, chat, product, caption) {
+    const pr = product || {};
+    if (!pr.id || !pr.name) throw new Error('Choose a product.');
+    const p = {
+      id: String(pr.id).slice(0, 100), name: String(pr.name).slice(0, 200), sku: String(pr.sku || '').slice(0, 60),
+      unit: String(pr.unit || '').slice(0, 30), price: Number(pr.price) || 0,
+      photo: typeof pr.photo === 'string' && /^https:\/\//.test(pr.photo) ? pr.photo.slice(0, 2000) : '',
+    };
+    return _post(ctx, chat, { t: caption || '', p });
+  }
+
+  /** A message's body { t, f?, p? }, or null when this phone cannot open it. */
+  async function readBody(ctx, chat, msg) {
     try {
       const { key } = await chatKey(ctx, chat, msg.kv);
-      return String((await C.decryptMsg(key, msg, chat.id)).t || '');
+      const b = await C.decryptMsg(key, msg, chat.id);
+      return { t: String((b && b.t) || ''), ...(b && b.f ? { f: b.f } : {}), ...(b && b.p ? { p: b.p } : {}) };
     } catch (e) { return null; }
+  }
+
+  /** The text of a message, or null when this phone cannot open it. */
+  async function readText(ctx, chat, msg) {
+    const b = await readBody(ctx, chat, msg);
+    return b ? b.t : null;
+  }
+
+  /** A file's bytes, downloaded (ctx.st.download) and decrypted. */
+  async function openFile(ctx, chat, f) {
+    if (!f || typeof f.p !== 'string' || !f.p.startsWith(filePrefix(chat))) throw new Error('Not a file of this chat.');
+    if (!ctx.st || typeof ctx.st.download !== 'function') throw new Error('Files cannot be opened here.');
+    const ct = await ctx.st.download(f.p);
+    return C.decryptFile(ct instanceof Uint8Array ? ct : new Uint8Array(ct), f.k, f.iv, chat.id, f.p);
   }
 
   const markRead = (ctx, chat) => ctx.fs.updateDoc(ctx.fs.doc(ctx.db, 'staffChats', chat.id), { [`readAt.${ctx.me.uid}`]: ctx.fs.serverTimestamp() });
@@ -267,7 +332,7 @@
   }
 
   const api = { MANAGERS, MAX_TEXT, canManageGroups, dmId, identityState, setupIdentity, restoreIdentity, changePin, refreshProfile,
-    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, readText, markRead, isUnread, title, ms, requestDirectory, invite };
+    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, sendFile, sendProduct, readBody, readText, openFile, MAX_FILE, markRead, isUnread, title, ms, requestDirectory, invite };
   root.StaffChatCore = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis);

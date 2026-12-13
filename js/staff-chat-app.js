@@ -7,7 +7,13 @@
   function _staffChatCtx() {
     if (!CU || !window.__SF) return null;
     _keys = _keys || StaffChatUI.idbKeyStore();
-    return { fs: window.__SF, db: db(), me: { uid: CU.uid, name: CU.name || 'Staff', role: CU.role }, keys: _keys };
+    const F = window.__SF;
+    // Staff Chat files: encrypted before they leave the phone (js/staff-chat-core.js).
+    const st = F.storage && F.getBytes ? {
+      upload: (path, bytes) => F.uploadBytes(F.storageRef(F.storage, path), bytes, { contentType: 'application/octet-stream' }),
+      download: async (path) => new Uint8Array(await F.getBytes(F.storageRef(F.storage, path))),
+    } : null;
+    return { fs: F, db: db(), me: { uid: CU.uid, name: CU.name || 'Staff', role: CU.role }, keys: _keys, st };
   }
   function _staffChatBadge(n) {
     const b = document.getElementById('staffChatBadge');
@@ -29,7 +35,11 @@
     const el = document.getElementById('staffChatRoot');
     if (!ctx || !el) return;
     if (openId) StaffChatUI.open(openId);
-    StaffChatUI.mount(el, ctx, { toast: (m, t) => showToast(m, t || 'info') });
+    StaffChatUI.mount(el, ctx, {
+      toast: (m, t) => showToast(m, t || 'info'),
+      // Products for the 🛒 card: the catalogue this app already has.
+      products: () => (typeof allProducts !== 'undefined' ? allProducts : []).map((p) => ({ id: p.id, name: p.name, sku: p.sku, unit: p.unit, price: p.price, photo: p.photo })),
+    });
   }
   function openStaffChat(id) {
     StaffChatUI.open(id);
