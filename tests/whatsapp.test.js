@@ -160,7 +160,7 @@ test('website guest orders: updates go to the checkout mobile number', () => {
   assert.doesNotMatch(plan.doc.text, /portal|balance/i, 'guests have no portal link');
   assert.doesNotMatch(plan.doc.text, /Track your order/, 'no tracking link without a WEB- order number');
   const web = W2.outboxPlan({ cfg, event: 'confirmed', orderId: 'shop_x', order: { ...order, id: 'WEB-AB12CD34EF' }, outlet: null });
-  assert.match(web.doc.text, /📦 Track your order:\nhttps:\/\/www\.stfreshmart\.my\/track\?ref=WEB-AB12CD34EF/);
+  assert.match(web.doc.text, /📦 Track your order:\nhttps:\/\/sairahtrading\.my\/track\?ref=WEB-AB12CD34EF/);
   const c = W2.outboxPlan({ cfg, event: 'cancelled', orderId: 'shop_x', order: { ...order, status: 'Cancelled' }, outlet: null });
   assert.match(c.doc.text, /contact us/);
   // Not a website order, or no number: still nothing.
@@ -228,5 +228,5 @@ test('back in stock: one message per Notify me request, only when WhatsApp is on
   assert.equal(out[0].id, 'stock_a1');
   assert.equal(out[0].doc.to, '60123456789');
   assert.equal(out[0].doc.event, 'back_in_stock');
-  assert.match(out[0].doc.text, /Hi Ali,[\s\S]*\*Milo Can 240ml\* is back in stock\.[\s\S]*https:\/\/www\.stfreshmart\.my\/product\?id=MILO-1[\s\S]*— SAIRAH/);
+  assert.match(out[0].doc.text, /Hi Ali,[\s\S]*\*Milo Can 240ml\* is back in stock\.[\s\S]*https:\/\/sairahtrading\.my\/product\?id=MILO-1[\s\S]*— SAIRAH/);
 });

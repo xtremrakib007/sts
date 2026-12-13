@@ -4,7 +4,7 @@
 // staff who can see ERP stock, the quantity left. Search and category
 // filters; tap a product for its details and to share it with a customer.
 // Stock left comes from stockLevels, which every staff role can read.
-// The online shop (www.stfreshmart.my) is the second tab (js/ui.js).
+// The online shop (sairahtrading.my) is the second tab (js/ui.js).
 let _catCat = '', _catQ = '', _catTab = 'products';
 
 /** The online shop tab and share button only when the company's plan has the shop. */

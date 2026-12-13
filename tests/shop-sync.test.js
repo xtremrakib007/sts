@@ -357,3 +357,12 @@ test('carton only on the website: Settings default, product override, never with
   const idx = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'functions/index.js'), 'utf8');
   assert.match(idx, /'wholesaleMarkupPct', 'cartonOnly', 'projectId'/, 'changing the setting re-syncs the shop');
 });
+
+test('a customer who closed their shop account is not given a login again', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'functions/index.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function _registerShopCustomer('));
+  const check = fn.indexOf('deletedAccounts/${uid}');
+  assert.ok(check > 0, 'checks deletedAccounts/{uid} in the shop');
+  assert.ok(check < fn.indexOf('createUser('), 'before making the login');
+});

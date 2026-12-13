@@ -10,7 +10,7 @@ function load(products, stock, admin) {
   const env = new Function('allProducts', '_getStock', '_availableQty', 'fmt', 'isAdmin', 'CATALOGUE_URL',
     src + '; return { _catPrices, _catStock, catalogueShareText };');
   return env(products, (p) => stock[p.sku] || null, (s) => Math.max(0, (s.qty || 0) - (s.reservedQty || 0)),
-    (v) => 'RM ' + Number(v).toFixed(2), () => !!admin, 'https://www.stfreshmart.my/');
+    (v) => 'RM ' + Number(v).toFixed(2), () => !!admin, 'https://sairahtrading.my/');
 }
 
 test('native catalogue: carton / pcs prices, availability and ERP stock', () => {
@@ -22,7 +22,7 @@ test('native catalogue: carton / pcs prices, availability and ERP stock', () => 
   assert.deepEqual(C._catStock({ sku: 'T1' }), { cls: 'ok', label: '25 ctn left', out: false });
   assert.equal(C._catStock({ sku: 'T2' }).cls, 'low');
   assert.equal(C.catalogueShareText({ name: '100PLUS', price: 1.9, ctnSize: 24, ctnPrice: 43 }),
-    '*100PLUS*\nRM 1.90 / pcs\nRM 43.00 / carton (24 pcs)\n\nOrder from your salesman or online: https://www.stfreshmart.my/');
+    '*100PLUS*\nRM 1.90 / pcs\nRM 43.00 / carton (24 pcs)\n\nOrder from your salesman or online: https://sairahtrading.my/');
 });
 
 test('catalogue page: native products first, online shop as a second tab; everyone can read products', () => {
