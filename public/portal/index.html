@@ -839,34 +839,11 @@ window.selectTenant = function(tenantId) {
     // Listen to auth state
     onAuthStateChanged(_auth, async (user) => {
       if (user) {
-        try {
-          const uDoc = await getDoc(doc(_db, C('users'), user.uid));
-          let uData = {};
-          if (uDoc.exists()) {
-            uData = uDoc.data();
-          } else {
-            // Fallback: check shared users collection
-            const u2 = await getDoc(doc(_db, 'users', user.uid));
-            if (u2.exists()) uData = u2.data();
-          }
-          const role = uData.role || '';
-          const allowedERP = ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier'];
-          const allowedSales = ['sales_rep','delivery_man','admin','sub_admin','super_admin'];
-          const allowed = _selectedLoginRole === 'erp' ? allowedERP : allowedSales;
-          if (!allowed.includes(role) && role !== '') {
-            document.getElementById('authErr').textContent = 'Access denied for this role.';
-            await signOut(_auth);
-            return;
-          }
-          _user = { uid: user.uid, ...uData };
-          _appRole = _selectedLoginRole;
-          showApp();
-        } catch(e) {
-          // If user doc doesn't exist, allow admin to proceed (first time setup)
-          _user = { uid: user.uid, email: user.email, role: 'admin', name: user.email };
-          _appRole = _selectedLoginRole;
-          showApp();
-        }
+        const r = await resolvePortalProfile(user, _selectedLoginRole);
+        if (!r.ok) { await denyPortalLogin(r.error); return; }
+        _user = { uid: user.uid, ...r.profile };
+        _appRole = _selectedLoginRole;
+        showApp();
       } else {
         stopRealtimeSync();
         window._hideSplash && window._hideSplash();
@@ -876,6 +853,51 @@ window.selectTenant = function(tenantId) {
     });
   } catch(e) { console.error('Firebase init error:', e); }
 };
+
+// ── Who is signing in ──
+// The profile is stsb_users/{uid}, or users/{uid} when that is missing. Access
+// is refused whenever it cannot be proved: no profile, no or unknown role, or
+// a failed read. Nobody is ever made admin by default.
+const PORTAL_ROLES = {
+  erp: ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier'],
+  sales: ['sales_rep','delivery_man','admin','sub_admin','super_admin'],
+};
+const ROLE_SPELLINGS = { superadmin: 'super_admin', 'super-admin': 'super_admin', 'super admin': 'super_admin',
+  subadmin: 'sub_admin', 'sub-admin': 'sub_admin', 'sub admin': 'sub_admin' };
+function normalizePortalRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  return ROLE_SPELLINGS[r] || r;
+}
+async function resolvePortalProfile(user, app) {
+  let data = null;
+  try {
+    const scoped = await getDoc(doc(_db, C('users'), user.uid));
+    if (scoped.exists()) data = scoped.data();
+    else {
+      const shared = await getDoc(doc(_db, 'users', user.uid));
+      if (shared.exists()) data = shared.data();
+    }
+  } catch (e) {
+    console.error('Profile read failed:', e);
+    return { ok: false, error: 'Could not read your profile (' + (e.code || e.message || 'error') + '). Try again or ask an admin.' };
+  }
+  if (!data) return { ok: false, error: 'No staff profile for this login. Ask an admin to add you.' };
+  const role = normalizePortalRole(data.role);
+  if (!role) return { ok: false, error: 'Your profile has no role. Ask an admin to set it.' };
+  if (!(PORTAL_ROLES[app] || PORTAL_ROLES.erp).includes(role)) return { ok: false, error: 'Access denied for this role.' };
+  return { ok: true, profile: { ...data, role } };
+}
+async function denyPortalLogin(message) {
+  _user = null;
+  const err = document.getElementById('authErr');
+  if (err) err.textContent = message;
+  try { await signOut(_auth); } catch (e) { /* already signed out */ }
+  window._hideSplash && window._hideSplash();
+  document.getElementById('authScreen').style.display = 'flex';
+  document.getElementById('app').classList.remove('visible');
+}
+// Tests read this to check the rules above.
+window.__portalAuth = { normalizePortalRole, PORTAL_ROLES };
 
 window.backToTenants = function() {
   if (_auth) { signOut(_auth).catch(()=>{}); }
@@ -907,17 +929,11 @@ window.doLogin = async function() {
       _db = getFirestore(fbApp);
       onAuthStateChanged(_auth, async (user) => {
         if (user) {
-          try {
-            const uDoc = await getDoc(doc(_db, C('users'), user.uid));
-            let uData = uDoc.exists() ? uDoc.data() : { uid: user.uid, email: user.email, role: 'admin', name: user.email };
-            _user = { uid: user.uid, ...uData };
-            _appRole = 'erp';
-            showApp();
-          } catch(e) {
-            _user = { uid: user.uid, email: user.email, role: 'admin', name: user.email };
-            _appRole = 'erp';
-            showApp();
-          }
+          const r = await resolvePortalProfile(user, 'erp');
+          if (!r.ok) { await denyPortalLogin(r.error); return; }
+          _user = { uid: user.uid, ...r.profile };
+          _appRole = 'erp';
+          showApp();
         } else {
           document.getElementById('authScreen').style.display = 'flex';
           document.getElementById('app').classList.remove('visible');
