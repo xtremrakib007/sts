@@ -69,7 +69,8 @@
     var rows = [];
     (items || []).forEach(function (it) {
       var start = rows.length;
-      var name = it.name || '', unit = String(it.unit || 'PCS').toUpperCase();
+      // Free goods from a promotion (js/promotions.js) print at 0.00, marked FREE.
+      var name = (it.name || '') + (it.free ? ' (FREE' + (it.promoName ? ': ' + it.promoName : '') + ')' : ''), unit = String(it.unit || 'PCS').toUpperCase();
       var ctnQty = num(it.ctnQty), ctnSize = num(it.ctnSize), pcsQty = num(it.pcsQty);
       if (ctnQty > 0 && ctnSize > 0) {
         var ctnPrice = num(it.ctnPrice) || num(it.price) * ctnSize;

@@ -79,7 +79,7 @@ test('capture falls back to "no GPS" outside the app and never throws', async ()
 
 test('orders, collections and NP visits save the proof; admins see the badges', () => {
   const orders = read('js/orders.js');
-  assert.match(orders, /const proof=await VisitProof\.proofFor\(outletId\);[\s\S]{0,200}sfAdd\('orders',\{\n      \.\.\.proof,/);
+  assert.match(orders, /const proof=await VisitProof\.proofFor\(outletId\);[\s\S]{0,500}sfAdd\('orders',\{\n      \.\.\.proof,/);
   assert.match(orders, /\$\{isAdmin\(\)\?VisitProof\.badgeFor\(o\):''\}/);
   assert.match(orders, /VisitProof\.warmUp\(\)/);
   const cols = read('js/collections.js');

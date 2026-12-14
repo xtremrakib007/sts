@@ -34,17 +34,30 @@ function withCustomer(cat, cp) {
 
 const linePid = (it) => it.pid || it.productId || '';
 
+// A live discount promotion's price, when it is lower (functions/promotions.js).
+function withPromo(cat, base, pct) {
+  if (!(num(pct) > 0)) return cat;
+  const off = (v) => r2(num(v) * (1 - Math.min(num(pct), 90) / 100));
+  return {...cat, price: Math.min(cat.price, off(base.price)), ctnPrice: Math.min(cat.ctnPrice, off(base.ctnPrice))};
+}
+
 /**
  * @param {object} order the new app order
  * @param {object} products productId → product doc data
  * @param {object} overrides productId → zone override ({price}) or undefined
  * @param {object} [customer] productId → the customer's price-list price
  *   ({price, ctnPrice}, functions/price-lists.js); the lower price counts
+ * @param {object} [promo] what the live promotions give this order
+ *   (functions/promotions.js apply()): {freeByPid, pct}. Free lines
+ *   ({free: true}) are allowed up to freeByPid; a discount promotion's
+ *   price counts like a lower price-list price.
  * @return {{ok: boolean, issues: object[], expectedSubtotal: number, fixedItems: object[]}}
  */
-function checkOrderPrices(order, products, overrides = {}, customer = {}) {
+function checkOrderPrices(order, products, overrides = {}, customer = {}, promo = {}) {
   const issues = [];
   const fixedItems = [];
+  const freeLeft = {...((promo && promo.freeByPid) || {})};
+  const freeAsked = {};
   let expected = 0;
   let lines = 0;
   (order.items || []).forEach((it, i) => {
@@ -56,7 +69,22 @@ function checkOrderPrices(order, products, overrides = {}, customer = {}) {
       fixedItems.push(it);
       return;
     }
-    const cat = withCustomer(catalogPrice(p, overrides[pid]), customer && customer[pid]);
+    if (it.free) {
+      // Free goods: only what the promotions give; any extra is cut.
+      const qty = Math.max(0, num(it.qty));
+      freeAsked[pid] = (freeAsked[pid] || 0) + qty;
+      const keep = Math.min(qty, Math.max(0, freeLeft[pid] || 0));
+      freeLeft[pid] = (freeLeft[pid] || 0) - keep;
+      lines += num(it._lineTotal);
+      if (keep > 0) {
+        fixedItems.push({...it, price: 0, ctnPrice: 0, qty: keep, ctnQty: 0, pcsQty: keep, _lineTotal: 0,
+          qtyDisplay: `${keep}pcs`});
+      }
+      return;
+    }
+    const base = catalogPrice(p, overrides[pid]);
+    const pct = promo && promo.pct && promo.pct[pid] ? promo.pct[pid].pct : 0;
+    const cat = withPromo(withCustomer(base, customer && customer[pid]), base, pct);
     const ctnQty = Math.max(0, num(it.ctnQty));
     const pcsQty = Math.max(0, num(it.pcsQty));
     const split = has(it.ctnQty) || has(it.pcsQty);
@@ -88,6 +116,15 @@ function checkOrderPrices(order, products, overrides = {}, customer = {}) {
     if (fixed.discount && num(fixed.discount.amount) > gross) fixed.discount = {...fixed.discount, amount: r2(gross)};
     fixedItems.push(fixed);
   });
+  Object.keys(freeAsked).forEach((pid) => {
+    const allowed = num(promo && promo.freeByPid && promo.freeByPid[pid]);
+    if (freeAsked[pid] > allowed + 1e-9) {
+      const name = (products[pid] && products[pid].name) || pid;
+      issues.push({line: -1, name, problem: allowed > 0 ?
+        `Free goods ${freeAsked[pid]} pcs, but the promotions give ${allowed} pcs` :
+        `Free goods ${freeAsked[pid]} pcs, but no promotion gives this product free`});
+    }
+  });
   expected = r2(expected);
   // The total is the full line value less a discount an admin approved
   // (a requested discount is applied only once approved).
@@ -109,4 +146,4 @@ function itemsChanged(before, after) {
 
 const isPriceHeld = (o) => !!(o && o.priceHold && o.priceHold.status === 'pending');
 
-module.exports = {catalogPrice, withCustomer, checkOrderPrices, itemsChanged, isPriceHeld};
+module.exports = {catalogPrice, withCustomer, withPromo, checkOrderPrices, itemsChanged, isPriceHeld};

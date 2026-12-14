@@ -197,6 +197,8 @@ async function openNewOrder(preselectedOutletId=null) {
   ordRequests=[];
   _ocDraft={};
   VisitProof.warmUp(); // GPS ready by the time the order is saved
+  // Promotions (js/promo-admin.js): the cart adds free goods and promotion prices.
+  if(typeof PromoUI!=='undefined')PromoUI.load().then(_ocPromosLoaded);
 
   const routeSel=document.getElementById('ordRoute');
   if(routeSel){
@@ -570,6 +572,7 @@ function ocProductCard(p){
         <div class="oc-row-price">${fmt(mainPrice)}${ctnSz > 0 && ctnPr ? '<span>/ctn</span>' : ''}</div>
         ${subPrice}
         <div class="oc-row-cat">${escH(p.category || '')} ${stockTag}</div>
+        ${_ocPromoTag(p.id)}
       </div>
       ${action}
     </div>
@@ -639,11 +642,21 @@ function _ocLineText(item) {
 // A cart line for a product and quantity (null when the quantity is 0).
 function _ocBuildItem(p, ctnQty, pcsQty, discount) {
   p = _ocP(p);
+  const raw = allProducts.find(x => x.id === p.id) || p; // catalog price, before the price list
   const size = _ocCtnSize(p);
   ctnQty = Math.max(0, Math.floor(ctnQty || 0));
   pcsQty = Math.max(0, Math.floor(pcsQty || 0));
   const totalPcs = ctnQty * size + pcsQty;
   if (totalPcs <= 0) return null;
+  // A live % off promotion for this quantity: its price when it is lower
+  // than the catalog / price-list price (the server checks the same).
+  const promo = _ocPromoPct(raw.id, totalPcs);
+  if (promo) {
+    const rawCtn = raw.ctnPrice ?? raw.ctn_price ?? (raw.price * size);
+    const ctn = p.ctnPrice ?? p.ctn_price ?? (p.price * size);
+    p = { ...p, price: Math.min(p.price, Promotions.discounted(raw.price, promo.pct)),
+      ctnPrice: Math.min(ctn, Promotions.discounted(rawCtn, promo.pct)) };
+  }
   const ctnPr = p.ctnPrice ?? p.ctn_price ?? (p.price * size);
   const ctnTotal = ctnQty * ctnPr;
   const pcsTotal = pcsQty * p.price;
@@ -656,8 +669,47 @@ function _ocBuildItem(p, ctnQty, pcsQty, discount) {
     qtyDisplay: ctnQty > 0 ? (pcsQty > 0 ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`) : `${totalPcs}pcs`,
     _ctnTotal: ctnTotal, _pcsTotal: pcsTotal, _lineTotal: ctnTotal + pcsTotal,
   };
+  if (promo) item.promo = { id: promo.promoId, name: promo.promoName, pct: promo.pct };
   if (discount && discount.type) item.discount = _ocDiscAmount(discount, item._lineTotal);
   return item;
+}
+
+// ── Promotions and free goods (js/promotions.js) ──
+const _ocPromos = () => (typeof PromoUI !== 'undefined' && typeof Promotions !== 'undefined' ? PromoUI.list() : []);
+function _ocPromoCtx() {
+  return { date: document.getElementById('ordDate')?.value || todayStr(),
+    outletId: document.getElementById('ordOutlet')?.value || '', zoneId: CU?.zoneId || '' };
+}
+function _ocPromoPct(pid, qty) {
+  const promos = _ocPromos();
+  if (!promos.length) return null;
+  return Promotions.apply(promos, [{ pid, qty }], _ocPromoCtx()).pct[pid] || null;
+}
+// The free lines the cart's paid lines earn (worked out again on every change).
+function _ocFreeItems(items = ordItems) {
+  const promos = _ocPromos();
+  if (!promos.length || !items.length) return [];
+  const r = Promotions.apply(promos, items, _ocPromoCtx());
+  return Promotions.freeLines(r.free, pid => allProducts.find(x => x.id === pid));
+}
+function _ocPromoTag(pid) {
+  const promos = _ocPromos();
+  if (!promos.length) return '';
+  const live = Promotions.forProduct(promos, pid, _ocPromoCtx());
+  return live.map(pr => `<div class="oc-promo">${pr.type === 'discount' ? '🏷️' : '🎁'} ${escH(Promotions.describe(pr, id => allProducts.find(x => x.id === id)))}</div>`).join('');
+}
+function _ocFreeHtml() {
+  const free = _ocFreeItems();
+  if (!free.length) return '';
+  return `<div class="oc-free-box"><div class="oc-free-hd">🎁 Free goods (added by promotion)</div>` +
+    free.map(f => `<div class="oc-free-row"><span>${escH(f.name)}<small>${escH(f.promoName)}</small></span><strong>${f.qty} pcs · FREE</strong></div>`).join('') + '</div>';
+}
+// Promotions arrived: cart lines take promotion prices; cards show the offers.
+function _ocPromosLoaded() {
+  if (!_ocPromos().length) return;
+  ordItems.slice().forEach(it => { const p = allProducts.find(x => x.id === it.pid); if (p) _ocSetItem(p, it.ctnQty, it.pcsQty); });
+  if (document.getElementById('ocStep2')?.style.display === 'flex' && typeof ocRenderCatalog === 'function') ocRenderCatalog();
+  if (document.getElementById('ocStep3')?.style.display === 'flex' && typeof ocRenderCart === 'function') ocRenderCart();
 }
 
 // ── The outlet's own price list (js/price-lists.js, stsb_price_lists) ──
@@ -1017,24 +1069,8 @@ function qpAddToCart(){
     qtyDisplay = `${totalPcs}pcs`;
   }
 
-  ordItems = ordItems.filter(x=>x.pid!==p.id);
-  ordItems.push({
-    pid: p.id,
-    name: p.name,
-    sku: p.sku || '',
-    price: p.price,         // unit pcs price (for line total calcs)
-    ctnPrice: ctnPr,
-    qty: totalPcs,          // always in pcs
-    ctnQty: qpCtnQty,
-    pcsQty: qpPcsQty,
-    ctnSize: p.ctnSize || 0,
-    unit: p.unit || 'pcs',
-    qtyDisplay,
-    // Pre-calculated totals for accuracy
-    _ctnTotal: ctnTotal,
-    _pcsTotal: pcsTotal,
-    _lineTotal: totalPrice,
-  });
+  // Same line as the product cards make (price list, promotion price).
+  _ocSetItem(p, hasCtn ? qpCtnQty : 0, qpPcsQty);
 
   closeQtyPicker();
 
@@ -1108,7 +1144,7 @@ function ocRenderCart(){
         </div>
       </div>
     </div>`;
-  }).join('')+_ocRequestsHtml();
+  }).join('')+_ocFreeHtml()+_ocRequestsHtml();
   ocUpdateCartTotals();
 }
 
@@ -1120,7 +1156,8 @@ function _ocCartPriceHtml(item){
   const gross=item._lineTotal??item.price*item.qty;
   const d=item.discount||{};
   const amt=Number(d.amount)||0;
-  const head=`<div style="font-size:11px;color:var(--tx3)">${escH(String(item.qtyDisplay||item.qty))} × ${fmt(item.price)}${item.ctnQty>0&&item.ctnPrice?` <span style="white-space:nowrap">(ctn ${fmt(item.ctnPrice)})</span>`:''}</div>`;
+  const head=`<div style="font-size:11px;color:var(--tx3)">${escH(String(item.qtyDisplay||item.qty))} × ${fmt(item.price)}${item.ctnQty>0&&item.ctnPrice?` <span style="white-space:nowrap">(ctn ${fmt(item.ctnPrice)})</span>`:''}</div>`+
+    (item.promo?`<div style="font-size:10px;color:var(--grn)">🏷️ ${escH(item.promo.name)} · ${item.promo.pct}% off</div>`:'');
   if(!(amt>0))return head+`<div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--acc)">${fmt(gross)}</div>`;
   const net=Math.max(0,gross-amt);
   const per=item.qty>0?net/item.qty:null;
@@ -1248,12 +1285,16 @@ async function saveOrder() {
   if(_ordSaving)return;
   _ordSaving=true;
   const proof=await VisitProof.proofFor(outletId);
+  // Free goods the promotions give (the server checks them again).
+  const freeItems=_ocFreeItems();
+  const promoIds=[...new Set([...freeItems.map(f=>f.promoId),...ordItems.filter(x=>x.promo).map(x=>x.promo.id)].filter(Boolean))];
 
   try {
     // ── 1. Save to app Firestore ─────────────────────────────────────────
     const _newOrdRef=await sfAdd('orders',{
       ...proof,
-      id:ordId, outletId, items:[...ordItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
+      id:ordId, outletId, items:[...ordItems,...freeItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
+      ...(promoIds.length?{promoIds}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
       date:orderDate,
@@ -1283,7 +1324,7 @@ async function saveOrder() {
     } else if(hasDiscount){
       showToast(`Order ${ordId} placed ✅\n⏳ Discount ${fmt(totalDiscountAmt)} pending admin approval — will appear in ERP after approval`,'warn');
     } else {
-      showToast(`Order ${ordId} confirmed ✅ · Stock reserved · Sent to ERP`,'success');
+      showToast(`Order ${ordId} confirmed ✅ · Stock reserved · Sent to ERP${freeItems.length?` · 🎁 ${freeItems.reduce((s,f)=>s+f.qty,0)} pcs free`:''}`,'success');
     }
     loadOrders();renderDashboard();updateBadges();updateSidebarStats();
     if(typeof refreshRoutePlan==='function')refreshRoutePlan();
@@ -1523,7 +1564,9 @@ async function editMyOrder(docId) {
   if(!_appOrderEditable(o)){showToast('This order can no longer be changed — it is being processed. Ask the office.','warn');return;}
   if(!allProducts.length)await loadCachedData();
   _eoOrder=o;
-  _eoItems=(o.items||[]).map(it=>({...it, ctnQty:Number(it.ctnQty)||0, pcsQty:it.ctnSize?(Number(it.pcsQty)||0):(Number(it.qty)||0)}));
+  // Free goods are not edited: they follow the paid lines (promotions).
+  _eoItems=(o.items||[]).filter(it=>!it.free).map(it=>({...it, ctnQty:Number(it.ctnQty)||0, pcsQty:it.ctnSize?(Number(it.pcsQty)||0):(Number(it.qty)||0)}));
+  if(typeof PromoUI!=='undefined')PromoUI.load();
   document.getElementById('mEditMyOrder')?.remove();
   const el=document.createElement('div');
   el.className='moverlay'; el.id='mEditMyOrder';
@@ -1582,6 +1625,10 @@ async function saveMyOrderEdit() {
   const zero=items.find(it=>it.qty<=0);
   if(zero){showToast(`${zero.name}: enter a quantity or remove it`,'error');return;}
   const subtotal=Math.round(items.reduce((s,it)=>s+it._lineTotal,0)*100)/100;
+  // Free goods for the new quantities (the order's own date and outlet).
+  const promos=_ocPromos();
+  const free=promos.length?Promotions.freeLines(Promotions.apply(promos,items,{date:o.date||todayStr(),outletId:o.outletId||'',zoneId:o.zoneId||CU?.zoneId||''}).free,pid=>allProducts.find(x=>x.id===pid)):(o.items||[]).filter(it=>it.free);
+  items.push(...free);
   // An approved discount stays: line discounts follow their lines; an
   // order-level amount is kept as is. A pending discount still waits.
   const d=o.discount;
