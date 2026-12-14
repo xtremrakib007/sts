@@ -306,12 +306,14 @@ async function delRoute(id) {
 let _planDate=null, _planOpenRep=null;
 async function _planActivity(date){
   const {where}=window.__SF;
-  const [o,v,c]=await Promise.all([
+  const [o,v,c,k]=await Promise.all([
     sfGet('orders',[where('date','==',date)]),
     sfGet('visits',[where('date','==',date)]),
     sfGet('collections',[where('date','==',date)]),
+    // Outlet check-ins (js/outlet-visits.js): a rep reads only their own
+    sfGet('outletVisits',isAdmin()?[where('date','==',date)]:[where('createdBy','==',CU.uid),where('date','==',date)]).catch(()=>[]),
   ]);
-  return {orders:o.map(d=>d.data()),visits:v.map(d=>d.data()),collections:c.map(d=>d.data())};
+  return {orders:o.map(d=>d.data()),visits:v.map(d=>d.data()),collections:c.map(d=>d.data()),checkins:k.map(d=>d.data())};
 }
 
 async function _renderRoutePlan(){
@@ -336,7 +338,7 @@ function _todayPlanHtml(date,data){
   const stops=p.stops.map(s=>({...s,km:dist(s.outlet)}))
     .sort((a,b)=>(a.state!=='todo')-(b.state!=='todo')||(a.km??1e9)-(b.km??1e9)||String(a.outlet.name).localeCompare(String(b.outlet.name)));
   const badge={ordered:'<span class="bdg bdg-grn" style="font-size:10px">✅ Ordered</span>',no_order:'<span class="bdg bdg-ylw" style="font-size:10px">📝 No order</span>',
-    collected:'<span class="bdg bdg-blu" style="font-size:10px">💰 Collected</span>',todo:'<span class="bdg bdg-gry" style="font-size:10px">⭕ To visit</span>'};
+    collected:'<span class="bdg bdg-blu" style="font-size:10px">💰 Collected</span>',checked_in:'<span class="bdg bdg-grn" style="font-size:10px">🏪 Checked in</span>',todo:'<span class="bdg bdg-gry" style="font-size:10px">⭕ To visit</span>'};
   const pct=p.planned?Math.round(p.visited/p.planned*100):0;
   return`<div class="card" style="padding:12px;margin-bottom:12px">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -345,10 +347,11 @@ function _todayPlanHtml(date,data){
       <div style="margin-left:auto;font-size:12px;font-weight:700">${p.visited}/${p.planned} visited · ${p.ordered} ordered</div>
     </div>
     <div style="height:6px;border-radius:3px;background:var(--s2);margin:8px 0 10px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc)"></div></div>
-    ${stops.map(s=>{const o=s.outlet,a=s.act;return`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);${s.state==='todo'?'':'opacity:.65'}">
+    ${stops.map(s=>{const o=s.outlet,a=s.act;return`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);${s.state==='todo'||OutletVisits.isCheckedInAt(o.id)?'':'opacity:.65'}">
       <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(o.name)}</div>
         <div style="font-size:11px;color:var(--tx3)">${badge[s.state]}${s.km!=null?` · ${s.km<1?Math.round(s.km*1000)+' m':s.km.toFixed(1)+' km'}`:''}${a&&a.ordered?` · ${fmt(a.orderValue)}`:''}${a&&a.noOrder?` · ${escH(a.noOrder)}`:''}</div></div>
-      ${s.state==='todo'?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>
+      ${OutletVisits.buttonHtml(o.id)}
+      ${s.state==='todo'||s.state==='checked_in'?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>
         <button class="btn btn-ghost btn-xs" onclick="openNPVisit('${o.id}')" title="Visited, no order">📝</button>
         ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${Number(o.lat)},${Number(o.lng)}&travelmode=driving','_blank')" title="Directions">🧭</button>`:''}`:''}
     </div>`;}).join('')||'<div style="font-size:12px;color:var(--tx3)">No outlets on today\'s routes.</div>'}
@@ -372,7 +375,7 @@ function _complianceHtml(date,data){
         <td style="text-align:right;font-weight:700;color:${col(r.pct)}">${r.pct==null?'—':r.pct+'%'}</td></tr>
         ${_planOpenRep===r.rep.uid?`<tr><td colspan="7" style="font-size:12px;color:var(--tx2)">${r.missed.length?'⭕ Not visited: '+r.missed.map(s=>escH(s.outlet.name)).join(', '):'✅ Every planned outlet was visited.'}</td></tr>`:''}`).join('')}
     </tbody></table></div>
-    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Visited = an order, a no-order visit or a collection at the outlet that day. Off plan = outlets visited that were not on the rep's routes for the day. Tap a rep for the outlets they missed.</div>`
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Visited = a check-in, an order, a no-order visit or a collection at the outlet that day. Off plan = outlets visited that were not on the rep's routes for the day. Tap a rep for the outlets they missed.</div>`
     :'<div style="font-size:12px;color:var(--tx3)">No routes planned and no visits on this day.</div>'}
   </div>`;
 }

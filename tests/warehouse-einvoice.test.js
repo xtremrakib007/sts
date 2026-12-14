@@ -298,7 +298,7 @@ test('outlet list per role: rep own, delivery man assigned, admin all', () => {
   assert.equal(run({ uid: 's', role: 'storeman' }, []), '');
   const rules = read('firestore.rules');
   assert.match(rules, /allow read:   if isSignedIn\(\) && \(_isZoneAdmin\(ud\(\), zoneId\) \|\| \(_isFieldUser\(ud\(\)\) && _inZone\(ud\(\), zoneId\)\)\);/);
-  assert.match(rules, /_inZone\(ud\(\), zoneId\) && subCol != 'outlets';/);
+  assert.match(rules, /_inZone\(ud\(\), zoneId\) && !\(subCol in \['outlets', 'outletVisits'\]\);/);
 });
 
 test('out-of-stock products: shown, requestable, never on the charged order', () => {

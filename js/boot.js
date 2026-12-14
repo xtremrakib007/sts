@@ -113,6 +113,8 @@ async function bootApp() {
     startBroadcastListener();
     startOrdersLiveListener();
     try { startLocationTracking(); } catch (e) { console.warn('[Location] tracking failed to start:', e); }
+    // An outlet check-in still open on this phone or another (js/outlet-visits.js)
+    OutletVisits.restore().catch(e => console.warn('[OutletVisits]', e.message));
     loadSalesTarget();
     if(isStrictAdmin()) updateDeleteRequestBadge();
     if(isAdmin()) updateDeviceRequestBadge();

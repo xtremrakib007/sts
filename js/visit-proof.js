@@ -184,7 +184,9 @@
   async function proofFor(outletId) {
     try {
       if (!CU || !root.StaffRoles || !root.StaffRoles.TRACKED.includes(CU.role)) return {}; // eslint-disable-line no-undef
-      return await capture(outletOf(outletId));
+      // While checked in at this outlet, the record also links to that visit (js/outlet-visits.js).
+      const link = root.OutletVisits && root.OutletVisits.linkFor ? root.OutletVisits.linkFor(outletId) : {};
+      return { ...(await capture(outletOf(outletId))), ...link };
     } catch (e) { return {}; }
   }
 
