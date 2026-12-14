@@ -97,6 +97,8 @@ function goPage(pg) {
   if(pg==='deliveries'&&!seesZone()){showToast('Access denied','error');return;}
   if(pg==='shopChats'&&!(typeof canShopChat==='function'&&canShopChat())){showToast('Access denied','error');return;}
   if(pg==='mytrips'&&!isDriver()&&!isAdmin()){showToast('Access denied','error');return;}
+  // My HR is hidden from staff: admins and regional managers only (js/my-hr.js)
+  if(pg==='myhr'&&!(isAdmin()||CU?.role==='super_admin')){showToast('Access denied','error');return;}
   if(window.Plan&&window.__PLAN&&!Plan.appPageAllowed(window.__PLAN,pg)){showToast('Not included in your company\'s plan','error');return;}
   if(pg==='delivery'&&CU.role!=='delivery_man'&&!isAdmin()){showToast('Access denied','error');return;}
   // Zone guard: non-owner without zone can only access zones page + dashboard

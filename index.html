@@ -337,7 +337,8 @@
                 <div class="nitem" onclick="openUserProfile(),closeSidebar()"><span class="nico">👤</span> My Profile</div>
                 <div class="nitem" onclick="openChangePassword(),closeSidebar()"><span class="nico">🔑</span> Change Password</div>
                 <div class="nitem" onclick='goPage("advances"),closeSidebar()'><span class="nico">💵</span> My Advances</div>
-                <div class="nitem" onclick='goPage("myhr"),closeSidebar()'><span class="nico">🗂️</span> My HR</div>
+                <!-- My HR: admins and regional managers only (Team tab approvals); hidden from staff -->
+                <div class="nitem admin-only" style="display:none" onclick='goPage("myhr"),closeSidebar()'><span class="nico">🗂️</span> My HR</div>
                 <div class="nav-sec admin-only" style="display:none">Management</div>
                 <div class="nitem admin-only" style="display:none" id="deviceReqNav" onclick="loadDeviceRequests()"><span class="nico">📱</span> Device Requests <span class="nbadge nbadge-red" id="deviceReqBadge" style="display:none">0</span></div>
                 <div class="nitem admin-only" style="display:none" onclick='goPage("notifications"),initNotifPage()'><span class="nico">🔔</span> Send Notification</div>
@@ -2639,7 +2640,7 @@
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
-        { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ALL],               module:'hr'     },
+        { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ADMIN],             module:'hr'     }, // hidden from staff
         { page:'staffChat',     ico:'🗨️', lbl:'Staff Chat',      roles:[...R_ALL,'storeman'],    badgeId:'staffChatBadge'  },
         { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
         { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman','warehouse_manager'] },
