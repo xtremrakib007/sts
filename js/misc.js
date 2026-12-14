@@ -310,9 +310,11 @@ async function loadMonitoring() {
   try {
   if(_monTab==='overview') {
     // Load all data in parallel
-    const [ordDocs,colDocs,attDocs,visitDocs]=await Promise.all([
-      sfGet('orders'),sfGet('collections'),sfGet('attendance'),sfGet('visits')
+    const [ordDocs,colDocs,attDocs,visitDocs,ovDocs]=await Promise.all([
+      sfGet('orders'),sfGet('collections'),sfGet('attendance'),sfGet('visits'),
+      sfGet('outletVisits',[window.__SF.where('date','>=',cutStr)]).catch(()=>[])
     ]);
+    const outletVisits=ovDocs.map(d=>d.data());
     const orders=ordDocs.map(d=>({id:d.id,...d.data()})).filter(o=>o.date>=cutStr);
     const cols=colDocs.map(d=>d.data()).filter(c=>c.date>=cutStr);
     const att=attDocs.map(d=>d.data()).filter(a=>a.date>=cutStr);
@@ -334,6 +336,14 @@ async function loadMonitoring() {
           ${pf.away?`<span class="bdg bdg-red">⚠️ Away ${pf.away}</span>`:''}
           ${pf.no_gps?`<span class="bdg bdg-red">🚫 No GPS ${pf.no_gps}</span>`:''}
           ${pf.no_pin?`<span class="bdg bdg-gry">❔ Outlet without pin ${pf.no_pin}</span>`:''}
+        </div>`:'';
+      // Outlet check-ins (js/outlet-visits.js)
+      const ov=OutletVisits.summary(outletVisits.filter(v=>v.createdBy===rep.uid));
+      const ovLine=ov.visits?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:11px;cursor:pointer" onclick="document.getElementById('monRepFilter').value='${rep.uid}';_monTab='checkins';document.querySelectorAll('#pageMonitoring .rtab')[4].click()" title="Outlet check-ins and time spent">
+          <span class="bdg bdg-blu">🏪 Check-ins ${ov.visits}</span>
+          ${ov.avgMin!=null?`<span class="bdg bdg-gry">⏱️ Avg ${OutletVisits.fmtDuration(ov.avgMin)} · total ${OutletVisits.fmtDuration(ov.totalMin)}</span>`:''}
+          ${ov.notOut?`<span class="bdg bdg-red">⚠️ Not checked out ${ov.notOut}</span>`:''}
+          ${ov.open?`<span class="bdg bdg-grn">🏪 At an outlet now</span>`:''}
         </div>`:'';
       return`<div style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);padding:16px;margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
@@ -369,7 +379,7 @@ async function loadMonitoring() {
         <div style="display:flex;gap:16px;font-size:11px;color:var(--tx3)">
           <span>Last order: <strong style="color:var(--tx2)">${lastOrder?.date||'—'}</strong></span>
           <span>Last check-in: <strong style="color:var(--tx2)">${lastAtt?.date||'—'}</strong></span>
-        </div>${pfLine}
+        </div>${pfLine}${ovLine}
       </div>`;
     }).join('')||'<div style="text-align:center;padding:30px;color:var(--tx3)">No sales reps found</div>';
     if(gen!==_monGen)return;
@@ -422,6 +432,27 @@ async function loadMonitoring() {
           <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span></td>
         </tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--tx3)">No orders in this period</td></tr>'}
         </tbody></table></div></div>`;
+
+  } else if(_monTab==='checkins') {
+    // Outlet check-in / check-out (js/outlet-visits.js)
+    const docs=await sfGet('outletVisits',[window.__SF.where('date','>=',cutStr)]);
+    if(gen!==_monGen)return;
+    let vs=docs.map(d=>({id:d.id,...d.data()}));
+    if(repFilter)vs=vs.filter(v=>v.createdBy===repFilter);
+    vs.sort((a,b)=>String(b.checkInAt||'').localeCompare(String(a.checkInAt||'')));
+    const s=OutletVisits.summary(vs);
+    const pf=VisitProof.summary(vs,VisitProof.outletOf);
+    content.innerHTML=`
+      <div class="sgrid" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
+        ${statC('🏪','Check-ins',vs.length,periodLabel,'#22c55e')}
+        ${statC('⏱️','Avg time',s.avgMin!=null?OutletVisits.fmtDuration(s.avgMin):'—','Per outlet visit','#3b82f6')}
+        ${statC('📍','At outlet',pf.checked?`${pf.at}/${pf.checked}`:'—','When checking in','#a855f7')}
+        ${statC('⚠️','Not checked out',s.notOut,'Forgot to check out','#ef4444')}
+      </div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">🏪 Outlet Visits — ${periodLabel} (${vs.length})</div><span style="font-size:11px;color:var(--tx3)">${cutStr} → ${todayStr}</span></div>
+        <div class="twrap"><table><thead><tr><th>Date</th><th>Rep</th><th>Outlet</th><th>Check in</th><th>Check out</th><th style="text-align:right">Time spent</th></tr></thead>
+          <tbody>${OutletVisits.rowsHtml(vs,VisitProof.outletOf)||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--tx3)">No outlet check-ins in this period</td></tr>'}</tbody></table></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">The badges show how far the phone was from the outlet's map pin when the rep checked in and out. Tap one to see the spot on the map.</div></div>`;
 
   } else if(_monTab==='attendance') {
     const attDocs=await sfGet('attendance');

@@ -1,8 +1,8 @@
 // ═══════════════ ROUTE PLAN: who visits which outlets today ═══════════════
 // A route can be given visit days (route.days: 1 = Monday … 7 = Sunday).
 // On those days its rep should visit every outlet on it. An outlet counts as
-// visited when, that day, it got an order (not cancelled), a no-order visit
-// or a collection. Used by js/routes.js (Today's plan for reps, compliance
+// visited when, that day, it got an order (not cancelled), a no-order visit,
+// a collection or a check-in (js/outlet-visits.js). Used by js/routes.js (Today's plan for reps, compliance
 // for admins) and tests/route-plan.test.js.
 (function (root) {
   'use strict';
@@ -22,9 +22,9 @@
   }
 
   // What happened at each outlet on the day.
-  function dayActivity({ orders = [], visits = [], collections = [], date }) {
+  function dayActivity({ orders = [], visits = [], collections = [], checkins = [], date }) {
     const m = {};
-    const at = (id) => (m[id] = m[id] || { ordered: 0, orderValue: 0, noOrder: '', collected: 0, by: new Set() });
+    const at = (id) => (m[id] = m[id] || { ordered: 0, orderValue: 0, noOrder: '', collected: 0, checkedIn: 0, by: new Set() });
     orders.forEach((o) => {
       if (!o.outletId || o.date !== date || o.status === 'Cancelled') return;
       const a = at(o.outletId); a.ordered++; a.orderValue += Number(o.total) || 0; if (o.createdBy) a.by.add(o.createdBy);
@@ -37,10 +37,15 @@
       if (!c.outletId || c.date !== date) return;
       const a = at(c.outletId); a.collected += Number(c.amount) || 0; if (c.createdBy) a.by.add(c.createdBy);
     });
+    // Outlet check-ins (js/outlet-visits.js)
+    checkins.forEach((v) => {
+      if (!v.outletId || v.date !== date) return;
+      const a = at(v.outletId); a.checkedIn++; if (v.createdBy) a.by.add(v.createdBy);
+    });
     return m;
   }
-  const visited = (a) => !!(a && (a.ordered || a.noOrder || a.collected));
-  const stateOf = (a) => (!a ? 'todo' : a.ordered ? 'ordered' : a.noOrder ? 'no_order' : a.collected ? 'collected' : 'todo');
+  const visited = (a) => !!(a && (a.ordered || a.noOrder || a.collected || a.checkedIn));
+  const stateOf = (a) => (!a ? 'todo' : a.ordered ? 'ordered' : a.noOrder ? 'no_order' : a.collected ? 'collected' : a.checkedIn ? 'checked_in' : 'todo');
 
   /**
    * One rep's plan for a day.
@@ -61,8 +66,8 @@
    * Every rep's plan for a day, for admins: planned outlets, visited,
    * orders, compliance (visited ÷ planned) and visits off the plan.
    */
-  function compliance({ routes, outlets, reps, orders, visits, collections, date }) {
-    const activity = dayActivity({ orders, visits, collections, date });
+  function compliance({ routes, outlets, reps, orders, visits, collections, checkins, date }) {
+    const activity = dayActivity({ orders, visits, collections, checkins, date });
     return (reps || []).map((u) => {
       const p = planFor({ routes, outlets, activity, date, repId: u.uid });
       const plannedIds = new Set(p.stops.map((s) => s.outlet.id));

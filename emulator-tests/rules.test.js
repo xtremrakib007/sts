@@ -755,3 +755,44 @@ describe('error log (failed loads with a reference)', () => {
     await assertFails(getDocs(collection(as('finance'), 'error_log')));
   });
 });
+
+describe('outlet check-in / check-out (js/outlet-visits.js)', () => {
+  const open = (extra = {}) => ({ outletId: 'o1', outletName: 'Kedai', date: '2026-12-14', checkInAt: '2026-12-14T01:00:00Z',
+    status: 'open', createdBy: 'rep', zoneId: 'z1', gps: { lat: 3.1, lng: 101.6, acc: 10 }, outletDistM: 20, ...extra });
+  const out = { status: 'closed', checkOutAt: '2026-12-14T01:20:00Z', durationMin: 20, outGps: { lat: 3.1, lng: 101.6, acc: 9 },
+    outGpsError: '', outDistM: 22, closeNote: '' };
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'outletVisits/v1'), open());
+      await setDoc(doc(d, 'zones/z1/outletVisits/v1'), open());
+      await setDoc(doc(d, 'outletVisits/done'), open({ status: 'closed', checkOutAt: 'x' }));
+    });
+  });
+  test('a rep checks in for themselves only, as open', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'zones/z1/outletVisits/n1'), open()));
+    await assertSucceeds(setDoc(doc(as('rep'), 'outletVisits/n1'), open()));
+    await assertFails(setDoc(doc(as('rep'), 'zones/z1/outletVisits/n2'), open({ createdBy: 'rep2' })), 'not for someone else');
+    await assertFails(setDoc(doc(as('rep'), 'zones/z1/outletVisits/n3'), open({ status: 'closed' })), 'starts open');
+    await assertFails(setDoc(doc(as('repZ2'), 'zones/z1/outletVisits/n4'), open({ createdBy: 'repZ2' })), 'not in another zone');
+    await assertFails(setDoc(doc(as('driver'), 'outletVisits/n5'), open({ createdBy: 'driver' })), 'sales reps and managers only');
+  });
+  test('the rep adds the check-out once, and nothing else', async () => {
+    await assertFails(updateDoc(doc(as('rep'), 'outletVisits/v1'), { ...out, checkInAt: '2026-12-14T00:00:00Z' }), 'cannot move the check-in');
+    await assertFails(updateDoc(doc(as('rep'), 'outletVisits/v1'), { ...out, outletDistM: 0 }), 'cannot change the check-in distance');
+    await assertFails(updateDoc(doc(as('rep'), 'outletVisits/v1'), { status: 'open', closeNote: 'x' }), 'must close it');
+    await assertFails(updateDoc(doc(as('rep2'), 'outletVisits/v1'), out), 'not someone else\'s');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'outletVisits/v1'), out));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'zones/z1/outletVisits/v1'), out));
+    await assertFails(updateDoc(doc(as('rep'), 'outletVisits/done'), out), 'only once');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'outletVisits/done'), { closeNote: 'checked' }), 'admins correct records');
+  });
+  test('reads: own visits for reps, all for admins', async () => {
+    await assertSucceeds(getDoc(doc(as('rep'), 'zones/z1/outletVisits/v1')));
+    await assertFails(getDoc(doc(as('rep2'), 'zones/z1/outletVisits/v1')));
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'zones/z1/outletVisits'), where('createdBy', '==', 'rep'))));
+    await assertSucceeds(getDocs(collection(as('sub'), 'zones/z1/outletVisits')));
+    await assertSucceeds(getDocs(collection(as('owner'), 'outletVisits')));
+    await assertFails(deleteDoc(doc(as('rep'), 'outletVisits/v1')));
+  });
+});

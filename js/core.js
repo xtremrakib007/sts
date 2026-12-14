@@ -186,7 +186,7 @@ const colR   = (c)    => window.__SF.collection(db(), _zoneReadPath(c));
 // so the owner dashboard always sees live data from every zone.
 // Only applies when the user is in a zone (not owner, not no-zone).
 // Collections that are already shared at root (zones, users) are skipped.
-const MIRROR_COLS = new Set(['orders','outlets','collections','attendance','visits','products','routes','broadcasts','targets','deleteRequests']);
+const MIRROR_COLS = new Set(['orders','outlets','collections','attendance','visits','products','routes','broadcasts','targets','deleteRequests','outletVisits']);
 
 // The owner normally writes to root. With a zone picked in the Zone View
 // bar, the owner works on that zone's copy (what the page shows), so new
