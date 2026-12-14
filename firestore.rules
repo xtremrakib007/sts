@@ -172,7 +172,9 @@ service cloud.firestore {
             request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'fcmToken','lastSeen','pushEnabled','name','phone','avatar',
-                'lastLat','lastLng','lastLocationAt','lastAccuracy'
+                'lastLat','lastLng','lastLocationAt','lastAccuracy',
+                // how the phone shares the location (js/tracking.js _saveLocMode)
+                'locMode','locModeAt','locModeNote'
               ])
           )
         );
@@ -399,7 +401,8 @@ service cloud.firestore {
               request.auth.uid == uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                   'fcmToken','fcmUpdatedAt','lastSeen','pushEnabled',
-                  'lastLat','lastLng','lastLocationAt','lastAccuracy'
+                  'lastLat','lastLng','lastLocationAt','lastAccuracy',
+                  'locMode','locModeAt','locModeNote'
                 ])
             )
           );

@@ -57,7 +57,7 @@
     "test:promotions": "node --test tests/promotions.test.js"
   },
   "dependencies": {
-    "@capacitor-community/background-geolocation": "1.2.26",
+    "@capacitor-community/background-geolocation": "1.3.2",
     "@capacitor/android": "^6.2.1",
     "@capacitor/app": "^6.0.3",
     "@capacitor/camera": "^6.1.3",

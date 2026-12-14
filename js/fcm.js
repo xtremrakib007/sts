@@ -233,6 +233,9 @@ async function _initCapacitorPush() {
       return false;
     }
 
+    // One permission question at a time: the location question first
+    // (js/tracking.js), at most 20 s.
+    if (window.__locPermReady) await Promise.race([window.__locPermReady.catch(() => {}), new Promise(r => setTimeout(r, 20000))]);
     const permResult = await PushNotifications.requestPermissions();
     if (permResult.receive !== 'granted') {
       console.log('[FCM] Native push permission denied');

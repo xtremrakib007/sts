@@ -124,16 +124,20 @@ function startLocationTracking() {
   // Admins see "app last open" on Live Locations even before a GPS fix.
   _markSeen();
 
-  // Immediate fix on start (asks for location permission in the APK first)
-  _ensureNativePermission().then(_captureAndSaveLocation);
+  // Immediate fix on start (asks for location permission in the APK first).
+  // Push notifications (js/fcm.js) wait for this, so Android shows one
+  // permission question at a time.
+  window.__locPermReady = _ensureNativePermission();
+  window.__locPermReady.then(granted => {
+    _captureAndSaveLocation();
+    // ── APK 1.6+ (build 7): background tracking. A foreground service keeps
+    // sending the location with the app in the background or the phone
+    // locked; Android shows a "sharing location" notification while it
+    // runs. Older APKs, the web app and phones where it failed keep the
+    // in-app watch below (locations only while the app is open).
+    _maybeStartBackground(granted);
+  });
 
-  // ── APK 1.5+: background tracking (a foreground service keeps sending
-  // the location with the app closed or the phone locked; Android shows a
-  // "sharing location" notification while it runs). Older APKs fall back
-  // to the in-app watch below.
-  if (_bgGeo()) {
-    _startBackgroundWatch();
-  } else
   // ── Capacitor APK: use native watch ─────────────────────────────────────
   if (_isCapacitor() && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation) {
     const { Geolocation } = window.Capacitor.Plugins;
@@ -195,10 +199,12 @@ async function _markSeen() {
 
 // APK: ask for location if it hasn't been granted yet, and tell the user
 // once when it is off, since the admin can't see them without it.
+// Resolves true when precise location is allowed (background tracking
+// needs it), false otherwise.
 let _gpsWarned = false;
 async function _ensureNativePermission() {
   const G = _isCapacitor() && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
-  if (!G || !G.checkPermissions) return;
+  if (!G || !G.checkPermissions) return false;
   try {
     let st = await G.checkPermissions();
     if (st.location !== 'granted' && st.coarseLocation !== 'granted') st = await G.requestPermissions();
@@ -206,61 +212,125 @@ async function _ensureNativePermission() {
       _gpsWarned = true;
       showToast('📍 Location is off for STSB. Allow it in phone Settings → Apps → STSB → Location so your admin can see you.', 'warn');
     }
-  } catch (e) { console.warn('[Location] permission check failed:', e.message); }
+    return st.location === 'granted';
+  } catch (e) { console.warn('[Location] permission check failed:', e.message); return false; }
 }
 
-// ── Background tracking (APK 1.5+: @capacitor-community/background-geolocation)
-let _bgWatcherId = null, _bgStarting = false, _bgStopAsked = false;
-// Switched off: APK 1.5 closed with Android's "STSB has a bug" screen right
-// after a sales rep or delivery man logged in, the only point where this
-// native plugin starts. Field staff use the in-app watch (as on APK 1.4)
-// until the plugin is fixed in a new APK.
-const BG_TRACKING_ENABLED = false;
+// ── Background tracking (APK 1.6+: @capacitor-community/background-geolocation)
+// APK 1.5 (build 6) closed with Android's "STSB has a bug" screen right after
+// a field user logged in, when plugin 1.2.26 started together with the push
+// and location permission questions. APK 1.6 (build 7) has plugin 1.3.2, and
+// this code reaches every APK over the air, so:
+//  • only build 7+ starts it (older APKs keep the in-app watch);
+//  • it starts after the location question is answered, and asks nothing
+//    itself (requestPermissions: false);
+//  • a crash guard: when the app twice did not survive starting it, it stays
+//    off on that phone (that APK build) and the office sees why;
+//  • BG_TRACKING_ENABLED = false here switches it off everywhere, over the air.
+let _bgWatcherId = null, _bgStarting = false, _bgStopAsked = false, _bgGotFix = false;
+const BG_TRACKING_ENABLED = true;
+const BG_MIN_BUILD = 7;
+const BG_GUARD_KEY = 'stsb_bg_guard';
+const BG_GUARD_FAILS = 2;    // starts that did not survive before it stays off
+const BG_SURVIVE_MS = 20000; // running this long counts as a good start
 function _bgGeo() {
   if (!BG_TRACKING_ENABLED) return null;
   const C = window.Capacitor;
   if (!C || !C.isNativePlatform || !C.isNativePlatform() || !C.isPluginAvailable || !C.isPluginAvailable('BackgroundGeolocation')) return null;
   return C.Plugins.BackgroundGeolocation || (C.registerPlugin ? C.registerPlugin('BackgroundGeolocation') : null);
 }
+let _apkBuildNo = null;
+async function _apkBuild() {
+  if (_apkBuildNo !== null) return _apkBuildNo;
+  try { _apkBuildNo = parseInt((await window.Capacitor.Plugins.App.getInfo()).build, 10) || 0; }
+  catch (e) { _apkBuildNo = 0; }
+  return _apkBuildNo;
+}
+function _bgGuardGet() { try { return JSON.parse(localStorage.getItem(BG_GUARD_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function _bgGuardSet(g) { try { localStorage.setItem(BG_GUARD_KEY, JSON.stringify(g)); } catch (e) { /* private mode */ } }
+
+/**
+ * Crash guard: what to do on this start (pure, tests/bg-tracking.test.js).
+ * @param {object} g the saved guard {build, starting, fails, off}
+ * @param {number} build the APK build
+ * @return {{start: boolean, guard: object, reason: string}}
+ */
+function _bgGuardDecide(g, build) {
+  g = g && g.build === build ? { ...g } : { build, fails: 0 }; // a new APK starts afresh
+  if (g.off) return { start: false, guard: g, reason: 'crashed' };
+  if (g.starting) g.fails = (g.fails || 0) + 1; // the last start never finished
+  if (g.fails >= BG_GUARD_FAILS) return { start: false, guard: { ...g, starting: false, off: true }, reason: 'crashed' };
+  return { start: true, guard: { ...g, starting: true }, reason: '' };
+}
+
+// How this phone shares the location, for Live Locations (users/{uid}.locMode):
+// 'background' (also with the app closed), 'in_app' (only while it is open),
+// 'approximate' / 'denied' (location setting), 'crashed' (guard switched it off).
+let _locModeSaved = '';
+function _saveLocMode(mode, note) {
+  if (!CU || !CU.uid || _locModeSaved === mode) return;
+  _locModeSaved = mode;
+  try {
+    window.__SF.updateDoc(rootDocRef('users', CU.uid), { locMode: mode, locModeAt: new Date().toISOString(), locModeNote: note || '' })
+      .catch(e => console.warn('[Location] locMode write failed:', e.message));
+  } catch (e) { console.warn('[Location] locMode write failed:', e.message); }
+}
+
+async function _maybeStartBackground(precise) {
+  if (!_isFieldUser()) return;
+  if (!_isCapacitor()) { _saveLocMode('in_app', 'web app'); return; }
+  const build = await _apkBuild();
+  if (!BG_TRACKING_ENABLED || build < BG_MIN_BUILD || !_bgGeo()) { _saveLocMode('in_app', 'app build ' + build); return; }
+  if (!precise) { _saveLocMode(_gpsWarned ? 'denied' : 'approximate', 'precise location not allowed'); return; }
+  const d = _bgGuardDecide(_bgGuardGet(), build);
+  _bgGuardSet(d.guard);
+  if (!d.start) { _saveLocMode('crashed', 'background tracking failed to start twice on build ' + build); return; }
+  _startBackgroundWatch();
+}
+
 function _startBackgroundWatch() {
   const BG = _bgGeo(); if (!BG || _bgWatcherId || _bgStarting) return;
-  _bgStarting = true; _bgStopAsked = false;
-  BG.addWatcher({
+  _bgStarting = true; _bgStopAsked = false; _bgGotFix = false;
+  let failed = false;
+  const fail = (why) => {
+    if (failed) return; failed = true;
+    _bgStarting = false;
+    const g = _bgGuardGet(); _bgGuardSet({ ...g, starting: false }); // not a crash
+    if (_bgWatcherId) { Promise.resolve(BG.removeWatcher({ id: _bgWatcherId })).catch(() => {}); _bgWatcherId = null; }
+    console.warn('[Location] background watch off, using in-app watch:', why);
+    _saveLocMode('in_app', String(why || '').slice(0, 120));
+  };
+  Promise.resolve(BG.addWatcher({
     backgroundTitle: 'STSB is sharing your location',
     backgroundMessage: 'Your office sees your location while you work. It stops when you sign out.',
-    requestPermissions: true,
+    requestPermissions: false, // asked already (_ensureNativePermission), one question at a time
     stale: false,
     distanceFilter: 20, // metres between updates
   }, (loc, err) => {
     if (err) {
-      if (err.code === 'NOT_AUTHORIZED' && !_gpsWarned) {
-        _gpsWarned = true;
-        if (confirm('STSB needs your location to share it with the office while you work.\n\nOpen settings and allow Location?')) BG.openSettings();
-      } else console.warn('[Location] background watch error:', err.message || err.code);
+      if (!_bgGotFix) fail(err.code || err.message); // never worked: the in-app watch carries on
+      else console.warn('[Location] background watch error:', err.message || err.code);
       return;
     }
     if (!loc) return;
+    _bgGotFix = true;
     const pos = { coords: { latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy }, timestamp: loc.time || Date.now() };
     _userLat = pos.coords.latitude; _userLng = pos.coords.longitude; _gpsGranted = true;
     saveUserLocation(pos);
-  }).then(id => {
+  })).then(id => {
     _bgStarting = false;
+    if (failed) { Promise.resolve(BG.removeWatcher({ id })).catch(() => {}); return; }
     if (_bgStopAsked) { Promise.resolve(BG.removeWatcher({ id })).catch(() => {}); return; } // signed out meanwhile
     _bgWatcherId = id; console.log('[Location] background watcher started');
-  }).catch(e => { _bgStarting = false; console.warn('[Location] background watch failed, using in-app watch:', e.message); _startNativeWatchFallback(); });
+    // Survived the start: the guard is cleared, the office sees "background".
+    setTimeout(() => {
+      if (!_bgWatcherId || failed) return;
+      _bgGuardSet({ ..._bgGuardGet(), starting: false, fails: 0 });
+      _saveLocMode('background', '');
+      _stopInAppWatch(); // one GPS client is enough (the 5-minute ping stays)
+    }, BG_SURVIVE_MS);
+  }).catch(e => fail(e && e.message));
 }
-function _startNativeWatchFallback() {
-  const G = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
-  if (!G) { _startBrowserWatch(); return; }
-  try {
-    Promise.resolve(G.watchPosition({ enableHighAccuracy: true, timeout: 15000 }, (pos, err) => {
-      if (err || !pos) return;
-      _userLat = pos.coords.latitude; _userLng = pos.coords.longitude; _gpsGranted = true;
-      saveUserLocation(pos);
-    })).then(id => { _locationWatcher = id; }).catch(() => _startBrowserWatch());
-  } catch (e) { _startBrowserWatch(); }
-}
-
 // With the app in the background Android slows the WebView's own network
 // requests, so locations are then saved through the native HTTP client
 // (Firestore REST, same rules: the user's own lastLat/lastLng fields).
@@ -323,23 +393,27 @@ function _startBrowserWatch() {
   );
 }
 
+function _stopInAppWatch() {
+  if (_locationWatcher === null) return;
+  if (_isCapacitor() && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation) {
+    try { Promise.resolve(window.Capacitor.Plugins.Geolocation.clearWatch({ id: _locationWatcher })).catch(() => {}); } catch (e) {}
+  } else if (navigator.geolocation) {
+    navigator.geolocation.clearWatch(_locationWatcher);
+  }
+  _locationWatcher = null;
+}
+
 function stopLocationTracking() {
   // Background watcher (APK 1.5+): removing it ends the notification
   if (_bgStarting) _bgStopAsked = true;
+  { const g = _bgGuardGet(); if (g.starting) _bgGuardSet({ ...g, starting: false }); } // signing out is not a crash
+  _locModeSaved = '';
   if (_bgWatcherId) {
     const BG = _bgGeo();
     if (BG) Promise.resolve(BG.removeWatcher({ id: _bgWatcherId })).catch(() => {});
     _bgWatcherId = null;
   }
-  // Stop native Capacitor watcher
-  if (_locationWatcher !== null) {
-    if (_isCapacitor() && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation) {
-      try { Promise.resolve(window.Capacitor.Plugins.Geolocation.clearWatch({ id: _locationWatcher })).catch(() => {}); } catch (e) {}
-    } else if (navigator.geolocation) {
-      navigator.geolocation.clearWatch(_locationWatcher);
-    }
-    _locationWatcher = null;
-  }
+  _stopInAppWatch();
   if (_locationInterval) { clearInterval(_locationInterval); _locationInterval = null; }
   if (_locationRetryTimer) { clearTimeout(_locationRetryTimer); _locationRetryTimer = null; }
   _showTrackingIndicator(false);
@@ -572,6 +646,7 @@ function _renderRepLocationsList(fieldUsers) {
           <div style="font-weight:700;font-size:13px">${u.name}</div>
           <div style="font-size:11px;color:var(--tx3)">${roleLabel}${isOwner()?' · '+zoneName_:''}</div>
           ${!hasLoc?'<div style="font-size:11px;color:var(--tx3);margin-top:2px">📍 Location not shared yet</div>':''}
+          ${_locModeHtml(u)}
         </div>
         <div style="text-align:right;flex-shrink:0">
           ${hasLoc&&locAge!==null?`
@@ -593,6 +668,20 @@ function _renderRepLocationsList(fieldUsers) {
       </div>`:''}
     </div>`;
   }).join('');
+}
+
+// How the person's phone shares the location (users/{uid}.locMode, _saveLocMode).
+const LOC_MODES = {
+  background:  ['📡 Background', 'var(--grn)', 'Sent also when the app is closed or the phone is locked'],
+  in_app:      ['📱 Only while the app is open', 'var(--ylw)', 'Web app or an older APK: install the latest APK for background location'],
+  approximate: ['⚠️ Approximate location', 'var(--ylw)', 'Precise location is off for STSB in the phone settings'],
+  denied:      ['⛔ Location off', 'var(--red)', 'Location is not allowed for STSB in the phone settings'],
+  crashed:     ['⚠️ Background off on this phone', 'var(--red)', 'Background location failed to start on this phone, so it uses the in-app location'],
+};
+function _locModeHtml(u) {
+  const m = LOC_MODES[u.locMode];
+  if (!m) return '';
+  return `<div style="font-size:10px;font-weight:600;color:${m[1]};margin-top:2px" title="${escH(m[2] + (u.locModeNote ? ' (' + u.locModeNote + ')' : ''))}">${m[0]}</div>`;
 }
 
 function _updateRepLocationsBadge(fieldUsers) {
