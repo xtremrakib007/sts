@@ -339,6 +339,7 @@
                 <!-- Owner and admins only: shown at boot after the sign-in code check -->
                 <div class="nitem" id="myOtpNav" style="display:none" onclick="resetMyOtp(),closeSidebar()"><span class="nico">🔐</span> Reset my sign-in codes</div>
                 <div class="nitem" onclick='goPage("advances"),closeSidebar()'><span class="nico">💵</span> My Advances</div>
+                <div class="nitem" onclick="openMyReturns(),closeSidebar()"><span class="nico">↩️</span> My Returns</div>
                 <!-- My HR: admins and regional managers only (Team tab approvals); hidden from staff -->
                 <div class="nitem admin-only" style="display:none" onclick='goPage("myhr"),closeSidebar()'><span class="nico">🗂️</span> My HR</div>
                 <div class="nav-sec admin-only" style="display:none">Management</div>
@@ -2540,6 +2541,8 @@
     <script src="js/outlet-visits.js"></script>
     <script src="js/promotions.js"></script>
     <script src="js/promo-admin.js"></script>
+    <script src="js/field-returns.js"></script>
+    <script src="js/field-return-ui.js"></script>
     <script src="js/core.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/auth.js"></script>

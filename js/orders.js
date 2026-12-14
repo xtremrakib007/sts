@@ -1772,12 +1772,14 @@ async function viewOrder(docId) {
   </div>${(o.requestedItems||[]).length?`<div class="oc-req-box" style="margin-bottom:10px"><div class="oc-req-head">🔔 Requested if restocked <span>not on this invoice unless the office added it</span></div>
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
   const discPanel=await _discountPanel(o);
-  const invoiceHtml=`${statusBar}${discPanel}${_deliveryTracker(o)}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
+  const frBar=typeof fieldReturnBar==='function'?fieldReturnBar(o):'';
+  const invoiceHtml=`${statusBar}${discPanel}${_deliveryTracker(o)}${frBar}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
   window.__currentInvoiceSheet=sheet;
   document.getElementById('mOrdDetTitle').textContent='Invoice — '+(o.invoiceNo||o.id||o._docId);
   document.getElementById('mOrdDetBody').innerHTML=invoiceHtml;
   window.__currentInvoiceOrder = o;
   openM('mOrderDetail');
+  if(frBar&&typeof fieldReturnStatusFor==='function')fieldReturnStatusFor(o);
 }
 
 // ── Invoice print / PDF / share ─────────────────────────────────────────

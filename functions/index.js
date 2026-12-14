@@ -423,6 +423,7 @@ function _eventTime(change, ctx) {
 const ctl = require('./order-controls');
 const sl = require('./stock-ledger');
 const rt = require('./returns');
+const FR = require('./field-returns');
 const _num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 let _invIndex = null;
@@ -998,7 +999,7 @@ exports.erpReturn = functions.firestore
         status: 'posted', creditNoteNo: cnNo, lines: priced.lines, amount: priced.amount,
         postedAt: nowIso, error: FieldValue.delete(),
       });
-      return { cnNo, amount: priced.amount, order };
+      return { cnNo, amount: priced.amount, order, lines: priced.lines };
     });
     if (!result) return;
 
@@ -1008,11 +1009,86 @@ exports.erpReturn = functions.firestore
       const app = await appRef.get();
       if (app.exists) {
         const total = Math.round((_num(app.data().returnedTotal) + result.amount) * 100) / 100;
+        // Returned quantities per line, so the app knows what is left to return.
+        const returnedQty = { ...(app.data().returnedQty || {}) };
+        result.lines.forEach((l) => { returnedQty[l.line] = _num(returnedQty[l.line]) + _num(l.qty); });
         await _updateAppOrder(o.appDocId, o.zoneId, app.data(),
-          { returnedTotal: total, _syncedFromERP: true, _syncedAt: FieldValue.serverTimestamp() });
+          { returnedTotal: total, returnedQty, _syncedFromERP: true, _syncedAt: FieldValue.serverTimestamp() });
       }
     }
     console.log(`[return] ${ret.orderId} → ${result.cnNo} ${result.amount}`);
+  });
+
+// ─────────────────────────────────────────────────────────────
+// 13b. RETURNS FROM THE FIELD (js/field-returns.js)
+//
+// A rep or driver records a return in the Sales App (field_returns/{id}).
+// Checked here against the ERP order (who raised it, delivered, quantities
+// still open counting other pending returns), then raised as an ERP return
+// in the rep's name, so any ERP admin approves it on the Returns page; the
+// photo stays on the field request. Status changes flow back.
+// ─────────────────────────────────────────────────────────────
+exports.fieldReturn = functions.firestore
+  .document('field_returns/{id}')
+  .onCreate(async (snap, ctx) => {
+    const req = snap.data();
+    const nowIso = new Date().toISOString();
+    const fail = (error) => snap.ref.update({ status: 'failed', error, processedAt: nowIso });
+    try {
+      // The app order (root copy), then the ERP order it synced to.
+      const appSnap = await db().doc(`orders/${req.orderDocId}`).get();
+      if (!appSnap.exists) return fail('Order not found');
+      const appOrder = appSnap.data();
+      const user = await db().doc(`users/${req.requestedBy}`).get();
+      if (!FR.canRaise(appOrder, req.requestedBy, user.exists ? user.get('role') : '')) {
+        return fail('Only the order\'s rep, its driver or an admin can return goods on it');
+      }
+      const erpId = erp.erpOrderId(appOrder, appSnap.id);
+      const erpSnap = await db().doc(`${erp.erpCol('orders')}/${erpId}`).get();
+      if (!erpSnap.exists) return fail('The order has not reached the ERP yet. Try again later.');
+      const order = erpSnap.data();
+      const pend = await db().collection(erp.erpCol('returns'))
+        .where('orderId', '==', erpId).where('status', '==', 'pending_approval').get();
+      const checked = FR.validate(req, order, pend.docs.map((d) => d.data()));
+      if (checked.error) return fail(checked.error);
+      const retRef = db().collection(erp.erpCol('returns')).doc(`FR-${ctx.params.id}`);
+      await retRef.set({
+        orderId: erpId,
+        lines: checked.lines.map((l) => ({ line: l.line, qty: l.qty, condition: l.condition })),
+        reason: `${String(req.reason).trim()}${req.note ? ' — ' + String(req.note).trim().slice(0, 200) : ''} (field return)`,
+        status: 'pending_approval',
+        requestedBy: req.requestedBy, requestedByName: req.requestedByName || '',
+        createdAt: nowIso, source: 'field', fieldReturnId: ctx.params.id, hasPhoto: !!req.photo,
+      });
+      await snap.ref.update({ status: 'pending_approval', erpReturnId: retRef.id, erpOrderId: erpId,
+        customer: order.customer || '', processedAt: nowIso });
+      try {
+        const tokens = await _getAdminTokens(order.zoneId || null);
+        await _sendPush(tokens, '↩️ Return from the field',
+          `${req.requestedByName || 'A rep'} · ${order.customer || erpId} · ${String(req.reason).slice(0, 60)}`,
+          { screen: 'returns', type: 'field_return' });
+      } catch (e) { console.warn('[fieldReturn] push', e.message); }
+      console.log(`[fieldReturn] ${ctx.params.id} → ${retRef.id} (${erpId})`);
+    } catch (e) {
+      console.error('[fieldReturn]', e);
+      await fail('Could not send the return: ' + e.message).catch(() => {});
+    }
+  });
+
+// The ERP decision (priced, approved and posted, rejected, failed) on the
+// rep's request.
+exports.fieldReturnStatus = functions.firestore
+  .document(`${erp.erpCol('returns')}/{retId}`)
+  .onUpdate(async (change) => {
+    const after = change.after.data();
+    if (!after.fieldReturnId) return;
+    const before = change.before.data();
+    const m = FR.mirror(after);
+    const was = FR.mirror(before);
+    if (JSON.stringify(m) === JSON.stringify(was)) return;
+    await db().doc(`field_returns/${after.fieldReturnId}`)
+      .update({ ...m, updatedAt: new Date().toISOString() })
+      .catch((e) => console.warn('[fieldReturnStatus]', e.message));
   });
 
 // ─────────────────────────────────────────────────────────────
