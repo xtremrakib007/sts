@@ -92,6 +92,7 @@ function openNPVisit(preselectedOutletId=null) {
   document.getElementById('npPhotoData').value='';
   const prev=document.getElementById('npPhotoPreview');
   if(prev){prev.innerHTML='📷';prev.style.border='2px dashed var(--bdr)';}
+  VisitProof.warmUp(); // GPS ready by the time it is saved
   openM('mNPVisit');
 }
 
@@ -119,12 +120,18 @@ function previewNPPhoto(input) {
   reader.readAsDataURL(file);
 }
 
+let _npSaving=false;
 async function saveNPVisit() {
   const outletId=document.getElementById('npOutlet').value;
   const reason=document.getElementById('npReason').value;
   if(!outletId){showToast('Select an outlet','error');return;}
   if(!reason){showToast('Select a reason','error');return;}
+  if(_npSaving)return; // a second tap while the location is taken
+  _npSaving=true;
+  try {
+  const proof=await VisitProof.proofFor(outletId); // was the rep at the outlet (js/visit-proof.js)
   const data={
+    ...proof,
     outletId,
     outletName:outletName(outletId),
     reason,
@@ -143,6 +150,7 @@ async function saveNPVisit() {
     showToast('Non-productive visit logged 📝','success');
     if(typeof refreshRoutePlan==='function')refreshRoutePlan();
   }catch(e){showToast('Error saving visit: '+e.message,'error');}
+  } finally { _npSaving=false; }
 }
 
 // ═══════════════ SALES TARGET ═══════════════
@@ -318,6 +326,15 @@ async function loadMonitoring() {
       const myOutlets=allOutlets.filter(o=>o.createdBy===rep.uid||o.assignedRepId===rep.uid).length;
       const lastOrder=myOrders.sort((a,b)=>b.date?.localeCompare(a.date||''))[0];
       const lastAtt=att.filter(a=>a.userId===rep.uid).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      // Proof of visit: orders, collections and NP visits saved with GPS (js/visit-proof.js)
+      const pf=VisitProof.summary([...myOrders,...visits.filter(v=>v.createdBy===rep.uid),...cols.filter(c=>c.createdBy===rep.uid)],VisitProof.outletOf);
+      const pfLine=pf.checked?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:11px" title="Orders, collections and NP visits: where the phone was when they were saved">
+          <span class="bdg bdg-grn">📍 At outlet ${pf.at} of ${pf.checked}</span>
+          ${pf.near?`<span class="bdg bdg-ylw">📍 Near ${pf.near}</span>`:''}
+          ${pf.away?`<span class="bdg bdg-red">⚠️ Away ${pf.away}</span>`:''}
+          ${pf.no_gps?`<span class="bdg bdg-red">🚫 No GPS ${pf.no_gps}</span>`:''}
+          ${pf.no_pin?`<span class="bdg bdg-gry">❔ Outlet without pin ${pf.no_pin}</span>`:''}
+        </div>`:'';
       return`<div style="background:var(--s1);border:1px solid var(--bdr);border-radius:var(--r);padding:16px;margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
           <div class="ava" style="background:var(--blu)">${rep.name[0]}</div>
@@ -352,7 +369,7 @@ async function loadMonitoring() {
         <div style="display:flex;gap:16px;font-size:11px;color:var(--tx3)">
           <span>Last order: <strong style="color:var(--tx2)">${lastOrder?.date||'—'}</strong></span>
           <span>Last check-in: <strong style="color:var(--tx2)">${lastAtt?.date||'—'}</strong></span>
-        </div>
+        </div>${pfLine}
       </div>`;
     }).join('')||'<div style="text-align:center;padding:30px;color:var(--tx3)">No sales reps found</div>';
     if(gen!==_monGen)return;
@@ -381,7 +398,7 @@ async function loadMonitoring() {
           <tbody>${visits.map(v=>`<tr>
             <td style="font-size:12px">${v.date||'—'}</td>
             <td style="font-size:12px;font-weight:600">${v.createdByName||'—'}</td>
-            <td style="font-size:12px">${v.outletName||outletName(v.outletId)}</td>
+            <td style="font-size:12px">${v.outletName||outletName(v.outletId)}${VisitProof.badgeFor(v)}</td>
             <td><span class="bdg bdg-ylw" style="font-size:10px">${v.reason||'—'}</span></td>
             <td style="font-size:11px;color:var(--tx3);max-width:200px">${v.notes||'—'}</td>
             <td>${v.photo?`<img src="${v.photo}" style="width:42px;height:42px;object-fit:cover;border-radius:6px;cursor:pointer" onclick="viewPhoto('${v.photo}')">`:'—'}</td>
@@ -399,7 +416,7 @@ async function loadMonitoring() {
         <tbody>${orders.map(o=>`<tr>
           <td style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</td>
           <td style="font-size:12px">${o.date||'—'}</td>
-          <td style="font-size:12px;color:var(--tx2)">${o.createdByName||userName(o.createdBy)}</td>
+          <td style="font-size:12px;color:var(--tx2)">${o.createdByName||userName(o.createdBy)}${VisitProof.badgeFor(o)}</td>
           <td style="font-size:12px">${outletName(o.outletId)}</td>
           <td style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</td>
           <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span></td>

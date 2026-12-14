@@ -145,7 +145,7 @@ async function loadOrders() {
     return`<tr>
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</span>${o._unsent?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:4px" title="Saved on this phone — sent automatically when you are back online">⏳ Not sent yet</span>':erpBadge}</td>
     <td style="font-size:12px">${outletName(o.outletId)}</td>
-    <td style="font-size:12px;color:var(--tx2)">${userName(o.createdBy)}</td>
+    <td style="font-size:12px;color:var(--tx2)">${userName(o.createdBy)}${isAdmin()?VisitProof.badgeFor(o):''}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.items?.length||0} item${(o.items?.length||0)!==1?'s':''}</td>
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</span>${discBadge}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.date||'—'}</td>
@@ -196,6 +196,7 @@ async function openNewOrder(preselectedOutletId=null) {
   ordItems=[];
   ordRequests=[];
   _ocDraft={};
+  VisitProof.warmUp(); // GPS ready by the time the order is saved
 
   const routeSel=document.getElementById('ordRoute');
   if(routeSel){
@@ -1194,6 +1195,7 @@ function ocRemoveItem(i){
 }
 
 // ── Save Order + ERP Sync + Stock Reservation ────────────────────────────────
+let _ordSaving=false;
 async function saveOrder() {
   const outletId=document.getElementById('ordOutlet').value;
   if(!outletId){showToast('Select an outlet','error');return;}
@@ -1240,9 +1242,17 @@ async function saveOrder() {
   const deliveryDate=document.getElementById('ordDelDate')?.value||'';
   if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
 
+  // Where the phone is: proof the rep was at the outlet (js/visit-proof.js).
+  // Taking the location can take a few seconds: a second tap meanwhile must
+  // not place the order twice.
+  if(_ordSaving)return;
+  _ordSaving=true;
+  const proof=await VisitProof.proofFor(outletId);
+
   try {
     // ── 1. Save to app Firestore ─────────────────────────────────────────
     const _newOrdRef=await sfAdd('orders',{
+      ...proof,
       id:ordId, outletId, items:[...ordItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
@@ -1281,7 +1291,7 @@ async function saveOrder() {
   } catch(e) {
     showToast('Failed to place order: '+e.message,'error');
     console.error('[saveOrder]', e);
-  }
+  } finally { _ordSaving=false; }
 }
 
 // ── Stock ───────────────────────────────────────────────────────────────────
@@ -1710,6 +1720,7 @@ async function viewOrder(docId) {
   const statusBar=`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
     <span class="bdg ${sBadge[o.status]||'bdg-gry'}">${escH(o.status||'')}</span>
     ${o.erpSynced?'<span class="bdg bdg-grn">✓ Synced to ERP</span>':'<span class="bdg bdg-ylw">⏳ Pending ERP sync</span>'}
+    ${isAdmin()?VisitProof.badgeFor(o,{size:12}):''}
     ${discountInfo&&discountInfo.status!=='approved'?`<span class="bdg ${discountInfo.status==='rejected'?'bdg-red':'bdg-ylw'}">🏷️ Discount ${fmt(discountInfo.amount)} ${escH(discountInfo.status)}</span>`:''}
   </div>${(o.requestedItems||[]).length?`<div class="oc-req-box" style="margin-bottom:10px"><div class="oc-req-head">🔔 Requested if restocked <span>not on this invoice unless the office added it</span></div>
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
