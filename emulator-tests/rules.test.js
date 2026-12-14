@@ -760,6 +760,16 @@ describe('error log (failed loads with a reference)', () => {
   });
 });
 
+describe('location sharing mode (js/tracking.js _saveLocMode)', () => {
+  test('staff write their own location and sharing mode only', async () => {
+    const at = '2026-12-14T08:00:00Z';
+    await assertSucceeds(updateDoc(doc(as('rep'), 'users/rep'), { lastLat: 3.1, lastLng: 101.6, lastLocationAt: at, lastAccuracy: 8, lastSeen: at }));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'users/rep'), { locMode: 'background', locModeAt: at, locModeNote: '' }));
+    await assertFails(updateDoc(doc(as('rep'), 'users/rep2'), { locMode: 'background', locModeAt: at, locModeNote: '' }), 'not someone else');
+    await assertFails(updateDoc(doc(as('rep'), 'users/rep'), { locMode: 'background', role: 'admin' }), 'nothing else with it');
+  });
+});
+
 describe('admin sign-in codes (functions/otp.js)', () => {
   test('admins and the owner have no admin powers until the sign-in is confirmed', async () => {
     for (const u of ['admin', 'owner']) {

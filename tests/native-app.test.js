@@ -128,9 +128,9 @@ test('Live Locations reads the GPS the app saves on each user profile, live', ()
   assert.match(html, /where\('zoneId', '==', CU\.zoneId\)/, 'zone admins query their own zone (rules)');
   const t = read('js/tracking.js');
   assert.match(t, /lastAccuracy: Math\.round\(pos\.coords\.accuracy \|\| 0\),\s+lastSeen: new Date\(\)\.toISOString\(\),/);
-  assert.match(t, /_ensureNativePermission\(\)\.then\(_captureAndSaveLocation\)/);
+  assert.match(t, /window\.__locPermReady = _ensureNativePermission\(\);\n  window\.__locPermReady\.then\(granted => \{\n    _captureAndSaveLocation\(\);/);
   const rules = read('firestore.rules');
-  assert.match(rules, /'fcmToken','lastSeen','pushEnabled','name','phone','avatar',\s+'lastLat','lastLng','lastLocationAt','lastAccuracy'/, 'self-update of these fields is allowed');
+  assert.match(rules, /'fcmToken','lastSeen','pushEnabled','name','phone','avatar',\s+'lastLat','lastLng','lastLocationAt','lastAccuracy',\s+\/\/[^\n]*\n\s+'locMode','locModeAt','locModeNote'/, 'self-update of these fields is allowed');
   assert.match(read('js/boot.js'), /liveLocations: \(\)=>window\.__llReload&&window\.__llReload\(\),/);
 });
 
@@ -204,18 +204,55 @@ test('Audit / Error / Data Export pages live in the app page area (open at the t
   assert.match(read('js/ui.js'), /auditLog:\{title:'Audit Log'/);
 });
 
-test('background location (APK 1.5+): foreground service watcher, native saves in the background', () => {
+test('background location (APK 1.6+): foreground service watcher, native saves in the background', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.dependencies['@capacitor-community/background-geolocation'], '1.2.26');
+  assert.equal(pkg.dependencies['@capacitor-community/background-geolocation'], '1.3.2', 'promotes the service again once location is allowed (Android 14)');
   assert.equal(JSON.parse(read('capacitor.config.json')).android.useLegacyBridge, true, 'updates keep coming after 5 min in the background');
   assert.match(read('android/capacitor.settings.gradle'), /include ':capacitor-community-background-geolocation'/);
   assert.match(read('android/app/src/main/res/values/strings.xml'), /capacitor_background_geolocation_notification_icon">drawable\/ic_stat_location</);
   const t = read('js/tracking.js');
   assert.match(t, /backgroundTitle: 'STSB is sharing your location'/);
-  assert.match(t, /if \(_bgGeo\(\)\) \{\n    _startBackgroundWatch\(\);/);
+  assert.match(t, /const BG_TRACKING_ENABLED = true;/);
+  assert.match(t, /requestPermissions: false,/, 'the plugin asks nothing itself');
+  assert.match(t, /build < BG_MIN_BUILD/, 'older APKs (plugin 1.2.26) never start it');
+  const min = Number(t.match(/const BG_MIN_BUILD = (\d+);/)[1]);
+  assert.ok(Number(read('android/app/build.gradle').match(/versionCode (\d+)/)[1]) >= min, 'the current APK has it');
+  assert.ok(min >= 7, 'APK 1.5 (build 6) crashed with plugin 1.2.26');
   assert.match(t, /document\.visibilityState === 'hidden' && _isCapacitor\(\) && await _saveLocationNative\(fields\)/);
   assert.match(t, /BG\.removeWatcher\(\{ id: _bgWatcherId \}\)/, 'stops on sign out');
   assert.match(read('android/app/src/main/AndroidManifest.xml'), /ACCESS_BACKGROUND_LOCATION/);
+  // one permission question at a time
+  const fcm = read('js/fcm.js');
+  assert.ok(fcm.indexOf('window.__locPermReady') > 0 && fcm.indexOf('window.__locPermReady') < fcm.indexOf('PushNotifications.requestPermissions()'));
+});
+
+test('background location crash guard: off on a phone where it twice did not survive the start', () => {
+  const vm = require('node:vm');
+  const t = read('js/tracking.js');
+  const src = t.slice(t.indexOf('function _bgGuardDecide'), t.indexOf('// How this phone shares the location'));
+  const ctx = { BG_GUARD_FAILS: 2 };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  const decide = (g, b) => JSON.parse(JSON.stringify(ctx._bgGuardDecide(g, b)));
+  let d = decide({}, 7);
+  assert.equal(d.start, true);
+  assert.equal(d.guard.starting, true);
+  // the app died during that start: one failure, it tries again
+  d = decide(d.guard, 7);
+  assert.equal(d.start, true);
+  assert.equal(d.guard.fails, 1);
+  // died again: off on this phone
+  d = decide(d.guard, 7);
+  assert.equal(d.start, false);
+  assert.equal(d.reason, 'crashed');
+  assert.equal(d.guard.off, true);
+  assert.equal(decide(d.guard, 7).start, false, 'stays off');
+  assert.equal(decide(d.guard, 8).start, true, 'a new APK build tries again');
+  // a good start clears it
+  assert.deepEqual(decide({ build: 7, fails: 0, starting: false }, 7).guard, { build: 7, fails: 0, starting: true });
+  assert.match(t, /_bgGuardSet\(\{ \.\.\._bgGuardGet\(\), starting: false, fails: 0 \}\);/, 'cleared after surviving');
+  assert.match(t, /if \(g\.starting\) _bgGuardSet\(\{ \.\.\.g, starting: false \}\); \} \/\/ signing out is not a crash/);
+  assert.match(read('index.html'), /_locModeHtml\(\{ locMode: m\.mode, locModeNote: m\.modeNote \}\)/, 'Live Locations shows how each phone shares');
 });
 
 test('custom domains: erp.* opens the ERP, customer links use sales.stfreshmart.my, updates stay on web.app', () => {

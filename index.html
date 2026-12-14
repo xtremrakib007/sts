@@ -2978,6 +2978,7 @@
     const seen = toDate(u.lastSeen);
     return {
       uid, name: u.name || u.email || uid, role: u.role || '', phone: u.phone || '',
+      mode: u.locMode || '', modeNote: u.locModeNote || '',
       lat: src === 'gps' ? u.lastLat : src === 'checkin' ? attLat : null,
       lng: src === 'gps' ? u.lastLng : src === 'checkin' ? attLng : null,
       acc: src === 'gps' && u.lastAccuracy ? Math.round(u.lastAccuracy) + ' m' : null,
@@ -3023,7 +3024,7 @@
             <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:10px;color:var(--tx3);margin-top:5px">
               <span>📱 App last open: <strong style="color:var(--tx2)">${m.appTs ? ago(m.appTs) : '—'}</strong></span>
               ${m.today ? `<span>✅ Today: ${esc(m.today)}</span>` : '<span>⭕ No attendance today</span>'}
-            </div>${hint}
+            </div>${typeof _locModeHtml === 'function' ? _locModeHtml({ locMode: m.mode, locModeNote: m.modeNote }) : ''}${hint}
           </div>
           <div style="flex-shrink:0">${maps
             ? `<a href="${maps}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;width:56px;height:56px;background:var(--acc);color:#fff;border-radius:12px;font-size:20px;text-decoration:none" title="Open in Google Maps">🗺️</a>`
