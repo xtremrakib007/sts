@@ -66,6 +66,15 @@ service cloud.firestore {
     function _isCashier(u)     { return u.get('role','') == 'cashier'; }
     // Staff who work in a zone without admin powers: they see their zone's
     // outlets, collections and attendance (read).
+    // The rep's own open outlet visit gets its check-out (closed, or closed
+    // without a time when forgotten), and nothing else changes.
+    function _outletVisitCheckOut() {
+      return resource.data.createdBy == request.auth.uid
+        && resource.data.status == 'open'
+        && request.resource.data.status in ['closed', 'auto_closed']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'checkOutAt', 'durationMin', 'outGps', 'outGpsError', 'outDistM', 'closeNote']);
+    }
     function _isFieldUser(u)   { return u.get('role','') in ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier']; }
 
     // Zone helpers
@@ -327,6 +336,25 @@ service cloud.firestore {
         allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
       }
 
+      // Outlet check-in / check-out (js/outlet-visits.js). A rep creates their
+      // own open visit and may only add its check-out, once.
+      match /outletVisits/{visitId} {
+        allow read: if isSignedIn() && (
+            _isZoneAdmin(ud(), zoneId)
+            || (_inZone(ud(), zoneId) && resource.data.createdBy == request.auth.uid)
+          );
+        allow create: if isSignedIn()
+          && _inZone(ud(), zoneId)
+          && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.status == 'open';
+        allow update: if isSignedIn() && (
+            _isZoneAdmin(ud(), zoneId)
+            || (_inZone(ud(), zoneId) && _outletVisitCheckOut())
+          );
+        allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+      }
+
       match /routes/{routeId} {
         allow read:   if isSignedIn() && _inZone(ud(), zoneId);
         allow create: if isSignedIn() && _inZone(ud(), zoneId)
@@ -378,8 +406,9 @@ service cloud.firestore {
       }
 
       match /{subCol}/{docId} {
-        // outlets have their own read rule above (no storemen)
-        allow read:  if isSignedIn() && _inZone(ud(), zoneId) && subCol != 'outlets';
+        // outlets have their own read rule above (no storemen); outlet
+        // check-ins too (a rep reads only their own).
+        allow read:  if isSignedIn() && _inZone(ud(), zoneId) && !(subCol in ['outlets', 'outletVisits']);
         // Zone prices have their own rule (the writer must sign the change).
         allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && subCol != 'productOverrides';
       }
@@ -738,6 +767,17 @@ service cloud.firestore {
           || (_isSalesRep(ud()) && request.resource.data.createdBy == request.auth.uid)
         );
       allow update: if isSignedIn() && _isAdminOrSub(ud());
+      allow delete: if isSignedIn() && _isAdmin(ud());
+    }
+
+    // Outlet check-in / check-out (js/outlet-visits.js); zone copy above.
+    match /outletVisits/{visitId} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn()
+        && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update: if isSignedIn() && (_isAdminOrSub(ud()) || _outletVisitCheckOut());
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
 

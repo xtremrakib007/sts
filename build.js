@@ -30,6 +30,7 @@ const JS_FILES = [
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
   'js/visit-proof.js',                     // Was the rep at the outlet (tests/visit-proof.test.js)
+  'js/outlet-visits.js',                   // Outlet check-in / check-out (tests/outlet-visits.test.js)
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
