@@ -9,6 +9,9 @@
 //       false when the person signed out instead.
 //   AdminOtp.reset(user, projectId, uid) — the owner removes an admin's
 //     codes (lost phone); they set them up again at their next sign-in.
+//   AdminOtp.resetSelf({ user, projectId, signOut }) — an admin removes
+//     their own codes (new phone, key seen by someone else), then signs out;
+//     the next sign-in shows a new QR code.
 //
 // One file for the Sales App (js/) and the ERP portal (/vendor/admin-otp.js).
 (function (root) {
@@ -206,6 +209,19 @@
     return call(user, projectId, 'reset', uid ? { uid } : {});
   }
 
-  root.AdminOtp = { gate, reset, needs, verifiedNow };
+  // The signed-in admin starts over with a new key. Only in a confirmed
+  // sign-in (the server checks), so the old phone's code was needed to get here.
+  async function resetSelf({ user, projectId, signOut, confirmFn, alertFn }) {
+    const ask = confirmFn || ((m) => root.confirm(m));
+    const tell = alertFn || ((m) => root.alert(m));
+    if (!ask('Reset your sign-in codes?\n\nUse this when you change phone or someone else saw your QR code or key.\n\n' +
+      'Your current authenticator entry and backup codes stop working. You will be signed out; sign in again and scan the new QR code.')) return false;
+    await reset(user, projectId);
+    tell('Sign-in codes reset.\n\nDelete the old STSB entry from your authenticator app. Sign in again to set up the new one.');
+    if (signOut) await signOut();
+    return true;
+  }
+
+  root.AdminOtp = { gate, reset, resetSelf, needs, verifiedNow };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.AdminOtp;
 })(typeof window !== 'undefined' ? window : globalThis);

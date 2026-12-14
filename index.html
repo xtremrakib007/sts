@@ -336,6 +336,8 @@
                 <div class="nav-sec">Settings</div>
                 <div class="nitem" onclick="openUserProfile(),closeSidebar()"><span class="nico">👤</span> My Profile</div>
                 <div class="nitem" onclick="openChangePassword(),closeSidebar()"><span class="nico">🔑</span> Change Password</div>
+                <!-- Owner and admins only: shown at boot after the sign-in code check -->
+                <div class="nitem" id="myOtpNav" style="display:none" onclick="resetMyOtp(),closeSidebar()"><span class="nico">🔐</span> Reset my sign-in codes</div>
                 <div class="nitem" onclick='goPage("advances"),closeSidebar()'><span class="nico">💵</span> My Advances</div>
                 <!-- My HR: admins and regional managers only (Team tab approvals); hidden from staff -->
                 <div class="nitem admin-only" style="display:none" onclick='goPage("myhr"),closeSidebar()'><span class="nico">🗂️</span> My HR</div>

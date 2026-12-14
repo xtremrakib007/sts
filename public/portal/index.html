@@ -305,6 +305,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
         <div class="sb-user-name" id="sbName">—</div>
         <div class="sb-user-role" id="sbRole">—</div>
       </div>
+      <div class="sb-logout" id="sbOtpReset" style="display:none" onclick="_resetMyOtp()" title="Reset my sign-in codes">🔐</div>
       <div class="sb-logout" onclick="doLogout()" title="Sign out">⏏</div>
     </div>
   </div>
@@ -893,8 +894,11 @@ async function resolvePortalProfile(user, app) {
 // (/vendor/admin-otp.js); without it the rules give them no admin powers.
 async function _adminOtpGate(user, profile) {
   if (!window.AdminOtp || !AdminOtp.needs(profile.role)) return true;
-  return AdminOtp.gate({ user, role: profile.role, projectId: SHARED_CONFIG.projectId, issuer: 'STSB',
+  const ok = await AdminOtp.gate({ user, role: profile.role, projectId: SHARED_CONFIG.projectId, issuer: 'STSB',
     signOut: () => signOut(_auth) });
+  const btn = document.getElementById('sbOtpReset');
+  if (btn) btn.style.display = ok ? '' : 'none';
+  return ok;
 }
 async function denyPortalLogin(message) {
   _user = null;
@@ -905,6 +909,12 @@ async function denyPortalLogin(message) {
   document.getElementById('authScreen').style.display = 'flex';
   document.getElementById('app').classList.remove('visible');
 }
+// The signed-in owner or admin starts over with a new authenticator key.
+window._resetMyOtp = async () => {
+  try {
+    await AdminOtp.resetSelf({ user: _auth.currentUser, projectId: SHARED_CONFIG.projectId, signOut: () => window.doLogout() });
+  } catch (e) { alert('Could not reset: ' + e.message); }
+};
 // Tests read this to check the rules above.
 window.__portalAuth = { normalizePortalRole, PORTAL_ROLES };
 

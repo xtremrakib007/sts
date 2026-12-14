@@ -16,6 +16,8 @@ async function bootApp() {
       const ok = await AdminOtp.gate({ user: SF.auth.currentUser, role: CU.role,
         projectId: SF.db.app.options.projectId, issuer: 'STSB', signOut: () => SF.signOut(SF.auth) });
       if (!ok) return;
+      const otpNav = document.getElementById('myOtpNav');
+      if (otpNav) otpNav.style.display = '';
     }
     // super_admin is the ERP's name for the owner account: same access here.
     if (CU.role === 'super_admin') CU = { ...CU, role: 'admin', isOwner: true, erpRole: 'super_admin' };

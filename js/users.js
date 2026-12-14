@@ -402,3 +402,12 @@ async function resetAdminOtp(uid,name){
     showToast(`Sign-in codes reset for ${name}`,'success');
   }catch(e){showToast('Could not reset: '+e.message,'error');}
 }
+
+// The signed-in owner or admin resets their own authenticator codes
+// (js/admin-otp.js resetSelf): signed out, then a new QR code at next sign-in.
+async function resetMyOtp(){
+  try{
+    const SF=window.__SF;
+    await AdminOtp.resetSelf({user:SF.auth.currentUser,projectId:SF.db.app.options.projectId,signOut:()=>doLogout()});
+  }catch(e){showToast('Could not reset: '+e.message,'error');}
+}
