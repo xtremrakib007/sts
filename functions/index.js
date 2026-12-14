@@ -3364,3 +3364,132 @@ exports.firestoreBackupNow = functions.firestore.document(`${erp.erpCol('config'
   const a = ch.after.exists ? ch.after.data() : {}, b = ch.before.exists ? ch.before.data() : {};
   return a.runNowAt && a.runNowAt !== b.runNowAt ? _runBackup('manual') : null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// ADMIN SIGN-IN CODES (functions/otp.js). The owner and admins confirm each
+// new sign-in with a code from an authenticator app. A good code sets the
+// custom claim otpAt = this sign-in's auth_time; firestore.rules gives admin
+// powers only when they match. POST {action, code?, uid?} with the user's ID
+// token (Authorization: Bearer):
+//   status   → {required, enrolled, verified}
+//   setup    → {secret, uri}       a new secret to scan (not active yet)
+//   confirm  {code} → {recoveryCodes} the scanned secret is now active
+//   verify   {code} → {ok}         a code, or a recovery code (used once)
+//   reset    {uid?} → {ok}         remove a user's codes (the owner, for an
+//                                  admin who lost their phone; anyone, for
+//                                  themselves once verified)
+// Secrets are in otpSecrets/{uid}, which no app can read (firestore.rules).
+// ═══════════════════════════════════════════════════════════════
+const OTP = require('./otp');
+const OTP_DOC = (uid) => db().doc(`otpSecrets/${uid}`);
+async function _otpRole(uid) {
+  const [u, s] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`${erp.erpCol('users')}/${uid}`).get()]);
+  const roles = [u.exists ? u.get('role') : '', s.exists ? s.get('role') : ''].map((r) => String(r || ''));
+  const owner = roles.includes('super_admin') || (u.exists && u.get('role') === 'admin' && u.get('isOwner') === true);
+  return { needs: roles.some(OTP.needsOtp), owner, email: (u.exists && u.get('email')) || '' };
+}
+async function _otpMark(uid, authTime) {
+  const user = await admin.auth().getUser(uid);
+  await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims || {}), otpAt: authTime });
+}
+async function _otpUnmark(uid) {
+  const user = await admin.auth().getUser(uid);
+  const claims = { ...(user.customClaims || {}) };
+  delete claims.otpAt;
+  await admin.auth().setCustomUserClaims(uid, claims);
+}
+exports.adminOtp = functions.https.onRequest(async (req, res) => {
+  // The ID token is the credential (no cookies), so any origin may call.
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+  if (!m) { res.status(401).json({ error: 'Sign in first.' }); return; }
+  let tok;
+  try { tok = await admin.auth().verifyIdToken(m[1], true); } catch (e) { res.status(401).json({ error: 'Sign in again.' }); return; }
+  const uid = tok.uid;
+  const body = typeof req.body === 'object' && req.body ? req.body : {};
+  const action = String(body.action || '');
+  const now = Date.now();
+  try {
+    const who = await _otpRole(uid);
+    const ref = OTP_DOC(uid);
+    const rec = (await ref.get()).data() || {};
+    const enrolled = !!(rec.enabled && rec.secret);
+    if (action === 'status') {
+      res.json({ required: who.needs, enrolled, verified: OTP.sessionVerified(tok) });
+      return;
+    }
+    if (action === 'reset') {
+      const target = String(body.uid || uid);
+      if (target !== uid) {
+        // Only the owner, in a verified session, removes another admin's codes.
+        if (!who.owner || !OTP.sessionVerified(tok)) { res.status(403).json({ error: 'Only the owner can reset another admin’s codes.' }); return; }
+      } else if (enrolled && !OTP.sessionVerified(tok)) {
+        res.status(403).json({ error: 'Enter a code first.' }); return;
+      }
+      await OTP_DOC(target).delete();
+      await _otpUnmark(target).catch(() => {});
+      await db().collection('audit_log').add({ action: 'otp_reset', userId: uid, userName: tok.name || tok.email || '', userRole: who.owner ? 'owner' : '',
+        details: { target }, timestamp: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+      res.json({ ok: true });
+      return;
+    }
+    if (!who.needs) { res.status(403).json({ error: 'Sign-in codes are for the owner and admins.' }); return; }
+    const locked = OTP.lockedUntil(rec, now);
+    if (locked && (action === 'confirm' || action === 'verify')) {
+      res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil((locked - now) / 60000)} min.` }); return;
+    }
+    if (action === 'setup') {
+      if (enrolled) { res.status(409).json({ error: 'Codes are already set up for this account.' }); return; }
+      const secret = OTP.newSecret();
+      await ref.set({ pendingSecret: secret, pendingAt: now, enabled: false }, { merge: true });
+      res.json({ secret, uri: OTP.otpauthUri(secret, who.email || tok.email || uid, String(body.issuer || 'STSB').slice(0, 40)) });
+      return;
+    }
+    if (action === 'confirm' || action === 'verify') {
+      const code = String(body.code || '');
+      let ok = false;
+      const patch = {};
+      if (action === 'confirm') {
+        if (enrolled) { res.status(409).json({ error: 'Codes are already set up for this account.' }); return; }
+        if (!rec.pendingSecret || now - (rec.pendingAt || 0) > 30 * 60 * 1000) { res.status(410).json({ error: 'Start the setup again.' }); return; }
+        const step = OTP.verify(rec.pendingSecret, code, now);
+        if (step >= 0) {
+          const rc = OTP.newRecoveryCodes();
+          Object.assign(patch, { secret: rec.pendingSecret, enabled: true, enabledAt: now, lastStep: step, recoverySalt: rc.salt,
+            recoveryHashes: rc.hashes, pendingSecret: admin.firestore.FieldValue.delete(), pendingAt: admin.firestore.FieldValue.delete() });
+          ok = true;
+          res.locals.recoveryCodes = rc.codes;
+        }
+      } else {
+        if (!enrolled) { res.status(409).json({ error: 'Set up your authenticator app first.' }); return; }
+        const step = OTP.verify(rec.secret, code, now, rec.lastStep == null ? -1 : rec.lastStep);
+        if (step >= 0) { ok = true; patch.lastStep = step; } else {
+          const i = OTP.matchRecovery(code, rec.recoverySalt, rec.recoveryHashes);
+          if (i >= 0) {
+            ok = true;
+            patch.recoveryHashes = rec.recoveryHashes.filter((_, j) => j !== i);
+            res.locals.recoveryLeft = patch.recoveryHashes.length;
+          }
+        }
+      }
+      if (!ok) {
+        await ref.set(OTP.afterFail(rec, now), { merge: true });
+        res.status(400).json({ error: 'Wrong code. Check the time on your phone and try the newest code.' }); return;
+      }
+      await ref.set({ ...patch, fails: 0, lockedUntil: 0, lastOkAt: now }, { merge: true });
+      await _otpMark(uid, tok.auth_time);
+      res.json({ ok: true, ...(res.locals.recoveryCodes ? { recoveryCodes: res.locals.recoveryCodes } : {}),
+        ...(res.locals.recoveryLeft != null ? { recoveryLeft: res.locals.recoveryLeft } : {}) });
+      return;
+    }
+    res.status(400).json({ error: 'Unknown action' });
+  } catch (e) {
+    console.error('[adminOtp]', e);
+    res.status(500).json({ error: 'Could not check the code: ' + (e.message || 'error') });
+  }
+});

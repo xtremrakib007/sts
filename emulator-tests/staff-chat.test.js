@@ -41,7 +41,7 @@ beforeEach(async () => {
   });
 });
 
-const as = (uid) => env.authenticatedContext(uid).firestore();
+const as = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).firestore(); // a sign-in confirmed with an authenticator code (functions/otp.js)
 const phones = {};
 // One "phone" per person (its own key store), unless a test makes a new one.
 function phone(uid, store) {

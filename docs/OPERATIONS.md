@@ -180,3 +180,24 @@ Staff Chat and Shop Chats can send photos, videos, voice/audio files, documents 
 - **Storage rules** must be deployed (`firebase deploy --only storage`), or uploads are refused.
 - **Bucket CORS:** staff chat downloads need CORS on the Storage bucket. The SaaS deploy applies `storage-cors.json` itself when the deploy key has Storage Admin. Otherwise, run this once per bucket:
   `gcloud storage buckets update gs://<bucket> --cors-file=storage-cors.json`
+
+## 9. Admin sign-in codes (OTP)
+
+The owner (super_admin) and admins confirm every new sign-in, in the Sales App
+and the ERP portal, with a 6-digit code from an authenticator app (Google or
+Microsoft Authenticator). The first time, the app shows a QR code to scan and
+then 8 recovery codes to keep somewhere safe. Until the code is entered the
+database rules give them no admin powers (`_otpOk` in `firestore.rules`).
+Regional managers and other staff are not asked.
+
+- **An admin lost their phone:** they can sign in once with a recovery code.
+  The owner then taps **🔐 Reset sign-in codes** on their card in Users, and
+  they scan a new QR code at the next sign-in.
+- **The owner lost their phone and the recovery codes:** in the Firebase
+  console → Firestore, delete the document `otpSecrets/{owner's uid}`. At the
+  next sign-in the app asks to set up the authenticator app again.
+- **Too many wrong codes:** 5 wrong codes lock the account's codes for 15
+  minutes. Codes are refused when the phone's clock is wrong: set it to
+  automatic time.
+- Secrets are only in `otpSecrets/` (no app can read it), checked by the
+  `adminOtp` Cloud Function (`functions/otp.js`).

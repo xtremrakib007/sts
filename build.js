@@ -29,6 +29,7 @@ const JS_FILES = [
   'js/i18n/th.js',                         // Thai
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
+  'js/admin-otp.js',                       // Admin sign-in codes (tests/otp.test.js)
   'js/visit-proof.js',                     // Was the rep at the outlet (tests/visit-proof.test.js)
   'js/outlet-visits.js',                   // Outlet check-in / check-out (tests/outlet-visits.test.js)
   'js/promotions.js',                      // Promotions and free goods (tests/promotions.test.js)
@@ -109,6 +110,7 @@ const VENDOR_FILES = {
   'js/rep-reports.js': 'vendor/rep-reports.js',
   'js/hr-portal.js': 'vendor/hr-portal.js',
   'js/roles.js': 'vendor/roles.js',
+  'js/admin-otp.js': 'vendor/admin-otp.js',
   'js/countries.js': 'vendor/countries.js',
   'js/plan.js': 'vendor/plan.js',
   'js/receivables.js': 'vendor/receivables.js',
@@ -177,7 +179,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|visit-proof|outlet-visits|promotions|promo-admin|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so
