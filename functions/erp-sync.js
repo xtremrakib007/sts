@@ -104,6 +104,10 @@ function mapItem(item, applyDiscount = true) {
     discountType: discount > 0 ? (d.type || '') : '',
     discountValue: discount > 0 ? num(d.value) : 0,
     total: lineTotal,
+    // Free goods from a promotion (js/promotions.js), and a promotion's % off.
+    ...(item.free ? {free: true, promoId: item.promoId || '', promoName: item.promoName || ''} : {}),
+    ...(!item.free && item.promo && item.promo.id ?
+      {promoId: item.promo.id, promoName: item.promo.name || '', promoPct: num(item.promo.pct)} : {}),
   };
 }
 
@@ -354,8 +358,9 @@ function appPatchFromErp(before, after, appStatus, appOrder = {}) {
  */
 function appItemsFromErp(items, prevAppItems) {
   const prev = prevAppItems || [];
-  const match = (it) => prev.find((p) => (it.productId && p.pid === it.productId) ||
-    (it.sku && p.sku === it.sku) || (!it.sku && p.name === it.name)) || {};
+  // A free line matches the free line of the same product, a paid line a paid one.
+  const match = (it) => prev.find((p) => !p.free === !it.free && ((it.productId && p.pid === it.productId) ||
+    (it.sku && p.sku === it.sku) || (!it.sku && p.name === it.name))) || {};
   return (items || []).map((it) => {
     const p = match(it);
     const disc = num(it.discount);
@@ -373,6 +378,7 @@ function appItemsFromErp(items, prevAppItems) {
       qtyDisplay: num(it.ctnQty) ? `${num(it.ctnQty)} ctn + ${num(it.pcsQty)} pcs` : `${num(it.qty)} pcs`,
       _lineTotal: num(it.total) + disc,
       discount: disc ? {...(p.discount || {}), amount: disc} : null,
+      ...(it.free ? {free: true, promoId: it.promoId || p.promoId || '', promoName: it.promoName || p.promoName || ''} : {}),
     };
   });
 }

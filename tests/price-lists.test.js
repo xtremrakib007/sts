@@ -119,7 +119,7 @@ test('wired into the ERP, the Sales App, the audit trail and the website push', 
   const fn = read('functions/index.js');
   assert.match(fn, /exports\.auditTrailPriceLists = _auditTrigger\('PriceLists'\);/);
   assert.match(fn, /exports\.shopSyncPriceList = /);
-  assert.match(fn, /pc\.checkOrderPrices\(order, products, overrides, customer\)/);
+  assert.match(fn, /pc\.checkOrderPrices\(order, products, overrides, customer(, promo)?\)/);
   assert.match(fn, /wao\.cartToOrder\(\{[^}]*customerPrices/);
   assert.match(read('firestore.rules'), /match \/stsb_price_lists\/\{listId\}/);
 });

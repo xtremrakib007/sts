@@ -756,6 +756,34 @@ describe('error log (failed loads with a reference)', () => {
   });
 });
 
+describe('promotions and free goods (js/promotions.js)', () => {
+  const promo = (extra = {}) => ({ name: 'Oil 12+1', type: 'free_goods', buyPid: 'oil', buyQty: 12, getPid: 'oil', getQty: 1,
+    repeat: true, maxFree: 0, pct: 0, startDate: '2026-12-01', endDate: '', outletIds: [], active: true, notes: '',
+    createdBy: 'admin', createdByName: 'A', createdAt: 'x', updatedBy: 'admin', updatedByName: 'A', updatedAt: 'x', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'promotions/p1'), promo()); });
+  });
+  test('every staff member reads them; customers and strangers do not', async () => {
+    for (const u of ['admin', 'sub', 'rep', 'driver', 'cashier']) await assertSucceeds(getDoc(doc(as(u), 'promotions/p1')), u);
+    await assertFails(getDoc(doc(anon(), 'promotions/p1')));
+  });
+  test('only admins set them up, stamped and well formed', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'promotions/n1'), promo()));
+    await assertSucceeds(setDoc(doc(as('owner'), 'promotions/n2'), promo({ updatedBy: 'owner', type: 'discount', pct: 10 })));
+    await assertFails(setDoc(doc(as('sub'), 'promotions/n3'), promo({ updatedBy: 'sub' })), 'not regional managers');
+    await assertFails(setDoc(doc(as('rep'), 'promotions/n4'), promo({ updatedBy: 'rep' })), 'not reps');
+    await assertFails(setDoc(doc(as('admin'), 'promotions/n5'), promo({ updatedBy: 'someone' })), 'stamped by the writer');
+    await assertFails(setDoc(doc(as('admin'), 'promotions/n6'), promo({ pct: 95 })), 'at most 90% off');
+    await assertFails(setDoc(doc(as('admin'), 'promotions/n7'), promo({ buyQty: 0 })), 'buy at least 1');
+    await assertFails(setDoc(doc(as('admin'), 'promotions/n8'), promo({ type: 'cash' })), 'known types only');
+    await assertFails(setDoc(doc(as('admin'), 'promotions/n9'), promo({ extra: 1 })), 'known fields only');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'promotions/p1'), { active: false, updatedBy: 'admin', updatedAt: 'y' }));
+    await assertFails(updateDoc(doc(as('rep'), 'promotions/p1'), { active: false, updatedBy: 'rep' }));
+    await assertFails(deleteDoc(doc(as('sub'), 'promotions/p1')));
+    await assertSucceeds(deleteDoc(doc(as('admin'), 'promotions/p1')));
+  });
+});
+
 describe('outlet check-in / check-out (js/outlet-visits.js)', () => {
   const open = (extra = {}) => ({ outletId: 'o1', outletName: 'Kedai', date: '2026-12-14', checkInAt: '2026-12-14T01:00:00Z',
     status: 'open', createdBy: 'rep', zoneId: 'z1', gps: { lat: 3.1, lng: 101.6, acc: 10 }, outletDistM: 20, ...extra });

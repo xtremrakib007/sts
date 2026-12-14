@@ -556,6 +556,26 @@ service cloud.firestore {
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
 
+    // Promotions and free goods (js/promotions.js): every staff member reads
+    // them (the order cart applies them); only admins set them up. The
+    // server price check (functions/price-check.js) allows free lines and
+    // promotion prices only for promotions that are live.
+    match /promotions/{promoId} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isStsbFinance());
+      allow create, update: if isSignedIn() && _isAdmin(ud())
+        && request.resource.data.get('updatedBy', '') == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'type', 'buyPid', 'buyQty', 'getPid', 'getQty', 'repeat', 'maxFree',
+             'pct', 'startDate', 'endDate', 'outletIds', 'zoneIds', 'active', 'notes',
+             'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.type in ['free_goods', 'discount']
+        && request.resource.data.buyPid is string && request.resource.data.buyPid.size() > 0
+        && request.resource.data.buyQty is int && request.resource.data.buyQty >= 1
+        && request.resource.data.get('pct', 0) is number && request.resource.data.get('pct', 0) >= 0 && request.resource.data.get('pct', 0) <= 90
+        && request.resource.data.get('outletIds', []) is list;
+      allow delete: if isSignedIn() && _isAdmin(ud());
+    }
+
     // Minimum selling price per product: admins and sub-admins only, so
     // salesmen and portal users can never read it.
     // WhatsApp order updates. Queued by Cloud Functions only; the wa-sender

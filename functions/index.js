@@ -569,7 +569,17 @@ async function _priceCheck(order, zid, trustAdmins = true) {
   // The outlet's price lists: their lower prices are allowed (never below the minimum).
   const customer = await _customerPrices(order.outletId, ids.filter((id) => products[id])
     .map((id) => ({ id, ...products[id], ...(overrides[id] && overrides[id].price != null ? { price: overrides[id].price } : {}) })));
-  return pc.checkOrderPrices(order, products, overrides, customer);
+  const promo = await _promosFor(order, zid);
+  return pc.checkOrderPrices(order, products, overrides, customer, promo);
+}
+
+// ── Promotions and free goods (js/promotions.js, root `promotions`) ──
+const PROMO = require('./promotions');
+async function _promosFor(order, zid) {
+  const snap = await db().collection('promotions').where('active', '==', true).get();
+  const promos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const date = String(order.date || _todayLocal()).slice(0, 10);
+  return PROMO.apply(promos, order.items || [], { date, outletId: order.outletId || '', zoneId: zid || '' });
 }
 
 // ── Customer price lists (js/price-lists.js, stsb_price_lists) ──
