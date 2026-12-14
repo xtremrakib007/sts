@@ -694,6 +694,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
+<script defer src="/vendor/admin-otp.js"></script>
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
@@ -841,6 +842,7 @@ window.selectTenant = function(tenantId) {
       if (user) {
         const r = await resolvePortalProfile(user, _selectedLoginRole);
         if (!r.ok) { await denyPortalLogin(r.error); return; }
+        if (!(await _adminOtpGate(user, r.profile))) return;
         _user = { uid: user.uid, ...r.profile };
         _appRole = _selectedLoginRole;
         showApp();
@@ -887,6 +889,13 @@ async function resolvePortalProfile(user, app) {
   if (!(PORTAL_ROLES[app] || PORTAL_ROLES.erp).includes(role)) return { ok: false, error: 'Access denied for this role.' };
   return { ok: true, profile: { ...data, role } };
 }
+// The owner and admins confirm each sign-in with an authenticator code
+// (/vendor/admin-otp.js); without it the rules give them no admin powers.
+async function _adminOtpGate(user, profile) {
+  if (!window.AdminOtp || !AdminOtp.needs(profile.role)) return true;
+  return AdminOtp.gate({ user, role: profile.role, projectId: SHARED_CONFIG.projectId, issuer: 'STSB',
+    signOut: () => signOut(_auth) });
+}
 async function denyPortalLogin(message) {
   _user = null;
   const err = document.getElementById('authErr');
@@ -931,6 +940,7 @@ window.doLogin = async function() {
         if (user) {
           const r = await resolvePortalProfile(user, 'erp');
           if (!r.ok) { await denyPortalLogin(r.error); return; }
+          if (!(await _adminOtpGate(user, r.profile))) return;
           _user = { uid: user.uid, ...r.profile };
           _appRole = 'erp';
           showApp();

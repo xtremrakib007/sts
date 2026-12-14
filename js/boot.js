@@ -9,6 +9,14 @@ async function bootApp() {
   try {
     CU = window.__currentUser;
     if(!CU || !CU.uid) { showLoginPage(); return; }
+    // ★ The owner and admins confirm each sign-in with an authenticator code
+    //   (js/admin-otp.js); without it the rules give them no admin powers.
+    if (typeof AdminOtp !== 'undefined' && AdminOtp.needs(CU.role)) {
+      const SF = window.__SF;
+      const ok = await AdminOtp.gate({ user: SF.auth.currentUser, role: CU.role,
+        projectId: SF.db.app.options.projectId, issuer: 'STSB', signOut: () => SF.signOut(SF.auth) });
+      if (!ok) return;
+    }
     // super_admin is the ERP's name for the owner account: same access here.
     if (CU.role === 'super_admin') CU = { ...CU, role: 'admin', isOwner: true, erpRole: 'super_admin' };
 
