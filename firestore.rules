@@ -48,10 +48,18 @@ service cloud.firestore {
     // STFM role predicates
     // The owner account is either role 'admin' with isOwner: true, or role
     // 'super_admin' (the ERP's name for the same account).
-    function _isOwner(u)       { return (u.get('role','') == 'admin' && u.get('isOwner', false) == true) || u.get('role','') == 'super_admin'; }
-    function _isAdmin(u)       { return u.get('role','') == 'admin' || u.get('role','') == 'super_admin'; }
+    //
+    // The owner and admins confirm each sign-in with a code from an
+    // authenticator app (functions/otp.js, adminOtp): the server then sets
+    // the claim otpAt to that sign-in's auth_time. Until then they have no
+    // admin powers. A new sign-in has a new auth_time, so it needs a new code.
+    function _otpOk() {
+      return request.auth != null && request.auth.token.get('otpAt', -1) == request.auth.token.auth_time;
+    }
+    function _isOwner(u)       { return ((u.get('role','') == 'admin' && u.get('isOwner', false) == true) || u.get('role','') == 'super_admin') && _otpOk(); }
+    function _isAdmin(u)       { return (u.get('role','') == 'admin' || u.get('role','') == 'super_admin') && _otpOk(); }
     function _isSubAdmin(u)    { return u.get('role','') == 'sub_admin'; }
-    function _isAdminOrSub(u)  { return u.get('role','') in ['admin', 'sub_admin', 'super_admin']; }
+    function _isAdminOrSub(u)  { return u.get('role','') == 'sub_admin' || _isAdmin(u); }
     function _isSalesRep(u)    { return u.get('role','') == 'sales_rep'; }
     function _isDeliveryMan(u) { return u.get('role','') == 'delivery_man'; }
     // Whoever changes a price stamps updatedBy with their own uid, so the
@@ -1004,7 +1012,7 @@ service cloud.firestore {
 
     function isStsbERPAdmin() {
       return isSignedIn() && (
-        _isOwner(stsbProfile()) || stsbProfile().get('role', '') == 'super_admin'
+        _isOwner(stsbProfile()) || (stsbProfile().get('role', '') == 'super_admin' && _otpOk())
       );
     }
 
@@ -1045,7 +1053,8 @@ service cloud.firestore {
         && chatProfile().get('status', 'active') == 'active';
     }
     function chatManager() {
-      return chatStaff() && chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin'];
+      return chatStaff() && (chatProfile().get('role', '') == 'sub_admin'
+        || (chatProfile().get('role', '') in ['admin', 'super_admin'] && _otpOk()));
     }
     // The name and role on someone's chat key are their own (no posing as the boss).
     function chatOwnName(n) {

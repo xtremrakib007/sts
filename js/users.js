@@ -69,6 +69,7 @@ function renderUserCards(){
       </div>
       <div class="uc-act">
         <button class="btn btn-ghost btn-sm" style="border-color:var(--blu);color:var(--blu)" onclick="openAdminResetPassword('${nm}','${escH(u.email||'')}')">🔒 Reset Password</button>
+        ${isOwner()&&['admin','super_admin'].includes(u.role)?`<button class="btn btn-ghost btn-sm" onclick="resetAdminOtp('${escH(u.uid)}','${nm}')" title="Lost phone: they set up the authenticator app again at their next sign-in">🔐 Reset sign-in codes</button>`:''}
         ${canToggle?`<button class="btn btn-ghost btn-sm" style="border-color:${active?'var(--ylw)':'var(--grn)'};color:${active?'var(--ylw)':'var(--grn)'}" onclick="toggleUser('${escH(u.uid)}','${escH(u.status||'active')}')">${active?'🚫 Disable':'✅ Enable'}</button>`:''}
         ${canPay?`<button class="btn btn-ghost btn-sm" onclick="openPaySettings('${escH(u.uid)}')">💰 Pay</button>`:''}
         ${canDelete?`<button class="btn btn-ghost btn-sm uc-del" onclick="deleteUser('${escH(u.uid)}','${nm}')">🗑️ Delete</button>`:''}
@@ -390,3 +391,14 @@ function showUserId(uid, name, role) {
   document.body.appendChild(el);
 }
 
+
+// The owner removes an admin's authenticator codes (js/admin-otp.js): they set
+// the app up again at their next sign-in. Also for the owner's own account.
+async function resetAdminOtp(uid,name){
+  if(!confirm(`Reset the sign-in codes of ${name}?\n\nUse this when they lost their phone. They set up the authenticator app again at their next sign-in.`))return;
+  try{
+    const SF=window.__SF;
+    await AdminOtp.reset(SF.auth.currentUser,SF.db.app.options.projectId,uid);
+    showToast(`Sign-in codes reset for ${name}`,'success');
+  }catch(e){showToast('Could not reset: '+e.message,'error');}
+}

@@ -18,8 +18,12 @@ service firebase.storage {
         ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data : {};
     }
     function isStaff() { return signedIn() && profile().get('role', '') != ''; }
+    // The owner and admins have admin powers only in a sign-in confirmed with
+    // an authenticator code (firestore.rules _otpOk, functions/otp.js).
+    function otpOk() { return request.auth.token.get('otpAt', -1) == request.auth.token.auth_time; }
     function isAdmin() {
-      return signedIn() && profile().get('role', '') in ['admin', 'sub_admin', 'super_admin'];
+      return signedIn() && (profile().get('role', '') == 'sub_admin'
+        || (profile().get('role', '') in ['admin', 'super_admin'] && otpOk()));
     }
     function isImage(maxBytes) {
       return request.resource.size < maxBytes
@@ -56,14 +60,16 @@ service firebase.storage {
     function isHrStaff() {
       let p = erpProfile();
       return signedIn() && p.get('status', 'active') == 'active'
-        && (p.get('role', '') in ['super_admin', 'hr_manager'] || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true));
+        && (p.get('role', '') == 'hr_manager'
+            || ((p.get('role', '') == 'super_admin' || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true)) && otpOk()));
     }
     // WhatsApp photos and files sent to the business number (ERP → WhatsApp
     // Inbox). The sender program uploads them; ERP admins and Support open them.
     function isWaAgent() {
       let p = erpProfile();
       return signedIn() && p.get('status', 'active') == 'active'
-        && (p.get('role', '') in ['super_admin', 'support'] || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true));
+        && (p.get('role', '') == 'support'
+            || ((p.get('role', '') == 'super_admin' || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true)) && otpOk()));
     }
     match /wa_media/{phone}/{file} {
       allow read: if isWaAgent();
@@ -83,9 +89,8 @@ service firebase.storage {
     function isShopChatStaff() {
       let p = erpProfile();
       return signedIn() && (
-        profile().get('role', '') in ['admin', 'sub_admin', 'super_admin']
-        || p.get('role', '') == 'super_admin'
-        || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true)
+        isAdmin()
+        || ((p.get('role', '') == 'super_admin' || (p.get('role', '') == 'admin' && p.get('isOwner', false) == true)) && otpOk())
         || (p.get('role', '') == 'support' && p.get('status', 'active') == 'active'));
     }
     match /shopChatFiles/{chatId}/{file} {

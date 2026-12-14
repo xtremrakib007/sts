@@ -66,7 +66,11 @@ beforeEach(async () => {
   });
 });
 
-const as = (uid) => env.authenticatedContext(uid).firestore();
+// Signed-in sessions confirmed with an authenticator code (otpAt = auth_time,
+// which the emulator sets to 0): admins have their powers. asNoOtp: a fresh
+// sign-in before the code (functions/otp.js).
+const as = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).firestore();
+const asNoOtp = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
 describe('attendance', () => {
@@ -362,7 +366,7 @@ describe('new roles: Regional Manager, DIC, Cashier, Driver', () => {
 });
 
 describe('storage', () => {
-  const st = (uid) => env.authenticatedContext(uid).storage();
+  const st = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).storage();
   const jpg = (n = 2000) => new Uint8Array(n);
   const meta = { contentType: 'image/jpeg' };
   beforeEach(async () => {
@@ -612,7 +616,7 @@ describe('PRD roles: Finance, HR Manager, Warehouse Manager, Support', () => {
 });
 
 describe('employee documents (storage)', () => {
-  const st = (uid) => env.authenticatedContext(uid).storage();
+  const st = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).storage();
   const pdf = { contentType: 'application/pdf' };
   test('HR Manager and the owner upload, open and delete; nobody else', async () => {
     await assertSucceeds(uploadBytes(ref(st('hrm'), 'hr_docs/e1/contract.pdf'), new Uint8Array(3000), pdf));
@@ -626,7 +630,7 @@ describe('employee documents (storage)', () => {
 });
 
 describe('chat files (storage)', () => {
-  const st = (uid) => env.authenticatedContext(uid).storage();
+  const st = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).storage();
   const proxied = !!(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
   const skip = proxied && 'HTTPS_PROXY is set; emulator cross-service rules cannot run behind a proxy';
   test('shop chat files: admins, RMs, the owner and Support send and open them; nobody else', { skip }, async () => {
@@ -658,7 +662,7 @@ describe('chat files (storage)', () => {
 });
 
 describe('WhatsApp files (storage)', () => {
-  const st = (uid) => env.authenticatedContext(uid).storage();
+  const st = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).storage();
   test('the sender program uploads; the owner and Support open; nobody changes them', async () => {
     const jpg = { contentType: 'image/jpeg' };
     await assertSucceeds(uploadBytes(ref(st('waSender'), 'wa_media/60123456789/ABC123.jpg'), new Uint8Array(2000), jpg));
@@ -763,6 +767,30 @@ describe('location sharing mode (js/tracking.js _saveLocMode)', () => {
     await assertSucceeds(updateDoc(doc(as('rep'), 'users/rep'), { locMode: 'background', locModeAt: at, locModeNote: '' }));
     await assertFails(updateDoc(doc(as('rep'), 'users/rep2'), { locMode: 'background', locModeAt: at, locModeNote: '' }), 'not someone else');
     await assertFails(updateDoc(doc(as('rep'), 'users/rep'), { locMode: 'background', role: 'admin' }), 'nothing else with it');
+  });
+});
+
+describe('admin sign-in codes (functions/otp.js)', () => {
+  test('admins and the owner have no admin powers until the sign-in is confirmed', async () => {
+    for (const u of ['admin', 'owner']) {
+      await assertSucceeds(getDoc(doc(as(u), 'orders/o1')), u + ' confirmed');
+      await assertFails(getDoc(doc(asNoOtp(u), 'orders/o1')), u + ' not confirmed');
+      await assertFails(setDoc(doc(asNoOtp(u), 'products/p2'), { name: 'X', price: 1, updatedBy: u }), u + ' cannot change products');
+    }
+    // an older confirmation (another sign-in) does not count
+    const old = env.authenticatedContext('admin', { otpAt: 5, auth_time: 9 }).firestore();
+    await assertFails(getDoc(doc(old, 'orders/o1')));
+    // they can still read their own profile (the app needs the role to ask for the code)
+    await assertSucceeds(getDoc(doc(asNoOtp('admin'), 'users/admin')));
+    // other staff need no code
+    await assertSucceeds(getDoc(doc(asNoOtp('sub'), 'orders/o1')), 'regional managers');
+    await assertSucceeds(getDoc(doc(asNoOtp('rep'), 'users/rep')));
+  });
+  test('nobody reads or writes the secrets in the app', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'otpSecrets/owner'), { secret: 'ABC', enabled: true }); });
+    await assertFails(getDoc(doc(as('owner'), 'otpSecrets/owner')));
+    await assertFails(setDoc(doc(as('owner'), 'otpSecrets/owner'), { secret: 'X' }));
+    await assertFails(setDoc(doc(as('admin'), 'otpSecrets/admin'), { secret: 'X' }));
   });
 });
 
