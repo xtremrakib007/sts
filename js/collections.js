@@ -23,7 +23,7 @@ async function loadCollections() {
   document.getElementById('colTbody').innerHTML=cols.map(c=>`<tr>
     <td style="font-family:'Syne',sans-serif;font-size:12px;font-weight:700">${c.id}</td>
     <td style="font-size:12px">${outletName(c.outletId)}</td>
-    <td style="font-size:12px;color:var(--tx2)">${userName(c.createdBy)}</td>
+    <td style="font-size:12px;color:var(--tx2)">${userName(c.createdBy)}${isAdmin()?VisitProof.badgeFor(c):''}</td>
     <td><span style="font-family:'Syne',sans-serif;font-weight:800;color:var(--grn)">${fmt(c.amount)}</span></td>
     <td><span class="bdg ${mC[c.mode]||'bdg-gry'}">${c.mode}</span></td>
     <td style="font-size:12px;color:var(--tx2)">${c.date}</td>
@@ -46,6 +46,7 @@ async function openNewCollection(outletId='') {
     document.getElementById('cOutlet').value=outletId;
     loadOutletPendingBalance(outletId);
   }
+  VisitProof.warmUp(); // GPS ready by the time it is saved
   openM('mCol');
 }
 
@@ -115,13 +116,19 @@ function fillPendingAmount() {
   }
 }
 
+let _colSaving=false;
 async function saveCollection() {
   const outletId=document.getElementById('cOutlet').value;
   const amount=parseFloat(document.getElementById('cAmt').value);
   if(!outletId){showToast('Select an outlet','error');return;}
   if(!amount||amount<=0){showToast('Enter valid amount','error');return;}
   const colId='COL-'+uid6();
+  if(_colSaving)return; // a second tap while the location is taken
+  _colSaving=true;
+  try {
+  const proof=await VisitProof.proofFor(outletId); // was the rep at the outlet (js/visit-proof.js)
   await sfAdd('collections',{
+    ...proof,
     id:colId,outletId,amount,
     mode:document.getElementById('cMode').value,
     date:document.getElementById('cDate').value,
@@ -134,6 +141,7 @@ async function saveCollection() {
   closeM('mCol');
   invalidateDashCache();showToast(`Collection of ${fmt(amount)} recorded 💰`,'success');
   loadCollections();renderDashboard();updateSidebarStats();
+  } finally { _colSaving=false; }
 }
 
 async function delCollection(id) {
