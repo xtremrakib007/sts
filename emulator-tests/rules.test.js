@@ -862,3 +862,30 @@ describe('outlet check-in / check-out (js/outlet-visits.js)', () => {
     await assertFails(deleteDoc(doc(as('rep'), 'outletVisits/v1')));
   });
 });
+
+describe('returns from the field (js/field-returns.js)', () => {
+  const req = (u, extra = {}) => ({ orderDocId: 'o1', orderNo: 'ORD-1', outletId: 'out1', outletName: 'Kedai A', zoneId: 'z1',
+    lines: [{ line: 0, qty: 2, condition: 'damaged', name: 'Oil' }], reason: 'Expired', note: '', photo: 'data:image/jpeg;base64,AAA',
+    gps: { lat: 3.1, lng: 101.6 }, requestedBy: u, requestedByName: u, status: 'submitted', createdAt: '2026-12-15T01:00:00Z', ...extra });
+  test('staff send their own request; nobody changes it afterwards', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'field_returns/f1'), req('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f2'), req('admin')), 'not in someone else\'s name');
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f3'), req('rep', { status: 'posted' })), 'only as submitted');
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f4'), req('rep', { amount: 100 })), 'no amount from the phone');
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f5'), req('rep', { erpReturnId: 'x' })));
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f6'), req('rep', { lines: [] })), 'at least one line');
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f7'), req('rep', { reason: '' })));
+    await assertFails(setDoc(doc(as('rep'), 'field_returns/f8'), req('rep', { photo: 'x'.repeat(400001) })), 'photo size');
+    await assertFails(updateDoc(doc(as('rep'), 'field_returns/f1'), { status: 'posted' }));
+    await assertFails(updateDoc(doc(as('admin'), 'field_returns/f1'), { status: 'posted' }), 'the server only');
+    await assertFails(deleteDoc(doc(as('rep'), 'field_returns/f1')));
+  });
+  test('the rep reads their own; admins and the ERP read all', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'field_returns/g1'), req('rep')); });
+    await assertSucceeds(getDoc(doc(as('rep'), 'field_returns/g1')));
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'field_returns'), where('requestedBy', '==', 'rep'))));
+    await assertFails(getDocs(collection(as('rep'), 'field_returns')), 'not everyone\'s');
+    for (const u of ['admin', 'owner', 'sub']) await assertSucceeds(getDocs(collection(as(u), 'field_returns')), u);
+    await assertFails(getDocs(collection(asNoOtp('admin'), 'field_returns')), 'admin without the sign-in code');
+  });
+});

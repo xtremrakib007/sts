@@ -943,6 +943,26 @@ service cloud.firestore {
     }
 
     // AUDIT LOG — append-only events from authenticated internal users.
+    // Returns from the field (js/field-returns.js): a rep or driver records
+    // goods handed back on a delivered order, with a photo. The fieldReturn
+    // function checks it and raises the ERP return; only the server changes
+    // it afterwards (status, credit note).
+    match /field_returns/{id} {
+      allow read: if isSignedIn() && (resource.data.requestedBy == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.keys().hasOnly(['orderDocId', 'orderNo', 'outletId', 'outletName', 'zoneId', 'lines',
+             'reason', 'note', 'photo', 'gps', 'requestedBy', 'requestedByName', 'status', 'createdAt'])
+        && request.resource.data.orderDocId is string && request.resource.data.orderDocId.size() > 0
+        && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 100
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300
+        && request.resource.data.get('note', '').size() <= 300
+        && request.resource.data.get('photo', '').size() < 400000;
+      allow update, delete: if false;
+    }
+
     // Proof of delivery (photo, receiver, GPS), one per app order. Written
     // once by the delivery man completing the delivery; never edited.
     match /deliveryProofs/{orderDocId} {

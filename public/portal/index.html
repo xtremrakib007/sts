@@ -3430,7 +3430,7 @@ async function returns() {
       return `<tr><td style="font-size:11px">${_esc(String(r.createdAt || '').slice(0, 10))}</td>
         <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(r.orderId)}</td><td>${_esc(r.customer || '')}</td>
         <td style="font-size:11px">${items}</td><td style="font-family:'DM Mono',monospace;text-align:right">${r.amount != null ? fmt(r.amount) : '…'}</td>
-        <td style="font-size:11px">${_esc(r.reason || '')}</td><td>${badgeStatus(r.status)}${r.error ? `<div style="font-size:10px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
+        <td style="font-size:11px">${r.source === 'field' ? `<span class="badge" style="background:var(--blu-bg,#1e3a5f);color:var(--blu,#60a5fa);margin-right:4px">📱 Field</span>` : ''}${_esc(r.reason || '')}${r.fieldReturnId && r.hasPhoto ? ` <button class="btn btn-ghost" style="padding:2px 7px;font-size:11px" onclick="viewFieldReturnPhoto('${_esc(r.fieldReturnId)}')">📷 Photo</button>` : ''}</td><td>${badgeStatus(r.status)}${r.error ? `<div style="font-size:10px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
         <td style="font-size:11px">${_esc(r.requestedByName || '')}</td><td style="white-space:nowrap">${act}</td></tr>`;
     }).join('');
     let cnTotal = 0;
@@ -3454,6 +3454,19 @@ async function returns() {
         <tbody>${cRows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:24px">No credit notes yet</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
+
+// Returns from the field: the photo the rep took stays on field_returns.
+window.viewFieldReturnPhoto = async function(id) {
+  try {
+    const f = (await getDoc(doc(_db, 'field_returns', id))).data();
+    if (!f || !f.photo || !/^data:image\/jpeg;base64,/.test(f.photo)) { showToast('No photo', 'warn'); return; }
+    _stockModal('mFrPhoto', `📷 Return photo — ${_esc(f.outletName || f.orderNo || '')}`, `
+      <img src="${f.photo}" style="max-width:100%;border-radius:8px">
+      <div style="font-size:12px;color:var(--tx3);margin-top:8px">${_esc(f.requestedByName || '')} · ${_esc(String(f.createdAt || '').replace('T', ' ').slice(0, 16))}${f.note ? ' · ' + _esc(f.note) : ''}</div>
+      ${f.gps && f.gps.lat ? `<div style="font-size:12px"><a href="https://maps.google.com/?q=${_n(f.gps.lat)},${_n(f.gps.lng)}" target="_blank" rel="noopener">📍 Where it was taken</a></div>` : ''}`,
+      `<button class="btn btn-ghost" onclick="closeModal('mFrPhoto')">Close</button>`);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 
 window.openReturn = async function(orderId) {
   orderId = orderId || prompt('Order number to return against (e.g. ORD-ABC123):');

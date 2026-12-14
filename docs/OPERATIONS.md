@@ -201,3 +201,12 @@ Regional managers and other staff are not asked.
   automatic time.
 - Secrets are only in `otpSecrets/` (no app can read it), checked by the
   `adminOtp` Cloud Function (`functions/otp.js`).
+
+## 10. Returns from the field
+
+Reps and delivery drivers record goods an outlet hands back on a **delivered** order: open the order → **↩️ Return goods** → quantity, *damaged / expired* or *good*, reason, note and a photo. Their requests and statuses are under **Menu → ↩️ My Returns**.
+
+- The server (`fieldReturn`) checks who raised it (the order's rep, its driver or an admin) and what is still open to return, then raises an ERP return `FR-…` in the rep's name. If the order has not reached the ERP yet, the request shows *Not accepted* with the reason; send it again later.
+- ERP → **Returns**: field returns carry **📱 Field** and a **📷 Photo** button. Any admin approves or rejects as before; approval issues the credit note, puts good stock back and writes damaged stock off.
+- The rep sees *Waiting for approval*, *Approved · CN-…* or *Rejected* with the admin's note. The goods themselves go back to the warehouse with the rep or driver.
+
