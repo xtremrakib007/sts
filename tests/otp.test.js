@@ -104,3 +104,31 @@ test('wiring: server, rules, Sales App, ERP portal, owner reset', () => {
   assert.match(read('js/users.js'), /resetAdminOtp\(/);
   assert.match(read('index.html'), /connect-src [^;]*https:\/\/\*\.cloudfunctions\.net/, 'the Sales App may call the code check');
 });
+
+test('an admin resets their own codes, then is signed out', async () => {
+  const A = require('../js/admin-otp.js');
+  const calls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body) }); return { ok: true, json: async () => ({ ok: true }) }; };
+  try {
+    const user = { getIdToken: async () => 'tok' };
+    let out = 0;
+    // says no: nothing happens
+    assert.equal(await A.resetSelf({ user, projectId: 'p', signOut: () => { out++; }, confirmFn: () => false, alertFn: () => {} }), false);
+    assert.equal(calls.length, 0);
+    // says yes: reset of their own account (no uid), then signed out
+    assert.equal(await A.resetSelf({ user, projectId: 'p', signOut: () => { out++; }, confirmFn: () => true, alertFn: () => {} }), true);
+    assert.deepEqual(calls[0].body, { action: 'reset' });
+    assert.match(calls[0].url, /p\.cloudfunctions\.net\/adminOtp$/);
+    assert.equal(out, 1);
+  } finally { global.fetch = realFetch; }
+  // the menu items: Sales App (shown after the code check) and ERP portal
+  assert.match(read('index.html'), /id="myOtpNav" style="display:none" onclick="resetMyOtp\(\)/);
+  assert.match(read('js/boot.js'), /if \(!ok\) return;\s+const otpNav = document\.getElementById\('myOtpNav'\)/);
+  assert.match(read('js/users.js'), /async function resetMyOtp\(\)\{[\s\S]{0,200}AdminOtp\.resetSelf\(/);
+  const portal = read('public/portal/index.html');
+  assert.match(portal, /id="sbOtpReset" style="display:none" onclick="_resetMyOtp\(\)"/);
+  assert.match(portal, /window\._resetMyOtp = async[\s\S]{0,200}AdminOtp\.resetSelf\(/);
+  // the server lets a confirmed admin reset their own account
+  assert.match(read('functions/index.js'), /else if \(enrolled && !OTP\.sessionVerified\(tok\)\)/);
+});
