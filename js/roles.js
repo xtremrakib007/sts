@@ -46,15 +46,15 @@
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
     warehouse_manager: { mode: 'warehouse', pages: ['inventory', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'], home: 'inventory' },
   };
-  /** Sales App home tiles each new role sees (existing roles keep theirs). */
+  /** Sales App home tiles each new role sees (existing roles keep theirs). My HR is not one: it is hidden from staff. */
   const APP_PAGES = {
-    driver: ['attendance', 'mytrips', 'advances', 'myhr'],
-    dic: ['attendance', 'deliveries', 'outlets', 'advances', 'myhr', 'catalogue'],
-    cashier: ['attendance', 'collection', 'advances', 'myhr'],
-    finance: ['attendance', 'advances', 'myhr'],
-    hr_manager: ['attendance', 'advances', 'myhr'],
-    support: ['attendance', 'advances', 'myhr'],
-    warehouse_manager: ['attendance', 'advances', 'myhr', 'catalogue'],
+    driver: ['attendance', 'mytrips', 'advances'],
+    dic: ['attendance', 'deliveries', 'outlets', 'advances', 'catalogue'],
+    cashier: ['attendance', 'collection', 'advances'],
+    finance: ['attendance', 'advances'],
+    hr_manager: ['attendance', 'advances'],
+    support: ['attendance', 'advances'],
+    warehouse_manager: ['attendance', 'advances', 'catalogue'],
   };
 
   const label = (role, opts = {}) => {

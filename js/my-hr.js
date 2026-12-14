@@ -1,5 +1,6 @@
-// ═══════════════ MY HR (staff self-service) ═══════════════
-// Every staff member: apply for leave and see balances, claim expenses with
+// ═══════════════ MY HR ═══════════════
+// Hidden from staff: only admins and regional managers see the page (menu,
+// home tile and goPage guard). Apply for leave and see balances, claim expenses with
 // a receipt photo, record overtime, and open payslips once the ERP has
 // approved the month's payroll (ERP → HR & Payroll). Admins and sub admins
 // also get a Team tab to approve their staff's leave and claims.

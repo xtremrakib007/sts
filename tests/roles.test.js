@@ -44,11 +44,20 @@ test('location: every staff role except admins is tracked every 5 minutes and sh
 
 test('cashier and driver see only what they need; admin menu hides for non-admins', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-  assert.deepEqual(R.APP_PAGES.cashier, ['attendance', 'collection', 'advances', 'myhr']);
-  assert.deepEqual(R.APP_PAGES.driver, ['attendance', 'mytrips', 'advances', 'myhr']);
+  assert.deepEqual(R.APP_PAGES.cashier, ['attendance', 'collection', 'advances']);
+  assert.deepEqual(R.APP_PAGES.driver, ['attendance', 'mytrips', 'advances']);
   const boot = read('js/boot.js');
   assert.match(boot, /querySelectorAll\('\.admin-only'\)\.forEach\(e => e\.style\.display = adminNav \? 'flex' : 'none'\)/);
   const html = read('index.html');
   assert.doesNotMatch(html.match(/page:'outlets'[^\n]*/)[0], /R_CASH/);
   assert.doesNotMatch(html.match(/page:'catalogue'[^\n]*/)[0], /R_ALL|R_CASH|R_DRIVER/);
+});
+
+test('My HR is hidden from staff: admins and regional managers only', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  for (const [role, pages] of Object.entries(R.APP_PAGES)) assert.ok(!pages.includes('myhr'), role);
+  const html = read('index.html');
+  assert.match(html, /\{ page:'myhr',[^\n]*roles:\[\.\.\.R_ADMIN\],/, 'home tile');
+  assert.match(html, /<div class="nitem admin-only" style="display:none" onclick='goPage\("myhr"\),closeSidebar\(\)'>/, 'menu item');
+  assert.match(read('js/ui.js'), /if\(pg==='myhr'&&!\(isAdmin\(\)\|\|CU\?\.role==='super_admin'\)\)\{showToast\('Access denied','error'\);return;\}/, 'page guard');
 });
