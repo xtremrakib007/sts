@@ -183,6 +183,12 @@ Staff Chat and Shop Chats can send photos, videos, voice/audio files, documents 
 
 ## 9. Admin sign-in codes (OTP)
 
+**Optional, per company — off by default.** Sairah Trading does not use them. A
+company that wants them gets them from the platform: `node saas/plan.js <id>
+--admin-otp on` (`--admin-otp off` turns them off). This writes
+`config/subscription.adminOtp`, which the company cannot change. When off,
+admins sign in with their password only and nothing below applies.
+
 The owner (super_admin) and admins confirm every new sign-in, in the Sales App
 and the ERP portal, with a 6-digit code from an authenticator app (Google or
 Microsoft Authenticator). The first time, the app shows a QR code to scan and

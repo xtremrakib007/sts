@@ -4,6 +4,10 @@
 // server checks it (functions/index.js adminOtp, functions/otp.js) and marks
 // the sign-in; firestore.rules give admin powers only then.
 //
+// Optional, per company: only when the platform turned them on
+// (config/subscription.adminOtp; AdminOtp.isOn reads it). Off → no code.
+//
+//   await AdminOtp.isOn(readSubscription) → true / false / null (unknown)
 //   await AdminOtp.gate({ user, role, projectId, signOut, issuer })
 //     → true when the sign-in is confirmed (or the role needs no code),
 //       false when the person signed out instead.
@@ -222,6 +226,15 @@
     return true;
   }
 
-  root.AdminOtp = { gate, reset, resetSelf, needs, verifiedNow };
+  /**
+   * Are sign-in codes turned on for this company? read: async () → the
+   * config/subscription data (or null when there is none). null when it
+   * could not be read: then the server decides (gate asks it).
+   */
+  async function isOn(read) {
+    try { const s = await read(); return !!(s && s.adminOtp === true); } catch (e) { return null; }
+  }
+
+  root.AdminOtp = { gate, reset, resetSelf, needs, verifiedNow, isOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.AdminOtp;
 })(typeof window !== 'undefined' ? window : globalThis);

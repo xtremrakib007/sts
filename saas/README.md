@@ -178,6 +178,8 @@ Companies sign up and pay by themselves on `https://<project>.web.app/` (the pla
 
 **By hand:** `node saas/plan.js <id> --pay-url https://…` sets a Pay now link yourself; `--pay-url=` removes it.
 
+**Admin sign-in codes** (authenticator app, docs/OPERATIONS.md §9) are off for every company unless it asks: `node saas/plan.js <id> --admin-otp on` turns them on, `--admin-otp off` turns them off again.
+
 ## Sairah on the same deploy script (stage 7)
 **Deploys:** Sairah Trading (company #1) is deployed by the same script as every company, `saas/deploy.js`. What it deploys and when it deploys stay exactly as before. Sairah is this repository itself, so no copy is made.
 

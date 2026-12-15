@@ -2,7 +2,7 @@
 // ═══════════════ SaaS stage 4: a company's plan ═══════════════
 //   node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7]
 //                          [--users 30] [--modules sales,erp,hr,shop] [--message "…"]
-//                          [--pay-url https://…] [--dry-run]
+//                          [--pay-url https://…] [--admin-otp on|off] [--dry-run]
 //
 // Changes the company's profile (saas/tenants/<id>.json → modules, plan) and
 // writes the plan to its own Firestore: config/subscription (js/plan.js
@@ -15,6 +15,8 @@
 //   lock now:      --status suspended
 //   pay link:      --pay-url https://…            (admins get a "Pay now" button;
 //                  --pay-url "" removes it; --status active clears it)
+//   sign-in codes: --admin-otp on                 (the owner and admins confirm each
+//                  sign-in with an authenticator app, js/admin-otp.js; off by default)
 //
 // Needs gcloud signed in as the platform service account.
 'use strict';
@@ -37,6 +39,8 @@ function subscriptionOf(t) {
     message: p.message || '',
     planId: p.id || '',
     payUrl: p.payUrl || '',
+    // Admin sign-in codes (js/admin-otp.js): only for companies that asked.
+    adminOtp: p.adminOtp === true,
   };
   return doc;
 }
@@ -72,6 +76,11 @@ function change(t, o = {}) {
     n.modules = [...new Set(['sales', ...m])];
   }
   if (o.message != null) n.plan.message = String(o.message);
+  if (o.adminOtp != null) {
+    const v = String(o.adminOtp).toLowerCase();
+    if (!['on', 'off', 'true', 'false'].includes(v)) throw new Error('--admin-otp is on or off');
+    if (v === 'on' || v === 'true') n.plan.adminOtp = true; else delete n.plan.adminOtp;
+  }
   if (o.payUrl != null && o.payUrl !== true) {
     if (o.payUrl && !/^https:\/\/[^\s"<>]+$/.test(o.payUrl)) throw new Error('--pay-url is an https:// link');
     if (o.payUrl) n.plan.payUrl = String(o.payUrl); else delete n.plan.payUrl;
@@ -94,7 +103,7 @@ function setPlan(id, o = {}, { dryRun = false, log = console.log, run = makeRunn
   const ok = run('curl', ['-sS', '-f', '-X', 'PATCH', url, '-H', `Authorization: Bearer ${token || '$TOKEN'}`, '-H', 'Content-Type: application/json', '--data', JSON.stringify({ fields: toFields(doc) })], { allowFail: true });
   if (ok === false && !dryRun) throw new Error(`Could not write the plan to ${pid} (is the platform account signed in?)`);
   if (save && !dryRun) fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
-  log(`${dryRun ? '(dry run) ' : '✔ '}${id}: ${doc.status}${doc.dueDate ? ' · due ' + doc.dueDate : ''} · ${doc.modules.join(', ')} · ${doc.userLimit || 'unlimited'} staff`);
+  log(`${dryRun ? '(dry run) ' : '✔ '}${id}: ${doc.status}${doc.dueDate ? ' · due ' + doc.dueDate : ''} · ${doc.modules.join(', ')} · ${doc.userLimit || 'unlimited'} staff${doc.adminOtp ? ' · 🔐 sign-in codes on' : ''}`);
   return { profile: t, doc };
 }
 

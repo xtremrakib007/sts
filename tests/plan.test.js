@@ -94,3 +94,14 @@ test('wired in: rules, server limit, Sales App and ERP', () => {
   assert.ok(p.indexOf('/vendor/plan.js') > 0);
   assert.match(read('saas/deploy.js'), /require\('\.\/plan\.js'\)\.setPlan\(id, \{\}/);
 });
+
+test('admin sign-in codes: off unless the platform turns them on for a company', () => {
+  const t = JSON.parse(read('saas/tenants/demo.json'));
+  assert.equal(SP.subscriptionOf(t).adminOtp, false, 'off by default');
+  const on = SP.change(t, { adminOtp: 'on' });
+  assert.equal(SP.subscriptionOf(on).adminOtp, true);
+  assert.equal(SP.subscriptionOf(SP.change(on, { status: 'active' })).adminOtp, true, 'paying does not turn it off');
+  assert.equal(SP.subscriptionOf(SP.change(on, { adminOtp: 'off' })).adminOtp, false);
+  assert.throws(() => SP.change(t, { adminOtp: 'maybe' }), /on or off/);
+  assert.deepEqual(SP.toFields({ adminOtp: true }), { adminOtp: { booleanValue: true } });
+});

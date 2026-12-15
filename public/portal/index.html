@@ -909,6 +909,9 @@ async function resolvePortalProfile(user, app) {
 // (/vendor/admin-otp.js); without it the rules give them no admin powers.
 async function _adminOtpGate(user, profile) {
   if (!window.AdminOtp || !AdminOtp.needs(profile.role)) return true;
+  // Optional, per company: only when turned on (config/subscription.adminOtp).
+  const on = await AdminOtp.isOn(async () => { const s = await getDoc(doc(_db, 'config', 'subscription')); return s.exists() ? s.data() : null; });
+  if (on === false) return true;
   const ok = await AdminOtp.gate({ user, role: profile.role, projectId: SHARED_CONFIG.projectId, issuer: 'STSB',
     signOut: () => signOut(_auth) });
   const btn = document.getElementById('sbOtpReset');

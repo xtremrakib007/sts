@@ -72,6 +72,11 @@ beforeEach(async () => {
 const as = (uid) => env.authenticatedContext(uid, { otpAt: 0 }).firestore();
 const asNoOtp = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
+// Sign-in codes are optional, per company (config/subscription.adminOtp,
+// written by the platform): tests about them turn them on first.
+const otpOn = () => env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'config/subscription'), { modules: ['sales', 'erp', 'hr', 'shop'], status: 'active', adminOtp: true });
+});
 
 describe('attendance', () => {
   test('everyone checks in for themselves only', async () => {
@@ -772,6 +777,7 @@ describe('location sharing mode (js/tracking.js _saveLocMode)', () => {
 
 describe('admin sign-in codes (functions/otp.js)', () => {
   test('admins and the owner have no admin powers until the sign-in is confirmed', async () => {
+    await otpOn();
     for (const u of ['admin', 'owner']) {
       await assertSucceeds(getDoc(doc(as(u), 'orders/o1')), u + ' confirmed');
       await assertFails(getDoc(doc(asNoOtp(u), 'orders/o1')), u + ' not confirmed');
@@ -785,6 +791,20 @@ describe('admin sign-in codes (functions/otp.js)', () => {
     // other staff need no code
     await assertSucceeds(getDoc(doc(asNoOtp('sub'), 'orders/o1')), 'regional managers');
     await assertSucceeds(getDoc(doc(asNoOtp('rep'), 'users/rep')));
+  });
+  test('off unless the company has them: then no code is needed', async () => {
+    for (const u of ['admin', 'owner']) {
+      await assertSucceeds(getDoc(doc(asNoOtp(u), 'orders/o1')), u + ' without a code');
+      await assertSucceeds(setDoc(doc(asNoOtp(u), 'products/p2'), { name: 'X', price: 1, updatedBy: u }), u + ' changes products');
+    }
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'config/subscription'), { status: 'active', adminOtp: false }); });
+    await assertSucceeds(getDoc(doc(asNoOtp('admin'), 'orders/o1')), 'turned off');
+    // everyone reads whether it is on (before the code is asked); only the platform changes it
+    await assertSucceeds(getDoc(doc(asNoOtp('admin'), 'config/subscription')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/subscription')));
+    await assertFails(setDoc(doc(as('owner'), 'config/subscription'), { status: 'active', adminOtp: false }), 'the company cannot change it');
+    await otpOn();
+    await assertFails(getDoc(doc(asNoOtp('admin'), 'orders/o1')), 'turned on');
   });
   test('nobody reads or writes the secrets in the app', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'otpSecrets/owner'), { secret: 'ABC', enabled: true }); });
@@ -886,6 +906,7 @@ describe('returns from the field (js/field-returns.js)', () => {
     await assertSucceeds(getDocs(query(collection(as('rep'), 'field_returns'), where('requestedBy', '==', 'rep'))));
     await assertFails(getDocs(collection(as('rep'), 'field_returns')), 'not everyone\'s');
     for (const u of ['admin', 'owner', 'sub']) await assertSucceeds(getDocs(collection(as(u), 'field_returns')), u);
+    await otpOn();
     await assertFails(getDocs(collection(asNoOtp('admin'), 'field_returns')), 'admin without the sign-in code');
   });
 });
@@ -974,6 +995,7 @@ describe('shelf & competitor check (js/shelf-check.js)', () => {
     await assertSucceeds(getDocs(collection(as('owner'), 'shelfChecks')));
     await assertSucceeds(getDocs(collection(as('sub'), 'shelfChecks')));
     await assertSucceeds(getDocs(query(collection(as('admin'), 'shelfCheckPhotos'), where('checkId', '==', 'c1'))));
+    await otpOn();
     await assertFails(getDocs(collection(asNoOtp('admin'), 'shelfChecks')), 'admins need the sign-in code');
   });
 });
@@ -1039,6 +1061,7 @@ describe('temperature check at loading (js/cold-chain.js)', () => {
     await assertFails(setDoc(doc(as('sub'), 'config/featureAccess'), v), 'not regional managers');
     await assertFails(setDoc(doc(as('rep'), 'config/featureAccess'), v));
     await assertFails(setDoc(doc(as('admin'), 'config/featureAccess'), { ...v, other: 1 }));
+    await otpOn();
     await assertFails(setDoc(doc(asNoOtp('admin'), 'config/featureAccess'), v), 'admin without the sign-in code');
     await assertSucceeds(getDoc(doc(as('store1'), 'config/featureAccess')));
     await assertSucceeds(getDoc(doc(as('rep'), 'config/featureAccess')));

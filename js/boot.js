@@ -11,7 +11,13 @@ async function bootApp() {
     if(!CU || !CU.uid) { showLoginPage(); return; }
     // ★ The owner and admins confirm each sign-in with an authenticator code
     //   (js/admin-otp.js); without it the rules give them no admin powers.
-    if (typeof AdminOtp !== 'undefined' && AdminOtp.needs(CU.role)) {
+    //   Optional: only when the company has them turned on (config/subscription.adminOtp).
+    window.__adminOtpOn = false;
+    if (typeof AdminOtp !== 'undefined' && AdminOtp.needs(CU.role)
+        && (window.__adminOtpOn = await AdminOtp.isOn(async () => {
+          const s = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'subscription'));
+          return s.exists() ? s.data() : null;
+        })) !== false) {
       const SF = window.__SF;
       const ok = await AdminOtp.gate({ user: SF.auth.currentUser, role: CU.role,
         projectId: SF.db.app.options.projectId, issuer: 'STSB', signOut: () => SF.signOut(SF.auth) });
