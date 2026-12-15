@@ -1006,16 +1006,42 @@ describe('push notifications on every device (js/push-devices.js)', () => {
 describe('temperature check at loading (js/cold-chain.js)', () => {
   const rec = (u, extra = {}) => ({ date: '2026-12-16', at: '2026-12-16T07:00:00Z', by: u, byName: u, zoneId: 'z1', frozenTemp: -18, chilledTemp: 3,
     vehicleNo: 'WXY 1', note: '', need: { frozen: true, fresh: true }, photo: 'data:image/jpeg;base64,AAAA', gps: null, ...extra });
-  test('drivers and reps save their own; only the server marks it', async () => {
-    await assertSucceeds(setDoc(doc(as('driver'), 'coldChecks/c1'), rec('driver')));
-    await assertSucceeds(setDoc(doc(as('rep'), 'coldChecks/c2'), rec('rep', { chilledTemp: null })));
-    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c3'), rec('rep')), 'not for someone else');
-    await assertFails(setDoc(doc(as('cashier'), 'coldChecks/c4'), rec('cashier')));
-    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c5'), rec('driver', { status: 'ok' })), 'no status from the app');
-    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c6'), rec('driver', { frozenTemp: '<b>-18</b>' })), 'numbers only');
-    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c7'), rec('driver', { photo: '' })), 'a photo is required');
-    await assertFails(updateDoc(doc(as('driver'), 'coldChecks/c1'), { frozenTemp: -25 }));
+  const seedStore = (extra) => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, 'stsb_users/store1'), { role: 'storeman', status: 'active' });
+    await setDoc(doc(d, 'stsb_users/wm'), { role: 'warehouse_manager', status: 'active' });
+    if (extra) await setDoc(doc(d, 'config/featureAccess'), extra);
+  });
+  test('by default the store team records it (for a driver); not reps or drivers', async () => {
+    await seedStore();
+    await assertSucceeds(setDoc(doc(as('store1'), 'coldChecks/c1'), rec('store1', { forDriver: 'driver', forDriverName: 'Driver' })));
+    await assertSucceeds(setDoc(doc(as('wm'), 'coldChecks/c2'), rec('wm', { chilledTemp: null })));
+    await assertFails(setDoc(doc(as('rep'), 'coldChecks/c3'), rec('rep')), 'not sales reps');
+    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c4'), rec('driver')), 'not drivers unless the admin adds them');
+    await assertFails(setDoc(doc(as('store1'), 'coldChecks/c5'), rec('wm')), 'not as someone else');
+    await assertFails(setDoc(doc(as('store1'), 'coldChecks/c6'), rec('store1', { status: 'ok' })), 'no status from the app');
+    await assertFails(setDoc(doc(as('store1'), 'coldChecks/c7'), rec('store1', { frozenTemp: '<b>-18</b>' })), 'numbers only');
+    await assertFails(setDoc(doc(as('store1'), 'coldChecks/c8'), rec('store1', { photo: '' })), 'a photo is required');
+    await assertFails(updateDoc(doc(as('store1'), 'coldChecks/c1'), { frozenTemp: -25 }));
     await assertFails(updateDoc(doc(as('owner'), 'coldChecks/c1'), { status: 'ok' }));
+  });
+  test('the admin chooses who: roles, people added, people left out', async () => {
+    await seedStore({ coldChain: { roles: ['driver'], users: ['rep'], blocked: ['lorry'] } });
+    await assertSucceeds(setDoc(doc(as('rep'), 'coldChecks/c1'), rec('rep')), 'added by name');
+    await assertFails(setDoc(doc(as('lorry'), 'coldChecks/c2'), rec('lorry')), 'left out although a driver');
+    await assertFails(setDoc(doc(as('store1'), 'coldChecks/c3'), rec('store1')), 'storeman role not ticked');
+    await assertFails(setDoc(doc(as('rep2'), 'coldChecks/c4'), rec('rep2')));
+  });
+  test('only admins set who can use it; everyone reads it', async () => {
+    await seedStore();
+    const v = { coldChain: { roles: ['storeman'], users: [], blocked: [] }, updatedBy: 'admin', updatedAt: 'now' };
+    await assertSucceeds(setDoc(doc(as('admin'), 'config/featureAccess'), v));
+    await assertFails(setDoc(doc(as('sub'), 'config/featureAccess'), v), 'not regional managers');
+    await assertFails(setDoc(doc(as('rep'), 'config/featureAccess'), v));
+    await assertFails(setDoc(doc(as('admin'), 'config/featureAccess'), { ...v, other: 1 }));
+    await assertFails(setDoc(doc(asNoOtp('admin'), 'config/featureAccess'), v), 'admin without the sign-in code');
+    await assertSucceeds(getDoc(doc(as('store1'), 'config/featureAccess')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/featureAccess')));
   });
   test('who reads them', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -1067,6 +1093,10 @@ describe('free samples and display gifts (js/free-goods.js)', () => {
   test('reps record their own, waiting for the office', async () => {
     await assertSucceeds(setDoc(doc(as('rep'), 'freeGoods/f1'), rec('rep')));
     await assertFails(setDoc(doc(as('rep'), 'freeGoods/f2'), rec('rep2')), 'not for someone else');
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'config/featureAccess'), { freeGoods: { roles: ['sales_rep'], users: ['driver'], blocked: ['rep2'] } }));
+    await assertFails(setDoc(doc(as('rep2'), 'freeGoods/fx'), rec('rep2')), 'left out by the admin');
+    await assertSucceeds(setDoc(doc(as('driver'), 'freeGoods/fy'), rec('driver')), 'added by the admin');
+    await env.withSecurityRulesDisabled(async (ctx) => deleteDoc(doc(ctx.firestore(), 'config/featureAccess')));
     await assertFails(setDoc(doc(as('rep'), 'freeGoods/f3'), rec('rep', { status: 'approved' })), 'not approved by themselves');
     await assertFails(setDoc(doc(as('driver'), 'freeGoods/f4'), rec('driver')), 'drivers do not');
     await assertFails(setDoc(doc(as('rep'), 'freeGoods/f5'), rec('rep', { type: 'cash' })));

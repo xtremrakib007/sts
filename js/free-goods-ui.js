@@ -12,7 +12,8 @@ let _fgCfg; // config/freeGoods, once per session
 
 function _fgEsc(s) { return typeof escH === 'function' ? escH(s) : String(s == null ? '' : s); }
 function _fgSF() { return window.__SF; }
-function fgCanUse() { return !!CU && ['sales_rep', 'sub_admin', 'admin'].includes(CU.role); }
+// Who may give free goods is the admin's choice (js/feature-access.js).
+function fgCanUse() { return !!CU && typeof FeatureAccess !== 'undefined' && FeatureAccess.can(window.__featureCfg, 'freeGoods', CU); }
 
 async function _fgLoad(force) {
   const SF = _fgSF(), month = todayStr().slice(0, 7);
@@ -44,7 +45,7 @@ function _fgPrice(p) { return Number(p && (p.price ?? p.unitPrice)) || 0; }
 
 /** The form. outletId: from the outlet page (optional). */
 async function openFreeGoods(outletId) {
-  if (!fgCanUse()) { showToast('Only reps record free goods', 'warn'); return; }
+  if (!fgCanUse()) { showToast('The admin has not given you free samples & gifts', 'warn'); return; }
   _fgPhoto = ''; _fgLines = [];
   _fgModal();
   document.getElementById('fgBody').innerHTML = '<div style="text-align:center;padding:20px;color:var(--tx3)">Loading…</div>';

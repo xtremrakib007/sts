@@ -38,7 +38,7 @@
   const TRACKED = ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'sub_admin'];
   /** Roles that do their main work in the ERP portal, with their pages. */
   const PORTAL_MODES = {
-    storeman: { mode: 'store', pages: ['picking', 'inventory', 'storeRequests', 'stockLedger'], home: 'picking' },
+    storeman: { mode: 'store', pages: ['picking', 'coldChain', 'inventory', 'storeRequests', 'stockLedger'], home: 'picking' },
     dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
     cashier: { mode: 'cashier', pages: ['collections', 'invoices', 'hrCashPay'], home: 'collections' },
     finance: { mode: 'finance', pages: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'], home: 'receivables' },

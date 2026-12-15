@@ -1090,7 +1090,7 @@ exports.coldCheckCreated = functions.firestore.document('coldChecks/{id}').onCre
   await snap.ref.update({ status: v.ok ? 'ok' : 'warm', problems: v.problems, limits: coldChain.limits(cfg), checkedAt: new Date().toISOString() });
   if (!v.ok) {
     const tokens = await _getAdminTokens(c.zoneId || null);
-    await _sendPush(tokens, '🌡️ Too warm before delivery', `${String(c.byName || 'Driver').slice(0, 60)}${c.vehicleNo ? ' (' + String(c.vehicleNo).slice(0, 20) + ')' : ''}: ${v.problems.join('; ')}`.slice(0, 220),
+    await _sendPush(tokens, '🌡️ Too warm before delivery', `${String(c.forDriverName || c.byName || 'Driver').slice(0, 60)}${c.vehicleNo ? ' (' + String(c.vehicleNo).slice(0, 20) + ')' : ''}: ${v.problems.join('; ')}${c.forDriverName && c.byName ? ' — checked by ' + String(c.byName).slice(0, 40) : ''}`.slice(0, 220),
       { screen: 'dashboard', type: 'cold_chain', notifId: `cold-${snap.id}` }).catch(() => {});
   }
   return null;
