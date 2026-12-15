@@ -980,6 +980,39 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Shelf & competitor check (js/shelf-check.js): the rep records it at
+    // the outlet before checking out. Admins and regional managers read all
+    // (the report); the rep reads their own. Never changed afterwards.
+    match /shelfChecks/{id} {
+      allow read: if isSignedIn() && (resource.data.createdBy == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'outletVisitId', 'zoneId', 'area', 'date', 'at',
+             'closed', 'items', 'competitors', 'note', 'photos', 'gps', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.outletVisitId is string
+        && request.resource.data.at is string
+        && request.resource.data.items is list && request.resource.data.items.size() <= 60
+        && request.resource.data.competitors is list && request.resource.data.competitors.size() <= 30
+        && request.resource.data.photos is list && request.resource.data.photos.size() > 0 && request.resource.data.photos.size() <= 40
+        && request.resource.data.get('note', '').size() <= 500;
+      allow update, delete: if false;
+    }
+    match /shelfCheckPhotos/{id} {
+      allow read: if isSignedIn() && (resource.data.createdBy == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasOnly(['checkId', 'outletId', 'kind', 'comp', 'photo', 'createdBy', 'createdAt'])
+        && request.resource.data.kind in ['shelf', 'promo']
+        && request.resource.data.checkId is string
+        && request.resource.data.photo is string && request.resource.data.photo.size() < 400000;
+      allow update, delete: if false;
+    }
+
     // Returns from the field (js/field-returns.js): a rep or driver records
     // goods handed back on a delivered order, with a photo. The fieldReturn
     // function checks it and raises the ERP return; only the server changes

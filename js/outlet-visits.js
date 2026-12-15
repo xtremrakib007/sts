@@ -134,7 +134,8 @@
         }
       }
       const live = open.find((v) => !isStale(v, today));
-      _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date } : null);
+      const done = live && _open && _open.id === live.id ? _open.shelfCheckId : null;
+      _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date, ...(done ? { shelfCheckId: done } : {}) } : null);
     } catch (e) {
       console.warn('[OutletVisits] restore failed:', e.message);
       if (_open && isStale(_open, todayStr())) _remember(null); // eslint-disable-line no-undef
@@ -151,7 +152,7 @@
     if (_open && _open.outletId === outletId) { showToast(`Already checked in at ${outlet.name}`, 'info'); return; } // eslint-disable-line no-undef
     if (_open) {
       if (!confirm(`You are checked in at ${_open.outletName}.\n\nCheck out there and check in at ${outlet.name}?`)) return;
-      const ok = await checkOut(`Checked in at ${outlet.name}`);
+      const ok = await checkOut(`Checked in at ${outlet.name}`, outletId);
       if (!ok) return;
     }
     _busy = true;
@@ -190,10 +191,29 @@
     } catch (e) { showToast('Could not save the location: ' + e.message, 'error'); } // eslint-disable-line no-undef
   }
 
-  /** Check out of the open visit. Returns true when done. */
-  async function checkOut(note) {
+  /** The shelf check for the open visit is saved (js/shelf-check-ui.js). */
+  function markShelfDone(visitId, checkId) {
+    if (_open && _open.id === visitId && _open.shelfCheckId !== checkId) _remember({ ..._open, shelfCheckId: checkId });
+  }
+
+  /**
+   * Check out of the open visit. Returns true when done.
+   * The shelf check comes first: without one, its form opens and the
+   * check-out (then the check-in at nextOutletId) follows once it is saved.
+   */
+  async function checkOut(note, nextOutletId) {
     if (!_open) { showToast('You are not checked in at an outlet', 'warn'); return false; } // eslint-disable-line no-undef
     if (_busy) return false;
+    if (!_open.shelfCheckId && root.ShelfCheckUI) {
+      const v0 = _open;
+      showToast('🛒 Do the shelf check first', 'info'); // eslint-disable-line no-undef
+      root.ShelfCheckUI.open(v0, async () => {
+        if (!_open || _open.id !== v0.id) return;
+        const ok = await checkOut(note);
+        if (ok && nextOutletId) checkIn(nextOutletId);
+      });
+      return false;
+    }
     _busy = true;
     const v = _open;
     try {
@@ -264,7 +284,7 @@
 
   const api = {
     OUT_FIELDS, LONG_MIN, durationMin, fmtDuration, closeFields, autoCloseFields, isStale, outProofRec, summary, hhmm,
-    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, buttonHtml, renderBanner, rowsHtml,
+    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, buttonHtml, renderBanner, rowsHtml,
   };
   root.OutletVisits = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -23,6 +23,9 @@ async function bootApp() {
     if (CU.role === 'super_admin') CU = { ...CU, role: 'admin', isOwner: true, erpRole: 'super_admin' };
     // A van assigned to this person: My Van and van sales (js/van-ui.js).
     if (typeof loadMyVan === 'function') loadMyVan();
+    // 🛒 Shelf Checks: reps and regional managers (their checks), admins (the report).
+    const shelfNav = document.getElementById('shelfNav');
+    if (shelfNav) shelfNav.style.display = (window.OutletVisits && OutletVisits.canUse()) || isAdmin() ? '' : 'none';
 
     // ★ Field staff work only in the Android app
     if (_fieldStaffBlockedOnWeb(CU)) {
