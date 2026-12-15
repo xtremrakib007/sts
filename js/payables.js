@@ -57,7 +57,7 @@
       for (const g of v.grns || []) {
         for (const l of g.lines || []) {
           if (!l || !l.expiryDate || l.expiryDate > limit) continue;
-          rows.push({ hqOrderId: id, ref: v.ref || id, supplier: v.supplier || '', name: l.name || '', qty: num(l.qty), expiryDate: l.expiryDate,
+          rows.push({ hqOrderId: id, ref: v.ref || id, supplier: v.supplier || '', name: l.name || '', batchNo: l.batchNo || '', qty: num(l.qty), expiryDate: l.expiryDate,
             received: String(g.at || '').slice(0, 10), expired: l.expiryDate < today });
         }
       }

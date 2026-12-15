@@ -12,6 +12,15 @@
   const r2 = (n) => Math.round(n * 100) / 100;
   const SINGLE_RE = /\s*\((single|pcs|unit|loose)\)\s*$/i;
 
+  // Storage column: frozen / fresh (chilled) / other (dry); anything else keeps the product's.
+  function storageCell(cell, match) {
+    const s = String(cell ?? '').trim().toLowerCase();
+    if (/^(frozen|freeze|beku)$/.test(s)) return 'frozen';
+    if (/^(fresh|chilled|chill|chiller|segar)$/.test(s)) return 'fresh';
+    if (/^(others?|dry|ambient|normal)$/.test(s)) return 'other';
+    return (match && match.storage) || '';
+  }
+
   // Header text → field. Stock-system columns we do not import map to null.
   function productField(h) {
     const k = String(h || '').toLowerCase().replace(/[^a-z%]/g, '');
@@ -19,6 +28,7 @@
     if (/^(sku|code|itemcode|productcode)$/.test(k)) return 'sku';
     if (/^(barcode|ean|upc)$/.test(k)) return 'barcode';
     if (/^(category|cat|group)$/.test(k)) return 'category';
+    if (/^(storage[a-z]*|frozenfresh[a-z]*|temperature|temp)$/.test(k)) return 'storage';
     if (/^(unit|uom)$/.test(k)) return 'unit';
     if (/^(price|pricerm|sellingprice|unitprice|pcsprice|retailprice)$/.test(k)) return 'price';
     if (/^(cost|costrm|costprice|purchaseprice|purchasepricerm)$/.test(k)) return 'cost';
@@ -218,6 +228,8 @@
         data: {
           name, sku: sku || singleSku, barcode, category: String(v.category ?? (match?.category || 'General')).trim() || 'General',
           unit, price, cost, ctnSize, ctnPrice, ctnCost,
+          // Frozen / fresh / other (js/product-storage.js); blank keeps what the product has.
+          storage: storageCell(v.storage, match),
           ...(singleSku ? { singleSku } : {}), ...(singleBarcode ? { singleBarcode } : {}),
           maxDiscount: v.maxDiscount != null && v.maxDiscount !== '' ? num(v.maxDiscount) : num(match?.maxDiscount),
           stockStatus: stockOf(b ? v : sv, match),

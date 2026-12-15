@@ -40,6 +40,8 @@ const JS_FILES = [
   'js/van-ui.js',                          // Van stock: My Van, van sales, evening count
   'js/shelf-check.js',                     // Shelf & competitor check: rules (tests/shelf-check.test.js)
   'js/shelf-check-ui.js',                  // Shelf & competitor check: form at check-out, report
+  'js/cold-chain.js',                      // Temperature check at loading: rules (tests/cold-chain.test.js)
+  'js/cold-chain-ui.js',                   // Temperature check: banner on My Deliveries, form
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
@@ -55,6 +57,7 @@ const JS_FILES = [
   'js/orders.js',
   'js/outlet-dupes.js',
   'js/outlets.js',
+  'js/product-storage.js',                 // Frozen / fresh / others (tests/product-storage.test.js)
   'js/products.js',
   'js/collections.js',
   'js/route-plan.js',
@@ -81,6 +84,7 @@ const JS_FILES = [
   'js/hr-statutory.js',                    // HR: EPF / SOCSO / EIS / PCB (tests/hr-statutory.test.js)
   'js/hr-rules.js',                        // HR: deduction rules outside Malaysia (tests/hr-rules.test.js)
   'js/hr-payroll.js',                      // HR: payslips (tests/hr-payroll.test.js)
+  'js/earnings.js',                        // My earnings this month (tests/earnings.test.js)
   'js/hr-leave.js',                        // HR: leave (tests/hr-leave.test.js)
   'js/my-hr.js',                           // My HR: leave, claims, overtime, payslips
   'js/advance-core.js',
@@ -124,6 +128,9 @@ const VENDOR_FILES = {
   'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
   'js/shelf-check.js': 'vendor/shelf-check.js',
   'js/push-devices.js': 'vendor/push-devices.js',
+  'js/product-storage.js': 'vendor/product-storage.js',
+  'js/cold-chain.js': 'vendor/cold-chain.js',
+  'js/batches.js': 'vendor/batches.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',
@@ -188,7 +195,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|push-devices|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|cold-chain|cold-chain-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

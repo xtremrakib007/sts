@@ -246,3 +246,27 @@ Each device keeps its own notification token, so the Android app, the web app an
 - **ERP:** tap **🔔** at the bottom of the sidebar. A tapped notification opens the right page (e.g. Staff Chat).
 - **iPhone / iPad (iOS 16.4+):** open the web app in Safari → Share → *Add to Home Screen*, open it from the Home Screen icon, then **Menu → 🔔 Turn on notifications**. Safari tabs cannot get notifications. There is no iPhone app.
 - Blocked by mistake: allow notifications for the site in the browser settings (lock icon next to the address).
+
+## 14. Temperature check at loading
+
+When a driver's (or van rep's) load has frozen or fresh goods (product **Storage**), **My Deliveries** shows **🌡️ Check temperatures before you leave**. They enter the freezer and/or chiller temperature, the vehicle number and a photo of the thermometer (also from **Menu → 🌡️ Temperature check**).
+
+- Limits: freezer **-15 °C or colder**, chiller **0–5 °C**. The owner changes them in ERP → **🌡️ Cold Chain** (✏️).
+- Too warm: the admins get a notification, and the check shows red in **🌡️ Cold Chain** and on the **top sheet** (each driver's line shows the reading, or *not checked yet*).
+- Function: `coldCheckCreated`. Data: `coldChecks` (never changed by the app).
+
+## 15. Batches and expiry (first expiry, first out)
+
+- **Receive goods** (📥 on an HQ order): enter the **batch no.** and **expiry date** printed on the carton. Each line becomes a lot in `stsb_batches`. Stock that was already in the warehouse: ERP → **Picking & Packing → 🏷️ Batches → Add a batch** (owner or warehouse manager).
+- **Picking & Packing** shows under every item **🏷️ Take: Batch B123 · exp 2027-03-01 × 20**, earliest expiry first. Orders are filled in delivery-date order, so two orders are never told to take the same cartons; expired lots show red, lots expiring within 30 days yellow. The picking slip prints the same.
+- What has left the warehouse is counted from the oldest lots (stock out with drivers included). Stock not covered by any lot shows as *No batch recorded*.
+- **✅ Mark packed** saves the lots on the order (`pickBatches`, `batchNos`). **🔎 Recall**: type a batch no. (or choose item + expiry date) to list every outlet that got it, with quantities, and print the call list.
+- **🏷️ Batches** lists what is left of every lot. The expiry watch on the HQ orders page shows the batch no. too.
+
+## 16. My earnings this month (reps)
+
+Under the target card on the Sales App home screen, staff whose pay is set up in ERP → **Employees** (pay rate, allowances, commission rule) see **💰 My earnings this month**: salary (daily pay × days checked in), allowances, commission on this month's sales / delivered sales / collections (the payroll's own rule and slabs), approved claims waiting for the salary, how much more reaches the next commission slab, and the month end at the current pace.
+
+- Amounts are hidden until **👁 Show** is tapped (the phone is often shown to customers).
+- Before EPF / SOCSO / tax, and an estimate: the payslip from HR & Payroll is final.
+- No new data or rules: it reads the rep's own `stsb_hr_employees` record and approved `stsb_hr_claims`.
