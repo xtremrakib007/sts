@@ -278,3 +278,11 @@ Reps record goods given free to an outlet: **Outlet → 🎁 Free goods** or **M
 - **Allowance:** RM 300 per rep per month at selling price by default. The owner changes it in ERP → **🎁 Free Goods** (✏️). Going over is allowed, but those records are marked *over allowance*.
 - **ERP → 🎁 Free Goods:** the month's list with photos, totals by rep (against the allowance), by outlet and by kind. **✓ Approve:** OK takes the goods out of warehouse stock (a *Free samples / gifts* stock request, booked to Marketing 6400); Cancel approves with no stock movement (taken from a van or already counted). **✕ Reject:** with a reason the rep sees. Nobody decides their own.
 - Data: `freeGoods` (the rep writes once; only the decision can be added later). Rules: tests in `emulator-tests/rules.test.js`.
+
+## 18. Outlet feedback at visits
+
+At a visit the rep taps **💬** on the visit bar (or **💬 Feedback** on the outlet page) and records how happy the outlet is (1–5 stars), what is good 👍 or bad 👎 (delivery, quality, price, stock, rep service, payment terms, packaging), the kind (general, praise, complaint, wants a product, suggestion) and the outlet's words.
+
+- **Complaints and ratings of 2 or less** need follow-up: the admins get a notification (function `outletFeedbackCreated`) and they stay under **⚠️ To follow up** in ERP → **💬 Outlet Feedback** until someone taps **✅ Resolve** and says what was done.
+- The ERP page shows the average rating, what goes wrong most, the least happy outlets, and every comment, filtered by kind (e.g. all *Wants a product*).
+- Data: `outletFeedback` (written once by the rep; only the resolution is added later).
