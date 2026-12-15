@@ -305,3 +305,13 @@ An admin chooses who can use each one in the ERP: **🌡️ Cold Chain → 👥 
 - **Temperature check:** by default only the **store team** (Storeman, Warehouse Manager), not sales reps or drivers. They record it in the ERP: **🌡️ Cold Chain → 🌡️ Record temperature**, choosing the driver / lorry with deliveries that day. The reading shows on that driver's top-sheet line. (This replaces section 14's "drivers and reps record it in the app"; the app form is still there for anyone the admin adds.)
 - **Free samples & gifts:** by default Sales Reps, Regional Managers and Admins.
 - Staff see a change the next time they open the app.
+
+## 21. Freezers at outlets
+
+Company freezers lent to shops are registered in the ERP: **🧊 Freezers at Outlets → ＋ Register freezer** (serial number from the sticker at the back, asset tag, model, size in litres, value, condition, and where it is: at an outlet, in store, away for repair, lost, retired). **✏️ Edit / move** moves it to another outlet or back to the store; each change is kept in the freezer's history.
+
+- **Check at the visit:** reps tap **🧊 Freezer** on the visit bar (or on the outlet page): is it there, working, only our stock inside, clean, the temperature on its display, and a photo of the open freezer. If it is gone, they say what the outlet told them (no photo needed).
+- **Problems** — not there, not working, warmer than −12 °C, other brands inside, dirty / door seal — go to the admins as a notification (function `freezerCheckCreated`) and the freezer shows **⚠️ Needs action** until someone presses **✅ Fixed**. A check that finds it not working marks it *Not working*; too warm or dirty marks it *Needs repair*.
+- **📅 Check due:** a freezer at an outlet with no check in 30 days.
+- **Outlet sales:** each freezer shows its outlet's sales over 30 or 90 days (shared when an outlet has two) and per litre; **💤 No sales** lists freezers at outlets that bought nothing.
+- Data: `freezers` (written in the ERP by admins; the server adds `lastCheck`), `freezerChecks` (written once by the rep, for a freezer registered at that outlet).

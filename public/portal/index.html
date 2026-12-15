@@ -710,6 +710,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/batches.js"></script>
 <script defer src="/vendor/free-goods.js"></script>
 <script defer src="/vendor/outlet-feedback.js"></script>
+<script defer src="/vendor/freezers.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -1339,6 +1340,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
       <div class="sb-item" data-page="outletFeedback" onclick="goPage('outletFeedback')"><span class="ico">💬</span> Outlet Feedback <span class="sb-badge" id="badgeFeedback" style="display:none">0</span></div>
+      <div class="sb-item" data-page="freezers" onclick="goPage('freezers')"><span class="ico">🧊</span> Freezers at Outlets <span class="sb-badge" id="badgeFreezers" style="display:none">0</span></div>
       <div class="sb-item" data-page="freeGoods" onclick="goPage('freeGoods')"><span class="ico">🎁</span> Free Goods <span class="sb-badge" id="badgeFree" style="display:none">0</span></div>
       <div class="sb-section">Accounting</div>
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
@@ -1403,6 +1405,7 @@ const pageConfig = {
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
   freeGoods: {title:'Free samples & display gifts', icon:'🎁', action:null},
   outletFeedback: {title:'Outlet feedback', icon:'💬', action:null},
+  freezers: {title:'Freezers at outlets', icon:'🧊', action:null},
   coldChain: {title:'Cold Chain — temperature checks', icon:'🌡️', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
@@ -1524,6 +1527,7 @@ window.goPage = function(page) {
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
     outletFeedback: () => window.outletFeedback(),
+    freezers: () => window.freezers(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
@@ -6569,6 +6573,148 @@ window.resolveFeedback = async function(id) {
       resolvedAt: new Date().toISOString(), resolution: String(note).trim().slice(0, 300) });
     showToast('Resolved ✓', 'success');
     outletFeedback();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  FREEZERS AT OUTLETS (js/freezers.js)
+//  Company freezers lent to shops: register, move, send for repair, see
+//  the last check from the rep (photo, problems) and the outlet's sales
+//  against each freezer. Reps check them at visits in the Sales App.
+// ═══════════════════════════════════════════
+window.freezers = async function(days) {
+  days = days || window.__fzDays || 30; window.__fzDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof Freezers === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const F = Freezers;
+  try {
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const [fSnap, oSnap, outs] = await Promise.all([
+      getDocs(query(collection(_db, 'freezers'), limit(2000))),
+      getDocs(query(collection(_db, C('orders')), where('date', '>=', since), limit(5000))).catch(_soft(() => ({ docs: [] }))),
+      getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })))]);
+    const sales = {};
+    for (const d of oSnap.docs) {
+      const o = d.data();
+      if (!o.outletId || ['cancelled', 'rejected'].includes(String(o.status || '').toLowerCase())) continue;
+      sales[o.outletId] = (sales[o.outletId] || 0) + (_n(o.total) || 0);
+    }
+    window.__fzOutlets = outs.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const list = fSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__fzList = list;
+    const S = F.summary(list, sales, _localDate(new Date()));
+    const sf = window.__fzFilter || '';
+    const q = String(window.__fzQ || '').toLowerCase();
+    const rows = S.rows.filter(r => (!sf || (sf === 'action' ? r.action : sf === 'due' ? r.due : sf === 'nosales' ? r.sales != null && !(r.sales > 0) : r.status === sf))
+      && (!q || [r.serialNo, r.assetTag, r.model, r.outletName].some(x => String(x || '').toLowerCase().includes(q))))
+      .sort((a, b) => (b.action - a.action) || String(a.outletName || '~').localeCompare(String(b.outletName || '~')) || String(a.serialNo).localeCompare(String(b.serialNo)));
+    const badge = document.getElementById('badgeFreezers'); if (badge) { badge.textContent = S.action; badge.style.display = S.action ? '' : 'none'; }
+    const chip = (k, l) => `<button class="btn ${k === sf ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:11px" onclick="window.__fzFilter='${k}';freezers()">${_esc(l)}</button>`;
+    const chips = [chip('', `All (${S.count})`), chip('action', `⚠️ Needs action (${S.action})`), chip('due', `📅 Check due (${S.due})`), chip('nosales', `💤 No sales (${S.noSales})`),
+      ...Object.entries(F.STATUS).map(([k, x]) => chip(k, `${x.icon} ${x.label} (${S.byStatus[k] || 0})`))].join('');
+    const last = (r) => {
+      const c = r.lastCheck;
+      if (!c || !c.date) return '<span style="color:var(--tx3)">Never checked</span>';
+      const p = (c.problems || []).length ? `<div style="color:var(--red)">⚠️ ${_esc(c.problems.join(', '))}</div>` : '<div style="color:var(--grn)">✅ OK</div>';
+      return `${p}<div style="color:var(--tx3)">${_esc(c.date)}${c.byName ? ' · ' + _esc(c.byName) : ''}${c.temp != null ? ' · ' + c.temp + '°C' : ''}</div>
+        ${c.checkId ? `<a href="#" onclick="viewFreezerCheck('${_esc(c.checkId)}');return false" style="font-size:11px">📷 Photo</a>` : ''}`;
+    };
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <button class="btn btn-primary" onclick="editFreezer()">＋ Register freezer</button>
+        <input class="finp" style="max-width:220px" placeholder="🔍 Serial, model, outlet" value="${_esc(window.__fzQ || '')}" onchange="window.__fzQ=this.value;freezers()">
+        <span style="font-size:12px;color:var(--tx3)">Sales over</span>
+        ${[30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="freezers(${d})">${d} days</button>`).join('')}
+        <span style="font-size:12px;color:var(--tx3);margin-left:auto">Value in the field: <strong style="color:var(--tx)">${fmt(S.value)}</strong></span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${chips}</div>
+      <div class="card"><div class="twrap"><table><thead><tr>
+        <th>Freezer</th><th>Where</th><th>Condition</th><th>Last check</th><th style="text-align:right">Outlet sales (${days}d)</th><th></th></tr></thead><tbody>
+        ${rows.map(r => `<tr${r.action ? ' style="background:rgba(239,68,68,.05)"' : ''}>
+          <td style="font-size:12px"><strong>${_esc(r.serialNo)}</strong>${r.assetTag ? ` <span style="color:var(--tx3)">#${_esc(r.assetTag)}</span>` : ''}<div style="color:var(--tx3)">${_esc(r.model || '')}${r.capacityL ? ' · ' + r.capacityL + ' L' : ''}</div></td>
+          <td style="font-size:12px">${_esc(F.statusLabel(r.status))}${r.outletName ? `<div><strong>${_esc(r.outletName)}</strong></div>` : ''}${r.placedAt ? `<div style="color:var(--tx3)">since ${_esc(String(r.placedAt).slice(0, 10))}</div>` : ''}${r.due ? '<div style="color:var(--ylw)">📅 Check due</div>' : ''}</td>
+          <td style="font-size:12px">${_esc(F.conditionLabel(r.condition))}</td>
+          <td style="font-size:12px">${last(r)}</td>
+          <td style="font-size:12px;text-align:right">${r.sales == null ? '—' : `<strong style="color:${r.sales > 0 ? 'var(--tx)' : 'var(--red)'}">${fmt(r.sales)}</strong>${r.perLitre != null ? `<div style="color:var(--tx3)">${fmt(r.perLitre)} / L</div>` : ''}`}</td>
+          <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="editFreezer('${_esc(r.id)}')">✏️ Edit / move</button>
+            ${r.action ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="fixFreezer('${_esc(r.id)}')">✅ Fixed</button>` : ''}</td></tr>`).join('')
+          || `<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px;font-size:13px">${S.count ? 'No freezers match.' : 'No freezers yet. Register each freezer lent to an outlet (serial number on the sticker at the back); reps then check it at visits (🧊 on the visit bar in the Sales App).'}</td></tr>`}
+      </tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.editFreezer = function(id) {
+  const F = Freezers;
+  const f = (window.__fzList || []).find(x => x.id === id) || { status: 'at_outlet', condition: 'good' };
+  const outs = window.__fzOutlets || [];
+  const hist = (f.history || []).slice(-8).reverse();
+  _stockModal('mFreezer', id ? `🧊 ${_esc(f.serialNo)}` : '🧊 Register freezer', `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="fgrp"><label class="flbl">Serial no. *</label><input class="finp" id="fzSerial" maxlength="40" value="${_esc(f.serialNo || '')}"></div>
+      <div class="fgrp"><label class="flbl">Asset tag</label><input class="finp" id="fzTag" maxlength="40" value="${_esc(f.assetTag || '')}"></div>
+      <div class="fgrp"><label class="flbl">Model</label><input class="finp" id="fzModel" maxlength="80" value="${_esc(f.model || '')}" placeholder="e.g. 2-door chest"></div>
+      <div class="fgrp"><label class="flbl">Size (litres)</label><input class="finp" id="fzCap" type="number" min="0" value="${f.capacityL || ''}"></div>
+      <div class="fgrp"><label class="flbl">Value (RM)</label><input class="finp" id="fzVal" type="number" min="0" step="0.01" value="${f.value || ''}"></div>
+      <div class="fgrp"><label class="flbl">Condition</label><select class="finp" id="fzCond">${Object.entries(F.CONDITION).map(([k, x]) => `<option value="${k}"${k === f.condition ? ' selected' : ''}>${x.icon} ${x.label}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Where is it?</label><select class="finp" id="fzStatus" onchange="document.getElementById('fzOutBox').style.display=this.value==='at_outlet'?'':'none'">${Object.entries(F.STATUS).map(([k, x]) => `<option value="${k}"${k === f.status ? ' selected' : ''}>${x.icon} ${x.label}</option>`).join('')}</select></div>
+      <div class="fgrp" id="fzOutBox" style="${f.status === 'at_outlet' ? '' : 'display:none'}"><label class="flbl">Outlet *</label><select class="finp" id="fzOutlet"><option value="">— choose —</option>
+        ${outs.map(o => `<option value="${_esc(o.id)}"${o.id === f.outletId ? ' selected' : ''}>${_esc(o.name)}${o.area ? ' · ' + _esc(o.area) : ''}</option>`).join('')}</select></div></div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="fzNote" maxlength="300" value="${_esc(f.note || '')}" placeholder="e.g. deposit RM200 taken, agreement signed"></div>
+    ${hist.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px"><strong>History</strong>${hist.map(h => `<div>${_esc(String(h.at || '').slice(0, 10))} · ${_esc(h.what || '')} · ${_esc(h.byName || '')}</div>`).join('')}</div>` : ''}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mFreezer')">Cancel</button><button class="btn btn-primary" id="fzSaveBtn" onclick="saveFreezer('${_esc(id || '')}')">Save</button>`);
+};
+
+window.saveFreezer = async function(id) {
+  const F = Freezers;
+  const v = (k) => document.getElementById(k)?.value || '';
+  const outletId = v('fzOutlet');
+  const o = (window.__fzOutlets || []).find(x => x.id === outletId) || {};
+  const ok = F.validateFreezer({ serialNo: v('fzSerial'), assetTag: v('fzTag'), model: v('fzModel'), capacityL: v('fzCap'), value: v('fzVal'),
+    condition: v('fzCond'), status: v('fzStatus'), outletId, outletName: o.name || '', note: v('fzNote') });
+  if (ok.error) { showToast(ok.error, 'error'); return; }
+  const r = ok.rec;
+  const old = (window.__fzList || []).find(x => x.id === id);
+  if ((window.__fzList || []).some(x => x.id !== id && String(x.serialNo).toUpperCase() === r.serialNo)) { showToast('A freezer with this serial number is already registered', 'error'); return; }
+  const now = new Date().toISOString(), by = uid(), byName = _user?.name || _user?.email || '';
+  const moved = !old || old.status !== r.status || old.outletId !== r.outletId;
+  const what = !old ? `Registered · ${F.statusLabel(r.status)}${r.outletName ? ' ' + r.outletName : ''}`
+    : moved ? `${F.statusLabel(r.status)}${r.outletName ? ' ' + r.outletName : ''}` : old.condition !== r.condition ? `Condition: ${F.conditionLabel(r.condition)}` : 'Details edited';
+  const data = { ...r, zoneId: o.zoneId || old?.zoneId || null, updatedAt: now, updatedBy: by,
+    history: [...(old?.history || []), { at: now, what, by, byName }].slice(-30) };
+  if (moved) data.placedAt = r.status === 'at_outlet' ? now : '';
+  const btn = document.getElementById('fzSaveBtn'); if (btn) btn.disabled = true;
+  try {
+    if (old) await updateDoc(doc(_db, 'freezers', id), data);
+    else await addDoc(collection(_db, 'freezers'), { ...data, createdAt: now, createdBy: by });
+    closeModal('mFreezer'); showToast('Saved ✓', 'success'); freezers();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+};
+
+window.fixFreezer = async function(id) {
+  const f = (window.__fzList || []).find(x => x.id === id); if (!f) return;
+  const note = prompt('What was done? (e.g. technician fixed the compressor, other brands removed)', '');
+  if (note === null) return;
+  const now = new Date().toISOString(), byName = _user?.name || _user?.email || '';
+  try {
+    await updateDoc(doc(_db, 'freezers', id), { condition: 'good', status: f.status === 'lost' ? 'in_store' : f.status,
+      lastCheck: { ...(f.lastCheck || {}), problems: [] }, updatedAt: now, updatedBy: uid(),
+      history: [...(f.history || []), { at: now, what: 'Fixed: ' + String(note).trim().slice(0, 200), by: uid(), byName }].slice(-30) });
+    showToast('Marked fixed ✓', 'success'); freezers();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+window.viewFreezerCheck = async function(checkId) {
+  try {
+    const d = await getDoc(doc(_db, 'freezerChecks', checkId));
+    if (!d.exists()) { showToast('Check not found', 'error'); return; }
+    const c = d.data(), F = Freezers;
+    const yn = (k) => c[k] === true ? '✅' : c[k] === false ? '❌' : '—';
+    _stockModal('mFreezerCheck', `🧊 ${_esc(c.serialNo || '')} · ${_esc(c.outletName || '')}`, `
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">${_esc(c.date)} · ${_esc(c.byName || '')}</div>
+      ${Object.entries(F.CHECKS).map(([k, l]) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span>${_esc(l)}</span><span>${yn(k)}</span></div>`).join('')}
+      ${c.temp != null ? `<div style="font-size:13px;padding:3px 0">Temperature: <strong>${c.temp}°C</strong></div>` : ''}
+      ${c.note ? `<div style="font-size:12px;margin-top:6px">“${_esc(c.note)}”</div>` : ''}
+      ${c.photo ? `<img src="${_esc(c.photo)}" style="max-width:100%;margin-top:8px;border-radius:8px">` : ''}`,
+      `<button class="btn btn-ghost" onclick="closeModal('mFreezerCheck')">Close</button>`);
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 

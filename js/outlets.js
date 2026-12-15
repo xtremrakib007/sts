@@ -1245,6 +1245,7 @@ async function viewOutlet(id) {
       <button class="btn btn-blu btn-sm" style="flex:1;min-width:90px" onclick="openDirections('${o.id}')" title="${hasPinned?'Open directions':'No location pinned'}">🗺️ Direction</button>
       <button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="viewOutletQR('${o.id}')">📷 QR Code</button>
       ${typeof ofCanUse==='function'&&ofCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openOutletFeedback('${o.id}')">💬 Feedback</button>`:''}
+      ${typeof fzCanUse==='function'&&fzCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreezerCheck('${o.id}')">🧊 Freezer</button>`:''}
       ${typeof fgCanUse==='function'&&fgCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreeGoods('${o.id}')">🎁 Free goods</button>`:''}
       ${isDeliveryMan()?'':`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="stsbSharePortalLink('${o.id}','whatsapp')" title="Send the shop its private link to see orders and balance">🔗 Customer link</button>`}
     </div>

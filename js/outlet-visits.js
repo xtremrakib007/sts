@@ -255,6 +255,7 @@
       has('openNewOrder') ? `<button class="btn btn-primary btn-xs" style="white-space:nowrap" onclick="openNewOrder('${id}')" title="New order for this outlet">📦 Order</button>` : '',
       has('openNewCollection') ? btn(`openNewCollection('${id}')`, '💰 Collect', 'Payment from this outlet') : '',
       has('openFreeGoods') && has('fgCanUse') && root.fgCanUse() ? btn(`openFreeGoods('${id}')`, '🎁 Free', 'Free samples / display gifts') : '',
+      has('openFreezerCheck') && has('fzCanUse') && root.fzCanUse() ? btn(`openFreezerCheck('${id}','${esc(v.id)}')`, '🧊 Freezer', 'Check our freezer at this outlet') : '',
       has('openOutletFeedback') ? btn(`openOutletFeedback('${id}','${esc(v.id)}')`, '💬 Feedback', 'Outlet feedback') : '',
       root.ShelfCheckUI && !v.shelfCheckId ? btn('OutletVisits.shelfCheck()', '🛒 Shelf', 'Shelf & competitor check') : '',
     ].filter(Boolean).join('');

@@ -1111,6 +1111,33 @@ exports.outletFeedbackCreated = functions.firestore.document('outletFeedback/{id
   return null;
 });
 
+// A rep's freezer check at an outlet (js/freezers.js): note the problems,
+// put the result on the freezer (last check, condition) and tell the admins
+// when something is wrong.
+const freezers = require('./freezers');
+exports.freezerCheckCreated = functions.firestore.document('freezerChecks/{id}').onCreate(async (snap) => {
+  const c = snap.data() || {};
+  const problems = freezers.problems(c);
+  await snap.ref.update({ problems, checkedAt: new Date().toISOString() });
+  const ref = db().doc(`freezers/${c.freezerId}`);
+  const fr = await ref.get();
+  if (fr.exists) {
+    const patch = { lastCheck: { checkId: snap.id, date: c.date || '', at: c.at || '', by: c.by || '', byName: c.byName || '',
+      present: c.present !== false, temp: c.temp == null ? null : c.temp, problems } };
+    const cond = freezers.conditionFrom(c);
+    // A check never says a freezer is fine again once the office marked it
+    // broken; only "Fixed" in the ERP does that.
+    if (cond && cond !== 'good') patch.condition = cond;
+    await ref.update(patch);
+  }
+  if (problems.length) {
+    const t = freezers.alertText({ ...c, problems });
+    const tokens = await _getAdminTokens(c.zoneId || null);
+    await _sendPush(tokens, t.title, t.body, { screen: 'dashboard', type: 'freezer_check', notifId: `fz-${snap.id}` }).catch(() => {});
+  }
+  return null;
+});
+
 exports.fieldReturn = functions.firestore
   .document('field_returns/{id}')
   .onCreate(async (snap, ctx) => {

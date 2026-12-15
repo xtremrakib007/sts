@@ -1147,3 +1147,35 @@ describe('outlet feedback (js/outlet-feedback.js)', () => {
     await assertSucceeds(getDocs(query(collection(as('owner'), 'outletFeedback'), where('status', '==', 'resolved'))));
   });
 });
+
+describe('freezers at outlets (js/freezers.js)', () => {
+  const fz = (extra = {}) => ({ serialNo: 'SN1', model: 'Chest', capacityL: 300, value: 1500, status: 'at_outlet', outletId: 'o1', outletName: 'Kedai A',
+    condition: 'good', note: '', ...extra });
+  const chk = (u, extra = {}) => ({ freezerId: 'fz1', serialNo: 'SN1', outletId: 'o1', outletName: 'Kedai A', outletVisitId: '', present: true, working: true,
+    ourStockOnly: false, clean: true, temp: -18, note: '', photo: 'data:image/jpeg;base64,xx', lat: null, lng: null, date: '2026-12-16', at: 'x', by: u, byName: u,
+    zoneId: 'z1', ...extra });
+  test('admins register freezers; reps only read them', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'freezers/fz1'), fz()));
+    await assertFails(setDoc(doc(as('admin'), 'freezers/fz2'), fz({ outletId: '' })), 'at an outlet needs the outlet');
+    await assertFails(setDoc(doc(as('admin'), 'freezers/fz3'), fz({ status: 'gone' })));
+    await assertFails(setDoc(doc(as('rep'), 'freezers/fz4'), fz()), 'reps do not register');
+    await assertFails(setDoc(doc(as('sub'), 'freezers/fz5'), fz()), 'regional managers do not register');
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'freezers'), where('outletId', '==', 'o1'))));
+    await assertFails(getDoc(doc(as('driver'), 'freezers/fz1')));
+    await assertFails(deleteDoc(doc(as('admin'), 'freezers/fz1')));
+  });
+  test('reps check a freezer at its outlet, once', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'freezers/fz1'), fz()); });
+    await assertSucceeds(setDoc(doc(as('rep'), 'freezerChecks/c1'), chk('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'freezerChecks/c2'), chk('rep2')), 'not for someone else');
+    await assertFails(setDoc(doc(as('rep'), 'freezerChecks/c3'), chk('rep', { outletId: 'o2' })), 'the freezer is not at that outlet');
+    await assertFails(setDoc(doc(as('rep'), 'freezerChecks/c4'), chk('rep', { freezerId: 'nope' })));
+    await assertFails(setDoc(doc(as('rep'), 'freezerChecks/c5'), chk('rep', { photo: '' })), 'a photo when it is there');
+    await assertSucceeds(setDoc(doc(as('rep'), 'freezerChecks/c6'), chk('rep', { present: false, photo: '', note: 'sold' })));
+    await assertFails(setDoc(doc(as('rep'), 'freezerChecks/c7'), chk('rep', { problems: [] })), 'the server works out problems');
+    await assertFails(setDoc(doc(as('driver'), 'freezerChecks/c8'), chk('driver')));
+    await assertFails(updateDoc(doc(as('rep'), 'freezerChecks/c1'), { working: false }));
+    await assertFails(getDoc(doc(as('rep2'), 'freezerChecks/c1')));
+    await assertSucceeds(getDoc(doc(as('sub'), 'freezerChecks/c1')));
+  });
+});
