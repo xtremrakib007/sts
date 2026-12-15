@@ -2004,6 +2004,9 @@
                     <div class="fgrp" style="margin:0 0 12px"><label class="flbl">Unit</label> <input id="pUnit"
                             class="finp" placeholder="e.g. kg, L, pack, piece"></div>
                 </div>
+                <!-- Groups the delivery top sheet (js/product-storage.js) -->
+                <div class="fgrp" style="margin:0 0 12px"><label class="flbl">Storage</label>
+                    <select id="pStorage" class="finp"><option value="">Not set (guess from the name)</option><option value="frozen">❄️ Frozen</option><option value="fresh">🥬 Fresh / chilled</option><option value="other">📦 Others</option></select></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
                     <div class="fgrp" style="margin:0 0 12px"><label class="flbl">Price (৳) *</label><input id="pPrice"
                             type="number" min="0" step="0.01" class="finp" placeholder="0.00"></div>
@@ -2570,6 +2573,7 @@
     <script src="js/orders.js"></script>
     <script src="js/outlet-dupes.js"></script>
     <script src="js/outlets.js"></script>
+    <script src="js/product-storage.js"></script>
     <script src="js/products.js"></script>
     <script src="js/collections.js"></script>
     <script src="js/route-plan.js"></script>

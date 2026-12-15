@@ -425,7 +425,7 @@ async function loadProducts() {
 function openNewProduct() {
   document.getElementById('mProductTitle').textContent='🛒 Add Product';
   document.getElementById('pEditId').value='';
-  ['pName','pSku','pCat','pUnit','pDesc'].forEach(id=>document.getElementById(id).value='');
+  ['pName','pSku','pCat','pUnit','pDesc','pStorage'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   document.getElementById('pPrice').value='';
   document.getElementById('pCost').value='';
   document.getElementById('pStock').value='in_stock';
@@ -447,6 +447,7 @@ async function editProduct(id) {
   document.getElementById('pName').value=p.name||'';
   document.getElementById('pSku').value=p.sku||'';
   document.getElementById('pCat').value=p.category||'';
+  const st=document.getElementById('pStorage');if(st)st.value=typeof ProductStorage!=='undefined'?ProductStorage.normalize(p.storage):(p.storage||'');
   document.getElementById('pUnit').value=p.unit||'';
   document.getElementById('pPrice').value=p.price||'';
   document.getElementById('pCost').value=p.cost||'';
@@ -496,6 +497,7 @@ async function saveProduct() {
   const data={name,price,
     sku:document.getElementById('pSku').value.trim(),
     category:document.getElementById('pCat').value.trim(),
+    storage:(document.getElementById('pStorage')?.value)||'',
     unit:document.getElementById('pUnit').value.trim(),
     cost:parseFloat(document.getElementById('pCost').value)||0,
     stockStatus:document.getElementById('pStock').value,

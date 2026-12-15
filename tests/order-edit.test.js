@@ -104,5 +104,5 @@ test('top sheet summary: same product across invoices adds up per delivery man',
   // No carton size on any line: taken from the catalogue.
   const noSize = Array.from({ length: 3 }, () => ({ items: [{ name: 'Milo 1kg', qty: 12 }] }));
   assert.deepEqual(load(noSize, (it) => (it.name === 'Milo 1kg' ? 12 : 0)).map((l) => [l.ctn, l.pcs]), [[3, 0]]);
-  assert.match(portal, /_loadingList\(orders, t\.sizeOf\)/);
+  assert.match(portal, /_loadingList\(orders, t\.sizeOf, t\.storeOf\)/);
 });
