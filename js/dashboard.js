@@ -49,6 +49,10 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
   // Monthly target card (js/misc.js): this month's sales against the target.
   _targetOrders=ordDocs.map(d=>d.data());
   _renderTargetCard();
+  // My earnings this month (js/earnings.js), under the target card
+  _earn.cols=colDocs.map(d=>d.data());
+  _earn.days=new Set(attDocs.map(d=>d.data()).filter(a=>a.userId===CU.uid&&String(a.date||'').startsWith(m)).map(a=>a.date)).size;
+  loadMyEarnings();
 
   const da=document.getElementById('dashActivity');
   if(da){

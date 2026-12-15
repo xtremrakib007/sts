@@ -262,3 +262,11 @@ When a driver's (or van rep's) load has frozen or fresh goods (product **Storage
 - What has left the warehouse is counted from the oldest lots (stock out with drivers included). Stock not covered by any lot shows as *No batch recorded*.
 - **✅ Mark packed** saves the lots on the order (`pickBatches`, `batchNos`). **🔎 Recall**: type a batch no. (or choose item + expiry date) to list every outlet that got it, with quantities, and print the call list.
 - **🏷️ Batches** lists what is left of every lot. The expiry watch on the HQ orders page shows the batch no. too.
+
+## 16. My earnings this month (reps)
+
+Under the target card on the Sales App home screen, staff whose pay is set up in ERP → **Employees** (pay rate, allowances, commission rule) see **💰 My earnings this month**: salary (daily pay × days checked in), allowances, commission on this month's sales / delivered sales / collections (the payroll's own rule and slabs), approved claims waiting for the salary, how much more reaches the next commission slab, and the month end at the current pace.
+
+- Amounts are hidden until **👁 Show** is tapped (the phone is often shown to customers).
+- Before EPF / SOCSO / tax, and an estimate: the payslip from HR & Payroll is final.
+- No new data or rules: it reads the rep's own `stsb_hr_employees` record and approved `stsb_hr_claims`.

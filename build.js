@@ -84,6 +84,7 @@ const JS_FILES = [
   'js/hr-statutory.js',                    // HR: EPF / SOCSO / EIS / PCB (tests/hr-statutory.test.js)
   'js/hr-rules.js',                        // HR: deduction rules outside Malaysia (tests/hr-rules.test.js)
   'js/hr-payroll.js',                      // HR: payslips (tests/hr-payroll.test.js)
+  'js/earnings.js',                        // My earnings this month (tests/earnings.test.js)
   'js/hr-leave.js',                        // HR: leave (tests/hr-leave.test.js)
   'js/my-hr.js',                           // My HR: leave, claims, overtime, payslips
   'js/advance-core.js',
@@ -194,7 +195,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|cold-chain|cold-chain-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|cold-chain|cold-chain-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

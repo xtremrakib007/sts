@@ -209,6 +209,59 @@ function _renderTargetCard() {
 }
 const _refreshTargetRing=_renderTargetCard;
 
+// ═══════════════ MY EARNINGS THIS MONTH ═══════════════
+// Under the target card, for staff with pay set up in ERP → Employees:
+// salary, allowances, commission so far, claims due, the next commission
+// slab and the month end at this pace (js/earnings.js). Amounts are hidden
+// until tapped (the phone is often shown to customers).
+let _earn={emp:undefined,claims:[],cols:[],days:0,show:false,at:0};
+
+async function loadMyEarnings(){
+  if(!CU||typeof MyEarnings==='undefined'||isAdmin())return _renderEarnings();
+  const {doc,getDoc,collection,query,where,getDocs}=window.__SF;
+  if(_earn.emp===undefined||Date.now()-_earn.at>10*60*1000){
+    try{
+      const [e,c]=await Promise.all([
+        getDoc(doc(db(),'stsb_hr_employees',CU.uid)).catch(()=>null),
+        getDocs(query(collection(db(),'stsb_hr_claims'),where('uid','==',CU.uid),where('status','==','approved'))).catch(()=>null),
+      ]);
+      _earn.emp=e&&e.exists()?e.data():null;
+      _earn.claims=c?c.docs.map(d=>d.data()):[];
+      _earn.at=Date.now();
+    }catch(e){_earn.emp=null;}
+  }
+  _renderEarnings();
+}
+
+function toggleEarnings(){_earn.show=!_earn.show;_renderEarnings();}
+
+function _renderEarnings(){
+  const box=document.getElementById('earnBox');
+  if(!box)return;
+  if(!CU||isAdmin()||typeof MyEarnings==='undefined'||_earn.emp===undefined){box.innerHTML='';return;}
+  const today=todayStr(),month=today.slice(0,7);
+  const e=MyEarnings.estimate({uid:CU.uid,emp:_earn.emp,orders:_targetOrders,collections:_earn.cols,daysWorked:_earn.days,claims:_earn.claims,month,today});
+  if(!e.hasPay){
+    box.innerHTML=CU.role==='sales_rep'?'<div style="font-size:11px;color:var(--tx3);margin-top:12px;border-top:1px solid var(--bdr);padding-top:10px">💰 Your pay and commission are not set up yet — ask the office (ERP → Employees).</div>':'';
+    return;
+  }
+  const m=v=>_earn.show?fmt(v):'RM •••';
+  const row=(l,v,sub)=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span style="color:var(--tx2)">${l}${sub?` <span style="font-size:10px;color:var(--tx3)">${sub}</span>`:''}</span><strong>${m(v)}</strong></div>`;
+  const nx=e.next;
+  box.innerHTML=`<div style="margin-top:12px;border-top:1px solid var(--bdr);padding-top:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <div style="font-size:12px;font-weight:700">💰 My earnings this month</div>
+      <button class="btn btn-ghost btn-sm" onclick="toggleEarnings()" style="font-size:11px;padding:3px 8px">${_earn.show?'🙈 Hide':'👁 Show'}</button></div>
+    <div style="font-family:Syne,sans-serif;font-size:20px;font-weight:700;color:var(--grn)">${m(e.soFar)}</div>
+    <div style="font-size:10px;color:var(--tx3);margin-bottom:6px">so far, before EPF / SOCSO / tax${e.daysLeft?` · about <strong>${m(e.projectedTotal)}</strong> by month end at this pace`:''}</div>
+    ${e.basic?row('Salary',e.basic,_earn.emp.pay.type==='daily'?`${e.daysWorked} day${e.daysWorked===1?'':'s'}`:''):''}
+    ${e.allowances?row('Allowances',e.allowances):''}
+    ${e.hasRule?row('Commission',e.commission,`${e.pct}% of ${_earn.show?fmt(e.base):'•••'} ${escH(e.basisLabel)}`):''}
+    ${e.claimsDue?row('Claims approved',e.claimsDue,'paid with salary'):''}
+    ${nx?`<div style="font-size:11px;margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(34,197,94,.08);color:var(--tx2)">🚀 ${_earn.show?`<strong>${fmt(nx.need)}</strong> more ${escH(e.basisLabel)}`:'A little more'} and your rate goes up to <strong>${nx.pct}%</strong>${_earn.show?` (+${fmt(nx.gain)})`:''}.</div>`:''}
+    <div style="font-size:10px;color:var(--tx3);margin-top:6px">An estimate. Your payslip from the office is final.</div></div>`;
+}
+
 function openSetTarget() {
   if(!isAdmin()){showToast('Admin only','error');return;}
   // Populate user dropdown
