@@ -892,7 +892,9 @@ service cloud.firestore {
     // ─────────────────────────────────────────────────────────────────────────
 
     match /config/{docId} {
-      allow read:  if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()));
+      // config/webPush holds only the public Web Push key: anyone signed in
+      // (also ERP-only staff) needs it to turn on browser notifications.
+      allow read:  if isSignedIn() && (docId == 'webPush' || _isAdminOrSub(ud()) || _isFieldUser(ud()));
       // config/subscription is the company's plan (SaaS): only the platform
       // (Admin SDK, saas/plan.js) writes it, never the company itself.
       allow write: if isSignedIn() && _isOwner(ud()) && docId != 'subscription';

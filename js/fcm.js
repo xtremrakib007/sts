@@ -80,24 +80,30 @@ function _getMessagingInstance() {
 // are always identical. _getNotifTokens() dedup-by-value then
 // collapses them to a single send regardless of which path it uses.
 // ─────────────────────────────────────────────────────────────
-async function _saveTokenToFirestore(token) {
+//
+// Every device keeps its own token in fcmTokens/{uid}.devices (js/push-devices.js),
+// so the phone app, the web app and the ERP portal all get notifications,
+// not only the device that signed in last. `token` is the newest one.
+async function _saveTokenToFirestore(token, app) {
   try {
     const batch = window.__SF.writeBatch(window.__SF.db);
+    const ref = window.__SF.doc(window.__SF.db, 'fcmTokens', CU.uid);
+    let devices = {};
+    try { const cur = await window.__SF.getDoc(ref); if (cur.exists()) devices = cur.data().devices || {}; } catch (e) { /* first time */ }
+    const device = navigator.userAgent.slice(0, 120);
+    devices = PushDevices.addDevice(devices, PushDevices.deviceKey(app || 'web', window.localStorage), { token, app: app || 'web', device }, Date.now());
 
     // Primary store — read by the Cloud Functions that send pushes
-    batch.set(
-      window.__SF.doc(window.__SF.db, 'fcmTokens', CU.uid),
-      {
-        token,
-        uid:       CU.uid,
-        name:      CU.name,
-        role:      CU.role,
-        zoneId:    CU.zoneId || null,
-        updatedAt: window.__SF.serverTimestamp(),
-        device:    navigator.userAgent.slice(0, 120),
-      },
-      { merge: true }
-    );
+    batch.set(ref, {
+      token,
+      devices,
+      uid:       CU.uid,
+      name:      CU.name,
+      role:      CU.role,
+      zoneId:    CU.zoneId || null,
+      updatedAt: window.__SF.serverTimestamp(),
+      device,
+    });
 
     // Mirror onto user doc — keeps users/{uid}.fcmToken in sync so
     // _getNotifTokens() primary-path dedup-by-value always collapses
@@ -247,7 +253,7 @@ async function _initCapacitorPush() {
     PushNotifications.addListener('registration', async (token) => {
       console.log('[FCM] Native token:', token.value);
       _fcmToken = token.value;
-      await _saveTokenToFirestore(token.value);
+      await _saveTokenToFirestore(token.value, 'apk');
     });
 
     PushNotifications.addListener('registrationError', (err) => {
@@ -277,31 +283,87 @@ async function _initCapacitorPush() {
 }
 
 // ── Init FCM: native APK first, web PWA fallback ─────────────
-async function initFCM() {
+// interactive: the person tapped "🔔 Turn on notifications" (iPhone asks
+// only after a tap, and only in the app added to the Home Screen).
+let _webPushListening = false;
+function _pushEnv() {
+  return {
+    ua: navigator.userAgent, touch: (navigator.maxTouchPoints || 0) > 1,
+    standalone: !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone),
+    hasNotification: 'Notification' in window, hasServiceWorker: 'serviceWorker' in navigator, hasPush: 'PushManager' in window,
+  };
+}
+// Menu → 🔔 Notifications: shows what is needed on this device (hidden once on).
+function _showPushNav(state) {
+  const el = document.getElementById('pushNav');
+  if (!el) return;
+  el.style.display = state === 'on' || state === 'unsupported' ? 'none' : '';
+  const lbl = el.querySelector('[data-push]');
+  if (lbl) lbl.textContent = state === 'home_screen' ? 'Notifications (add to Home Screen)' : state === 'denied' ? 'Notifications blocked' : 'Turn on notifications';
+}
+function enablePushNotifications() { return initFCM(true); }
+
+// The owner pastes the Web Push key once (Firebase console → Project
+// settings → Cloud Messaging → Web Push certificates → Key pair).
+async function _askVapidKey() {
+  const k = (prompt('Web notifications need the Web Push key.\n\nFirebase console → Project settings → Cloud Messaging → Web Push certificates → "Generate key pair", then copy the key pair and paste it here:') || '').trim();
+  if (!k) return null;
+  if (!/^[A-Za-z0-9_-]{60,120}$/.test(k)) { alert('That does not look like a Web Push key (about 87 letters and numbers).'); return null; }
+  await window.__SF.setDoc(window.__SF.doc(window.__SF.db, 'config', 'webPush'), { vapidKey: k, updatedAt: new Date().toISOString() });
+  return k;
+}
+
+async function initFCM(interactive) {
   const handledByNative = await _initCapacitorPush();
   if (handledByNative) return;
 
   // Web PWA path
   try {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+    const support = PushDevices.webSupport(_pushEnv());
+    if (support !== 'ok') {
+      _showPushNav(support);
+      if (interactive) alert(PushDevices.HELP[support]);
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      _showPushNav('denied');
+      if (interactive) alert(PushDevices.HELP.denied);
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      // iPhone and iPad ask only after a tap: wait for the menu button.
+      if (!interactive && /iPhone|iPad|iPod/.test(navigator.userAgent)) { _showPushNav('ask'); return; }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        console.log('[FCM] Notification permission denied');
+        _showPushNav(permission === 'denied' ? 'denied' : 'ask');
+        return;
+      }
+    }
 
     const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
 
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') {
-      console.log('[FCM] Notification permission denied');
-      return;
+    // The public Web Push key: config/webPush (anyone signed in), else the older config/app.
+    let vapidKey = null;
+    for (const id of ['webPush', 'app']) {
+      try {
+        const cfgSnap = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', id));
+        if (cfgSnap.exists()) vapidKey = cfgSnap.data().vapidKey || cfgSnap.data().fcmVapidKey || null;
+      } catch(e) { /* no access */ }
+      if (vapidKey) {
+        // Key only in the older place: the owner copies it where ERP staff can read it.
+        if (id === 'app' && CU && CU.isOwner) window.__SF.setDoc(window.__SF.doc(window.__SF.db, 'config', 'webPush'), { vapidKey, updatedAt: new Date().toISOString() }).catch(() => {});
+        break;
+      }
     }
 
-    let vapidKey = null;
-    try {
-      const cfgSnap = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'app'));
-      if (cfgSnap.exists()) {
-        vapidKey = cfgSnap.data().vapidKey || cfgSnap.data().fcmVapidKey || null;
-      }
-    } catch(e) { console.warn('[FCM] Could not load config:', e.message); }
-
-    if (!vapidKey) { console.warn('[FCM] No vapidKey in Firestore config/app — push disabled'); return; }
+    if (!vapidKey && interactive && CU && CU.isOwner) vapidKey = await _askVapidKey();
+    if (!vapidKey) {
+      console.warn('[FCM] No vapidKey in Firestore config/app — push disabled');
+      _showPushNav('ask');
+      if (interactive) alert(CU && CU.isOwner ? 'Web notifications are not set up yet.' : 'Web notifications are not set up yet. Ask the owner to turn them on (Menu → Turn on notifications).');
+      return;
+    }
 
     const messaging = _getMessagingInstance();
     if (!messaging) { console.warn('[FCM] Firebase Messaging not available'); return; }
@@ -309,8 +371,12 @@ async function initFCM() {
     const token = await window.__SF.getToken(messaging, { vapidKey, serviceWorkerRegistration: reg });
     if (!token) { console.warn('[FCM] No token received'); return; }
     _fcmToken = token;
-    await _saveTokenToFirestore(token);
+    await _saveTokenToFirestore(token, 'web');
     console.log('[FCM] Token registered ✅');
+    _showPushNav('on');
+    if (interactive) showToast('🔔 Notifications are on for this device', 'success');
+    if (_webPushListening) return;
+    _webPushListening = true;
 
     // ─────────────────────────────────────────────────────────────
     // FIX (PWA double-banner):

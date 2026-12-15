@@ -13,17 +13,33 @@ admin.initializeApp();
 // HELPERS
 // ─────────────────────────────────────────────────────────────
 const db = () => admin.firestore();
+const pushDev = require('./push-devices');
+
+// Every device's token for these people (fcmTokens/{uid}.devices, js/push-devices.js).
+async function _deviceTokens(uids) {
+  const ids = [...new Set((uids || []).filter(Boolean))];
+  const out = new Set();
+  for (let i = 0; i < ids.length; i += 300) {
+    const refs = ids.slice(i, i + 300).map((u) => db().doc(`fcmTokens/${u}`));
+    const snaps = await db().getAll(...refs).catch(() => []);
+    snaps.forEach((s) => { if (s.exists) pushDev.tokensOf(s.data()).forEach((t) => out.add(t)); });
+  }
+  return [...out];
+}
 
 async function _getAdminTokens(zoneId) {
   const tokens = new Set();
   const rootSnap = await db().collection('users')
     .where('role', 'in', ['admin', 'sub_admin', 'owner']).get();
   rootSnap.docs.forEach(d => { if (d.data().fcmToken) tokens.add(d.data().fcmToken); });
+  const uids = rootSnap.docs.map(d => d.id);
   if (zoneId) {
     const zSnap = await db().collection(`zones/${zoneId}/users`)
       .where('role', 'in', ['admin', 'sub_admin', 'owner']).get();
     zSnap.docs.forEach(d => { if (d.data().fcmToken) tokens.add(d.data().fcmToken); });
+    uids.push(...zSnap.docs.map(d => d.id));
   }
+  (await _deviceTokens(uids)).forEach(t => tokens.add(t));
   return [...tokens];
 }
 
@@ -31,7 +47,7 @@ async function _getTokenForUid(uid, zoneId) {
   const tokens = new Set();
   try {
     const t = await db().doc(`fcmTokens/${uid}`).get();
-    if (t.exists && t.data().token) tokens.add(t.data().token);
+    if (t.exists) pushDev.tokensOf(t.data()).forEach(x => tokens.add(x));
     const u = await db().doc(`users/${uid}`).get();
     if (u.exists && u.data().fcmToken) tokens.add(u.data().fcmToken);
     if (zoneId) {
@@ -56,26 +72,40 @@ async function _sendPush(tokens, title, body, data = {}) {
       .map(([k, v]) => [k, String(v)])
   );
   const msg = {
-    tokens: unique,
     notification: { title: title || 'STSB', body: body || '' },
     android: { priority: 'high', notification: { sound: 'default', channelId: 'fcm_default_channel', color: '#22c55e', tag: payload.notifId.slice(0, 120) } },
     apns:    { payload: { aps: { sound: 'default', badge: 1, 'thread-id': payload.notifId.slice(0, 64) } } },
+    // Browsers (web app, ERP portal, iPhone Home Screen app): same tag = one notification.
+    webpush: { notification: { icon: '/icon-192.png', tag: payload.notifId.slice(0, 120) } },
     data: payload,
   };
   try {
-    const res = await admin.messaging().sendEachForMulticast(msg);
+    // At most 500 tokens per send (everyone's phones and browsers add up).
     const bad = [];
-    res.responses.forEach((r, i) => {
-      if (!r.success && (
-        r.error?.code === 'messaging/invalid-registration-token' ||
-        r.error?.code === 'messaging/registration-token-not-registered'
-      )) bad.push(unique[i]);
-    });
+    const res = { successCount: 0, failureCount: 0 };
+    for (let i = 0; i < unique.length; i += 500) {
+      const part = unique.slice(i, i + 500);
+      const r = await admin.messaging().sendEachForMulticast({ ...msg, tokens: part });
+      res.successCount += r.successCount; res.failureCount += r.failureCount;
+      r.responses.forEach((x, j) => {
+        if (!x.success && (
+          x.error?.code === 'messaging/invalid-registration-token' ||
+          x.error?.code === 'messaging/registration-token-not-registered'
+        )) bad.push(part[j]);
+      });
+    }
     if (bad.length) {
+      // Drop only the dead device; the person's other devices keep theirs.
+      const badSet = new Set(bad);
       const snap = await db().collection('fcmTokens').get();
       const batch = db().batch();
-      snap.docs.forEach(d => { if (bad.includes(d.data().token)) batch.delete(d.ref); });
-      await batch.commit();
+      let n = 0;
+      snap.docs.forEach(d => {
+        const fix = pushDev.withoutBad(d.data(), badSet);
+        if (fix === 'delete') { batch.delete(d.ref); n++; }
+        else if (fix) { batch.update(d.ref, { devices: fix.devices, token: fix.token }); n++; }
+      });
+      if (n) await batch.commit();
     }
     console.log(`[FCM] sent=${res.successCount} failed=${res.failureCount}`);
   } catch(e) { console.error('[FCM] error:', e.message); }
@@ -276,7 +306,7 @@ exports.onBroadcastRoot = functions.firestore
   .onCreate(async (snap) => {
     const d = snap.data();
     const uSnap = await db().collection('users').get();
-    const tokens = uSnap.docs.map(u => u.data().fcmToken).filter(Boolean);
+    const tokens = [...uSnap.docs.map(u => u.data().fcmToken).filter(Boolean), ...await _deviceTokens(uSnap.docs.map(u => u.id))];
     await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast', notifId: `bc_${snap.id}` });
   });
 
@@ -285,7 +315,7 @@ exports.onBroadcastZone = functions.firestore
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
     const uSnap = await db().collection(`zones/${ctx.params.zoneId}/users`).get();
-    const tokens = uSnap.docs.map(u => u.data().fcmToken).filter(Boolean);
+    const tokens = [...uSnap.docs.map(u => u.data().fcmToken).filter(Boolean), ...await _deviceTokens(uSnap.docs.map(u => u.id))];
     await _sendPush(tokens, `📢 ${d.title || 'Broadcast'}`, d.message || d.body || '', { screen: 'dashboard', type: 'broadcast', notifId: `bc_${snap.id}` });
   });
 
@@ -359,12 +389,12 @@ exports.onAdminNotificationCreated = functions.firestore
         tokens = await _getTokenForUid(d.specificUserId, d.zone);
       } else if (d.target === 'all') {
         const uSnap = await db().collection('users').get();
-        tokens = uSnap.docs.map(u => u.data().fcmToken).filter(Boolean);
+        tokens = [...uSnap.docs.map(u => u.data().fcmToken).filter(Boolean), ...await _deviceTokens(uSnap.docs.map(u => u.id))];
       } else if (d.target) {
         // target is a role (admin, sales_rep, delivery_man)
         const q = db().collection('users').where('role', '==', d.target);
         const s = await (d.zone ? q.where('zoneId', '==', d.zone) : q).get();
-        tokens = s.docs.map(u => u.data().fcmToken).filter(Boolean);
+        tokens = [...s.docs.map(u => u.data().fcmToken).filter(Boolean), ...await _deviceTokens(s.docs.map(u => u.id))];
       } else {
         tokens = await _getAdminTokens(d.zone);
       }

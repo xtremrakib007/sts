@@ -1,6 +1,8 @@
 // ═══════════════════════════════════════════════════════════════
 // ══  FIREBASE MESSAGING SERVICE WORKER
 // ══  Place this file at the ROOT of your project: /firebase-messaging-sw.js
+// ══  The web app registers it for "/", the ERP portal for "/portal/"
+// ══  (a tap then opens the portal; see self.registration.scope).
 // ══
 // ══  CRITICAL — Double-notification fix:
 // ══    This SW must NOT postMessage('PUSH_RECEIVED') or call
@@ -30,35 +32,6 @@ firebase.initializeApp({
   appId:             '1:53800678989:web:bce1be11a8beb92c084e04',
 });
 
-const messaging = firebase.messaging();
-
-// ── Background push handler ───────────────────────────────────
-// Fires when the app is closed or in the background.
-// When the app IS open, Firebase SDK intercepts the push and fires
-// onMessage() in the page instead — this handler does NOT run.
-messaging.onBackgroundMessage((payload) => {
-  console.log('[SW] Background push received:', payload);
-
-  const title = payload.notification?.title || payload.data?.title || 'STSB';
-  const body  = payload.notification?.body  || payload.data?.body  || '';
-  const icon  = payload.notification?.icon  || '/icon-192.png';
-  const data  = payload.data || {};
-
-  // ── IMPORTANT: do NOT postMessage('PUSH_RECEIVED') here. ──
-  // If the app is open, Firebase SDK already called onMessage()
-  // in the page. If the app is closed, there's no page to receive
-  // a postMessage anyway. Either way, posting here causes duplicates.
-
-  return self.registration.showNotification(title, {
-    body,
-    icon,
-    badge:  '/icon-96.png',
-    tag:    data.notifId || title,  // same tag = replaces duplicate OS toasts
-    renotify: false,
-    data,   // passed through to notificationclick event below
-  });
-});
-
 // ── Notification tap handler ──────────────────────────────────
 // Fires when the user taps the OS notification banner.
 // Focuses or opens the app, then posts NOTIF_CLICK so fcm.js
@@ -66,7 +39,9 @@ messaging.onBackgroundMessage((payload) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const data   = event.notification.data || {};
+  // Shown by the Firebase SDK itself: the push is under FCM_MSG.
+  const raw    = event.notification.data || {};
+  const data   = raw.FCM_MSG ? (raw.FCM_MSG.data || {}) : raw;
   const screen = data.screen || null;
   const notifId = data.notifId || null;
   // Everything the app needs to open the exact record (order, outlet …).
@@ -98,3 +73,36 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+const messaging = firebase.messaging();
+
+// ── Background push handler ───────────────────────────────────
+// Fires when the app is closed or in the background.
+// When the app IS open, Firebase SDK intercepts the push and fires
+// onMessage() in the page instead — this handler does NOT run.
+messaging.onBackgroundMessage((payload) => {
+  console.log('[SW] Background push received:', payload);
+  // A push with a notification part is already shown by the Firebase SDK:
+  // showing it again here made two notifications in the browser.
+  if (payload.notification) return undefined;
+
+  const title = payload.notification?.title || payload.data?.title || 'STSB';
+  const body  = payload.notification?.body  || payload.data?.body  || '';
+  const icon  = payload.notification?.icon  || '/icon-192.png';
+  const data  = payload.data || {};
+
+  // ── IMPORTANT: do NOT postMessage('PUSH_RECEIVED') here. ──
+  // If the app is open, Firebase SDK already called onMessage()
+  // in the page. If the app is closed, there's no page to receive
+  // a postMessage anyway. Either way, posting here causes duplicates.
+
+  return self.registration.showNotification(title, {
+    body,
+    icon,
+    badge:  '/icon-96.png',
+    tag:    data.notifId || title,  // same tag = replaces duplicate OS toasts
+    renotify: false,
+    data,   // passed through to notificationclick event below
+  });
+});
+

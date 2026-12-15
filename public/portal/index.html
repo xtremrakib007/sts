@@ -305,6 +305,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
         <div class="sb-user-name" id="sbName">—</div>
         <div class="sb-user-role" id="sbRole">—</div>
       </div>
+      <div class="sb-logout" id="sbPush" style="display:none" onclick="_portalPush(true)" title="Turn on notifications">🔔</div>
       <div class="sb-logout" id="sbOtpReset" style="display:none" onclick="_resetMyOtp()" title="Reset my sign-in codes">🔐</div>
       <div class="sb-logout" onclick="doLogout()" title="Sign out">⏏</div>
     </div>
@@ -699,6 +700,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/shelf-check.js"></script>
+<script defer src="/vendor/push-devices.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -714,6 +716,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { getMessaging, getToken, onMessage, isSupported as _msgSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
@@ -1004,6 +1007,68 @@ async function _resolveStoreman() {
   } catch (e) { /* not a storeman */ }
 }
 
+// Browser notifications for the ERP (chat and the rest), on this device as
+// well as the person's phone: a token per device in fcmTokens/{uid}.devices
+// (/vendor/push-devices.js). The service worker is the app's, registered for
+// /portal/ so a tap opens the ERP. iPhone: from the Home Screen, after a tap.
+let _pushOn = false;
+function _pushBtn(state) {
+  const b = document.getElementById('sbPush'); if (!b) return;
+  b.style.display = state === 'on' || state === 'unsupported' ? 'none' : '';
+  b.title = state === 'home_screen' ? 'Notifications: add to Home Screen first' : state === 'denied' ? 'Notifications are blocked' : 'Turn on notifications';
+  b.style.opacity = state === 'denied' ? '.5' : '';
+}
+function _portalNotifOpen(data) {
+  const page = data && data.screen;
+  if (page && pageConfig[page]) window.goPage(page);
+}
+window._portalPush = async function(interactive) {
+  if (_pushOn || !_user || !_db || !window.PushDevices) return;
+  if (window.Capacitor?.isNativePlatform?.()) return; // inside the Android app: the app has its own
+  try {
+    const env = { ua: navigator.userAgent, touch: (navigator.maxTouchPoints || 0) > 1,
+      standalone: !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone),
+      hasNotification: 'Notification' in window, hasServiceWorker: 'serviceWorker' in navigator, hasPush: 'PushManager' in window };
+    let support = PushDevices.webSupport(env);
+    if (support === 'ok' && !(await _msgSupported().catch(() => false))) support = 'unsupported';
+    if (support !== 'ok') { _pushBtn(support); if (interactive) alert(PushDevices.HELP[support]); return; }
+    if (Notification.permission === 'denied') { _pushBtn('denied'); if (interactive) alert(PushDevices.HELP.denied); return; }
+    if (Notification.permission !== 'granted') {
+      if (!interactive) { _pushBtn('ask'); return; } // ask after a tap on 🔔
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') { _pushBtn(p === 'denied' ? 'denied' : 'ask'); return; }
+    }
+    let vapidKey = null;
+    for (const id of ['webPush', 'app']) {
+      try { const c = await getDoc(doc(_db, 'config', id)); if (c.exists()) vapidKey = c.data().vapidKey || c.data().fcmVapidKey || null; } catch (e) { /* no access */ }
+      if (vapidKey) break;
+    }
+    if (!vapidKey) { _pushBtn('ask'); if (interactive) alert('Web notifications are not set up yet. The owner turns them on once in the Sales App: Menu → Turn on notifications.'); return; }
+    const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/portal/' });
+    const messaging = getMessaging(_db.app);
+    const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: reg });
+    if (!token) return;
+    const ref = doc(_db, 'fcmTokens', _user.uid);
+    let cur = {};
+    try { const s = await getDoc(ref); if (s.exists()) cur = s.data(); } catch (e) { /* first time */ }
+    const device = navigator.userAgent.slice(0, 120);
+    const devices = PushDevices.addDevice(cur.devices || {}, PushDevices.deviceKey('portal', window.localStorage), { token, app: 'portal', device }, Date.now());
+    await setDoc(ref, { ...cur, token, devices, uid: _user.uid, name: cur.name || _user.name || '', updatedAt: serverTimestamp() });
+    _pushOn = true; _pushBtn('on');
+    if (interactive) showToast('🔔 Notifications are on for this browser', 'success');
+    // Open: a small toast instead of a system notification.
+    onMessage(messaging, (p) => {
+      const n = p.notification || {};
+      if (p.data && p.data.screen === 'staffChat' && document.querySelector('.sb-item.active[data-page="staffChat"]')) return;
+      showToast(`🔔 ${n.title || 'STSB'}${n.body ? ' — ' + n.body : ''}`, 'info');
+    });
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'NOTIF_CLICK') _portalNotifOpen(e.data.data || { screen: e.data.screen }); });
+  } catch (e) {
+    console.warn('[Push]', e.message);
+    if (interactive) showToast('Could not turn on notifications: ' + e.message, 'error');
+  }
+};
+
 async function showApp() {
   await _resolveStoreman();
   if (LIMITED_MODES[_user?.role]) {
@@ -1017,6 +1082,13 @@ async function showApp() {
   document.getElementById('sbRole').textContent = (window.StaffRoles ? window.StaffRoles.label(u.role || 'user', { withShort: true }) : (u.role||'user').replace(/_/g,' ')).toUpperCase();
   document.getElementById('sbAvatar').textContent = (u.name||'U')[0].toUpperCase();
   document.getElementById('sbLogoName').textContent = '⬡ STSB ERP';
+  // Notifications on this browser (asks only after a tap on 🔔), and a
+  // notification that opened the ERP: go to its page.
+  window._portalPush(false);
+  try {
+    const n = new URLSearchParams(location.search).get('notif');
+    if (n) { history.replaceState(null, '', location.pathname); setTimeout(() => _portalNotifOpen(JSON.parse(n)), 1200); }
+  } catch (e) { /* bad link */ }
   document.getElementById('sbLogoTag').textContent = 'ERP Operations';
   document.getElementById('sbTenantName').textContent = 'STSB Trading';
   buildSidebar();
