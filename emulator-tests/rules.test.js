@@ -977,3 +977,28 @@ describe('shelf & competitor check (js/shelf-check.js)', () => {
     await assertFails(getDocs(collection(asNoOtp('admin'), 'shelfChecks')), 'admins need the sign-in code');
   });
 });
+
+describe('push notifications on every device (js/push-devices.js)', () => {
+  test('anyone signed in reads the Web Push key; only the owner sets it', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'config/webPush'), { vapidKey: 'BKey' });
+      await setDoc(doc(d, 'config/app'), { other: 1 });
+      await setDoc(doc(d, 'stsb_users/wm'), { role: 'warehouse_manager', status: 'active' });
+    });
+    await assertSucceeds(getDoc(doc(as('wm'), 'config/webPush')), 'ERP staff turn notifications on');
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/webPush')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'config/webPush')));
+    await assertFails(getDoc(doc(as('wm'), 'config/app')), 'the other settings stay closed');
+    await assertSucceeds(setDoc(doc(as('owner'), 'config/webPush'), { vapidKey: 'BNew', updatedAt: 'x' }));
+    await assertFails(setDoc(doc(as('admin'), 'config/webPush'), { vapidKey: 'BBad' }));
+    await assertFails(setDoc(doc(as('wm'), 'config/webPush'), { vapidKey: 'BBad' }));
+  });
+  test('each person keeps their own devices', async () => {
+    const devices = { web_a: { token: 't1', app: 'web', at: 'x' }, portal_a: { token: 't2', app: 'portal', at: 'x' } };
+    await assertSucceeds(setDoc(doc(as('wm'), 'fcmTokens/wm'), { token: 't2', devices, uid: 'wm', name: 'wm', updatedAt: 'x' }));
+    await assertSucceeds(setDoc(doc(as('rep'), 'fcmTokens/rep'), { token: 't3', devices: {}, uid: 'rep' }));
+    await assertFails(setDoc(doc(as('rep'), 'fcmTokens/rep2'), { token: 'steal', devices: {} }), 'not someone else\'s');
+    await assertFails(getDoc(doc(as('rep2'), 'fcmTokens/rep')));
+  });
+});
