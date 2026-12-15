@@ -146,14 +146,14 @@
   /** Check in at an outlet (checks out of another open visit first). */
   async function checkIn(outletId) {
     if (!canUse()) { showToast('Only sales reps and regional managers check in at outlets', 'warn'); return; } // eslint-disable-line no-undef
-    if (_busy) return;
+    if (_busy) return false;
     const outlet = (allOutlets || []).find((o) => o.id === outletId); // eslint-disable-line no-undef
     if (!outlet) { showToast('Outlet not found', 'error'); return; } // eslint-disable-line no-undef
-    if (_open && _open.outletId === outletId) { showToast(`Already checked in at ${outlet.name}`, 'info'); return; } // eslint-disable-line no-undef
+    if (_open && _open.outletId === outletId) { showToast(`Already checked in at ${outlet.name}`, 'info'); return true; } // eslint-disable-line no-undef
     if (_open) {
-      if (!confirm(`You are checked in at ${_open.outletName}.\n\nCheck out there and check in at ${outlet.name}?`)) return;
+      if (!confirm(`You are checked in at ${_open.outletName}.\n\nCheck out there and check in at ${outlet.name}?`)) return false;
       const ok = await checkOut(`Checked in at ${outlet.name}`, outletId);
-      if (!ok) return;
+      if (!ok) return false;
     }
     _busy = true;
     try {
@@ -175,8 +175,10 @@
       if (v && v.status === 'no_pin' && proof.gps && proof.gps.src === 'fresh' && (proof.gps.acc || 999) <= 50) {
         _offerPin(outlet, proof.gps);
       }
+      return true;
     } catch (e) {
       showToast('Check-in failed: ' + e.message, 'error'); // eslint-disable-line no-undef
+      return false;
     } finally { _busy = false; }
   }
 
@@ -241,6 +243,29 @@
     return `<button class="${cls}" onclick="event.stopPropagation();${before ? esc(before) + ';' : ''}${act}" title="${here ? 'Leaving the outlet' : 'Arrived at the outlet'}">${txt}</button>`;
   }
 
+  /**
+   * What the rep does at the outlet, on the visit bar: order (the outlet
+   * already chosen), collect payment, free goods, feedback, shelf check.
+   */
+  function actionsHtml(v) {
+    const id = esc(v.outletId);
+    const btn = (fn, label, title) => `<button class="btn btn-ghost btn-xs" style="white-space:nowrap;background:var(--s1)" onclick="${fn}" title="${title}">${label}</button>`;
+    const has = (n) => typeof root[n] === 'function';
+    return [
+      has('openNewOrder') ? `<button class="btn btn-primary btn-xs" style="white-space:nowrap" onclick="openNewOrder('${id}')" title="New order for this outlet">📦 Order</button>` : '',
+      has('openNewCollection') ? btn(`openNewCollection('${id}')`, '💰 Collect', 'Payment from this outlet') : '',
+      has('openFreeGoods') && has('fgCanUse') && root.fgCanUse() ? btn(`openFreeGoods('${id}')`, '🎁 Free', 'Free samples / display gifts') : '',
+      has('openOutletFeedback') ? btn(`openOutletFeedback('${id}','${esc(v.id)}')`, '💬 Feedback', 'Outlet feedback') : '',
+      root.ShelfCheckUI && !v.shelfCheckId ? btn('OutletVisits.shelfCheck()', '🛒 Shelf', 'Shelf & competitor check') : '',
+    ].filter(Boolean).join('');
+  }
+
+  /** The shelf check for the open visit (also asked at check-out). */
+  function shelfCheck() {
+    if (!_open || !root.ShelfCheckUI) return;
+    root.ShelfCheckUI.open(_open, () => renderBanner());
+  }
+
   /** The bar at the top of the app while checked in. */
   function renderBanner() {
     if (typeof document === 'undefined') return;
@@ -249,7 +274,7 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'visitBanner';
-      bar.style.cssText = 'position:sticky;top:0;z-index:100;display:flex;align-items:center;gap:10px;padding:8px 14px;background:rgba(34,197,94,.12);border-bottom:1px solid rgba(34,197,94,.35);font-size:12.5px';
+      bar.style.cssText = 'position:sticky;top:0;z-index:100;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px;background:rgba(34,197,94,.12);border-bottom:1px solid rgba(34,197,94,.35);font-size:12.5px';
       const main = document.getElementById('mainContent');
       if (!main) return;
       const ticker = document.getElementById('broadcastTicker');
@@ -260,8 +285,8 @@
     bar.innerHTML = `<span style="font-size:16px">🏪</span>
       <div style="flex:1;min-width:0;line-height:1.3"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">At ${esc(_open.outletName)}</div>
         <div style="font-size:11px;color:${long ? 'var(--red)' : 'var(--tx3)'}">Since ${esc(hhmm(_open.checkInAt))} · ${esc(fmtDuration(min))}${long ? ' · forgot to check out?' : ''}</div></div>
-      ${typeof openOutletFeedback === 'function' ? `<button class="btn btn-ghost btn-xs" onclick="openOutletFeedback('${esc(_open.outletId)}','${esc(_open.id)}')" title="Outlet feedback">💬</button>` : ''}
-      <button class="btn btn-red btn-xs" onclick="OutletVisits.checkOut()">✅ Check out</button>`;
+      <button class="btn btn-red btn-xs" onclick="OutletVisits.checkOut()">✅ Check out</button>
+      <div style="flex-basis:100%;display:flex;gap:6px;overflow-x:auto;padding-top:2px">${actionsHtml(_open)}</div>`;
     if (!_timer) _timer = setInterval(renderBanner, 30000);
   }
 
@@ -285,7 +310,7 @@
 
   const api = {
     OUT_FIELDS, LONG_MIN, durationMin, fmtDuration, closeFields, autoCloseFields, isStale, outProofRec, summary, hhmm,
-    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, buttonHtml, renderBanner, rowsHtml,
+    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
   };
   root.OutletVisits = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
