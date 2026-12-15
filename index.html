@@ -340,6 +340,8 @@
                 <div class="nitem" id="myOtpNav" style="display:none" onclick="resetMyOtp(),closeSidebar()"><span class="nico">🔐</span> Reset my sign-in codes</div>
                 <div class="nitem" onclick='goPage("advances"),closeSidebar()'><span class="nico">💵</span> My Advances</div>
                 <div class="nitem" onclick="openMyReturns(),closeSidebar()"><span class="nico">↩️</span> My Returns</div>
+                <!-- Shown when a van is assigned to this person (js/van-ui.js) -->
+                <div class="nitem" id="myVanNav" style="display:none" onclick="openMyVan(),closeSidebar()"><span class="nico">🚚</span> My Van</div>
                 <!-- My HR: admins and regional managers only (Team tab approvals); hidden from staff -->
                 <div class="nitem admin-only" style="display:none" onclick='goPage("myhr"),closeSidebar()'><span class="nico">🗂️</span> My HR</div>
                 <div class="nav-sec admin-only" style="display:none">Management</div>
@@ -1364,6 +1366,9 @@
                         style="font-size:15px;padding:13px 14px"></div>
                 <div class="fgrp"><label class="flbl">Delivery date (optional)</label> <input type="date" id="ordDelDate" class="finp"
                         style="font-size:15px;padding:13px 14px"><div style="font-size:11px;color:var(--tx3);margin-top:3px">When the customer wants it. Blank: the office plans it.</div></div>
+                <div class="fgrp" id="ordVanWrap" style="display:none"><label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px">
+                        <input type="checkbox" id="ordVanSale" style="width:20px;height:20px;margin-top:2px">
+                        <span>🚚 <strong>Sell from <span id="ordVanName">my van</span></strong> — hand the goods over now<br><span style="font-size:11px;color:var(--tx3)">The order is delivered at once and the stock comes off your van.</span></span></label></div>
                 <div class="fgrp"><label class="flbl">Notes (optional)</label> <textarea id="ordNotes" class="finp"
                         placeholder="Special instructions..." style="min-height:72px"></textarea></div>
             </div>
@@ -2543,6 +2548,8 @@
     <script src="js/promo-admin.js"></script>
     <script src="js/field-returns.js"></script>
     <script src="js/field-return-ui.js"></script>
+    <script src="js/van-stock.js"></script>
+    <script src="js/van-ui.js"></script>
     <script src="js/core.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/auth.js"></script>

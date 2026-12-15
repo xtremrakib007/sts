@@ -943,6 +943,43 @@ service cloud.firestore {
     }
 
     // AUDIT LOG — append-only events from authenticated internal users.
+    // Van stock (js/van-stock.js). van_stock: the server's copy of a van's
+    // stock for the rep or driver it is assigned to. van_loads: loads they
+    // confirm receiving. van_counts: their evening count, received by the
+    // warehouse in the ERP (the server then unloads the van).
+    match /van_stock/{vanId} {
+      allow read: if isSignedIn() && (resource.data.get('assignedTo', '') == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+      allow write: if false;
+    }
+    match /van_loads/{loadId} {
+      allow read: if isSignedIn() && (resource.data.get('assignedTo', '') == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+      allow update: if isSignedIn() && resource.data.get('assignedTo', '') == request.auth.uid
+        && resource.data.get('receivedAt', null) == null
+        && request.resource.data.receivedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receivedAt', 'receivedBy', 'receivedNote']);
+      allow create, delete: if false;
+    }
+    match /van_counts/{countId} {
+      allow read: if isSignedIn() && (resource.data.get('countedBy', '') == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+      allow create: if isSignedIn()
+        && request.resource.data.countedBy == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && get(/databases/$(database)/documents/van_stock/$(request.resource.data.vanId)).data.get('assignedTo', '') == request.auth.uid
+        && request.resource.data.keys().hasOnly(['vanId', 'counted', 'note', 'status', 'countedBy', 'countedByName', 'createdAt'])
+        && request.resource.data.counted is map && request.resource.data.counted.size() <= 200
+        && request.resource.data.get('note', '').size() <= 300;
+      // The warehouse receives it (the server then unloads) or sends it back.
+      allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && resource.data.status == 'pending_receipt'
+        && request.resource.data.status in ['received', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote']);
+      allow delete: if false;
+    }
+
     // Returns from the field (js/field-returns.js): a rep or driver records
     // goods handed back on a delivered order, with a photo. The fieldReturn
     // function checks it and raises the ERP return; only the server changes
@@ -1267,11 +1304,25 @@ service cloud.firestore {
     match /stsb_warehouses/{whId} {
       allow read: if isStsbStaff() || isStsbFinanceAdmin() || isStsbCashier();
       allow create, update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
-        && request.resource.data.keys().hasOnly(['name', 'code', 'address', 'active', 'zoneIds', 'notes', 'createdAt', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasOnly(['name', 'code', 'address', 'active', 'zoneIds', 'notes', 'createdAt', 'updatedAt', 'updatedBy',
+             'type', 'assignedTo', 'assignedName', 'vehicleNo'])
+        && request.resource.data.get('type', 'warehouse') in ['warehouse', 'van']
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
         && request.resource.data.get('updatedBy', '') == request.auth.uid;
       // A warehouse is switched off, not deleted (its stock and history stay).
       allow delete: if false;
+    }
+
+    // Van loads (js/van-stock.js): the warehouse loads a van; the vanLoad
+    // function moves the stock. Never changed from the portal afterwards.
+    match /stsb_van_loads/{loadId} {
+      allow read: if isStsbERPAdmin() || isStsbWarehouseMgr();
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == 'requested'
+        && request.resource.data.keys().hasOnly(['vanId', 'fromWarehouseId', 'lines', 'note', 'status', 'requestedBy', 'requestedByName', 'createdAt'])
+        && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 200;
+      allow update, delete: if false;
     }
 
     match /stsb_inventory/{itemId} {

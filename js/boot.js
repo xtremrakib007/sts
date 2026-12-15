@@ -21,6 +21,8 @@ async function bootApp() {
     }
     // super_admin is the ERP's name for the owner account: same access here.
     if (CU.role === 'super_admin') CU = { ...CU, role: 'admin', isOwner: true, erpRole: 'super_admin' };
+    // A van assigned to this person: My Van and van sales (js/van-ui.js).
+    if (typeof loadMyVan === 'function') loadMyVan();
 
     // ★ Field staff work only in the Android app
     if (_fieldStaffBlockedOnWeb(CU)) {

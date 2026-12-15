@@ -210,3 +210,15 @@ Reps and delivery drivers record goods an outlet hands back on a **delivered** o
 - ERP → **Returns**: field returns carry **📱 Field** and a **📷 Photo** button. Any admin approves or rejects as before; approval issues the credit note, puts good stock back and writes damaged stock off.
 - The rep sees *Waiting for approval*, *Approved · CN-…* or *Rejected* with the admin's note. The goods themselves go back to the warehouse with the rep or driver.
 
+## 11. Van stock
+
+A van is a warehouse of type **🚚 Van**, driven by one sales rep or delivery driver.
+
+1. **Set up:** ERP → **Warehouses** → *Add warehouse* → type *Van*, vehicle number, *Driven by*. A van serves no zones. Each person has at most one van.
+2. **Morning — load:** ERP → **🚚 Vans** → *Load* on the van: quantities from the warehouse (one transaction, a transfer in Stock Movements). The driver gets a push and taps **✅ I received this load** under **Menu → 🚚 My Van**.
+3. **Day — sell from the van:** on a new order, tick **🚚 Sell from my van**. The app checks the van has every line; the server checks again and marks the order **Delivered** at once, so the stock comes off the van. A van sale cannot carry a discount or go over the credit limit (those go to the office as normal orders). If the van is short, the order goes to the office as a normal order and the rep sees why.
+4. **Day — deliver pre-orders:** orders delivered by someone who has a van take their stock off that van.
+5. **Evening — count and unload:** **My Van → 🌙 End of day: count & unload**: the driver counts every item and sends it. ERP → **Vans** → *Evening counts* shows differences; when the goods are in, tap **✅ Received**: differences are booked as a stock count on the van (Stock Movements) and everything goes back to the main warehouse. **↺ Count again** sends it back with a note.
+
+Functions: `vanLoad`, `vanStockMirror`, `vanInfoMirror`, `vanCountCreated`, `vanCountReceived`, plus the van sale step in the order bridge. Rules: `stsb_van_loads`, `van_stock`, `van_loads`, `van_counts`.
+

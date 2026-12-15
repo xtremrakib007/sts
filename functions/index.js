@@ -424,6 +424,7 @@ const ctl = require('./order-controls');
 const sl = require('./stock-ledger');
 const rt = require('./returns');
 const FR = require('./field-returns');
+const VAN = require('./van-stock');
 const _num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 let _invIndex = null;
@@ -462,6 +463,11 @@ async function _warehouses() {
 }
 async function _orderWarehouse(order, zoneId) {
   if (order && order.warehouseId) return sl.whOf(order.warehouseId);
+  // Pre-orders delivered by someone with a van come off that van.
+  if (order && order.deliveryManId) {
+    const van = VAN.vanFor(await _warehouses().catch(() => []), order.deliveryManId);
+    if (van) return van.id;
+  }
   const z = zoneId || (order && (order.zoneId || order._zoneId)) || '';
   if (!z) return sl.MAIN_WH;
   const w = (await _warehouses().catch(() => [])).find((x) => x.active !== false && Array.isArray(x.zoneIds) && x.zoneIds.includes(z));
@@ -713,6 +719,21 @@ async function _bridgeOrder(change, ctx, zoneId) {
     }
   }
   if (erp.isHeldFromErp(after)) return;
+
+  // Van sale (js/van-stock.js): sold from the rep's own van, delivered on
+  // the spot. The stock comes off the van when the order turns Delivered.
+  if (!before && after.vanSale && ['Pending', 'Confirmed'].includes(after.status)) {
+    const done = await _vanSale(after, docId, zid, nowIso).catch((e) => {
+      console.error(`[van] ${ordId} van sale failed:`, e.message);
+      return { error: 'Could not check the van: ' + e.message };
+    });
+    if (done && done.error) {
+      await _updateAppOrder(docId, zid, after, { vanSale: false, vanSaleError: done.error });
+    } else if (done) {
+      console.log(`[van] ${ordId} sold from ${done.vanId}`);
+      return; // the Delivered update syncs to the ERP
+    }
+  }
 
   try {
     const outlet = await _loadOutlet(after.outletId, zid);
@@ -1089,6 +1110,180 @@ exports.fieldReturnStatus = functions.firestore
     await db().doc(`field_returns/${after.fieldReturnId}`)
       .update({ ...m, updatedAt: new Date().toISOString() })
       .catch((e) => console.warn('[fieldReturnStatus]', e.message));
+  });
+
+// ─────────────────────────────────────────────────────────────
+// 13c. VAN STOCK (js/van-stock.js)
+//
+// A van is a warehouse of type 'van' assigned to a rep or driver. The
+// warehouse loads it (stsb_van_loads → transfer main → van), sales and
+// deliveries take stock off it, and every evening the rep counts it
+// (van_counts); once the warehouse receives the count, differences are
+// booked as a stock count on the van and everything goes back to main.
+// van_stock/{vanId} mirrors the van's stock for the app.
+// ─────────────────────────────────────────────────────────────
+async function _vans() { return (await _warehouses()).filter(VAN.isVan); }
+
+// The rep's own van, with enough of every line on it: mark the order
+// delivered now, from that van.
+async function _vanSale(order, docId, zid, nowIso) {
+  const van = VAN.vanFor(await _warehouses(), order.createdBy);
+  if (!van) return { error: 'You have no van assigned. The order went to the office as normal.' };
+  const { lines, unmatched } = ctl.orderStockLines(order.items, await _inventoryIndex());
+  if (unmatched.length) return { error: `Not on the van: ${unmatched.join(', ')}. The order went to the office as normal.` };
+  const snaps = await Promise.all(Object.keys(lines).map((id) => db().doc(`${erp.erpCol('inventory')}/${id}`).get()));
+  const short = snaps.filter((x) => x.exists && sl.whQty(x.data(), van.id) + 1e-9 < lines[x.id])
+    .map((x) => `${x.get('name') || x.id} (${sl.whQty(x.data(), van.id)} on the van)`);
+  if (short.length) return { error: `Not enough on the van: ${short.join(', ')}. The order went to the office as normal.` };
+  await _updateAppOrder(docId, zid, order, {
+    status: 'Delivered', warehouseId: van.id, vanId: van.id, vanName: van.name || '',
+    deliveredAt: nowIso, deliveredBy: order.createdBy, deliveryManId: order.createdBy,
+    deliveryManName: order.createdByName || '', deliveryOutcome: 'delivered', partial: false,
+    approvedBy: order.createdBy, approvedByName: order.createdByName || '', approvedAt: nowIso,
+    vanSaleAt: nowIso,
+  });
+  return { vanId: van.id };
+}
+
+// Morning load: one transaction moves every line from the warehouse to the
+// van, with a ledger entry each.
+exports.vanLoad = functions.firestore
+  .document(`${erp.erpCol('van_loads')}/{loadId}`)
+  .onCreate(async (snap, ctx) => {
+    const load = snap.data();
+    const nowIso = new Date().toISOString();
+    const fail = (error) => snap.ref.update({ status: 'failed', error, processedAt: nowIso });
+    const checked = VAN.validateLoad(load);
+    if (checked.error) return fail(checked.error);
+    const van = (await _vans()).find((v) => v.id === load.vanId);
+    if (!van || van.active === false) return fail('Van not found or switched off');
+    const from = sl.whOf(load.fromWarehouseId);
+    if (from === van.id) return fail('Load from a warehouse, not from the van itself');
+    const cfg = await _stockConfig();
+    try {
+      await db().runTransaction(async (tx) => {
+        const refs = checked.lines.map((l) => db().doc(`${erp.erpCol('inventory')}/${l.invId}`));
+        const invs = await tx.getAll(...refs);
+        const out = [];
+        invs.forEach((inv, i) => {
+          const l = checked.lines[i];
+          if (!inv.exists) throw new Error(`${l.name || l.invId}: stock item not found`);
+          const posting = sl.computePosting({ request: { type: 'transfer', invId: l.invId, qty: l.qty, warehouseId: from,
+            toWarehouseId: van.id, reason: 'Van load', ref: `VAN ${van.name || van.id} · ${ctx.params.loadId}`,
+            requestedBy: load.requestedBy, requestedByName: load.requestedByName || '' }, inventory: inv.data(), config: cfg, nowIso });
+          if (posting.error) throw new Error(`${inv.get('name') || l.invId}: ${posting.error}`);
+          tx.update(inv.ref, { ...posting.inventoryPatch, updatedAt: nowIso });
+          tx.set(db().doc(`${erp.erpCol('stock_ledger')}/vl_${ctx.params.loadId}_${i}`), { ...posting.entry, vanLoadId: ctx.params.loadId });
+          out.push({ invId: l.invId, name: inv.get('name') || l.name || '', sku: inv.get('sku') || '', qty: l.qty });
+        });
+        tx.update(snap.ref, { status: 'posted', lines: out, vanName: van.name || '', assignedTo: van.assignedTo || '', postedAt: nowIso, error: FieldValue.delete() });
+        // What the rep sees and confirms in the app.
+        tx.set(db().doc(`van_loads/${ctx.params.loadId}`), { vanId: van.id, vanName: van.name || '', assignedTo: van.assignedTo || '',
+          lines: out, loadedByName: load.requestedByName || '', postedAt: nowIso, receivedAt: null });
+      });
+    } catch (e) { return fail(e.message); }
+    try {
+      const u = van.assignedTo ? await db().doc(`users/${van.assignedTo}`).get() : null;
+      const tok = u && u.exists ? u.get('fcmToken') : null;
+      if (tok) await _sendPush([tok], '🚚 Van loaded', `${checked.lines.length} item(s) loaded on ${van.name || 'your van'}. Check and confirm in the app.`, { screen: 'van', type: 'van_load' });
+    } catch (e) { console.warn('[vanLoad] push', e.message); }
+  });
+
+// The van's stock for the app: whenever an item's quantity on a van changes.
+exports.vanStockMirror = functions.firestore
+  .document(`${erp.erpCol('inventory')}/{invId}`)
+  .onWrite(async (change, ctx) => {
+    const b = (change.before.exists && change.before.data().byWarehouse) || {};
+    const after = change.after.exists ? change.after.data() : null;
+    const a = (after && after.byWarehouse) || {};
+    const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => _num(b[k]) !== _num(a[k]) || !after);
+    if (!keys.length) return;
+    const vans = (await _vans().catch(() => [])).filter((v) => keys.includes(v.id));
+    await Promise.all(vans.map((v) => {
+      const q = after ? _num(a[v.id]) : 0;
+      const item = q !== 0 ? { name: after.name || '', sku: after.sku || '', qty: q, unit: after.unit || '' } : FieldValue.delete();
+      return db().doc(`van_stock/${v.id}`).set({ vanId: v.id, name: v.name || '', assignedTo: v.assignedTo || '',
+        assignedName: v.assignedName || '', items: { [ctx.params.invId]: item }, updatedAt: new Date().toISOString() }, { merge: true });
+    }));
+  });
+
+// Van details (name, who drives it) on the app's copy.
+exports.vanInfoMirror = functions.firestore
+  .document(`${erp.erpCol('warehouses')}/{whId}`)
+  .onWrite(async (change, ctx) => {
+    _whCache = null;
+    const w = change.after.exists ? change.after.data() : null;
+    if (!VAN.isVan(w) && !(change.before.exists && VAN.isVan(change.before.data()))) return;
+    await db().doc(`van_stock/${ctx.params.whId}`).set({ vanId: ctx.params.whId, name: (w && w.name) || '',
+      assignedTo: (w && w.active !== false && VAN.isVan(w) && w.assignedTo) || '', assignedName: (w && w.assignedName) || '',
+      vehicleNo: (w && w.vehicleNo) || '', updatedAt: new Date().toISOString() }, { merge: true });
+  });
+
+// Evening count, step 1: the rep's figures against what the van should hold.
+exports.vanCountCreated = functions.firestore
+  .document('van_counts/{id}')
+  .onCreate(async (snap) => {
+    const c = snap.data();
+    const nowIso = new Date().toISOString();
+    const van = (await _vans()).find((v) => v.id === c.vanId);
+    if (!van || van.assignedTo !== c.countedBy) {
+      return snap.ref.update({ status: 'failed', error: 'This van is not assigned to you', processedAt: nowIso });
+    }
+    const vs = await db().doc(`van_stock/${c.vanId}`).get();
+    const res = VAN.countResult((vs.exists && vs.get('items')) || {}, c.counted || {});
+    await snap.ref.update({ status: 'pending_receipt', lines: res.lines, short: res.short, over: res.over,
+      vanName: van.name || '', processedAt: nowIso });
+    try {
+      const tokens = await _getAdminTokens(null);
+      await _sendPush(tokens, '🚚 Van back', `${c.countedByName || 'A rep'} counted ${van.name || 'the van'}${res.short || res.over ? ` — ${res.short + res.over} difference(s)` : ''}. Receive it in the ERP.`,
+        { screen: 'vans', type: 'van_count' });
+    } catch (e) { console.warn('[vanCount] push', e.message); }
+  });
+
+// Evening count, step 2: the warehouse received it. Book the differences
+// on the van (stock count) and move everything back to the main warehouse.
+exports.vanCountReceived = functions.firestore
+  .document('van_counts/{id}')
+  .onUpdate(async (change, ctx) => {
+    const c = change.after.data();
+    if (change.before.data().status === 'received' || c.status !== 'received') return;
+    const nowIso = new Date().toISOString();
+    const counted = c.counted || {};
+    try {
+      await db().runTransaction(async (tx) => {
+        const cur = await tx.get(change.after.ref);
+        if (cur.get('status') !== 'received') return;
+        const vs = await tx.get(db().doc(`van_stock/${c.vanId}`));
+        const ids = [...new Set([...Object.keys((vs.exists && vs.get('items')) || {}), ...Object.keys(counted)])];
+        const invs = ids.length ? await tx.getAll(...ids.map((id) => db().doc(`${erp.erpCol('inventory')}/${id}`))) : [];
+        const ref = `VAN COUNT ${c.vanName || c.vanId} · ${ctx.params.id}`;
+        const who = { requestedBy: c.countedBy, requestedByName: c.countedByName || '', approvedBy: c.decidedBy || '' };
+        const cfg = { ...sl.DEFAULT_CONFIG, allowNegative: true };
+        invs.forEach((inv, i) => {
+          if (!inv.exists) return;
+          let item = inv.data();
+          const got = _num(counted[inv.id]);
+          const patch = {};
+          if (Math.abs(sl.whQty(item, c.vanId) - got) > 1e-9) {
+            const p = sl.computePosting({ request: { type: 'count', invId: inv.id, countedQty: got, warehouseId: c.vanId,
+              reason: 'Van count at day end', ref, ...who }, inventory: item, config: cfg, nowIso });
+            Object.assign(patch, p.inventoryPatch); item = { ...item, ...p.inventoryPatch };
+            tx.set(db().doc(`${erp.erpCol('stock_ledger')}/vc_${ctx.params.id}_${i}_c`), { ...p.entry, vanCountId: ctx.params.id });
+          }
+          if (got > 0) {
+            const p = sl.computePosting({ request: { type: 'transfer', invId: inv.id, qty: got, warehouseId: c.vanId,
+              toWarehouseId: sl.MAIN_WH, reason: 'Van unloaded', ref, ...who }, inventory: item, config: cfg, nowIso });
+            Object.assign(patch, p.inventoryPatch);
+            tx.set(db().doc(`${erp.erpCol('stock_ledger')}/vc_${ctx.params.id}_${i}_t`), { ...p.entry, vanCountId: ctx.params.id });
+          }
+          if (Object.keys(patch).length) tx.update(inv.ref, { ...patch, updatedAt: nowIso });
+        });
+        tx.update(change.after.ref, { status: 'done', doneAt: nowIso, error: FieldValue.delete() });
+      });
+    } catch (e) {
+      console.error('[vanCount]', e);
+      await change.after.ref.update({ status: 'pending_receipt', error: 'Could not unload: ' + e.message }).catch(() => {});
+    }
   });
 
 // ─────────────────────────────────────────────────────────────
