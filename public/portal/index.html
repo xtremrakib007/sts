@@ -707,6 +707,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/product-storage.js"></script>
 <script defer src="/vendor/cold-chain.js"></script>
 <script defer src="/vendor/batches.js"></script>
+<script defer src="/vendor/free-goods.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -1335,6 +1336,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
+      <div class="sb-item" data-page="freeGoods" onclick="goPage('freeGoods')"><span class="ico">🎁</span> Free Goods <span class="sb-badge" id="badgeFree" style="display:none">0</span></div>
       <div class="sb-section">Accounting</div>
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
@@ -1396,6 +1398,7 @@ const pageConfig = {
   salesmanOrdersReport: {title:'Salesman / Daily Orders', icon:'👨‍💼', action:null},
   priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
+  freeGoods: {title:'Free samples & display gifts', icon:'🎁', action:null},
   coldChain: {title:'Cold Chain — temperature checks', icon:'🌡️', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
@@ -1515,6 +1518,7 @@ window.goPage = function(page) {
     purchaseBills: () => window.purchaseBills(),
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
+    freeGoods: () => window.freeGoods(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
@@ -2718,6 +2722,7 @@ const STOCK_TYPES = {
   count:{label:'Stock count',sign:0,reason:true}, transfer_in:{label:'Transfer in',sign:1},
   transfer_out:{label:'Transfer out',sign:-1}, return_in:{label:'Customer return',sign:1,reason:true},
   supplier_return:{label:'Returned to supplier',sign:-1,reason:true},
+  free_goods:{label:'Free samples / gifts',sign:-1,reason:true},
   sale:{label:'Delivered to customer',sign:-1},
   // Posted by the RsPOS link (outlet till), never requested here.
   pos_sale:{label:'Sold at outlet (POS)',sign:-1,system:true}, pos_refund:{label:'Outlet refund (POS)',sign:1,system:true},
@@ -6376,6 +6381,100 @@ window.editColdLimits = async function() {
   if (chilledMin >= chilledMax) { showToast('The chiller range is not valid', 'error'); return; }
   try { await setDoc(doc(_db, 'config', 'coldChain'), { frozenMax, chilledMin, chilledMax, updatedBy: uid(), updatedAt: new Date().toISOString() }); showToast('Limits saved', 'success'); coldChain(); }
   catch (e) { showToast('Only the owner can change the limits: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  FREE SAMPLES & DISPLAY GIFTS (js/free-goods.js)
+//  What reps gave outlets for free, at selling price. Approve (the goods
+//  leave warehouse stock as "Free samples / gifts", booked to Marketing) or
+//  reject; totals by rep, outlet and kind; the owner sets each rep's
+//  monthly allowance (config/freeGoods).
+// ═══════════════════════════════════════════
+window.freeGoods = async function(month) {
+  month = month || window.__fgMonth || _localDate().slice(0, 7); window.__fgMonth = month;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof FreeGoods === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  try {
+    const [snap, cfgSnap] = await Promise.all([
+      getDocs(query(collection(_db, 'freeGoods'), where('month', '==', month), limit(2000))),
+      getDoc(doc(_db, 'config', 'freeGoods')).catch(() => null)]);
+    const cfg = cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {};
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.status === 'submitted' ? 0 : 1) - (b.status === 'submitted' ? 0 : 1) || String(b.at).localeCompare(String(a.at)));
+    window.__fgList = list;
+    const S = FreeGoods.summary(list), budget = FreeGoods.budgetOf(cfg);
+    const badge = document.getElementById('badgeFree'); if (badge) { badge.textContent = S.waiting; badge.style.display = S.waiting ? '' : 'none'; }
+    const st = { submitted: '<span class="badge badge-yellow">Waiting</span>', approved: '<span class="badge badge-green">Approved</span>', rejected: '<span class="badge badge-red">Rejected</span>' };
+    const rows = list.map(r => `<tr>
+      <td style="white-space:nowrap">${_esc(r.date)}</td><td>${_esc(r.byName || '')}</td><td><strong>${_esc(r.outletName || r.outletId)}</strong></td>
+      <td>${_esc(FreeGoods.label(r.type))}</td>
+      <td style="font-size:11px">${(r.lines || []).map(l => `${_esc(l.name)} × ${_qty(l.qty)}`).join('<br>')}${r.note ? `<div style="color:var(--tx3)">📝 ${_esc(r.note)}</div>` : ''}</td>
+      <td style="text-align:right">${fmt(r.value)}${r.overBudget ? '<div style="font-size:10px;color:var(--red)">over allowance</div>' : ''}</td>
+      <td>${st[r.status] || _esc(r.status)}${r.decidedByName ? `<div style="font-size:10px;color:var(--tx3)">${_esc(r.decidedByName)}${r.decisionNote ? ' · ' + _esc(r.decisionNote) : ''}</div>` : ''}</td>
+      <td style="white-space:nowrap">${r.photo ? `<button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="viewFreePhoto('${_esc(r.id)}')">📷</button>` : ''}
+        ${r.status === 'submitted' ? `<button class="btn btn-primary" style="padding:2px 8px;font-size:11px" onclick="decideFreeGoods('${_esc(r.id)}','approved')">✓</button>
+        <button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="decideFreeGoods('${_esc(r.id)}','rejected')">✕</button>` : ''}</td></tr>`).join('');
+    const top = (title, arr, withBudget) => `<div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">${title}</div>
+      ${arr.slice(0, 8).map(x => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span>${_esc(x.name)} <span style="color:var(--tx3)">(${x.count})</span></span>
+        <strong style="color:${withBudget && budget && x.value > budget ? 'var(--red)' : 'inherit'}">${fmt(x.value)}${withBudget && budget ? ` <span style="font-weight:400;color:var(--tx3)">/ ${fmt(budget)}</span>` : ''}</strong></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">None</div>'}</div>`;
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <input type="month" class="srch-inp" style="max-width:170px" value="${_esc(month)}" onchange="freeGoods(this.value)">
+        <span style="font-size:12px;color:var(--tx3)">Total <strong style="color:var(--tx)">${fmt(S.total)}</strong> · ${S.waiting} waiting</span>
+        <span style="margin-left:auto;font-size:12px;color:var(--tx3)">Allowance per rep: <strong>${fmt(budget)}</strong>/month
+          <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="editFreeBudget()">✏️</button></span></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:14px">${top('By rep', S.reps, true)}${top('By outlet', S.outlets)}${top('By kind', S.types)}</div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Rep</th><th>Outlet</th><th>Kind</th><th>Goods</th><th style="text-align:right">Value</th><th>Status</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">Nothing given this month. Reps record free samples and display gifts in the Sales App (Outlet → 🎁 Free goods).</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.viewFreePhoto = function(id) {
+  const r = (window.__fgList || []).find(x => x.id === id);
+  if (!r || !/^data:image\/jpeg;base64,/.test(r.photo || '')) { showToast('No photo', 'warn'); return; }
+  _stockModal('mFreePhoto', `🎁 ${_esc(r.outletName || '')} — ${_esc(r.date)}`, `<img src="${r.photo}" style="max-width:100%;border-radius:8px">
+    ${r.gps && r.gps.lat ? `<div style="font-size:12px;margin-top:8px"><a href="https://maps.google.com/?q=${_n(r.gps.lat)},${_n(r.gps.lng)}" target="_blank" rel="noopener">📍 Where it was taken</a></div>` : ''}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mFreePhoto')">Close</button>`);
+};
+
+// Approve: the goods leave warehouse stock (a stock request per line, matched
+// to the stock item). Reject: with a reason the rep sees.
+window.decideFreeGoods = async function(id, status) {
+  const r = (window.__fgList || []).find(x => x.id === id);
+  if (!r) return;
+  if (r.by === uid()) { showToast('Someone else must decide your own free goods', 'error'); return; }
+  let note = '', post = false;
+  if (status === 'rejected') {
+    note = prompt('Why is it rejected? (the rep sees this)', '');
+    if (note === null) return;
+  } else {
+    post = confirm(`Approve ${fmt(r.value)} of free goods to ${r.outletName || 'the outlet'}?\n\nOK = take the goods out of warehouse stock.\nCancel = approve without a stock movement (taken from a van or already counted).`);
+  }
+  try {
+    let posted = 0;
+    if (post) {
+      const inv = (await getDocs(collection(_db, C('inventory')))).docs.map(d => ({ id: d.id, ...d.data() }));
+      const reqs = (r.lines || []).map(l => ({ l, v: inv.find(x => x.id === l.pid) || _matchInventory(inv, l.name) })).filter(x => x.v);
+      await Promise.all(reqs.map(({ l, v }) => requestStockMovement({ type: 'free_goods', invId: v.id, qty: _n(l.qty),
+        reason: `${FreeGoods.TYPES[r.type]?.label || 'Free goods'} · ${r.outletName || ''} · ${r.byName || ''}`, ref: `Free goods ${id.slice(-6)}`, freeGoodsId: id })));
+      posted = reqs.length;
+      if (posted < (r.lines || []).length) showToast(`${(r.lines || []).length - posted} product(s) not found in stock — post them by hand`, 'warn');
+    }
+    await updateDoc(doc(_db, 'freeGoods', id), { status, decidedBy: uid(), decidedByName: _user?.name || _user?.email || '', decidedAt: new Date().toISOString(),
+      decisionNote: String(note || '').slice(0, 300), stockPosted: posted > 0 });
+    showToast(status === 'approved' ? `Approved ✓${posted ? ' — stock movement requested' : ''}` : 'Rejected', 'success');
+    freeGoods();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// The owner sets the monthly allowance per rep (config/freeGoods).
+window.editFreeBudget = async function() {
+  const cur = FreeGoods.budgetOf(((await getDoc(doc(_db, 'config', 'freeGoods')).catch(() => null))?.data()) || {});
+  const a = prompt('Free goods allowance per rep per month (RM, at selling price). 0 = every one goes to the office as over allowance.', cur);
+  if (a === null) return;
+  const v = Number(a);
+  if (!Number.isFinite(v) || v < 0) { showToast('Enter an amount', 'error'); return; }
+  try { await setDoc(doc(_db, 'config', 'freeGoods'), { monthlyPerRep: v, updatedBy: uid(), updatedAt: new Date().toISOString() }); showToast('Allowance saved', 'success'); freeGoods(); }
+  catch (e) { showToast('Only the owner can change the allowance: ' + e.message, 'error'); }
 };
 
 // Shelf & competitor checks from the Sales App (js/shelf-check.js, the same

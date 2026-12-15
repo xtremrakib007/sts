@@ -1060,3 +1060,32 @@ describe('batches and expiry (js/batches.js)', () => {
     await assertFails(updateDoc(doc(as('store1'), 'stsb_orders/o1'), { pickBatches: picks, total: 1 }), 'nothing else');
   });
 });
+
+describe('free samples and display gifts (js/free-goods.js)', () => {
+  const rec = (u, extra = {}) => ({ outletId: 'o1', outletName: 'Kedai A', type: 'sample', lines: [{ pid: 'p1', name: 'Nuggets', qty: 2, unitPrice: 5 }],
+    value: 10, note: '', photo: '', gps: null, date: '2026-12-16', month: '2026-12', at: 'x', overBudget: false, by: u, byName: u, zoneId: 'z1', status: 'submitted', ...extra });
+  test('reps record their own, waiting for the office', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'freeGoods/f1'), rec('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'freeGoods/f2'), rec('rep2')), 'not for someone else');
+    await assertFails(setDoc(doc(as('rep'), 'freeGoods/f3'), rec('rep', { status: 'approved' })), 'not approved by themselves');
+    await assertFails(setDoc(doc(as('driver'), 'freeGoods/f4'), rec('driver')), 'drivers do not');
+    await assertFails(setDoc(doc(as('rep'), 'freeGoods/f5'), rec('rep', { type: 'cash' })));
+    await assertFails(setDoc(doc(as('rep'), 'freeGoods/f6'), rec('rep', { lines: [] })));
+    await assertFails(setDoc(doc(as('rep'), 'freeGoods/f7'), rec('rep', { extra: 1 })));
+    await assertSucceeds(getDoc(doc(as('rep'), 'freeGoods/f1')));
+    await assertFails(getDoc(doc(as('rep2'), 'freeGoods/f1')));
+  });
+  test('the decision: once, by someone else', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'freeGoods/f1'), rec('rep'));
+      await setDoc(doc(ctx.firestore(), 'freeGoods/f2'), rec('sub'));
+    });
+    const ok = (u, extra = {}) => ({ status: 'approved', decidedBy: u, decidedByName: u, decidedAt: 'now', decisionNote: '', stockPosted: false, ...extra });
+    await assertFails(updateDoc(doc(as('rep'), 'freeGoods/f1'), ok('rep')), 'not the rep');
+    await assertFails(updateDoc(doc(as('sub'), 'freeGoods/f2'), ok('sub')), 'not their own');
+    await assertFails(updateDoc(doc(as('admin'), 'freeGoods/f1'), ok('admin', { value: 0 })), 'only the decision');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'freeGoods/f1'), ok('admin')));
+    await assertFails(updateDoc(doc(as('owner'), 'freeGoods/f1'), ok('owner', { status: 'rejected' })), 'once');
+    await assertSucceeds(getDocs(query(collection(as('owner'), 'freeGoods'), where('month', '==', '2026-12'))));
+  });
+});

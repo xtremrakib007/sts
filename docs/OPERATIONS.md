@@ -270,3 +270,11 @@ Under the target card on the Sales App home screen, staff whose pay is set up in
 - Amounts are hidden until **👁 Show** is tapped (the phone is often shown to customers).
 - Before EPF / SOCSO / tax, and an estimate: the payslip from HR & Payroll is final.
 - No new data or rules: it reads the rep's own `stsb_hr_employees` record and approved `stsb_hr_claims`.
+
+## 17. Free samples and display gifts
+
+Reps record goods given free to an outlet: **Outlet → 🎁 Free goods** or **Menu → 🎁 Free samples & gifts**. They choose the kind (free sample, display gift, promotion freebie, goodwill), the products and quantities, and add a photo (required for a display gift). The form shows this month's allowance used.
+
+- **Allowance:** RM 300 per rep per month at selling price by default. The owner changes it in ERP → **🎁 Free Goods** (✏️). Going over is allowed, but those records are marked *over allowance*.
+- **ERP → 🎁 Free Goods:** the month's list with photos, totals by rep (against the allowance), by outlet and by kind. **✓ Approve:** OK takes the goods out of warehouse stock (a *Free samples / gifts* stock request, booked to Marketing 6400); Cancel approves with no stock movement (taken from a van or already counted). **✕ Reject:** with a reason the rep sees. Nobody decides their own.
+- Data: `freeGoods` (the rep writes once; only the decision can be added later). Rules: tests in `emulator-tests/rules.test.js`.
