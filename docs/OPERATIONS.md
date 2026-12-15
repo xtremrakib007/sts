@@ -254,3 +254,11 @@ When a driver's (or van rep's) load has frozen or fresh goods (product **Storage
 - Limits: freezer **-15 °C or colder**, chiller **0–5 °C**. The owner changes them in ERP → **🌡️ Cold Chain** (✏️).
 - Too warm: the admins get a notification, and the check shows red in **🌡️ Cold Chain** and on the **top sheet** (each driver's line shows the reading, or *not checked yet*).
 - Function: `coldCheckCreated`. Data: `coldChecks` (never changed by the app).
+
+## 15. Batches and expiry (first expiry, first out)
+
+- **Receive goods** (📥 on an HQ order): enter the **batch no.** and **expiry date** printed on the carton. Each line becomes a lot in `stsb_batches`. Stock that was already in the warehouse: ERP → **Picking & Packing → 🏷️ Batches → Add a batch** (owner or warehouse manager).
+- **Picking & Packing** shows under every item **🏷️ Take: Batch B123 · exp 2027-03-01 × 20**, earliest expiry first. Orders are filled in delivery-date order, so two orders are never told to take the same cartons; expired lots show red, lots expiring within 30 days yellow. The picking slip prints the same.
+- What has left the warehouse is counted from the oldest lots (stock out with drivers included). Stock not covered by any lot shows as *No batch recorded*.
+- **✅ Mark packed** saves the lots on the order (`pickBatches`, `batchNos`). **🔎 Recall**: type a batch no. (or choose item + expiry date) to list every outlet that got it, with quantities, and print the call list.
+- **🏷️ Batches** lists what is left of every lot. The expiry watch on the HQ orders page shows the batch no. too.

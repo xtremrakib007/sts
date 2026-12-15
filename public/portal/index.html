@@ -706,6 +706,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/push-devices.js"></script>
 <script defer src="/vendor/product-storage.js"></script>
 <script defer src="/vendor/cold-chain.js"></script>
+<script defer src="/vendor/batches.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -4826,7 +4827,7 @@ window.stockValue = async function() {
       <div class="card" style="padding:14px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><div style="font-weight:700">⏳ Expiring within</div>
         <select class="finp" style="width:auto" onchange="window.__svDays=+this.value;stockValue()">${[30, 60, 90, 180].map(n => `<option value="${n}"${n === days ? ' selected' : ''}>${n} days</option>`).join('')}</select>
         <div style="font-size:11px;color:var(--tx3)">From expiry dates entered when goods were received. Write off expired goods with a stock movement of type “Expired”.</div></div>
-        ${W.length ? `<div class="twrap"><table><thead><tr><th>Item</th><th style="text-align:right">Qty received</th><th>Expiry</th><th>Received</th><th>PO / supplier</th></tr></thead><tbody>${W.map(x => `<tr><td>${_esc(x.name)}</td><td style="text-align:right">${_qty(x.qty)}</td><td style="color:${x.expired ? 'var(--red)' : 'var(--ylw)'}">${_esc(x.expiryDate)}${x.expired ? ' · expired' : ''}</td><td style="font-size:11px">${_esc(x.received)}</td><td style="font-size:12px">${_esc(x.ref)} · ${_esc(x.supplier)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--acc);font-size:13px">Nothing expiring in this time.</div>'}</div>`;
+        ${W.length ? `<div class="twrap"><table><thead><tr><th>Item</th><th style="text-align:right">Qty received</th><th>Expiry</th><th>Received</th><th>PO / supplier</th></tr></thead><tbody>${W.map(x => `<tr><td>${_esc(x.name)}${x.batchNo ? `<div style="font-size:10px;color:var(--tx3)">Batch ${_esc(x.batchNo)}</div>` : ''}</td><td style="text-align:right">${_qty(x.qty)}</td><td style="color:${x.expired ? 'var(--red)' : 'var(--ylw)'}">${_esc(x.expiryDate)}${x.expired ? ' · expired' : ''}</td><td style="font-size:11px">${_esc(x.received)}</td><td style="font-size:12px">${_esc(x.ref)} · ${_esc(x.supplier)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--acc);font-size:13px">Nothing expiring in this time.</div>'}</div>`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
@@ -7255,6 +7256,7 @@ async function picking() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   if (_pickUnsub) { _pickUnsub(); _pickUnsub = null; }
+  await _pickLoadStock();
   let first = true;
   _pickUnsub = onSnapshot(query(collection(_db, C('orders')), where('status', 'in', ['pending', 'processing'])), snap => {
     if (window.__curPage !== 'picking') { _pickUnsub?.(); _pickUnsub = null; return; }
@@ -7262,6 +7264,36 @@ async function picking() {
     if (first || !document.activeElement || !mc.contains(document.activeElement)) _pickRender();
     first = false;
   }, e => { mc.innerHTML = `${_errBox(e)}`; });
+}
+
+// Stock items and their batches, for "take this batch first" (js/batches.js).
+async function _pickLoadStock() {
+  const [inv, bat] = await Promise.all([
+    getDocs(collection(_db, C('inventory'))).catch(() => null),
+    getDocs(collection(_db, C('batches'))).catch(() => null),
+  ]);
+  window.__pickInv = inv ? inv.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+  window.__pickBatches = bat ? bat.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+}
+
+// Which batches each open order takes: packed orders keep theirs, the rest
+// in delivery-date order, earliest expiry first.
+function _pickPlan() {
+  if (!window.Batches) return {};
+  const all = (window.__pickOrders || []).slice().sort((a, b) => String(a.deliveryDate || '9999').localeCompare(String(b.deliveryDate || '9999')) || String(a.orderId).localeCompare(String(b.orderId)));
+  return window.Batches.plan(all, window.__pickInv || [], window.__pickBatches || []);
+}
+
+function _pickBatchHtml(line) {
+  if (!line || (!line.picks.length && !line.short)) return '';
+  const today = _localDate();
+  const tags = line.picks.filter(p => !p.untracked || line.picks.length > 1).map(p => {
+    const st = window.Batches.status(p.expiryDate, today);
+    const col = st === 'expired' ? 'var(--red)' : st === 'soon' ? 'var(--ylw)' : 'var(--tx2)';
+    return `<span style="color:${col}">${_esc(window.Batches.label(p))} × ${_qty(p.qty)}${st === 'expired' ? ' · EXPIRED' : st === 'soon' ? ' · expires soon' : ''}</span>`;
+  });
+  if (line.short > 0) tags.push(`<span style="color:var(--red)">${_qty(line.short)} not in stock</span>`);
+  return tags.length ? `<div style="font-size:10.5px;margin-top:2px">🏷️ Take: ${tags.join(' · ')}</div>` : '';
 }
 
 function _pickFiltered() {
@@ -7277,6 +7309,7 @@ function _pickRender() {
   const all = window.__pickOrders || [];
   const rows = _pickFiltered();
   const todo = all.filter(o => o.pickStatus !== 'packed').length;
+  const plan = _pickPlan();
   const cards = rows.map(o => `
     <div class="card" style="margin-bottom:12px;padding:16px">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
@@ -7291,7 +7324,7 @@ function _pickRender() {
           ${o.pickedByName ? `<span style="font-size:10px;color:var(--tx3)">${_esc(o.pickedByName)}</span>` : ''}</div>
       </div>
       <div class="twrap" style="margin-top:10px"><table><thead><tr><th>Item</th><th>SKU</th><th style="text-align:right">Quantity</th><th style="text-align:right">Total pcs</th></tr></thead><tbody>
-        ${(o.items || []).map(it => `<tr><td><strong>${_esc(it.name)}</strong></td><td style="font-size:11px;color:var(--tx3)">${_esc(it.sku || '—')}</td>
+        ${(o.items || []).map((it, i) => `<tr><td><strong>${_esc(it.name)}</strong>${_pickBatchHtml((plan[o._id] || []).find(l => l.i === i))}</td><td style="font-size:11px;color:var(--tx3)">${_esc(it.sku || '—')}</td>
           <td style="text-align:right;font-family:'DM Mono',monospace">${_pickQtyText(it)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${_qty(it.qty)}</td></tr>`).join('')}
       </tbody></table></div>
       <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">
@@ -7309,6 +7342,8 @@ function _pickRender() {
         <input type="date" class="srch-inp" style="max-width:170px" value="${_esc(window.__pickDay || '')}" onchange="window.__pickDay=this.value;_pickRender()" title="Delivery date">
         <button class="btn btn-ghost" onclick="window.__pickDay='';_pickRender()">All dates</button>
         <button class="btn btn-ghost" onclick="printPickSlip(null)">🧾 Total pick list</button>
+        <button class="btn btn-ghost" onclick="openBatches()">🏷️ Batches</button>
+        <button class="btn btn-ghost" onclick="openRecall()">🔎 Recall</button>
       </div></div>
     <div class="rtabs">
       <div class="rtab ${window.__pickTab === 'todo' ? 'active' : ''}" onclick="window.__pickTab='todo';_pickRender()">To pick</div>
@@ -7321,7 +7356,19 @@ window.setPickStatus = async function(id, status) {
   const now = new Date().toISOString();
   const patch = { pickStatus: status, pickedBy: uid(), pickedByName: _user?.name || _user?.email || '', updatedAt: ts() };
   if (status === 'picking') patch.pickStartedAt = now;
-  if (status === 'packed') patch.packedAt = now;
+  if (status === 'packed') {
+    patch.packedAt = now;
+    // The batches taken, earliest expiry first (js/batches.js), for the recall search
+    if (window.Batches) {
+      await _pickLoadStock();
+      const o = (window.__pickOrders || []).find(x => x._id === id);
+      const lines = (_pickPlan()[id] || []).filter(l => l.invId).map(l => ({ i: l.i, invId: l.invId,
+        picks: l.picks.map(p => ({ batchNo: p.batchNo || '', expiryDate: p.expiryDate || '', qty: _n(p.qty), ...(p.untracked ? { untracked: true } : {}) })) }));
+      if (o && o.pickStatus === 'packed' && Array.isArray(o.pickBatches)) { /* already saved */ }
+      else { patch.pickBatches = lines; patch.batchNos = window.Batches.searchKeys(lines); }
+    }
+  }
+  if (status === 'picking') { patch.pickBatches = []; patch.batchNos = []; }
   try {
     await updateDoc(doc(_db, C('orders'), id), patch);
     showToast(status === 'packed' ? 'Marked packed ✓ — ready for dispatch' : 'Picking started', 'success');
@@ -7334,14 +7381,19 @@ window.printPickSlip = function(ids) {
   const list = ids ? (window.__pickOrders || []).filter(o => ids.includes(o._id)) : _pickFiltered();
   if (!list.length) { showToast('No orders to print', 'warn'); return; }
   const totals = {};
-  list.forEach(o => (o.items || []).forEach(it => {
+  const plan = _pickPlan();
+  list.forEach(o => (o.items || []).forEach((it, i) => {
     const k = it.productId || it.sku || it.name;
-    const t = totals[k] || (totals[k] = { name: it.name, sku: it.sku || '', ctnSize: _n(it.ctnSize), pcs: 0 });
+    const t = totals[k] || (totals[k] = { name: it.name, sku: it.sku || '', ctnSize: _n(it.ctnSize), pcs: 0, lots: {} });
     t.pcs += _n(it.qty);
+    const line = (plan[o._id] || []).find(l => l.i === i);
+    (line?.picks || []).forEach(p => { const lk = window.Batches.label(p); t.lots[lk] = (t.lots[lk] || 0) + _n(p.qty); });
   }));
   const totalRows = Object.values(totals).sort((a, b) => String(a.name).localeCompare(String(b.name))).map(t => {
     const ctn = t.ctnSize > 0 ? Math.floor(t.pcs / t.ctnSize) : 0, loose = t.ctnSize > 0 ? t.pcs - ctn * t.ctnSize : t.pcs;
-    return `<tr><td>☐</td><td>${_esc(t.name)}</td><td>${_esc(t.sku)}</td><td class="r">${ctn ? ctn + ' ctn' : ''}${ctn && loose ? ' + ' : ''}${loose || !ctn ? loose + ' pcs' : ''}</td><td class="r">${t.pcs}</td></tr>`;
+    const lots = Object.entries(t.lots).filter(([lk]) => lk !== 'No batch recorded' || Object.keys(t.lots).length > 1);
+    const lotTxt = lots.length ? `<div class="muted">${lots.map(([lk, q]) => `${_esc(lk)} × ${q}`).join(' · ')}</div>` : '';
+    return `<tr><td>☐</td><td>${_esc(t.name)}${lotTxt}</td><td>${_esc(t.sku)}</td><td class="r">${ctn ? ctn + ' ctn' : ''}${ctn && loose ? ' + ' : ''}${loose || !ctn ? loose + ' pcs' : ''}</td><td class="r">${t.pcs}</td></tr>`;
   }).join('');
   const orderBlocks = ids ? list.map(o => `<h2>${_esc(o.orderId || o._id)} — ${_esc(o.customer || '')}</h2>
     <div class="muted">${_esc(o.outletAddress || '')} · Delivery ${_esc(o.deliveryDate || '—')} · Driver ${_esc(o.deliveryManName || '—')}</div>`).join('') : '';
@@ -7358,6 +7410,106 @@ window.printPickSlip = function(ids) {
     ${ids ? '' : `<div class="muted" style="margin-top:10px">Orders: ${list.map(o => _esc(o.orderId || o._id)).join(', ')}</div>`}
     <div class="sign"><div>Picked by</div><div>Checked by</div></div>
     <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+};
+
+// ── Batches on the shelf (js/batches.js) ──
+// What is left of each received lot, earliest expiry first. Lots come from
+// the goods-received note; the warehouse manager can add a lot by hand
+// (stock that was there before batches were recorded).
+function _batchCanAdd() { return _appRole === 'erp' || _appRole === 'warehouse'; }
+
+window.openBatches = async function() {
+  await _pickLoadStock();
+  const B = window.Batches, today = _localDate();
+  const inv = (window.__pickInv || []).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const rows = [];
+  inv.forEach(v => {
+    const lots = B.onShelf((window.__pickBatches || []).filter(b => b.invId === v.id), v.qty).filter(l => !l.untracked);
+    lots.forEach(l => {
+      const st = B.status(l.expiryDate, today);
+      rows.push({ name: v.name, sku: v.sku, ...l, st });
+    });
+  });
+  const sorted = B.fefoSort(rows);
+  const stTxt = { expired: '<span class="badge badge-red">Expired</span>', soon: '<span class="badge badge-yellow">Expires soon</span>', ok: '<span class="badge badge-green">OK</span>', '': '<span class="badge badge-gray">No date</span>' };
+  const table = sorted.length ? `<div class="twrap"><table><thead><tr><th>Item</th><th>Batch</th><th>Expiry</th><th style="text-align:right">On shelf</th><th>Received</th><th></th></tr></thead><tbody>
+    ${sorted.map(r => `<tr><td><strong>${_esc(r.name)}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(r.sku || '')}</div></td>
+      <td style="font-family:'DM Mono',monospace">${_esc(r.batchNo || '—')}</td><td>${_esc(r.expiryDate || '—')}</td>
+      <td style="text-align:right;font-family:'DM Mono',monospace">${_qty(r.qty)}</td><td style="font-size:11px">${_esc(String(r.receivedAt || '').slice(0, 10))}</td><td>${stTxt[r.st]}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:10px 0">No batches yet. Enter the batch number and expiry date when you receive goods (📥 Receive goods), or add one below.</div>';
+  const add = _batchCanAdd() ? `<div style="border-top:1px solid var(--bdr);margin-top:14px;padding-top:12px">
+    <div style="font-weight:600;font-size:13px;margin-bottom:8px">➕ Add a batch already in the warehouse</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Stock item *</label><select class="finp" id="btItem"><option value="">—</option>${inv.map(v => `<option value="${_esc(v.id)}">${_esc(v.name)}${v.sku ? ' · ' + _esc(v.sku) : ''}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Quantity (pcs) *</label><input class="finp" id="btQty" type="number" min="0" step="any"></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Batch no.</label><input class="finp" id="btNo" maxlength="40"></div>
+      <div class="fgrp"><label class="flbl">Expiry date</label><input class="finp" id="btExp" type="date"></div></div></div>` : '';
+  _stockModal('mBatches', '🏷️ Batches on the shelf', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Earliest expiry first. The picking list tells the packer which batch to take, so the oldest goods leave first. What has left the warehouse is counted from the oldest lots.</div>
+    ${table}${add}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mBatches')">Close</button>${_batchCanAdd() ? '<button class="btn btn-primary" onclick="saveBatch()">Add batch</button>' : ''}`, true);
+};
+
+window.saveBatch = async function() {
+  const sel = document.getElementById('btItem');
+  const b = { invId: sel.value, name: sel.selectedOptions[0]?.textContent || '', batchNo: document.getElementById('btNo').value.trim(),
+    expiryDate: document.getElementById('btExp').value, qty: _n(document.getElementById('btQty').value) };
+  const err = window.Batches.validate(b);
+  if (err) { showToast(err, 'error'); return; }
+  const inv = (window.__pickInv || []).find(v => v.id === b.invId);
+  try {
+    await addDoc(collection(_db, C('batches')), { ...b, name: inv?.name || b.name, receivedAt: new Date().toISOString(), hqOrderId: '', ref: 'Added by hand', supplier: '', by: uid() });
+    showToast('Batch added ✓', 'success');
+    closeModal('mBatches');
+    openBatches();
+    if (window.__curPage === 'picking') _pickRender();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Recall: which outlets got a batch ──
+window.openRecall = function() {
+  const inv = (window.__pickInv || []).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  _stockModal('mRecall', '🔎 Batch recall', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Find every order packed with a batch: the outlets to call and the stock to bring back.</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Batch no.</label><input class="finp" id="rcNo" maxlength="40" onkeydown="if(event.key==='Enter')runRecall()"></div>
+      <div class="fgrp"><label class="flbl">or item + expiry date (no batch no.)</label>
+        <div style="display:flex;gap:6px"><select class="finp" id="rcItem"><option value="">—</option>${inv.map(v => `<option value="${_esc(v.id)}">${_esc(v.name)}</option>`).join('')}</select><input class="finp" id="rcExp" type="date" style="max-width:150px"></div></div></div>
+    <div id="rcOut"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mRecall')">Close</button><button class="btn btn-ghost" onclick="printRecall()">🖨 Print</button><button class="btn btn-primary" onclick="runRecall()">Search</button>`, true);
+};
+
+window.runRecall = async function() {
+  const no = document.getElementById('rcNo').value.trim(), invId = document.getElementById('rcItem').value, exp = document.getElementById('rcExp').value;
+  const out = document.getElementById('rcOut');
+  const k = no ? no.toLowerCase() : (invId && exp ? `exp:${invId}:${exp}` : '');
+  if (!k) { showToast('Enter a batch number, or choose the item and expiry date', 'error'); return; }
+  out.innerHTML = '<div style="color:var(--tx3);padding:10px">Searching…</div>';
+  try {
+    const snap = await getDocs(query(collection(_db, C('orders')), where('batchNos', 'array-contains', k), limit(500)));
+    const rows = window.Batches.recallRows(snap.docs.map(d => ({ _id: d.id, ...d.data() })), no, invId, exp);
+    window.__recallRows = rows;
+    window.__recallTitle = no ? `Batch ${no}` : `${document.getElementById('rcItem').selectedOptions[0]?.textContent || ''} · exp ${exp}`;
+    const total = rows.reduce((s, r) => s + r.qty, 0);
+    const outlets = new Set(rows.map(r => r.customer)).size;
+    out.innerHTML = rows.length ? `<div style="font-size:13px;margin:6px 0 8px"><strong>${outlets}</strong> outlet${outlets === 1 ? '' : 's'} · <strong>${_qty(total)}</strong> pcs in ${rows.length} line${rows.length === 1 ? '' : 's'}</div>
+      <div class="twrap"><table><thead><tr><th>Order</th><th>Outlet</th><th>Delivery</th><th>Item</th><th>Batch / expiry</th><th style="text-align:right">Qty</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${_esc(r.orderId)}<div style="font-size:10px;color:var(--tx3)">${_esc(r.status)}</div></td><td><strong>${_esc(r.customer)}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(r.outletAddress)}</div></td>
+        <td>${_esc(r.deliveryDate || '—')}<div style="font-size:10px;color:var(--tx3)">${_esc(r.driver)}</div></td><td>${_esc(r.item)}</td><td style="font-size:11px">${_esc(window.Batches.label(r))}</td><td style="text-align:right">${_qty(r.qty)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div style="color:var(--tx3);padding:10px">No packed orders with this batch. (Batches are recorded when an order is marked packed.)</div>';
+  } catch (e) { out.innerHTML = _errBox(e); }
+};
+
+window.printRecall = function() {
+  const rows = window.__recallRows || [];
+  if (!rows.length) { showToast('Search first', 'warn'); return; }
+  const w = window.open('', '_blank');
+  if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Recall</title><style>body{font-family:Arial,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}
+    table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12px}th,td{border:1px solid #999;padding:6px;text-align:left}.r{text-align:right}.muted{color:#555;font-size:12px}</style></head><body>
+    <h1>Recall — ${_esc(window.__recallTitle || '')}</h1><div class="muted">Printed ${new Date().toLocaleString()}</div>
+    <table><thead><tr><th>☐</th><th>Order</th><th>Outlet</th><th>Address</th><th>Delivery</th><th>Item</th><th class="r">Qty</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>☐</td><td>${_esc(r.orderId)}</td><td>${_esc(r.customer)}</td><td>${_esc(r.outletAddress)}</td><td>${_esc(r.deliveryDate)}</td><td>${_esc(r.item)}</td><td class="r">${_qty(r.qty)}</td></tr>`).join('')}
+    </tbody></table><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 };
 
@@ -9321,13 +9473,14 @@ window.openGRN = async function(hqId) {
       <td><select class="finp grn-item" data-i="${i}" style="padding:6px 8px;min-width:150px"><option value="">— not stocked —</option>${items.map(x=>`<option value="${x.id}"${match&&match.id===x.id?' selected':''}>${_esc(x.name)}${x.sku?' ('+_esc(x.sku)+')':''}</option>`).join('')}</select></td>
       <td><input class="finp grn-qty" data-i="${i}" type="number" min="0" step="any" value="${left}" style="width:90px;padding:6px 8px"></td>
       <td><input class="finp grn-cost" data-i="${i}" type="number" min="0" step="any" value="${match?(_n(match.costPrice)||''):''}" style="width:90px;padding:6px 8px"></td>
+      <td><input class="finp grn-batch" data-i="${i}" maxlength="40" placeholder="Batch / lot" style="width:110px;padding:6px 8px" title="Batch or lot number printed on the carton"></td>
       <td><input class="finp grn-exp" data-i="${i}" type="date" style="width:140px;padding:6px 8px" title="Expiry date (if the goods have one)"></td>
     </tr>`;
   }).join('');
   _stockModal('mGRN', `📥 Receive goods — ${_esc(v.ref||hqId.slice(-8))}`, `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Supplier: <strong style="color:var(--tx)">${_esc(v.supplier||'—')}</strong>. Enter what actually arrived; anything short stays open for a later delivery.</div>
     <div class="frow"><div class="fgrp"><label class="flbl">Delivery note / invoice no.</label><input class="finp" id="grnRef" placeholder="DO-12345"></div>${_whSelect('grnWh', 'main', 'Received into')}</div>
-    <div class="twrap"><table><thead><tr><th>Ordered item</th><th>Stock item</th><th>Received qty</th><th>Unit cost (RM)</th><th>Expiry date</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+    <div class="twrap"><table><thead><tr><th>Ordered item</th><th>Stock item</th><th>Received qty</th><th>Unit cost (RM)</th><th>Batch no.</th><th>Expiry date</th></tr></thead><tbody>${rows}</tbody></table></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mGRN')">Cancel</button><button class="btn btn-primary" onclick="saveGRN('${hqId}')">Post receipt</button>`, true);
 };
 
@@ -9343,7 +9496,8 @@ window.saveGRN = async function(hqId) {
     if (!invId || qty <= 0) return;
     const unitCost = parseFloat(document.querySelector(`.grn-cost[data-i="${i}"]`).value) || 0;
     posts.push({ type:'receipt', invId, qty, unitCost, ref: [v.ref||hqId.slice(-8), dn].filter(Boolean).join(' · '), hqOrderId: hqId, ...(_whMany() ? { warehouseId: _whVal('grnWh') } : {}) });
-    lines.push({ invId, name: it.product || '', qty, unitCost, amount: Math.round(qty * unitCost * 100) / 100, expiryDate: document.querySelector(`.grn-exp[data-i="${i}"]`)?.value || '' });
+    const batchNo = (document.querySelector(`.grn-batch[data-i="${i}"]`)?.value || '').trim().slice(0, 40);
+    lines.push({ invId, name: it.product || '', qty, unitCost, amount: Math.round(qty * unitCost * 100) / 100, batchNo, expiryDate: document.querySelector(`.grn-exp[data-i="${i}"]`)?.value || '' });
     it.receivedQty = _n(it.receivedQty) + qty;
     it.invId = invId;
   });
@@ -9356,6 +9510,12 @@ window.saveGRN = async function(hqId) {
       receivedAt: ts(), receivedBy: uid(),
       grns: [...(v.grns||[]), { at: new Date().toISOString(), by: uid(), ref: dn, lines, billId: '' }],
     });
+    // Lots with a batch number or expiry date, for first-expiry-first-out picking (js/batches.js)
+    const at = new Date().toISOString();
+    await Promise.all(lines.filter(l => l.batchNo || l.expiryDate).map(l => addDoc(collection(_db, C('batches')), {
+      invId: l.invId, name: l.name, batchNo: l.batchNo, expiryDate: l.expiryDate, qty: l.qty, receivedAt: at,
+      hqOrderId: hqId, ref: dn, supplier: v.supplier || '', by: uid(),
+    }))).catch(e => showToast('Stock received, but the batch list was not saved: ' + e.message, 'warn'));
     closeModal('mGRN');
     showToast(`${posts.length} line(s) received ✓ — stock posting`,'success');
     hqOrders();

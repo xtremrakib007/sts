@@ -129,6 +129,7 @@ const VENDOR_FILES = {
   'js/push-devices.js': 'vendor/push-devices.js',
   'js/product-storage.js': 'vendor/product-storage.js',
   'js/cold-chain.js': 'vendor/cold-chain.js',
+  'js/batches.js': 'vendor/batches.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',

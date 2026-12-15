@@ -1321,7 +1321,7 @@ service cloud.firestore {
       allow update: if isStsbERPAdmin()
         || (isStsbStoreman()
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'])
+                 .hasOnly(['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'pickBatches', 'batchNos', 'updatedAt'])
             && request.resource.data.get('pickStatus', '') in ['', 'picking', 'packed'])
         // Distribution In-charge: delivery man, driver, date, dispatch and
         // reschedule on accepted orders. Accepting and cancelling stay with admins.
@@ -1719,6 +1719,22 @@ service cloud.firestore {
       allow update: if isStsbWarehouseMgr() && resource.data.status in ['ordered', 'partially_received']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'status', 'receivedAt', 'receivedBy', 'grns', 'updatedAt'])
         && request.resource.data.status in ['partially_received', 'received'];
+    }
+
+    // Received lots: batch number and expiry date, for first-expiry-first-out
+    // picking and recall (js/batches.js). Written by the goods-received note
+    // or added by hand; corrected only by the ERP admin.
+    match /stsb_batches/{batchId} {
+      allow read: if isStsbStaff();
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && request.resource.data.keys().hasOnly(['invId', 'name', 'batchNo', 'expiryDate', 'qty', 'receivedAt', 'hqOrderId', 'ref', 'supplier', 'by'])
+        && request.resource.data.invId is string && request.resource.data.invId.size() > 0
+        && request.resource.data.qty is number && request.resource.data.qty > 0
+        && request.resource.data.batchNo is string && request.resource.data.batchNo.size() <= 40
+        && request.resource.data.expiryDate is string
+        && (request.resource.data.batchNo.size() > 0 || request.resource.data.expiryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && request.resource.data.by == request.auth.uid;
+      allow update, delete: if isStsbERPAdmin();
     }
 
     match /stsb_collections/{collectionId} {

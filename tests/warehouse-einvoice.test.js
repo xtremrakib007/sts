@@ -33,7 +33,7 @@ test('a storeman\'s adjustments always wait for an admin; receipts post directly
 test('rules: storeman reads orders and stock, packs orders, cannot approve or see finance', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /function isStsbStoreman\(\)[\s\S]*?role', ''\) == 'storeman'[\s\S]*?status', 'active'\) == 'active'/);
-  assert.match(rules, /hasOnly\(\['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'\]\)/);
+  assert.match(rules, /hasOnly\(\['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'pickBatches', 'batchNos', 'updatedAt'\]\)/);
   assert.match(rules, /requestedByRole == 'storeman'/);
   const approvals = rules.slice(rules.indexOf('match /stsb_stock_requests/'), rules.indexOf('match /stsb_stock_ledger/'));
   assert.match(approvals, /allow update: if \(isStsbERPAdmin\(\) \|\| isStsbWarehouseMgr\(\)\)[\s\S]*?resource\.data\.requestedBy != request\.auth\.uid/, 'ERP admins and the Warehouse Manager approve, never their own');
