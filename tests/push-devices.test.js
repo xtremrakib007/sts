@@ -102,4 +102,5 @@ test('wiring: app, ERP portal, service worker, server, rules', () => {
   assert.match(fn, /i \+= 500/);
   assert.match(fn, /webpush: \{ notification:/);
   assert.match(read('firestore.rules'), /docId == 'webPush'/);
+  assert.match(read('docs/OPERATIONS.md'), /Notifications on every device/);
 });

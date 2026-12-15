@@ -236,3 +236,13 @@ Required at every outlet visit: a rep (or regional manager) who is checked in ca
 Reports: **Menu → 🛒 Shelf Checks** in the Sales App (admins: everything; regional managers: their region; reps: their own) and ERP → **🛒 Shelf & Competitors** (filter by area and rep). Both show out-of-stock rates and where, shelf price against our price, facings, competitor prices and promotions, new competitor products, recent checks with photos, and notes.
 
 Data: `shelfChecks` (one per visit, never changed) and `shelfCheckPhotos` (one photo each). No functions; rules only.
+
+## 13. Notifications on every device
+
+Each device keeps its own notification token, so the Android app, the web app and the ERP all get chat and other notifications at the same time.
+
+- **One-time setup (owner):** in the Sales App on the web, **Menu → 🔔 Turn on notifications**. If the Web Push key is missing, it asks for it: Firebase console → Project settings → Cloud Messaging → Web Push certificates → *Generate key pair*, copy the key and paste it. It is saved in `config/webPush`.
+- **Web app:** allow notifications when the browser asks, or use **Menu → 🔔 Turn on notifications**.
+- **ERP:** tap **🔔** at the bottom of the sidebar. A tapped notification opens the right page (e.g. Staff Chat).
+- **iPhone / iPad (iOS 16.4+):** open the web app in Safari → Share → *Add to Home Screen*, open it from the Home Screen icon, then **Menu → 🔔 Turn on notifications**. Safari tabs cannot get notifications. There is no iPhone app.
+- Blocked by mistake: allow notifications for the site in the browser settings (lock icon next to the address).
