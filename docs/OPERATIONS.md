@@ -222,3 +222,17 @@ A van is a warehouse of type **🚚 Van**, driven by one sales rep or delivery d
 
 Functions: `vanLoad`, `vanStockMirror`, `vanInfoMirror`, `vanCountCreated`, `vanCountReceived`, plus the van sale step in the order bridge. Rules: `stsb_van_loads`, `van_stock`, `van_loads`, `van_counts`.
 
+
+## 12. Shelf & competitor check
+
+Required at every outlet visit: a rep (or regional manager) who is checked in cannot check out until the shelf check is saved. Tapping **✅ Check out** (or checking in at another outlet) opens it; **Later** keeps them checked in.
+
+- **Our products:** the products the outlet ordered in the last 90 days are listed; *+ Add* for others. For each: *On shelf* (with the shelf price and the number of facings), *Out of stock* or *Not stocked*.
+- **Shelf photos:** 1–4, required.
+- **Competitors:** brand, product, shelf price, promotion (with an optional photo), *New product*.
+- **Note** for the office.
+- **Shop closed:** tick it, take a photo of the shop and say why.
+
+Reports: **Menu → 🛒 Shelf Checks** in the Sales App (admins: everything; regional managers: their region; reps: their own) and ERP → **🛒 Shelf & Competitors** (filter by area and rep). Both show out-of-stock rates and where, shelf price against our price, facings, competitor prices and promotions, new competitor products, recent checks with photos, and notes.
+
+Data: `shelfChecks` (one per visit, never changed) and `shelfCheckPhotos` (one photo each). No functions; rules only.

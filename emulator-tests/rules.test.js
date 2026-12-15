@@ -939,3 +939,41 @@ describe('van stock (js/van-stock.js)', () => {
     await assertFails(updateDoc(doc(as('wm'), 'stsb_van_loads/l1'), { status: 'posted' }));
   });
 });
+
+describe('shelf & competitor check (js/shelf-check.js)', () => {
+  const seed = async (extra) => env.withSecurityRulesDisabled(async (ctx) => { if (extra) await extra(ctx.firestore()); });
+  const check = (u, extra = {}) => ({ outletId: 'o1', outletName: 'Kedai A', outletVisitId: 'v1', zoneId: 'z1', area: '', date: '2026-12-15', at: '2026-12-15T10:00:00Z',
+    closed: false, items: [{ pid: 'p1', status: 'oos' }], competitors: [], note: '', photos: [{ id: 'ph1', kind: 'shelf' }], gps: null,
+    createdBy: u, createdByName: u, createdAt: 'x', ...extra });
+  const photo = (u, extra = {}) => ({ checkId: 'c1', outletId: 'o1', kind: 'shelf', photo: 'data:image/jpeg;base64,AAAA', createdBy: u, createdAt: 'x', ...extra });
+  test('the rep saves their own check and photos; nobody changes them', async () => {
+    await seed();
+    await assertSucceeds(setDoc(doc(as('rep'), 'shelfCheckPhotos/ph1'), photo('rep')));
+    await assertSucceeds(setDoc(doc(as('rep'), 'shelfChecks/c1'), check('rep')));
+    await assertSucceeds(setDoc(doc(as('sub'), 'shelfChecks/c2'), check('sub')));
+    await assertFails(setDoc(doc(as('rep'), 'shelfChecks/c3'), check('rep2')), 'not for someone else');
+    await assertFails(setDoc(doc(as('driver'), 'shelfChecks/c4'), check('driver')), 'reps and managers only');
+    await assertFails(setDoc(doc(as('rep'), 'shelfChecks/c5'), check('rep', { photos: [] })), 'a photo is required');
+    await assertFails(setDoc(doc(as('rep'), 'shelfChecks/c6'), check('rep', { approved: true })), 'no other fields');
+    await assertFails(setDoc(doc(as('rep'), 'shelfCheckPhotos/ph2'), photo('rep', { kind: 'selfie' })));
+    await assertFails(setDoc(doc(as('rep'), 'shelfCheckPhotos/ph3'), photo('rep', { photo: 'x'.repeat(400001) })), 'too large');
+    await assertFails(updateDoc(doc(as('rep'), 'shelfChecks/c1'), { note: 'changed' }));
+    await assertFails(updateDoc(doc(as('owner'), 'shelfChecks/c1'), { note: 'changed' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'shelfCheckPhotos/ph1')));
+  });
+  test('the rep reads their own; admins and regional managers read all', async () => {
+    await seed(async (d) => {
+      await setDoc(doc(d, 'shelfChecks/c1'), check('rep'));
+      await setDoc(doc(d, 'shelfCheckPhotos/ph1'), photo('rep'));
+    });
+    await assertSucceeds(getDoc(doc(as('rep'), 'shelfChecks/c1')));
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'shelfChecks'), where('createdBy', '==', 'rep'))));
+    await assertFails(getDoc(doc(as('rep2'), 'shelfChecks/c1')));
+    await assertFails(getDocs(collection(as('rep2'), 'shelfChecks')));
+    await assertFails(getDoc(doc(as('rep2'), 'shelfCheckPhotos/ph1')));
+    await assertSucceeds(getDocs(collection(as('owner'), 'shelfChecks')));
+    await assertSucceeds(getDocs(collection(as('sub'), 'shelfChecks')));
+    await assertSucceeds(getDocs(query(collection(as('admin'), 'shelfCheckPhotos'), where('checkId', '==', 'c1'))));
+    await assertFails(getDocs(collection(asNoOtp('admin'), 'shelfChecks')), 'admins need the sign-in code');
+  });
+});

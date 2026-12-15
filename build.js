@@ -38,6 +38,8 @@ const JS_FILES = [
   'js/field-return-ui.js',                 // Returns from the field: screens
   'js/van-stock.js',                       // Van stock: rules (tests/van-stock.test.js)
   'js/van-ui.js',                          // Van stock: My Van, van sales, evening count
+  'js/shelf-check.js',                     // Shelf & competitor check: rules (tests/shelf-check.test.js)
+  'js/shelf-check-ui.js',                  // Shelf & competitor check: form at check-out, report
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
@@ -119,6 +121,7 @@ const VENDOR_FILES = {
   'js/plan.js': 'vendor/plan.js',
   'js/receivables.js': 'vendor/receivables.js',
   'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
+  'js/shelf-check.js': 'vendor/shelf-check.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',
@@ -183,7 +186,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

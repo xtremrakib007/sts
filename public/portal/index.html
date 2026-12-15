@@ -698,6 +698,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/admin-otp.js"></script>
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
+<script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -1254,6 +1255,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
+      <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
       <div class="sb-section">Accounting</div>
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
@@ -1314,6 +1316,7 @@ const pageConfig = {
   reports:        {title:'Reports',         icon:'📈', action:null},
   salesmanOrdersReport: {title:'Salesman / Daily Orders', icon:'👨‍💼', action:null},
   priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
+  shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
   hqOrders:       {title:'HQ Orders',         icon:'🛒', action:null},
@@ -1431,6 +1434,7 @@ window.goPage = function(page) {
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(),
     stockValue: () => window.stockValue(),
+    shelfChecks: () => window.shelfChecks(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
@@ -6207,6 +6211,43 @@ async function suppliers() {
 //  decision, with who did it and when. Admins only.
 // ═══════════════════════════════════════════
 const _PH_SCOPE = { catalog: 'Catalog', zone: 'Zone price', min: 'Minimum price' };
+// Shelf & competitor checks from the Sales App (js/shelf-check.js, the same
+// report as the app's 🛒 Shelf Checks). Filter by period, area and rep.
+window.shelfChecks = async function(days) {
+  days = days || window.__scDays || 30; window.__scDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof ShelfCheck === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">The report is still loading — try again.</div>'; return; }
+  try {
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const snap = await getDocs(query(collection(_db, 'shelfChecks'), where('at', '>=', since), orderBy('at', 'desc'), limit(2000)));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__scAll = all;
+    const areas = [...new Set(all.map(c => c.area).filter(Boolean))].sort();
+    const reps = [...new Map(all.map(c => [c.createdBy, c.createdByName || c.createdBy])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const f = window.__scFilter || {};
+    const list = all.filter(c => (!f.area || c.area === f.area) && (!f.rep || c.createdBy === f.rep));
+    const sel = (id, label, opts, cur) => `<select class="finp" style="width:auto" onchange="window.__scFilter={...(window.__scFilter||{}),${id}:this.value};shelfChecks()">
+      <option value="">${label}</option>${opts.map(([v, t]) => `<option value="${_esc(v)}"${v === cur ? ' selected' : ''}>${_esc(t)}</option>`).join('')}</select>`;
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="shelfChecks(${d})">${d} days</button>`).join('')}
+        ${sel('area', 'All areas', areas.map(a => [a, a]), f.area)}${sel('rep', 'All reps', reps, f.rep)}</div>`
+      + ShelfCheck.reportHtml(ShelfCheck.summary(list), _esc, fmt);
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px;color:var(--red)">${_esc(e.message)}</div>`; }
+};
+window.viewShelfPhotos = async function(checkId) {
+  try {
+    const snap = await getDocs(query(collection(_db, 'shelfCheckPhotos'), where('checkId', '==', checkId)));
+    const ph = snap.docs.map(d => d.data()).filter(p => /^data:image\/jpeg;base64,/.test(p.photo || ''));
+    const c = (window.__scAll || []).find(x => x.id === checkId) || {};
+    _stockModal('mShelfPhotos', `📷 Shelf check — ${_esc(c.outletName || '')}`, (ph.length ? ph.map(p => `<div style="margin-bottom:10px"><div style="font-size:11px;color:var(--tx3)">${p.kind === 'promo' ? 'Competitor promotion' : 'Shelf'}</div>
+        <img src="${p.photo}" style="max-width:100%;border-radius:8px"></div>`).join('') : '<div style="color:var(--tx3)">No photos</div>')
+      + `<div style="font-size:12px;color:var(--tx3)">${_esc(c.createdByName || '')} · ${_esc(String(c.at || '').replace('T', ' ').slice(0, 16))}</div>`
+      + (c.gps && c.gps.lat ? `<div style="font-size:12px"><a href="https://maps.google.com/?q=${_n(c.gps.lat)},${_n(c.gps.lng)}" target="_blank" rel="noopener">📍 Where it was taken</a></div>` : ''),
+      `<button class="btn btn-ghost" onclick="closeModal('mShelfPhotos')">Close</button>`, true);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
 const _PH_FIELD = { price: 'Price', ctnPrice: 'Carton price', cost: 'Cost', minPrice: 'Minimum' };
 function _phWhen(t) {
   const d = t && typeof t.toDate === 'function' ? t.toDate() : t ? new Date(t) : null;
