@@ -1134,6 +1134,46 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Driver cash handover (js/cash-handover.js). The delivery man records
+    // what they hand over; the server checks the cash against the
+    // collections (cashHandoverCreated); a cashier, not the driver, confirms
+    // what was received; an admin resolves a shortage.
+    match /cashHandovers/{id} {
+      allow read: if isSignedIn() && (resource.data.by == request.auth.uid
+        || _isAdminOrSub(ud()) || _isCashier(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && _isDeliveryMan(ud())
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.keys().hasOnly(['date', 'lines', 'collected', 'expenses', 'expensesTotal', 'expected', 'declared', 'note',
+             'status', 'at', 'by', 'byName', 'zoneId'])
+        && request.resource.data.date is string && request.resource.data.date.size() == 10
+        && request.resource.data.lines is list && request.resource.data.lines.size() <= 200
+        && request.resource.data.expenses is list && request.resource.data.expenses.size() <= 10
+        && request.resource.data.declared is number && request.resource.data.declared >= 0
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300;
+      // The cashier's count: once, not by the driver.
+      allow update: if isSignedIn() && (_isCashier(ud()) || _isAdmin(ud()) || isStsbERPAdmin())
+        && resource.data.status == 'submitted'
+        && resource.data.by != request.auth.uid
+        && request.resource.data.status in ['ok', 'short', 'over']
+        && request.resource.data.received is number && request.resource.data.received >= 0
+        && request.resource.data.confirmedBy == request.auth.uid
+        && request.resource.data.get('cashierNote', '').size() <= 300
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'received', 'diff', 'cashierNote', 'confirmedBy', 'confirmedByName', 'confirmedAt']);
+      // Resolving a shortage: an admin.
+      allow update: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin())
+        && resource.data.status == 'short'
+        && request.resource.data.status == 'resolved'
+        && request.resource.data.resolution in ['paid_back', 'salary', 'found', 'written_off']
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.get('resolutionNote', '').size() <= 300
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'resolution', 'resolutionNote', 'resolvedBy', 'resolvedByName', 'resolvedAt']);
+      allow delete: if false;
+    }
+
     // Free samples and display gifts given to outlets (js/free-goods.js).
     // The rep records them; the office approves or rejects in the ERP.
     match /freeGoods/{id} {

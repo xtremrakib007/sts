@@ -1138,6 +1138,45 @@ exports.freezerCheckCreated = functions.firestore.document('freezerChecks/{id}')
   return null;
 });
 
+// Driver cash handover (js/cash-handover.js). When the driver hands over,
+// work out the cash again from their collections, so the cashier counts
+// against the server's figure; when the cashier confirms, check the result
+// and tell the admins about a shortage.
+const cashHandover = require('./cash-handover');
+exports.cashHandoverCreated = functions.firestore.document('cashHandovers/{id}').onCreate(async (snap) => {
+  const h = snap.data() || {};
+  if (!h.by || !h.date) return null;
+  const [cols, earlier] = await Promise.all([
+    db().collection('collections').where('createdBy', '==', h.by).where('date', '==', h.date).get(),
+    db().collection('cashHandovers').where('by', '==', h.by).where('date', '==', h.date).get(),
+  ]);
+  // Cash already in another handover that day is not counted again; the
+  // handover made first keeps it.
+  const others = earlier.docs.filter((d) => d.id !== snap.id && String(d.data().at || '') <= String(h.at || '')).map((d) => d.data());
+  const cash = cashHandover.cashFor(cols.docs.map((d) => ({ id: d.id, ...d.data() })), h.by, h.date, cashHandover.handedIds(others));
+  const mine = new Set((h.lines || []).map((l) => l.id));
+  const collected = Math.round(cash.lines.filter((l) => mine.has(l.id)).reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  const expected = Math.round((collected - (Number(h.expensesTotal) || 0)) * 100) / 100;
+  await snap.ref.update({ server: { collected, expected, missing: cash.lines.filter((l) => !mine.has(l.id)).length,
+    mismatch: Math.abs(collected - (Number(h.collected) || 0)) > 0.009, checkedAt: new Date().toISOString() } });
+  return null;
+});
+
+exports.cashHandoverUpdated = functions.firestore.document('cashHandovers/{id}').onUpdate(async (change) => {
+  const before = change.before.data() || {}, h = change.after.data() || {};
+  if (before.status !== 'submitted' || !['ok', 'short', 'over'].includes(h.status)) return null;
+  const r = cashHandover.confirm(cashHandover.expectedOf(h), h.received);
+  if (r.status !== h.status || Math.abs((Number(h.diff) || 0) - r.diff) > 0.009) {
+    await change.after.ref.update({ status: r.status, diff: r.diff });
+  }
+  if (r.status === 'short') {
+    const t = cashHandover.alertText({ ...h, diff: r.diff });
+    const tokens = await _getAdminTokens(h.zoneId || null);
+    await _sendPush(tokens, t.title, t.body, { screen: 'dashboard', type: 'cash_short', notifId: `cash-${change.after.id}` }).catch(() => {});
+  }
+  return null;
+});
+
 exports.fieldReturn = functions.firestore
   .document('field_returns/{id}')
   .onCreate(async (snap, ctx) => {
