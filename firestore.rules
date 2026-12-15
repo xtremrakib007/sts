@@ -1054,6 +1054,34 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Free samples and display gifts given to outlets (js/free-goods.js).
+    // The rep records them; the office approves or rejects in the ERP.
+    match /freeGoods/{id} {
+      allow read: if isSignedIn() && (resource.data.by == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && ud().get('role', '') in ['sales_rep', 'sub_admin', 'admin']
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'type', 'lines', 'value', 'note', 'photo', 'gps',
+             'date', 'month', 'at', 'overBudget', 'by', 'byName', 'zoneId', 'status'])
+        && request.resource.data.type in ['sample', 'display', 'promo', 'goodwill']
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 30
+        && request.resource.data.value is number && request.resource.data.value >= 0
+        && request.resource.data.get('note', '').size() <= 300
+        && request.resource.data.get('photo', '').size() < 400000;
+      // The decision, once: by the ERP admin or the rep's admin / regional manager (not their own).
+      allow update: if isSignedIn() && (isStsbERPAdmin() || _isAdminOrSub(ud()))
+        && resource.data.status == 'submitted'
+        && resource.data.by != request.auth.uid
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote', 'stockPosted']);
+      allow delete: if false;
+    }
+
     // Proof of delivery (photo, receiver, GPS), one per app order. Written
     // once by the delivery man completing the delivery; never edited.
     match /deliveryProofs/{orderDocId} {

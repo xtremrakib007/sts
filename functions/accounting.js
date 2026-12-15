@@ -68,7 +68,7 @@
       case 'stock': { // A stock movement at cost (value is signed: + in, − out)
         const v = num(d.value), date = String(d.at || '').slice(0, 10);
         const other = { sale: 5000, pos_sale: 5000, pos_refund: 5000, return_in: 5000, receipt: 2050, supplier_return: 2050, opening: 3900,
-          transfer_in: 2300, transfer_out: 2300 }[d.type] || 5100; // adjustments, damage, expiry, counts → write-offs
+          transfer_in: 2300, transfer_out: 2300, free_goods: 6400 }[d.type] || 5100; // free samples → marketing; adjustments, damage, expiry, counts → write-offs
         return { date, ref: d.ref || '', memo: `${d.label || d.type} · ${d.name || ''} ${num(d.qty)}`, lines: pair(1200, other, v) };
       }
       case 'supplier_bill': { // Supplier invoice: the goods are now owed to them

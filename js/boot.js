@@ -23,6 +23,9 @@ async function bootApp() {
     if (CU.role === 'super_admin') CU = { ...CU, role: 'admin', isOwner: true, erpRole: 'super_admin' };
     // A van assigned to this person: My Van and van sales (js/van-ui.js).
     if (typeof loadMyVan === 'function') loadMyVan();
+    // 🎁 Free samples & gifts: reps and managers (js/free-goods-ui.js).
+    const freeNav = document.getElementById('freeNav');
+    if (freeNav) freeNav.style.display = typeof fgCanUse === 'function' && fgCanUse() ? '' : 'none';
     // 🛒 Shelf Checks: reps and regional managers (their checks), admins (the report).
     const shelfNav = document.getElementById('shelfNav');
     // 🌡️ Temperature check: drivers and reps (js/cold-chain-ui.js).
