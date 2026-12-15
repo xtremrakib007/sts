@@ -286,3 +286,14 @@ At a visit the rep taps **💬** on the visit bar (or **💬 Feedback** on the o
 - **Complaints and ratings of 2 or less** need follow-up: the admins get a notification (function `outletFeedbackCreated`) and they stay under **⚠️ To follow up** in ERP → **💬 Outlet Feedback** until someone taps **✅ Resolve** and says what was done.
 - The ERP page shows the average rating, what goes wrong most, the least happy outlets, and every comment, filtered by kind (e.g. all *Wants a product*).
 - Data: `outletFeedback` (written once by the rep; only the resolution is added later).
+
+## 19. Orders at the outlet (check in first)
+
+While a rep is checked in at an outlet, the visit bar at the top has that outlet's actions: **📦 Order** (outlet already chosen), **💰 Collect**, **🎁 Free**, **💬 Feedback**, **🛒 Shelf**, **✅ Check out**.
+
+When a rep taps New Order without being checked in at that outlet, the app asks:
+- **🏪 Check in & order** — checks in with one tap (checking out of another outlet first; the shelf check still comes before a check-out), then opens the order.
+- **📞 Phone order** — needs a reason (outlet called / WhatsApp, outlet was closed, regular phone order, other + note).
+- **Continue without check-in** — only while the rule is *Remind*.
+
+The owner sets the rule in **Rep Monitoring → Check-ins**: *Remind* (default), *Required* or *Off* (`config/visitRules.orderCheckIn`). Each order saves how it was taken (`orderChannel`: visit / phone / no_checkin, with `phoneReason`); **Rep Monitoring → Orders** shows **📞 Phone** and **No check-in** badges. Admins and regional managers are not asked.

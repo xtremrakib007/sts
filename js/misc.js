@@ -209,6 +209,29 @@ function _renderTargetCard() {
 }
 const _refreshTargetRing=_renderTargetCard;
 
+// ═══════════════ ORDERS AT THE OUTLET: the owner's rule ═══════════════
+// Rep Monitoring → Check-ins: how strict "check in before ordering" is
+// (config/visitRules.orderCheckIn, js/order-gate.js). Owner only.
+function _visitRulesCard(){
+  if(typeof OrderGate==='undefined'||!CU||!CU.isOwner)return '';
+  return `<div class="card" style="margin-top:14px"><div class="card-hdr"><div class="card-ttl">📦 Orders need a check-in at the outlet</div></div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Reps who are not checked in are asked to check in first, or to mark the order a 📞 phone order with a reason. Rep Monitoring → Orders shows 📞 Phone and No check-in.</div>
+    <select class="finp" id="visitRuleSel" style="max-width:340px" onchange="saveVisitRules(this.value)">${Object.entries(OrderGate.MODES).map(([k,l])=>`<option value="${k}">${escH(l)}</option>`).join('')}</select></div>`;
+}
+async function _visitRulesLoad(){
+  const sel=document.getElementById('visitRuleSel');if(!sel)return;
+  try{const SF=window.__SF;const c=await SF.getDoc(SF.doc(SF.db,'config','visitRules'));sel.value=OrderGate.modeOf(c.exists()?c.data():null);}catch(e){sel.value='remind';}
+}
+async function saveVisitRules(mode){
+  if(!CU||!CU.isOwner){showToast('Only the owner can change this','error');return;}
+  try{
+    const SF=window.__SF;
+    await SF.setDoc(SF.doc(SF.db,'config','visitRules'),{orderCheckIn:mode,updatedBy:CU.uid,updatedAt:new Date().toISOString()},{merge:true});
+    if(typeof _visitRules!=='undefined')_visitRules={orderCheckIn:mode};
+    showToast(`Saved: ${OrderGate.MODES[mode]}`,'success');
+  }catch(e){showToast('Could not save: '+e.message,'error');}
+}
+
 // ═══════════════ MY EARNINGS THIS MONTH ═══════════════
 // Under the target card, for staff with pay set up in ERP → Employees:
 // salary, allowances, commission so far, claims due, the next commission
@@ -479,7 +502,7 @@ async function loadMonitoring() {
         <tbody>${orders.map(o=>`<tr>
           <td style="font-family:'Syne',sans-serif;font-weight:700;font-size:12px">${o.id||o._docId}</td>
           <td style="font-size:12px">${o.date||'—'}</td>
-          <td style="font-size:12px;color:var(--tx2)">${o.createdByName||userName(o.createdBy)}${VisitProof.badgeFor(o)}</td>
+          <td style="font-size:12px;color:var(--tx2)">${o.createdByName||userName(o.createdBy)}${VisitProof.badgeFor(o)}${typeof OrderGate!=='undefined'?OrderGate.badge(o):''}</td>
           <td style="font-size:12px">${outletName(o.outletId)}</td>
           <td style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</td>
           <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span></td>
@@ -505,7 +528,9 @@ async function loadMonitoring() {
       <div class="card"><div class="card-hdr"><div class="card-ttl">🏪 Outlet Visits — ${periodLabel} (${vs.length})</div><span style="font-size:11px;color:var(--tx3)">${cutStr} → ${todayStr}</span></div>
         <div class="twrap"><table><thead><tr><th>Date</th><th>Rep</th><th>Outlet</th><th>Check in</th><th>Check out</th><th style="text-align:right">Time spent</th></tr></thead>
           <tbody>${OutletVisits.rowsHtml(vs,VisitProof.outletOf)||'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--tx3)">No outlet check-ins in this period</td></tr>'}</tbody></table></div>
-        <div style="font-size:11px;color:var(--tx3);margin-top:6px">The badges show how far the phone was from the outlet's map pin when the rep checked in and out. Tap one to see the spot on the map.</div></div>`;
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">The badges show how far the phone was from the outlet's map pin when the rep checked in and out. Tap one to see the spot on the map.</div></div>
+      ${_visitRulesCard()}`;
+    _visitRulesLoad();
 
   } else if(_monTab==='attendance') {
     const attDocs=await sfGet('attendance');

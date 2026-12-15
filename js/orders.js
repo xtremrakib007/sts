@@ -176,7 +176,77 @@ let qpQty = 1;
 let qpCtnQty = 0; // separate ctn input
 let qpPcsQty = 0; // separate pcs input
 
-async function openNewOrder(preselectedOutletId=null) {
+// ── Order at the outlet (js/order-gate.js) ──
+// Reps take orders while checked in at the outlet. Not checked in: check in
+// here with one tap, mark it a phone order (with a reason), or — when the
+// owner's rule is "remind" — carry on. config/visitRules, read once.
+let _ordGate={phone:null};
+let _visitRules;
+async function _loadVisitRules(){
+  if(_visitRules!==undefined)return _visitRules;
+  _visitRules=null;
+  try{const SF=window.__SF;const c=await SF.getDoc(SF.doc(SF.db,'config','visitRules'));if(c.exists())_visitRules=c.data();}catch(e){/* default: remind */}
+  return _visitRules;
+}
+function _ordGateExempt(){return isAdmin()||typeof OrderGate==='undefined'||!window.OutletVisits||!OutletVisits.canUse();}
+
+function _ordGateModal(){
+  let el=document.getElementById('mOrderGate');
+  if(el)return el;
+  el=document.createElement('div');
+  el.className='moverlay';el.id='mOrderGate';el.style.display='none';
+  el.innerHTML=`<div class="modal" style="max-width:440px"><div class="mhdr"><div class="mttl">📦 New order</div>
+    <button class="mcls" onclick='closeM("mOrderGate")'>✕</button></div><div class="mbody" id="ogBody"></div></div>`;
+  document.body.appendChild(el);
+  return el;
+}
+
+function _ordGateAsk(d){
+  _ordGateModal();
+  const visible=(isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid)).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  const name=id=>escH((allOutlets.find(o=>o.id===id)||{}).name||'');
+  const pick=d.outletId?`<div style="font-size:14px;font-weight:700;margin-bottom:4px">🏪 ${name(d.outletId)}</div><input type="hidden" id="ogOutlet" value="${escH(d.outletId)}">`
+    :`<div class="fgrp"><label class="flbl">Outlet *</label><select class="finp" id="ogOutlet"><option value="">— choose —</option>${visible.map(o=>`<option value="${escH(o.id)}">${escH(o.name||o.id)}</option>`).join('')}</select></div>`;
+  const msg=d.ask==='switch'?`You are checked in at <strong>${escH(d.from)}</strong>.`:'You are not checked in at this outlet.';
+  document.getElementById('ogBody').innerHTML=`${pick}
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:12px">${msg} Orders are taken at the outlet: check in first${d.canSkip?'':', or mark it a phone order'}.</div>
+    <button class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="_ordGateCheckIn()">${d.ask==='switch'?'✅ Check out there, 🏪 check in here &amp; order':'🏪 Check in &amp; order'}</button>
+    <button class="btn btn-ghost" style="width:100%;margin-bottom:8px" onclick="document.getElementById('ogPhone').style.display=''">📞 Phone order (not at the outlet)</button>
+    <div id="ogPhone" style="display:none;border:1px solid var(--bdr);border-radius:10px;padding:10px;margin-bottom:8px">
+      <div class="fgrp"><label class="flbl">Why? *</label><select class="finp" id="ogReason">${OrderGate.PHONE_REASONS.map(r=>`<option>${escH(r)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="ogNote" maxlength="200" placeholder="e.g. owner WhatsApped the list"></div>
+      <button class="btn btn-blu btn-sm" style="width:100%" onclick="_ordGatePhone()">📞 Take phone order</button></div>
+    ${d.canSkip?`<button class="btn btn-ghost btn-sm" style="width:100%;color:var(--tx3)" onclick="_ordGateSkip()">Continue without check-in</button>`:''}`;
+  openM('mOrderGate');
+}
+function _ordGateOutlet(){const v=document.getElementById('ogOutlet')?.value||'';if(!v)showToast('Choose the outlet','warn');return v;}
+async function _ordGateCheckIn(){
+  const id=_ordGateOutlet();if(!id)return;
+  closeM('mOrderGate');
+  const cur=OutletVisits.current();
+  if(cur&&cur.outletId!==id){
+    // The shelf check may come first: the check-in here follows it; then tap 📦 Order on the visit bar.
+    const ok=await OutletVisits.checkOut(`Checked in at ${(allOutlets.find(o=>o.id===id)||{}).name||''}`,id);
+    if(!ok)return;
+    if(OutletVisits.isCheckedInAt(id)){openNewOrder(id,{gated:true});return;}
+  }
+  const ok=await OutletVisits.checkIn(id);
+  if(ok||OutletVisits.isCheckedInAt(id))openNewOrder(id,{gated:true});
+}
+function _ordGatePhone(){
+  const id=_ordGateOutlet();if(!id)return;
+  const phone={reason:document.getElementById('ogReason').value,note:document.getElementById('ogNote').value};
+  const err=OrderGate.phoneError(phone);if(err){showToast(err,'error');return;}
+  closeM('mOrderGate');
+  openNewOrder(id,{gated:true,phone});
+}
+function _ordGateSkip(){
+  const id=document.getElementById('ogOutlet')?.value||null;
+  closeM('mOrderGate');
+  openNewOrder(id,{gated:true});
+}
+
+async function openNewOrder(preselectedOutletId=null,opts={}) {
   if(!isAdmin()) {
     const {where:wci}=window.__SF;
     const todayAttDocs=await sfGet('attendance',[wci('userId','==',CU.uid)]);
@@ -189,6 +259,13 @@ async function openNewOrder(preselectedOutletId=null) {
   }
   if(!allProducts.length || !allOutlets.length) await loadCachedData();
   if(!allProducts.length){showToast('No products yet. Add products first.','warn');return;}
+  // Checked in at the outlet? (js/order-gate.js)
+  _ordGate={phone:opts.phone||null};
+  if(!opts.gated&&!_ordGateExempt()){
+    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:preselectedOutletId||''});
+    if(d.ask){_ordGateAsk(d);return;}
+    if(d.outletId)preselectedOutletId=d.outletId;
+  }
 
   // Load stock from ERP inventory
   await _loadStock();
@@ -1282,6 +1359,11 @@ async function saveOrder() {
   const notes=document.getElementById('ordNotes').value;
   const deliveryDate=document.getElementById('ordDelDate')?.value||'';
   if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
+  // How the order was taken: at the outlet, by phone, or without check-in (js/order-gate.js).
+  const exempt=_ordGateExempt();
+  const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt});
+  const gateErr=exempt?'':OrderGate.saveError({mode:OrderGate.modeOf(_visitRules),exempt,fields:channel});
+  if(gateErr){showToast(gateErr,'error');return;}
 
   // Where the phone is: proof the rep was at the outlet (js/visit-proof.js).
   // Taking the location can take a few seconds: a second tap meanwhile must
@@ -1296,7 +1378,7 @@ async function saveOrder() {
   try {
     // ── 1. Save to app Firestore ─────────────────────────────────────────
     const _newOrdRef=await sfAdd('orders',{
-      ...proof,
+      ...proof, ...channel,
       id:ordId, outletId, items:[...ordItems,...freeItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       ...(promoIds.length?{promoIds}:{}),
       ...(vanSale?{vanSale:true}:{}),
