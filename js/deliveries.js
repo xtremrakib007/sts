@@ -117,6 +117,8 @@ async function loadMyDeliveries() {
   _dmOrders=Object.fromEntries(orders.map(o=>[o._docId,o]));
   // Frozen / fresh goods on board today: temperature check first (js/cold-chain-ui.js).
   try{if(typeof coldChainBar==='function')coldChainBar(orders.filter(o=>(o.deliveryDate||o.date||'')<=todayStr()));}catch(e){console.warn('[ColdChain]',e);}
+  // Cash taken today, to hand over to the cashier (js/cash-handover-ui.js).
+  if(typeof cashHandoverBar==='function')cashHandoverBar();
   if(srch)orders=orders.filter(o=>(o.id||o._docId).toLowerCase().includes(srch)||outletName(o.outletId).toLowerCase().includes(srch));
   if(statusF)orders=orders.filter(o=>o.status===statusF);
   orders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));

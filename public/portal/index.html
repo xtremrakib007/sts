@@ -711,6 +711,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/free-goods.js"></script>
 <script defer src="/vendor/outlet-feedback.js"></script>
 <script defer src="/vendor/freezers.js"></script>
+<script defer src="/vendor/cash-handover.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -996,7 +997,7 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const MODE_PAGES = {
   store: ['picking', 'coldChain', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
-  cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
+  cashier: ['collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
@@ -1278,6 +1279,7 @@ function _buildSidebarBase() {
     nav.innerHTML = `
       <div class="sb-section">Cashier</div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
+      <div class="sb-item" data-page="cashHandover" onclick="goPage('cashHandover')"><span class="ico">💵</span> Cash Handover <span class="sb-badge" id="badgeCash" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="hrCashPay" onclick="goPage('hrCashPay')"><span class="ico">💵</span> Cash Salaries</div>
@@ -1317,6 +1319,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
+      <div class="sb-item" data-page="cashHandover" onclick="goPage('cashHandover')"><span class="ico">💵</span> Cash Handover <span class="sb-badge" id="badgeCash" style="display:none">0</span></div>
       <div class="sb-item" data-page="staffAdvances" onclick="goPage('staffAdvances')"><span class="ico">💵</span> Staff Advances <span class="sb-badge" id="badgeAdv" style="display:none">0</span></div>
       <div class="sb-section">HR &amp; Payroll</div>
       <div class="sb-item" data-page="hrEmployees" onclick="goPage('hrEmployees')"><span class="ico">👥</span> Employees</div>
@@ -1397,6 +1400,7 @@ const pageConfig = {
   discounts:      {title:'Discount Queue',  icon:'🏷️', action:null},
   invoices:       {title:'Invoices',        icon:'🧾', action:'+ New Invoice',      modal:'mInvoice', prep:'invoice'},
   collections:    {title:'Collections',     icon:'💰', action:null},
+  cashHandover:   {title:'Driver cash handover', icon:'💵', action:null},
   dispatch:       {title:'Dispatch & Delivery',icon:'🚚',action:null},
   suppliers:      {title:'Suppliers',       icon:'🏭', action:'+ Add Supplier',     modal:'mSupplier', prep:'supplier'},
   reports:        {title:'Reports',         icon:'📈', action:null},
@@ -1528,6 +1532,7 @@ window.goPage = function(page) {
     freeGoods: () => window.freeGoods(),
     outletFeedback: () => window.outletFeedback(),
     freezers: () => window.freezers(),
+    cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
@@ -6715,6 +6720,122 @@ window.viewFreezerCheck = async function(checkId) {
       ${c.note ? `<div style="font-size:12px;margin-top:6px">“${_esc(c.note)}”</div>` : ''}
       ${c.photo ? `<img src="${_esc(c.photo)}" style="max-width:100%;margin-top:8px;border-radius:8px">` : ''}`,
       `<button class="btn btn-ghost" onclick="closeModal('mFreezerCheck')">Close</button>`);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  DRIVER CASH HANDOVER (js/cash-handover.js)
+//  The cashier counts the cash each delivery man hands over and confirms
+//  what was received; a shortage stays open until an admin resolves it.
+// ═══════════════════════════════════════════
+window.cashHandover = async function(days) {
+  days = days || window.__chDays || 7; window.__chDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof CashHandover === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const H = CashHandover;
+  try {
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const [snap, openSnap, waitSnap] = await Promise.all([
+      getDocs(query(collection(_db, 'cashHandovers'), where('date', '>=', since), orderBy('date', 'desc'), limit(2000))),
+      getDocs(query(collection(_db, 'cashHandovers'), where('status', '==', 'short'), limit(500))).catch(_soft(() => ({ docs: [] }))),
+      getDocs(query(collection(_db, 'cashHandovers'), where('status', '==', 'submitted'), limit(500))).catch(_soft(() => ({ docs: [] })))]);
+    const byId = new Map();
+    for (const d of [...snap.docs, ...openSnap.docs, ...waitSnap.docs]) byId.set(d.id, { id: d.id, ...d.data() });
+    const all = [...byId.values()].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    window.__chList = all;
+    const S = H.summary(all);
+    const badge = document.getElementById('badgeCash'); if (badge) { const n = S.waiting + S.openShort; badge.textContent = n; badge.style.display = n ? '' : 'none'; }
+    const isAdmin = _appRole === 'erp';
+    const card = (h) => {
+      const exp = H.expectedOf(h);
+      const srv = h.server || null;
+      const warn = srv && (srv.mismatch || srv.missing) ? `<div style="font-size:11px;color:var(--red)">⚠️ ${srv.mismatch ? `The phone said ${fmt(h.collected)} collected; the records show ${fmt(srv.collected)}. ` : ''}${srv.missing ? `${srv.missing} cash payment(s) that day are not in this handover.` : ''}</div>` : '';
+      const exps = (h.expenses || []).map(e => `${_esc(H.EXPENSE_KINDS[e.kind] || e.kind)} ${fmt(e.amount)}${e.note ? ' (' + _esc(e.note) + ')' : ''}`).join(' · ');
+      const col = h.status === 'short' ? 'var(--red)' : h.status === 'submitted' ? 'var(--ylw)' : h.status === 'over' ? 'var(--blu)' : 'var(--grn)';
+      return `<div style="padding:10px 0;border-top:1px solid var(--bdr)">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong>${_esc(h.byName || h.by)}</strong> <span style="font-size:11px;color:var(--tx3)">${_esc(h.date)} · ${_esc(String(h.at || '').slice(11, 16))}</span></div>
+          <div style="font-size:12px;font-weight:700;color:${col}">${_esc(H.statusLabel(h.status))}</div></div>
+        <div style="font-size:12px;margin-top:3px">Cash collected <strong>${fmt(srv ? srv.collected : h.collected)}</strong> (${(h.lines || []).length} payments)${h.expensesTotal ? ` − spent <strong>${fmt(h.expensesTotal)}</strong>` : ''} = should hold <strong>${fmt(exp)}</strong> · handed <strong>${fmt(h.declared)}</strong>${h.received != null ? ` · received <strong>${fmt(h.received)}</strong>` : ''}${h.diff ? ` · <strong style="color:${h.diff < 0 ? 'var(--red)' : 'var(--blu)'}">${h.diff < 0 ? 'short ' + fmt(-h.diff) : 'over ' + fmt(h.diff)}</strong>` : ''}</div>
+        ${exps ? `<div style="font-size:11px;color:var(--tx3)">${exps}</div>` : ''}
+        ${h.note ? `<div style="font-size:11px;color:var(--tx2)">Driver: “${_esc(h.note)}”</div>` : ''}
+        ${h.cashierNote ? `<div style="font-size:11px;color:var(--tx2)">Cashier${h.confirmedByName ? ' ' + _esc(h.confirmedByName) : ''}: “${_esc(h.cashierNote)}”</div>` : ''}
+        ${h.status === 'resolved' ? `<div style="font-size:11px;color:var(--grn)">☑️ ${_esc(H.RESOLUTIONS[h.resolution] || h.resolution)} — ${_esc(h.resolvedByName || '')}${h.resolutionNote ? ': ' + _esc(h.resolutionNote) : ''}</div>` : ''}
+        ${warn}
+        <div style="display:flex;gap:6px;margin-top:6px">
+          ${h.status === 'submitted' && h.by !== uid() ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="confirmCashHandover('${_esc(h.id)}')">💵 Count & confirm</button>` : ''}
+          ${h.status === 'short' && isAdmin ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="resolveCashShort('${_esc(h.id)}')">☑️ Resolve</button>` : ''}</div></div>`;
+    };
+    const waiting = all.filter(h => h.status === 'submitted');
+    const shorts = all.filter(h => h.status === 'short');
+    const rest = all.filter(h => h.status !== 'submitted' && h.status !== 'short' && h.date >= since);
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="cashHandover(${d})">${d} days</button>`).join('')}
+        <span style="font-size:12px;color:var(--tx3);margin-left:8px">Received <strong style="color:var(--tx)">${fmt(S.received)}</strong></span></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">
+        <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--tx3)">Waiting to be counted</div><div style="font-size:20px;font-weight:700">${S.waiting} · ${fmt(S.waitingAmount)}</div></div>
+        <div class="card" style="padding:12px"><div style="font-size:11px;color:var(--tx3)">Open shortages</div><div style="font-size:20px;font-weight:700;color:${S.openShort ? 'var(--red)' : 'inherit'}">${S.openShort} · ${fmt(S.openShortAmount)}</div></div></div>
+      ${waiting.length ? `<div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid var(--ylw)"><div style="font-weight:700;font-size:13px">⏳ Waiting to be counted (${waiting.length})</div>${waiting.map(card).join('')}</div>` : ''}
+      ${shorts.length ? `<div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid var(--red)"><div style="font-weight:700;font-size:13px">⚠️ Short — open until resolved (${shorts.length})</div>${shorts.map(card).join('')}</div>` : ''}
+      ${S.people.some(p => p.short) ? `<div class="card" style="padding:14px;margin-bottom:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">Shortages by person (${days} days)</div>
+        ${S.people.filter(p => p.short).map(p => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${_esc(p.name)} <span style="color:var(--tx3)">(${p.n} handovers)</span></span><span>short ${fmt(p.short)}${p.open ? ` · <strong style="color:var(--red)">open ${fmt(p.open)}</strong>` : ''}</span></div>`).join('')}</div>` : ''}
+      <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px">Done</div>
+        ${rest.map(card).join('') || '<div style="text-align:center;color:var(--tx3);padding:24px;font-size:13px">No handovers in this period. Delivery staff hand over cash from My Deliveries in the Sales App (💵 Hand over cash).</div>'}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.confirmCashHandover = function(id) {
+  const h = (window.__chList || []).find(x => x.id === id); if (!h) return;
+  const exp = CashHandover.expectedOf(h);
+  _stockModal('mCashConfirm', `💵 ${_esc(h.byName || '')} · ${_esc(h.date)}`, `
+    <div style="font-size:13px;margin-bottom:8px">Should hold <strong>${fmt(exp)}</strong>${h.server ? ' (checked against the collections)' : ''} · says handed <strong>${fmt(h.declared)}</strong></div>
+    <div class="fgrp"><label class="flbl">Cash you counted *</label><input class="finp" id="chRecv" type="number" step="0.01" min="0" value="${_n(h.declared).toFixed(2)}" oninput="_chRecvDiff(${exp})"></div>
+    <div id="chRecvDiff" style="font-size:12px;min-height:16px"></div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="chRecvNote" maxlength="300" placeholder="e.g. RM50 note torn, counted with Ahmad"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mCashConfirm')">Cancel</button><button class="btn btn-primary" id="chRecvBtn" onclick="saveCashConfirm('${_esc(id)}')">Confirm received</button>`);
+  _chRecvDiff(exp);
+};
+
+window._chRecvDiff = function(exp) {
+  const v = document.getElementById('chRecv')?.value;
+  const r = CashHandover.confirm(exp, v);
+  const el = document.getElementById('chRecvDiff');
+  if (el) el.innerHTML = v === '' ? '' : r.status === 'ok' ? '<span style="color:var(--grn)">✅ Matches</span>'
+    : r.status === 'short' ? `<span style="color:var(--red)">⚠️ Short ${fmt(-r.diff)} — the admins will be told and it stays open until resolved</span>` : `<span style="color:var(--blu)">➕ ${fmt(r.diff)} more than expected</span>`;
+};
+
+window.saveCashConfirm = async function(id) {
+  const h = (window.__chList || []).find(x => x.id === id); if (!h) return;
+  const v = document.getElementById('chRecv').value;
+  if (v === '' || !(Number(v) >= 0)) { showToast('Enter the cash you counted', 'error'); return; }
+  const received = Math.round(Number(v) * 100) / 100;
+  const r = CashHandover.confirm(CashHandover.expectedOf(h), received);
+  const note = document.getElementById('chRecvNote').value.trim().slice(0, 300);
+  if (r.status !== 'ok' && !note) { showToast('The count is different — add a note', 'error'); return; }
+  const btn = document.getElementById('chRecvBtn'); if (btn) btn.disabled = true;
+  try {
+    await updateDoc(doc(_db, 'cashHandovers', id), { status: r.status, received, diff: r.diff, cashierNote: note,
+      confirmedBy: uid(), confirmedByName: _user?.name || _user?.email || '', confirmedAt: new Date().toISOString() });
+    closeModal('mCashConfirm');
+    showToast(r.status === 'short' ? `Saved — short ${fmt(-r.diff)}` : 'Received ✓', r.status === 'short' ? 'warn' : 'success');
+    cashHandover();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+};
+
+window.resolveCashShort = function(id) {
+  const h = (window.__chList || []).find(x => x.id === id); if (!h) return;
+  _stockModal('mCashResolve', `☑️ Short ${fmt(-_n(h.diff))} · ${_esc(h.byName || '')}`, `
+    <div class="fgrp"><label class="flbl">What happened? *</label><select class="finp" id="chRes">${Object.entries(CashHandover.RESOLUTIONS).map(([k, l]) => `<option value="${k}">${_esc(l)}</option>`).join('')}</select></div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="chResNote" maxlength="300" placeholder="e.g. paid back on 18 Dec, receipt CR-102"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mCashResolve')">Cancel</button><button class="btn btn-primary" onclick="saveCashResolve('${_esc(id)}')">Resolve</button>`);
+};
+
+window.saveCashResolve = async function(id) {
+  try {
+    await updateDoc(doc(_db, 'cashHandovers', id), { status: 'resolved', resolution: document.getElementById('chRes').value,
+      resolutionNote: document.getElementById('chResNote').value.trim().slice(0, 300),
+      resolvedBy: uid(), resolvedByName: _user?.name || _user?.email || '', resolvedAt: new Date().toISOString() });
+    closeModal('mCashResolve'); showToast('Resolved ✓', 'success'); cashHandover();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 

@@ -40,7 +40,7 @@
   const PORTAL_MODES = {
     storeman: { mode: 'store', pages: ['picking', 'coldChain', 'inventory', 'storeRequests', 'stockLedger'], home: 'picking' },
     dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
-    cashier: { mode: 'cashier', pages: ['collections', 'invoices', 'hrCashPay'], home: 'collections' },
+    cashier: { mode: 'cashier', pages: ['collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'collections' },
     finance: { mode: 'finance', pages: ['businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'], home: 'receivables' },
     hr_manager: { mode: 'hr', pages: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'hrEmployees' },
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },

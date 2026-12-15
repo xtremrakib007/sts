@@ -315,3 +315,13 @@ Company freezers lent to shops are registered in the ERP: **🧊 Freezers at Out
 - **📅 Check due:** a freezer at an outlet with no check in 30 days.
 - **Outlet sales:** each freezer shows its outlet's sales over 30 or 90 days (shared when an outlet has two) and per litre; **💤 No sales** lists freezers at outlets that bought nothing.
 - Data: `freezers` (written in the ERP by admins; the server adds `lastCheck`), `freezerChecks` (written once by the rep, for a freezer registered at that outlet).
+
+## 22. Driver cash handover
+
+At the end of the day delivery staff hand the cash they collected to the cashier.
+
+- **Sales App → My Deliveries** shows **💵 Cash to hand over**: their cash payments today (taken at delivery or recorded as a cash collection) that are not in an earlier handover. **💵 Hand over cash** lists them, lets them add what they paid out of it on the road (fuel, toll, parking, meal, vehicle repair, other — keep the receipts), shows what they should hold, and asks how much they are handing over. A different amount needs a reason.
+- The server works the cash out again from the collections (function `cashHandoverCreated`). The cashier counts against that figure; a warning shows if the phone's figure differs or a cash payment that day is missing from the handover.
+- **ERP → 💵 Cash Handover** (cashier and ERP admin): **💵 Count & confirm** — enter the cash counted; a different count needs a note. The driver cannot confirm their own.
+- **Short:** the admins are told (function `cashHandoverUpdated`) and it stays under **⚠️ Short — open until resolved** until an ERP admin presses **☑️ Resolve**: paid back, deducted from salary, found / counting error, or written off. **Shortages by person** totals them.
+- Data: `cashHandovers` (written once by the driver; the cashier's count and the admin's resolution are each added once).

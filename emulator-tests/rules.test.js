@@ -1179,3 +1179,37 @@ describe('freezers at outlets (js/freezers.js)', () => {
     await assertSucceeds(getDoc(doc(as('sub'), 'freezerChecks/c1')));
   });
 });
+
+describe('driver cash handover (js/cash-handover.js)', () => {
+  const ho = (u, extra = {}) => ({ date: '2026-12-16', lines: [{ id: 'c1', outletId: 'o1', amount: 100, orderId: 'ORD-1' }], collected: 100,
+    expenses: [{ kind: 'fuel', amount: 20, note: '' }], expensesTotal: 20, expected: 80, declared: 80, note: '', status: 'submitted', at: 'x',
+    by: u, byName: u, zoneId: 'z1', ...extra });
+  const count = (u, extra = {}) => ({ status: 'short', received: 70, diff: -10, cashierNote: 'short', confirmedBy: u, confirmedByName: u, confirmedAt: 'y', ...extra });
+  test('delivery staff hand over their own cash', async () => {
+    await assertSucceeds(setDoc(doc(as('driver'), 'cashHandovers/h1'), ho('driver')));
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h2'), ho('rep')), 'not for someone else');
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h3'), ho('driver', { status: 'ok' })), 'not already confirmed');
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h4'), ho('driver', { received: 80 })), 'not the cashier\'s fields');
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h5'), ho('driver', { declared: -1 })));
+    await assertFails(setDoc(doc(as('rep'), 'cashHandovers/h6'), ho('rep')), 'reps do not');
+    await assertSucceeds(getDoc(doc(as('driver'), 'cashHandovers/h1')));
+    await assertFails(getDoc(doc(as('rep'), 'cashHandovers/h1')));
+    await assertSucceeds(getDocs(query(collection(as('cashier'), 'cashHandovers'), where('status', '==', 'submitted'))));
+  });
+  test('the cashier counts it once; an admin resolves a shortage', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'cashHandovers/h1'), ho('driver'));
+    });
+    await assertFails(updateDoc(doc(as('driver'), 'cashHandovers/h1'), count('driver')), 'not the driver');
+    await assertFails(updateDoc(doc(as('rep'), 'cashHandovers/h1'), count('rep')));
+    await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('admin')), 'in their own name');
+    await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { declared: 70 })), 'not the driver\'s figures');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier')));
+    await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { status: 'ok', received: 80, diff: 0 })), 'only once');
+    const res = (u, extra = {}) => ({ status: 'resolved', resolution: 'salary', resolutionNote: 'Dec payroll', resolvedBy: u, resolvedByName: u, resolvedAt: 'z', ...extra });
+    await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), res('cashier')), 'the cashier does not resolve');
+    await assertFails(updateDoc(doc(as('admin'), 'cashHandovers/h1'), res('admin', { resolution: 'forgot' })));
+    await assertSucceeds(updateDoc(doc(as('admin'), 'cashHandovers/h1'), res('admin')));
+    await assertFails(deleteDoc(doc(as('admin'), 'cashHandovers/h1')));
+  });
+});
