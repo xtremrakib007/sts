@@ -214,6 +214,7 @@ async function openNewOrder(preselectedOutletId=null) {
   document.getElementById('ordDate').value=todayStr();
   document.getElementById('ordNotes').value='';
   { const dd=document.getElementById('ordDelDate'); if(dd){ dd.value=''; dd.min=todayStr(); } }
+  if(typeof vanSaleSetup==='function')vanSaleSetup();
   _ocQuick=''; _ocBought=new Set(); _ocLoadFavs();
 
   const oc=document.getElementById('orderCatalog');
@@ -1272,6 +1273,9 @@ async function saveOrder() {
   const creditHold=await _creditLimitCheck(outletId,total);
   if(creditHold&&!confirm(`⚠️ Credit limit exceeded\n\nLimit: ${fmt(creditHold.limit)}\nOutstanding: ${fmt(creditHold.outstanding)}\nThis order: ${fmt(total)}\nOver by: ${fmt(creditHold.exceededBy)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
   const held=hasDiscount||!!creditHold;
+  // Van sale (js/van-ui.js): the rep's van must hold every line.
+  const vanSale=typeof vanSaleChecked==='function'&&vanSaleChecked();
+  if(vanSale){const problem=vanSaleProblem([...ordItems,..._ocFreeItems()],held);if(problem){showToast(problem,'error');return;}}
   const initialStatus=held?'Pending':'Confirmed';
   const ordId='ORD-'+uid6();
   const orderDate=document.getElementById('ordDate').value;
@@ -1295,6 +1299,7 @@ async function saveOrder() {
       ...proof,
       id:ordId, outletId, items:[...ordItems,...freeItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       ...(promoIds.length?{promoIds}:{}),
+      ...(vanSale?{vanSale:true}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
       date:orderDate,
@@ -1317,7 +1322,10 @@ async function saveOrder() {
     closeOrderCatalog();
     invalidateDashCache();
 
-    if(_isOffline()){
+    if(vanSale&&!_isOffline()){
+      showToast(`🚚 Order ${ordId} sold from your van ✅ — marked delivered; stock comes off the van`,'success');
+      setTimeout(()=>{if(typeof loadMyVan==='function')loadMyVan();},8000);
+    } else if(_isOffline()){
       showToast(`📴 Order ${ordId} saved on this phone — it will be sent automatically when you are back online`,'warn');
     } else if(creditHold){
       showToast(`Order ${ordId} placed ✅\n⏳ Over credit limit by ${fmt(creditHold.exceededBy)} — waiting for admin approval`,'warn');

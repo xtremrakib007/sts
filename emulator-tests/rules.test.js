@@ -889,3 +889,53 @@ describe('returns from the field (js/field-returns.js)', () => {
     await assertFails(getDocs(collection(asNoOtp('admin'), 'field_returns')), 'admin without the sign-in code');
   });
 });
+
+describe('van stock (js/van-stock.js)', () => {
+  const seed = async (extra) => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, 'stsb_users/wm'), { role: 'warehouse_manager', status: 'active' });
+    await setDoc(doc(d, 'van_stock/v1'), { vanId: 'v1', name: 'Van 1', assignedTo: 'rep', items: { i1: { name: 'Oil', qty: 5 } } });
+    await setDoc(doc(d, 'van_stock/v2'), { vanId: 'v2', name: 'Van 2', assignedTo: 'driver', items: {} });
+    await setDoc(doc(d, 'van_loads/l1'), { vanId: 'v1', assignedTo: 'rep', lines: [], receivedAt: null });
+    if (extra) await extra(d);
+  });
+  const count = (u, extra = {}) => ({ vanId: 'v1', counted: { i1: 4 }, note: '', status: 'submitted', countedBy: u, countedByName: u, createdAt: 'x', ...extra });
+  test('the rep sees only their own van and confirms its loads', async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(as('rep'), 'van_stock/v1')));
+    await assertFails(getDoc(doc(as('rep'), 'van_stock/v2')), 'not someone else\'s van');
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'van_stock'), where('assignedTo', '==', 'rep'))));
+    await assertFails(setDoc(doc(as('rep'), 'van_stock/v1'), { assignedTo: 'rep', items: { i1: { qty: 99 } } }), 'only the server');
+    await assertFails(setDoc(doc(as('owner'), 'van_stock/v1'), { items: {} }), 'not even the owner');
+    await assertFails(updateDoc(doc(as('rep2'), 'van_loads/l1'), { receivedAt: 'now', receivedBy: 'rep2' }));
+    await assertFails(updateDoc(doc(as('rep'), 'van_loads/l1'), { receivedAt: 'now', receivedBy: 'rep', lines: [{ qty: 1 }] }), 'only the receipt');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'van_loads/l1'), { receivedAt: 'now', receivedBy: 'rep' }));
+    await assertFails(updateDoc(doc(as('rep'), 'van_loads/l1'), { receivedAt: 'again', receivedBy: 'rep' }), 'once');
+  });
+  test('evening count: by the van\'s driver only; the warehouse receives it', async () => {
+    await seed(async (d) => { await setDoc(doc(d, 'van_counts/c2'), { ...count('rep'), status: 'pending_receipt' }); });
+    await assertSucceeds(setDoc(doc(as('rep'), 'van_counts/c1'), count('rep')));
+    await assertFails(setDoc(doc(as('rep2'), 'van_counts/c3'), count('rep2')), 'not their van');
+    await assertFails(setDoc(doc(as('rep'), 'van_counts/c4'), count('rep', { status: 'received' })));
+    await assertFails(setDoc(doc(as('rep'), 'van_counts/c5'), count('rep', { lines: [] })), 'no server fields');
+    await assertFails(updateDoc(doc(as('rep'), 'van_counts/c2'), { status: 'received', decidedBy: 'rep' }), 'the rep cannot receive it');
+    const dec = (u, status) => ({ status, decidedBy: u, decidedByName: u, decidedAt: 'x', decisionNote: '' });
+    await assertFails(updateDoc(doc(as('wm'), 'van_counts/c2'), { ...dec('wm', 'done') }), 'only received or rejected');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'van_counts/c2'), dec('wm', 'received')));
+    await assertFails(updateDoc(doc(as('owner'), 'van_counts/c2'), dec('owner', 'rejected')), 'decided already');
+    await assertSucceeds(getDocs(collection(as('owner'), 'van_counts')));
+    await assertFails(getDocs(collection(as('rep2'), 'van_counts')));
+  });
+  test('vans are set up and loaded in the ERP', async () => {
+    await seed();
+    const van = { name: 'Van 1', code: '', address: '', active: true, zoneIds: [], type: 'van', assignedTo: 'rep', assignedName: 'rep', vehicleNo: 'WXY 1', updatedBy: 'wm', updatedAt: 'x', createdAt: 'x' };
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_warehouses/v1'), van));
+    await assertFails(setDoc(doc(as('wm'), 'stsb_warehouses/v9'), { ...van, type: 'boat' }));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_warehouses/v9'), { ...van, updatedBy: 'rep' }));
+    const load = (u, extra = {}) => ({ vanId: 'v1', fromWarehouseId: 'main', lines: [{ invId: 'i1', name: 'Oil', qty: 5 }], note: '', status: 'requested', requestedBy: u, requestedByName: u, createdAt: 'x', ...extra });
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_van_loads/l1'), load('wm')));
+    await assertFails(setDoc(doc(as('wm'), 'stsb_van_loads/l2'), load('wm', { status: 'posted' })));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_van_loads/l3'), load('rep')), 'not from the app');
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_van_loads/l1'), { status: 'posted' }));
+  });
+});

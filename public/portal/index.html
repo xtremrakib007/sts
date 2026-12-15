@@ -987,7 +987,7 @@ const MODE_PAGES = {
   finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['inventory', 'warehouses', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['inventory', 'warehouses', 'vans', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1221,6 +1221,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="warehouses" onclick="goPage('warehouses')"><span class="ico">🏬</span> Warehouses</div>
+      <div class="sb-item" data-page="vans" onclick="goPage('vans')"><span class="ico">🚚</span> Vans <span class="sb-badge" id="badgeVans" style="display:none">0</span></div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
       <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
       <div class="sb-item" data-page="waInbox" onclick="goPage('waInbox')"><span class="ico">📱</span> WhatsApp Inbox <span class="sb-badge" id="badgeWaInbox" style="display:none">0</span></div>
@@ -1284,6 +1285,7 @@ const pageConfig = {
   inventory:      {title:'Inventory',       icon:'📦', action:'+ Add Item',         modal:'mInventory', prep:'inventory'},
   stockLedger:    {title:'Stock Movements', icon:'📜'},
   warehouses:     {title:'Warehouses',      icon:'🏬'},
+  vans:           {title:'Vans',            icon:'🚚'},
   stockApprovals: {title:'Stock Approvals', icon:'✅'},
   shopChats:      {title:'Shop Chats',      icon:'💬'},
   staffChat:      {title:'Staff Chat',      icon:'🗨️'},
@@ -1419,7 +1421,7 @@ window.goPage = function(page) {
   }
   const renders = {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
-    stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(), warehouses: () => window.warehouses(),
+    stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(), warehouses: () => window.warehouses(), vans: () => window.vans(),
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
@@ -2691,13 +2693,14 @@ window.warehouses = async function() {
   try {
     const [whs, inv, zs] = await Promise.all([_loadWarehouses(true), getDocs(collection(_db, C('inventory'))), getDocs(collection(_db, 'zones')).catch(_soft(() => ({ docs: [] })))]);
     window.__whZones = zs.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
+    window.__vanStaff = await _vanStaff();
     const items = inv.docs.map(d => ({ id: d.id, ...d.data() }));
     const zoneName = Object.fromEntries(window.__whZones.map(z => [z.id, z.name]));
     const rows = whs.map(w => {
       let units = 0, value = 0, lines = 0;
       items.forEach(v => { const q = _whStock(v)[w.id] || 0; if (q) { lines++; units += q; value += Math.max(0, q) * (_n(v.avgCost) || _n(v.costPrice)); } });
       return `<tr>
-        <td><strong>${_esc(w.name)}</strong>${w.id === 'main' ? ' <span class="badge badge-gray">main</span>' : ''}${w.code ? ` <span style="color:var(--tx3)">${_esc(w.code)}</span>` : ''}<div style="font-size:11px;color:var(--tx3)">${_esc(w.address || '')}</div></td>
+        <td><strong>${_esc(w.name)}</strong>${w.id === 'main' ? ' <span class="badge badge-gray">main</span>' : ''}${w.type === 'van' ? ` <span class="badge badge-blue">🚚 van${w.assignedName ? ' · ' + _esc(w.assignedName) : ''}</span>` : ''}${w.code ? ` <span style="color:var(--tx3)">${_esc(w.code)}</span>` : ''}<div style="font-size:11px;color:var(--tx3)">${_esc(w.address || '')}</div></td>
         <td>${w.active === false ? '<span class="badge badge-red">Off</span>' : '<span class="badge badge-green">In use</span>'}</td>
         <td style="font-size:12px">${(w.zoneIds || []).map(z => _esc(zoneName[z] || z)).join(', ') || (w.id === 'main' ? '<span style="color:var(--tx3)">every other zone</span>' : '—')}</td>
         <td style="text-align:right">${lines}</td><td style="text-align:right">${_qty(units)}</td>
@@ -2721,6 +2724,12 @@ window.editWarehouse = function(id) {
       <div class="fgrp"><label class="flbl">Short code</label><input class="finp" id="whCode" maxlength="12" value="${_esc(w.code || '')}" placeholder="e.g. KL"></div></div>
     <div class="fgrp"><label class="flbl">Address</label><input class="finp" id="whAddr" maxlength="300" value="${_esc(w.address || '')}"></div>
     ${id !== 'main' ? `<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="whActive" ${w.active !== false ? 'checked' : ''}> In use (switch off instead of deleting; its stock and history stay)</label>` : ''}
+    ${id !== 'main' ? `<div class="frow"><div class="fgrp"><label class="flbl">Type</label><select class="finp" id="whType" onchange="document.getElementById('whVanBox').style.display=this.value==='van'?'':'none'">
+        <option value="warehouse" ${w.type !== 'van' ? 'selected' : ''}>Warehouse</option><option value="van" ${w.type === 'van' ? 'selected' : ''}>🚚 Van</option></select></div>
+      <div class="fgrp"><label class="flbl">Vehicle no.</label><input class="finp" id="whVehicle" maxlength="20" value="${_esc(w.vehicleNo || '')}" placeholder="e.g. WXY 1234"></div></div>
+    <div class="fgrp" id="whVanBox" style="${w.type === 'van' ? '' : 'display:none'}"><label class="flbl">Driven by (rep or driver)</label>
+      <select class="finp" id="whAssigned"><option value="">— nobody yet —</option>${(window.__vanStaff || []).map(u => `<option value="${_esc(u.id)}" ${u.id === w.assignedTo ? 'selected' : ''}>${_esc(u.name)} · ${_esc(u.role)}</option>`).join('')}</select>
+      <div style="font-size:11px;color:var(--tx3);margin-top:4px">They see the van's stock in the Sales App, sell from it, and count it every evening. Sales from the van and their deliveries take stock off the van.</div></div>` : ''}
     <div class="fgrp"><label class="flbl">Delivers orders for these zones</label>
       <div style="max-height:180px;overflow:auto;border:1px solid var(--bdr);border-radius:8px;padding:6px">${zones.map(z => `<label style="display:flex;gap:8px;padding:3px 0;font-size:13px"><input type="checkbox" class="wh-zone" value="${_esc(z.id)}" ${(w.zoneIds || []).includes(z.id) ? 'checked' : ''}> ${_esc(z.name)}</label>`).join('') || '<div style="color:var(--tx3)">No zones set up.</div>'}</div>
       <div style="font-size:11px;color:var(--tx3);margin-top:4px">Orders from other zones use the main warehouse unless a warehouse is chosen on the order.</div></div>`,
@@ -2735,8 +2744,14 @@ window.saveWarehouse = async function(id) {
   if (clash) return showToast(`A zone you ticked is already served by ${clash.name}`, 'error');
   const ref = id ? doc(_db, C('warehouses'), id) : doc(collection(_db, C('warehouses')));
   const cur = (window.__wh || []).find(w => w.id === id);
+  const type = id === 'main' ? 'warehouse' : (document.getElementById('whType')?.value || 'warehouse');
+  const assignedTo = type === 'van' ? (document.getElementById('whAssigned')?.value || '') : '';
+  if (type === 'van' && zoneIds.length) return showToast('A van does not serve zones: untick the zones', 'error');
+  if (assignedTo && (window.__wh || []).some(w => w.id !== id && w.type === 'van' && w.active !== false && w.assignedTo === assignedTo)) return showToast('That person already has a van', 'error');
+  const staff = (window.__vanStaff || []).find(u => u.id === assignedTo);
   const data = { name, code: document.getElementById('whCode').value.trim().slice(0, 12), address: document.getElementById('whAddr').value.trim().slice(0, 300),
     active: id === 'main' ? true : document.getElementById('whActive').checked, zoneIds, updatedAt: new Date().toISOString(), updatedBy: uid(),
+    type, assignedTo, assignedName: staff ? staff.name : '', vehicleNo: (document.getElementById('whVehicle')?.value || '').trim().slice(0, 20),
     createdAt: (cur && cur.createdAt) || new Date().toISOString() };
   try {
     if (data.active === false && id) {
@@ -2747,6 +2762,110 @@ window.saveWarehouse = async function(id) {
     await setDoc(ref, data);
     closeModal('mWarehouse'); showToast('Warehouse saved ✓'); window.warehouses();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  VANS (js/van-stock.js) — load in the morning, receive the count at night
+// ═══════════════════════════════════════════
+async function _vanStaff() {
+  const snap = await getDocs(query(collection(_db, 'users'), where('role', 'in', ['sales_rep', 'delivery_man']))).catch(_soft(() => ({ docs: [] })));
+  return snap.docs.map(d => ({ id: d.id, name: d.data().name || d.data().email || d.id, role: d.data().role === 'delivery_man' ? 'driver' : 'rep' }))
+    .filter(u => u.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+window.vans = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [whs, inv, counts, loads] = await Promise.all([_loadWarehouses(true), getDocs(collection(_db, C('inventory'))),
+      getDocs(query(collection(_db, 'van_counts'), orderBy('createdAt', 'desc'), limit(60))).catch(_soft(() => ({ docs: [] }))),
+      getDocs(query(collection(_db, C('van_loads')), orderBy('createdAt', 'desc'), limit(60))).catch(_soft(() => ({ docs: [] })))]);
+    const vans = whs.filter(w => w.type === 'van');
+    const items = inv.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__vanInv = items;
+    const pend = counts.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.status === 'pending_receipt');
+    const badge = document.getElementById('badgeVans'); if (badge) { badge.textContent = pend.length; badge.style.display = pend.length ? '' : 'none'; }
+    const vanCards = vans.map(v => {
+      const on = items.map(x => ({ name: x.name, q: _n((x.byWarehouse || {})[v.id]) })).filter(x => x.q !== 0);
+      const units = on.reduce((t, x) => t + x.q, 0);
+      return `<div class="card" style="padding:14px">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div style="font-weight:800">🚚 ${_esc(v.name)}${v.vehicleNo ? ` <span style="color:var(--tx3);font-weight:400">${_esc(v.vehicleNo)}</span>` : ''}</div>
+          <div style="font-size:12px;color:var(--tx3)">${v.assignedName ? _esc(v.assignedName) : '<span style="color:var(--red)">nobody assigned</span>'}${v.active === false ? ' · <span style="color:var(--red)">off</span>' : ''}</div></div>
+          <button class="btn btn-primary" style="padding:5px 10px;font-size:12px" onclick="openVanLoad('${_esc(v.id)}')" ${v.active === false ? 'disabled' : ''}>📦 Load</button></div>
+        <div style="font-size:12px;margin-top:8px">${on.length ? on.map(x => `${_esc(x.name)} <strong>${_qty(x.q)}</strong>`).join(' · ') : '<span style="color:var(--tx3)">Empty</span>'}</div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">${on.length} item(s), ${_qty(units)} units</div></div>`;
+    }).join('');
+    const countRows = counts.docs.map(d => ({ id: d.id, ...d.data() })).map(c => {
+      const diffs = (c.lines || []).filter(l => l.diff);
+      const act = c.status === 'pending_receipt'
+        ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="decideVanCount('${_esc(c.id)}','received')">✅ Received</button>
+           <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="decideVanCount('${_esc(c.id)}','rejected')">↺ Count again</button>` : '';
+      return `<tr><td style="font-size:11px">${_esc(String(c.createdAt || '').replace('T', ' ').slice(0, 16))}</td><td>${_esc(c.vanName || c.vanId)}</td><td>${_esc(c.countedByName || '')}</td>
+        <td style="font-size:11px">${(c.lines || []).length} item(s)${diffs.length ? `<div style="color:var(--red)">${diffs.map(l => `${_esc(l.name)}: ${_qty(l.counted)} counted, ${_qty(l.expected)} expected (${l.diff > 0 ? '+' : ''}${_qty(l.diff)})`).join('<br>')}</div>` : '<div style="color:var(--grn)">matches</div>'}${c.note ? `<div style="color:var(--tx3)">${_esc(c.note)}</div>` : ''}</td>
+        <td>${badgeStatus(c.status)}${c.error ? `<div style="font-size:10px;color:var(--red)">${_esc(c.error)}</div>` : ''}</td><td style="white-space:nowrap">${act}</td></tr>`;
+    }).join('');
+    const loadRows = loads.docs.map(d => ({ id: d.id, ...d.data() })).map(l => `<tr><td style="font-size:11px">${_esc(String(l.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+      <td>${_esc(l.vanName || _whName(l.vanId))}</td><td style="font-size:11px">${(l.lines || []).map(x => `${_esc(x.name || x.invId)} × ${_qty(x.qty)}`).join('<br>')}</td>
+      <td>${badgeStatus(l.status)}${l.error ? `<div style="font-size:10px;color:var(--red)">${_esc(l.error)}</div>` : ''}</td><td style="font-size:11px">${_esc(l.requestedByName || '')}</td></tr>`).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Vans</div><div class="page-sub">Load vans in the morning; every evening the rep counts the van and you receive it here: differences are booked and everything goes back to the main warehouse.</div></div>
+        <button class="btn btn-ghost" onclick="goPage('warehouses')">+ Add a van (Warehouses → type Van)</button></div>
+      ${vans.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-bottom:14px">${vanCards}</div>`
+        : '<div class="card" style="padding:24px;text-align:center;color:var(--tx3);margin-bottom:14px">No vans yet. Add one on the Warehouses page with type 🚚 Van and choose who drives it.</div>'}
+      <div class="card" style="margin-bottom:14px"><div style="font-weight:700;padding:12px 14px 8px">Evening counts ${pend.length ? `<span class="badge badge-yellow">${pend.length} to receive</span>` : ''}</div><div class="twrap"><table><thead><tr><th>When</th><th>Van</th><th>Counted by</th><th>Count</th><th>Status</th><th></th></tr></thead>
+        <tbody>${countRows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:20px">No counts yet</td></tr>'}</tbody></table></div></div>
+      <div class="card"><div style="font-weight:700;padding:12px 14px 8px">Loads</div><div class="twrap"><table><thead><tr><th>When</th><th>Van</th><th>Items</th><th>Status</th><th>By</th></tr></thead>
+        <tbody>${loadRows || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:20px">No loads yet</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+
+window.openVanLoad = function(vanId) {
+  const items = (window.__vanInv || []).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const from = _whActive().filter(w => w.type !== 'van');
+  _stockModal('mVanLoad', `📦 Load ${_esc(_whName(vanId))}`, `
+    ${from.length > 1 ? `<div class="fgrp"><label class="flbl">From</label><select class="finp" id="vlFrom" onchange="_vlInfo()">${from.map(w => `<option value="${_esc(w.id)}">${_esc(w.name)}</option>`).join('')}</select></div>` : ''}
+    <input class="finp" id="vlSearch" placeholder="Search items…" oninput="_vlInfo()" style="margin-bottom:8px">
+    <div class="twrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Item</th><th style="text-align:right">In warehouse</th><th style="text-align:right">On van</th><th>Load</th></tr></thead><tbody>
+      ${items.map(v => `<tr class="vl-row" data-name="${_esc(String(v.name || '').toLowerCase())} ${_esc(String(v.sku || '').toLowerCase())}"><td style="font-size:12px">${_esc(v.name)}${v.sku ? ` <span style="color:var(--tx3)">${_esc(v.sku)}</span>` : ''}</td>
+        <td style="text-align:right" class="vl-have" data-id="${_esc(v.id)}"></td><td style="text-align:right">${_qty(_n((v.byWarehouse || {})[vanId]))}</td>
+        <td><input class="finp vl-qty" data-id="${_esc(v.id)}" data-name="${_esc(v.name || '')}" type="number" min="0" step="any" style="width:80px;padding:5px 7px"></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="fgrp" style="margin-top:8px"><label class="flbl">Note</label><input class="finp" id="vlNote" maxlength="300"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mVanLoad')">Cancel</button><button class="btn btn-primary" id="vlSave" onclick="saveVanLoad('${_esc(vanId)}')">Load the van</button>`, true);
+  _vlInfo();
+};
+window._vlInfo = function() {
+  const from = document.getElementById('vlFrom')?.value || 'main';
+  const q = (document.getElementById('vlSearch')?.value || '').toLowerCase().trim();
+  const byId = Object.fromEntries((window.__vanInv || []).map(v => [v.id, v]));
+  document.querySelectorAll('#mVanLoad .vl-have').forEach(td => { td.textContent = _qty(_whStock(byId[td.dataset.id])[from] || 0); });
+  document.querySelectorAll('#mVanLoad .vl-row').forEach(tr => { tr.style.display = !q || tr.dataset.name.includes(q) ? '' : 'none'; });
+};
+window.saveVanLoad = async function(vanId) {
+  const lines = [...document.querySelectorAll('#mVanLoad .vl-qty')].map(i => ({ invId: i.dataset.id, name: i.dataset.name, qty: _n(i.value) })).filter(l => l.qty > 0);
+  if (!lines.length) return showToast('Enter a quantity for at least one item', 'error');
+  const from = document.getElementById('vlFrom')?.value || 'main';
+  const byId = Object.fromEntries((window.__vanInv || []).map(v => [v.id, v]));
+  const short = lines.filter(l => l.qty > (_whStock(byId[l.invId])[from] || 0));
+  if (short.length) return showToast(`Not enough in the warehouse: ${short.map(l => l.name).join(', ')}`, 'error');
+  const btn = document.getElementById('vlSave'); if (btn) btn.disabled = true;
+  try {
+    await addDoc(collection(_db, C('van_loads')), { vanId, fromWarehouseId: from, lines, note: document.getElementById('vlNote').value.trim().slice(0, 300),
+      status: 'requested', requestedBy: uid(), requestedByName: _user?.name || _user?.email || '', createdAt: new Date().toISOString() });
+    closeModal('mVanLoad'); showToast('Loading the van… the driver confirms it in the app', 'success');
+    setTimeout(() => window.vans(), 2500);
+  } catch (e) { if (btn) btn.disabled = false; showToast('Could not load: ' + e.message, 'error'); }
+};
+window.decideVanCount = async function(id, decision) {
+  const note = decision === 'rejected' ? prompt('What should they check? (sent to the rep)') : '';
+  if (note === null) return;
+  if (decision === 'received' && !confirm('Received the goods as counted?\n\nDifferences are booked as a stock count on the van, and everything goes back to the main warehouse.')) return;
+  try {
+    await updateDoc(doc(_db, 'van_counts', id), { status: decision, decidedBy: uid(), decidedByName: _user?.name || _user?.email || '',
+      decidedAt: new Date().toISOString(), decisionNote: note || '' });
+    showToast(decision === 'received' ? 'Received — unloading the van…' : 'Sent back to count again', decision === 'received' ? 'success' : 'warn');
+    setTimeout(() => window.vans(), 2500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 window.openTransfer = async function(invId) {
