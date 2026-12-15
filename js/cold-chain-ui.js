@@ -11,7 +11,8 @@ let _ccPhoto = '';
 
 function _ccEsc(s) { return typeof escH === 'function' ? escH(s) : String(s == null ? '' : s); }
 function _ccSF() { return window.__SF; }
-function ccCanUse() { return !!CU && ['delivery_man', 'driver', 'sales_rep', 'sub_admin'].includes(CU.role); }
+// Who records temperatures is the admin's choice (js/feature-access.js): by default the store team.
+function ccCanUse() { return !!CU && typeof FeatureAccess !== 'undefined' && FeatureAccess.can(window.__featureCfg, 'coldChain', CU); }
 
 // Frozen / fresh / other for an order line: the product's setting, else the name.
 function _ccStoreOf(it) {
@@ -79,7 +80,7 @@ function _ccModal() {
 
 /** The form (from the banner or Menu → 🌡️ Temperature check). */
 function openColdCheck() {
-  if (!ccCanUse()) { showToast('Only drivers and reps record temperatures', 'warn'); return; }
+  if (!ccCanUse()) { showToast('The admin has not given you the temperature check', 'warn'); return; }
   const need = _ccNeed || { frozen: true, fresh: true };
   const L = ColdChain.limits(window.__coldCfg);
   _ccPhoto = '';

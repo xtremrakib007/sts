@@ -59,11 +59,16 @@
     return { rec: { frozenTemp: f, chilledTemp: c, note: String(rec.note || '').trim().slice(0, 300), vehicleNo: String(rec.vehicleNo || '').trim().slice(0, 20) } };
   }
 
-  /** The latest check of each person on a day (for the top sheet). */
+  /**
+   * The latest check of each driver's lorry on a day (for the top sheet):
+   * the driver it was recorded for (forDriver, by the store team), else
+   * whoever recorded it.
+   */
   function latestBy(checks, date) {
     const out = {};
     (checks || []).filter((c) => c.date === date).forEach((c) => {
-      if (!out[c.by] || String(c.at) > String(out[c.by].at)) out[c.by] = c;
+      const k = c.forDriver || c.by;
+      if (!out[k] || String(c.at) > String(out[k].at)) out[k] = c;
     });
     return out;
   }

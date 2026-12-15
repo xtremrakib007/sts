@@ -297,3 +297,11 @@ When a rep taps New Order without being checked in at that outlet, the app asks:
 - **Continue without check-in** — only while the rule is *Remind*.
 
 The owner sets the rule in **Rep Monitoring → Check-ins**: *Remind* (default), *Required* or *Off* (`config/visitRules.orderCheckIn`). Each order saves how it was taken (`orderChannel`: visit / phone / no_checkin, with `phoneReason`); **Rep Monitoring → Orders** shows **📞 Phone** and **No check-in** badges. Admins and regional managers are not asked.
+
+## 20. Who gets the temperature check and free goods
+
+An admin chooses who can use each one in the ERP: **🌡️ Cold Chain → 👥 Who can use** and **🎁 Free Goods → 👥 Who can use**. Tick whole roles, then mark named people **✅ Add** or **⛔ Leave out**. Each person's line shows whether they will get it. Saved in `config/featureAccess`; the database refuses anyone not allowed (`featureOk` in `firestore.rules`).
+
+- **Temperature check:** by default only the **store team** (Storeman, Warehouse Manager), not sales reps or drivers. They record it in the ERP: **🌡️ Cold Chain → 🌡️ Record temperature**, choosing the driver / lorry with deliveries that day. The reading shows on that driver's top-sheet line. (This replaces section 14's "drivers and reps record it in the app"; the app form is still there for anyone the admin adds.)
+- **Free samples & gifts:** by default Sales Reps, Regional Managers and Admins.
+- Staff see a change the next time they open the app.
