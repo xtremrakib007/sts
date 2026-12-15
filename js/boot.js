@@ -25,6 +25,9 @@ async function bootApp() {
     if (typeof loadMyVan === 'function') loadMyVan();
     // 🛒 Shelf Checks: reps and regional managers (their checks), admins (the report).
     const shelfNav = document.getElementById('shelfNav');
+    // 🌡️ Temperature check: drivers and reps (js/cold-chain-ui.js).
+    const coldNav = document.getElementById('coldNav');
+    if (coldNav) coldNav.style.display = typeof ccCanUse === 'function' && ccCanUse() ? '' : 'none';
     if (shelfNav) shelfNav.style.display = (window.OutletVisits && OutletVisits.canUse()) || isAdmin() ? '' : 'none';
 
     // ★ Field staff work only in the Android app

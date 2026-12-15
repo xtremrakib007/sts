@@ -982,6 +982,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Temperature check at loading (js/cold-chain.js): a driver or rep
+    // records the freezer / chiller temperature with a photo. Only the server
+    // marks it ok / too warm afterwards (coldCheckCreated).
+    match /coldChecks/{id} {
+      allow read: if isSignedIn() && (resource.data.by == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbDic());
+      allow create: if isSignedIn()
+        && ud().get('role', '') in ['delivery_man', 'driver', 'sales_rep', 'sub_admin']
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['date', 'at', 'by', 'byName', 'zoneId', 'frozenTemp', 'chilledTemp',
+             'vehicleNo', 'note', 'need', 'photo', 'gps'])
+        && request.resource.data.date is string && request.resource.data.at is string
+        && (request.resource.data.get('frozenTemp', null) == null || request.resource.data.frozenTemp is number)
+        && (request.resource.data.get('chilledTemp', null) == null || request.resource.data.chilledTemp is number)
+        && request.resource.data.photo is string && request.resource.data.photo.size() > 0 && request.resource.data.photo.size() < 400000
+        && request.resource.data.get('note', '').size() <= 300;
+      allow update, delete: if false;
+    }
+
     // Shelf & competitor check (js/shelf-check.js): the rep records it at
     // the outlet before checking out. Admins and regional managers read all
     // (the report); the rep reads their own. Never changed afterwards.

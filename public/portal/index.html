@@ -705,6 +705,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/push-devices.js"></script>
 <script defer src="/vendor/product-storage.js"></script>
+<script defer src="/vendor/cold-chain.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -989,13 +990,13 @@ window.doLogout = async () => {
 const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse' };
 const MODE_PAGES = {
   store: ['picking', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['inventory', 'warehouses', 'vans', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['inventory', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1299,6 +1300,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="warehouses" onclick="goPage('warehouses')"><span class="ico">🏬</span> Warehouses</div>
       <div class="sb-item" data-page="vans" onclick="goPage('vans')"><span class="ico">🚚</span> Vans <span class="sb-badge" id="badgeVans" style="display:none">0</span></div>
+      <div class="sb-item" data-page="coldChain" onclick="goPage('coldChain')"><span class="ico">🌡️</span> Cold Chain <span class="sb-badge" id="badgeCold" style="display:none">0</span></div>
       <div class="sb-item" data-page="salesOrders" onclick="goPage('salesOrders')"><span class="ico">📋</span> Sales Orders <span class="sb-badge" id="badgeSO" style="display:none">0</span></div>
       <div class="sb-item" data-page="shopChats" onclick="goPage('shopChats')"><span class="ico">💬</span> Shop Chats <span class="sb-badge" id="badgeShopChats" style="display:none">0</span></div>
       <div class="sb-item" data-page="waInbox" onclick="goPage('waInbox')"><span class="ico">📱</span> WhatsApp Inbox <span class="sb-badge" id="badgeWaInbox" style="display:none">0</span></div>
@@ -1393,6 +1395,7 @@ const pageConfig = {
   salesmanOrdersReport: {title:'Salesman / Daily Orders', icon:'👨‍💼', action:null},
   priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
+  coldChain: {title:'Cold Chain — temperature checks', icon:'🌡️', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
   hqOrders:       {title:'HQ Orders',         icon:'🛒', action:null},
@@ -1511,6 +1514,7 @@ window.goPage = function(page) {
     purchaseBills: () => window.purchaseBills(),
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
+    coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
@@ -6162,7 +6166,22 @@ async function _buildTopSheetBody(dateStr, repFilterUid, dmMap) {
     (groups[dm] = groups[dm] || []).push(v);
   });
   Object.values(groups).forEach(list => list.sort((a, b) => String(a.outletRoute || '').localeCompare(String(b.outletRoute || '')) || String(a.customer || '').localeCompare(String(b.customer || ''))));
-  window.__tsData = { dateStr, groups, dmMap, collByOrder, sizeOf, storeOf, company: coSnap && coSnap.exists() ? coSnap.data() : {} };
+  // Each driver's temperature check that day (js/cold-chain.js).
+  let cold = {};
+  if (window.ColdChain) {
+    const cs = await getDocs(query(collection(_db, 'coldChecks'), where('date', '==', dateStr))).catch(_soft(() => ({ docs: [] })));
+    cold = ColdChain.latestBy(cs.docs.map(d => ({ id: d.id, ...d.data() })), dateStr);
+  }
+  const coldText = (dm, load) => {
+    const need = window.ProductStorage ? { frozen: load.some(l => l.storage === 'frozen'), fresh: load.some(l => l.storage === 'fresh') } : { frozen: false, fresh: false };
+    if (!need.frozen && !need.fresh) return '';
+    const c = cold[dm];
+    if (!c) return { ok: null, text: '🌡️ Temperature not checked yet', print: 'Temp: NOT CHECKED' };
+    const v = ColdChain.verdict(c), at = ColdChain.hhmm(c.at);
+    const plain = [c.frozenTemp != null ? `Freezer ${c.frozenTemp} °C` : '', c.chilledTemp != null ? `Chiller ${c.chilledTemp} °C` : ''].filter(Boolean).join(', ');
+    return { ok: v.ok, text: `🌡️ ${ColdChain.label(c)} ${v.ok ? '✅' : '⚠️ too warm'} (${at})`, print: `Temp: <b>${_esc(plain)}</b> — ${v.ok ? 'OK' : 'TOO WARM'} (${_esc(at)})` };
+  };
+  window.__tsData = { dateStr, groups, dmMap, collByOrder, sizeOf, storeOf, coldText, company: coSnap && coSnap.exists() ? coSnap.data() : {} };
   const ids = Object.keys(groups).sort((a, b) => (a === 'unassigned') - (b === 'unassigned') || String(dmMap[a] || a).localeCompare(String(dmMap[b] || b)));
   if (!ids.length) {
     body.innerHTML = `<div style="text-align:center;padding:40px;color:var(--tx3)"><div style="font-size:32px;margin-bottom:10px">📋</div>
@@ -6187,7 +6206,8 @@ async function _buildTopSheetBody(dateStr, repFilterUid, dmMap) {
     const load = _loadingList(orders.filter(v => v.status !== 'delivered'), sizeOf, storeOf);
     return `<div class="card" style="margin-bottom:16px;padding:14px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-        <div><div style="font-weight:800;font-size:15px">🚚 ${_esc(name)}</div><div style="font-size:11px;color:var(--tx3)">${orders.length} order(s) · ${fmt(total)} · COD to collect ${fmt(cod)} · ${delivered} delivered</div></div>
+        <div><div style="font-weight:800;font-size:15px">🚚 ${_esc(name)}</div><div style="font-size:11px;color:var(--tx3)">${orders.length} order(s) · ${fmt(total)} · COD to collect ${fmt(cod)} · ${delivered} delivered</div>
+          ${(() => { const ct = coldText(dm, _loadingList(orders, sizeOf, storeOf)); return ct ? `<div style="font-size:12px;margin-top:2px;color:${ct.ok === true ? 'var(--acc)' : ct.ok === false ? 'var(--red)' : 'var(--ylw)'}">${_esc(ct.text)}</div>` : ''; })()}</div>
         <button class="btn btn-primary" onclick="printTopSheet('${_esc(dm)}')">🖨️ Print this driver</button></div>
       ${load.length ? `<div style="margin:0 0 10px;border:1px solid var(--bdr);border-radius:10px;padding:10px 12px">
         <div style="font-size:12px;font-weight:700;margin-bottom:6px">📦 Products to load — ${load.length} products · ${_loadTotals(load)}</div>
@@ -6224,7 +6244,7 @@ window.printTopSheet = function(onlyDm) {
     return `<section>
       <div class="hd"><div><div class="co">${_esc(c.name || 'SAIRAH TRADING SDN BHD')}</div><div class="m">${_esc([c.addr1, c.city, c.phone].filter(Boolean).join(' · '))}</div></div>
         <div class="r"><div class="ti">DELIVERY TOP SHEET</div><div><b>${_esc(day)}</b></div></div></div>
-      <div class="meta"><div>Driver: <b>${_esc(name)}</b></div><div>Vehicle no.: ____________</div><div>Orders: <b>${orders.length}</b></div><div>Total: <b>${fmt(total)}</b></div><div>COD to collect: <b>${fmt(cod)}</b></div></div>
+      <div class="meta"><div>Driver: <b>${_esc(name)}</b></div><div>Vehicle no.: ____________</div>${(() => { const ct = t.coldText ? t.coldText(dm, load) : ''; return ct ? `<div>${ct.print}</div>` : ''; })()}<div>Orders: <b>${orders.length}</b></div><div>Total: <b>${fmt(total)}</b></div><div>COD to collect: <b>${fmt(cod)}</b></div></div>
       <div class="load"><div class="lh"><b>PRODUCTS TO LOAD — ${_esc(name)}</b> — ${load.length} product${load.length === 1 ? '' : 's'} · ${_loadTotals(load)} <span class="m">(tick when loaded)</span></div>
         ${_loadGroups(load).map(g => `<div class="grp"><div class="gh">${g.print} — ${g.lines.length} · ${_loadTotals(g.lines)}</div>
         <div class="cols">${g.lines.map(l => `<div class="li"><span class="tk"></span><span class="ln2">${_esc(l.name)}</span><b>${_qtyText(l)}</b></div>`).join('')}</div></div>`).join('')}</div>
@@ -6302,6 +6322,61 @@ async function suppliers() {
 //  decision, with who did it and when. Admins only.
 // ═══════════════════════════════════════════
 const _PH_SCOPE = { catalog: 'Catalog', zone: 'Zone price', min: 'Minimum price' };
+// Cold chain: temperature checks drivers record before leaving with frozen
+// or fresh goods (js/cold-chain.js). Too warm is flagged; the owner sets the limits.
+window.coldChain = async function(days) {
+  days = days || window.__ccDays || 7; window.__ccDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof ColdChain === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  try {
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const [snap, cfgSnap] = await Promise.all([
+      getDocs(query(collection(_db, 'coldChecks'), where('date', '>=', since), orderBy('date', 'desc'), limit(1000))),
+      getDoc(doc(_db, 'config', 'coldChain')).catch(() => null)]);
+    const cfg = cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {};
+    const L = ColdChain.limits(cfg);
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    window.__ccList = list;
+    const warm = list.filter(c => !ColdChain.verdict(c, cfg).ok);
+    const badge = document.getElementById('badgeCold'); if (badge) { const t = warm.filter(c => c.date === _localDate()).length; badge.textContent = t; badge.style.display = t ? '' : 'none'; }
+    const rows = list.map(c => { const v = ColdChain.verdict(c, cfg); return `<tr>
+      <td style="white-space:nowrap">${_esc(c.date)} ${_esc(ColdChain.hhmm(c.at))}</td><td>${_esc(c.byName || '')}</td><td>${_esc(c.vehicleNo || '—')}</td>
+      <td style="text-align:right">${c.frozenTemp != null ? _esc(c.frozenTemp) + ' °C' : '—'}</td><td style="text-align:right">${c.chilledTemp != null ? _esc(c.chilledTemp) + ' °C' : '—'}</td>
+      <td>${v.ok ? '<span class="badge badge-green">OK</span>' : `<span class="badge badge-red">Too warm</span><div style="font-size:10px;color:var(--red)">${_esc(v.problems.join('; '))}</div>`}</td>
+      <td style="font-size:11px">${_esc(c.note || '')}</td>
+      <td><button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="viewColdPhoto('${_esc(c.id)}')">📷</button></td></tr>`; }).join('');
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[1, 7, 30].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="coldChain(${d})">${d === 1 ? 'Today' : d + ' days'}</button>`).join('')}
+        <span style="font-size:12px;color:var(--tx3);margin-left:8px">${list.length} checks · <strong style="color:${warm.length ? 'var(--red)' : 'inherit'}">${warm.length} too warm</strong></span>
+        <span style="margin-left:auto;font-size:12px;color:var(--tx3)">Limits: freezer ≤ ${L.frozenMax} °C · chiller ${L.chilledMin}–${L.chilledMax} °C
+          <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px" onclick="editColdLimits()">✏️</button></span></div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Driver / rep</th><th>Vehicle</th><th style="text-align:right">Freezer</th><th style="text-align:right">Chiller</th><th>Result</th><th>Note</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No temperature checks in this period. Drivers record them in the Sales App (My Deliveries) when the load has frozen or fresh goods.</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+window.viewColdPhoto = async function(id) {
+  try {
+    const c = (await getDoc(doc(_db, 'coldChecks', id))).data();
+    if (!c || !/^data:image\/jpeg;base64,/.test(c.photo || '')) { showToast('No photo', 'warn'); return; }
+    _stockModal('mColdPhoto', `🌡️ ${_esc(c.byName || '')} — ${_esc(c.date)}`, `<img src="${c.photo}" style="max-width:100%;border-radius:8px">
+      <div style="font-size:12px;color:var(--tx3);margin-top:8px">${_esc(ColdChain.label(c))}${c.vehicleNo ? ' · ' + _esc(c.vehicleNo) : ''}</div>
+      ${c.gps && c.gps.lat ? `<div style="font-size:12px"><a href="https://maps.google.com/?q=${_n(c.gps.lat)},${_n(c.gps.lng)}" target="_blank" rel="noopener">📍 Where it was taken</a></div>` : ''}`,
+      `<button class="btn btn-ghost" onclick="closeModal('mColdPhoto')">Close</button>`);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// The owner sets the limits (config/coldChain).
+window.editColdLimits = async function() {
+  const cur = ColdChain.limits(((await getDoc(doc(_db, 'config', 'coldChain')).catch(() => null))?.data()) || {});
+  const ask = (q, v) => { const a = prompt(q, v); return a === null ? null : Number(a); };
+  const frozenMax = ask('Freezer: warmest allowed (°C)', cur.frozenMax); if (frozenMax === null || !Number.isFinite(frozenMax)) return;
+  const chilledMin = ask('Chiller: coldest allowed (°C)', cur.chilledMin); if (chilledMin === null || !Number.isFinite(chilledMin)) return;
+  const chilledMax = ask('Chiller: warmest allowed (°C)', cur.chilledMax); if (chilledMax === null || !Number.isFinite(chilledMax)) return;
+  if (chilledMin >= chilledMax) { showToast('The chiller range is not valid', 'error'); return; }
+  try { await setDoc(doc(_db, 'config', 'coldChain'), { frozenMax, chilledMin, chilledMax, updatedBy: uid(), updatedAt: new Date().toISOString() }); showToast('Limits saved', 'success'); coldChain(); }
+  catch (e) { showToast('Only the owner can change the limits: ' + e.message, 'error'); }
+};
+
 // Shelf & competitor checks from the Sales App (js/shelf-check.js, the same
 // report as the app's 🛒 Shelf Checks). Filter by period, area and rep.
 window.shelfChecks = async function(days) {

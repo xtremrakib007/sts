@@ -1002,3 +1002,30 @@ describe('push notifications on every device (js/push-devices.js)', () => {
     await assertFails(getDoc(doc(as('rep2'), 'fcmTokens/rep')));
   });
 });
+
+describe('temperature check at loading (js/cold-chain.js)', () => {
+  const rec = (u, extra = {}) => ({ date: '2026-12-16', at: '2026-12-16T07:00:00Z', by: u, byName: u, zoneId: 'z1', frozenTemp: -18, chilledTemp: 3,
+    vehicleNo: 'WXY 1', note: '', need: { frozen: true, fresh: true }, photo: 'data:image/jpeg;base64,AAAA', gps: null, ...extra });
+  test('drivers and reps save their own; only the server marks it', async () => {
+    await assertSucceeds(setDoc(doc(as('driver'), 'coldChecks/c1'), rec('driver')));
+    await assertSucceeds(setDoc(doc(as('rep'), 'coldChecks/c2'), rec('rep', { chilledTemp: null })));
+    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c3'), rec('rep')), 'not for someone else');
+    await assertFails(setDoc(doc(as('cashier'), 'coldChecks/c4'), rec('cashier')));
+    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c5'), rec('driver', { status: 'ok' })), 'no status from the app');
+    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c6'), rec('driver', { frozenTemp: '<b>-18</b>' })), 'numbers only');
+    await assertFails(setDoc(doc(as('driver'), 'coldChecks/c7'), rec('driver', { photo: '' })), 'a photo is required');
+    await assertFails(updateDoc(doc(as('driver'), 'coldChecks/c1'), { frozenTemp: -25 }));
+    await assertFails(updateDoc(doc(as('owner'), 'coldChecks/c1'), { status: 'ok' }));
+  });
+  test('who reads them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'coldChecks/c1'), rec('driver'));
+      await setDoc(doc(d, 'stsb_users/wm'), { role: 'warehouse_manager', status: 'active' });
+    });
+    await assertSucceeds(getDoc(doc(as('driver'), 'coldChecks/c1')));
+    await assertFails(getDoc(doc(as('rep'), 'coldChecks/c1')));
+    await assertSucceeds(getDocs(collection(as('owner'), 'coldChecks')));
+    await assertSucceeds(getDocs(collection(as('wm'), 'coldChecks')));
+  });
+});

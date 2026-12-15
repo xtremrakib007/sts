@@ -246,3 +246,11 @@ Each device keeps its own notification token, so the Android app, the web app an
 - **ERP:** tap **🔔** at the bottom of the sidebar. A tapped notification opens the right page (e.g. Staff Chat).
 - **iPhone / iPad (iOS 16.4+):** open the web app in Safari → Share → *Add to Home Screen*, open it from the Home Screen icon, then **Menu → 🔔 Turn on notifications**. Safari tabs cannot get notifications. There is no iPhone app.
 - Blocked by mistake: allow notifications for the site in the browser settings (lock icon next to the address).
+
+## 14. Temperature check at loading
+
+When a driver's (or van rep's) load has frozen or fresh goods (product **Storage**), **My Deliveries** shows **🌡️ Check temperatures before you leave**. They enter the freezer and/or chiller temperature, the vehicle number and a photo of the thermometer (also from **Menu → 🌡️ Temperature check**).
+
+- Limits: freezer **-15 °C or colder**, chiller **0–5 °C**. The owner changes them in ERP → **🌡️ Cold Chain** (✏️).
+- Too warm: the admins get a notification, and the check shows red in **🌡️ Cold Chain** and on the **top sheet** (each driver's line shows the reading, or *not checked yet*).
+- Function: `coldCheckCreated`. Data: `coldChecks` (never changed by the app).

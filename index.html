@@ -343,6 +343,7 @@
                 <div class="nitem" onclick='goPage("advances"),closeSidebar()'><span class="nico">💵</span> My Advances</div>
                 <div class="nitem" onclick="openMyReturns(),closeSidebar()"><span class="nico">↩️</span> My Returns</div>
                 <!-- Shown when a van is assigned to this person (js/van-ui.js) -->
+                <div class="nitem" id="coldNav" style="display:none" onclick="openColdCheck(),closeSidebar()"><span class="nico">🌡️</span> Temperature check</div>
                 <div class="nitem" id="shelfNav" style="display:none" onclick="openShelfReport(),closeSidebar()"><span class="nico">🛒</span> Shelf Checks</div>
                 <div class="nitem" id="myVanNav" style="display:none" onclick="openMyVan(),closeSidebar()"><span class="nico">🚚</span> My Van</div>
                 <!-- My HR: admins and regional managers only (Team tab approvals); hidden from staff -->
@@ -920,6 +921,8 @@
                             <option value="Failed">Failed</option>
                         </select>
                     </div>
+                    <!-- Temperature check before leaving with frozen / fresh goods (js/cold-chain-ui.js) -->
+                    <div id="coldBar"></div>
                     <div class="col-sum" id="delivSummary"></div>
                     <div id="deliveryList"></div>
                 </div>
@@ -2558,6 +2561,8 @@
     <script src="js/van-ui.js"></script>
     <script src="js/shelf-check.js"></script>
     <script src="js/shelf-check-ui.js"></script>
+    <script src="js/cold-chain.js"></script>
+    <script src="js/cold-chain-ui.js"></script>
     <script src="js/core.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/auth.js"></script>
