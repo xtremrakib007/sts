@@ -1089,3 +1089,31 @@ describe('free samples and display gifts (js/free-goods.js)', () => {
     await assertSucceeds(getDocs(query(collection(as('owner'), 'freeGoods'), where('month', '==', '2026-12'))));
   });
 });
+
+describe('outlet feedback (js/outlet-feedback.js)', () => {
+  const fb = (u, extra = {}) => ({ outletId: 'o1', outletName: 'Kedai A', area: '', outletVisitId: '', rating: 2, kind: 'complaint', good: [], bad: ['delivery'],
+    text: 'late', product: '', date: '2026-12-16', at: 'x', by: u, byName: u, zoneId: 'z1', ...extra });
+  test('reps record their own; the server marks follow-up', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'outletFeedback/f1'), fb('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'outletFeedback/f2'), fb('rep2')), 'not for someone else');
+    await assertFails(setDoc(doc(as('rep'), 'outletFeedback/f3'), fb('rep', { followUp: false })), 'not their own follow-up flag');
+    await assertFails(setDoc(doc(as('rep'), 'outletFeedback/f4'), fb('rep', { rating: 6 })));
+    await assertFails(setDoc(doc(as('rep'), 'outletFeedback/f5'), fb('rep', { rating: 4.5 })));
+    await assertFails(setDoc(doc(as('rep'), 'outletFeedback/f6'), fb('rep', { kind: 'other' })));
+    await assertFails(setDoc(doc(as('driver'), 'outletFeedback/f7'), fb('driver')));
+    await assertFails(getDoc(doc(as('rep2'), 'outletFeedback/f1')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'outletFeedback/f1')));
+  });
+  test('admins resolve follow-ups only', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'outletFeedback/f1'), { ...fb('rep'), followUp: true, status: 'open' });
+      await setDoc(doc(ctx.firestore(), 'outletFeedback/f2'), { ...fb('rep', { rating: 5, kind: 'praise' }), followUp: false, status: 'noted' });
+    });
+    const res = (u, extra = {}) => ({ status: 'resolved', resolvedBy: u, resolvedByName: u, resolvedAt: 'now', resolution: 'called', ...extra });
+    await assertFails(updateDoc(doc(as('rep'), 'outletFeedback/f1'), res('rep')), 'not the rep');
+    await assertFails(updateDoc(doc(as('admin'), 'outletFeedback/f1'), res('admin', { rating: 5 })), 'only the resolution');
+    await assertFails(updateDoc(doc(as('admin'), 'outletFeedback/f2'), res('admin')), 'nothing to follow up');
+    await assertSucceeds(updateDoc(doc(as('sub'), 'outletFeedback/f1'), res('sub')));
+    await assertSucceeds(getDocs(query(collection(as('owner'), 'outletFeedback'), where('status', '==', 'resolved'))));
+  });
+});

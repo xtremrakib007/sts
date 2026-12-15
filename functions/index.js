@@ -1096,6 +1096,21 @@ exports.coldCheckCreated = functions.firestore.document('coldChecks/{id}').onCre
   return null;
 });
 
+// Outlet feedback from a visit (js/outlet-feedback.js): a complaint or a low
+// rating needs follow-up, so it is marked open and the admins are told.
+const outletFeedback = require('./outlet-feedback');
+exports.outletFeedbackCreated = functions.firestore.document('outletFeedback/{id}').onCreate(async (snap) => {
+  const f = snap.data() || {};
+  const followUp = outletFeedback.needsFollowUp(f);
+  await snap.ref.update({ followUp, status: followUp ? 'open' : 'noted', checkedAt: new Date().toISOString() });
+  if (followUp) {
+    const t = outletFeedback.alertText(f);
+    const tokens = await _getAdminTokens(f.zoneId || null);
+    await _sendPush(tokens, t.title, t.body, { screen: 'dashboard', type: 'outlet_feedback', notifId: `fb-${snap.id}` }).catch(() => {});
+  }
+  return null;
+});
+
 exports.fieldReturn = functions.firestore
   .document('field_returns/{id}')
   .onCreate(async (snap, ctx) => {

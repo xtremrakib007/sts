@@ -708,6 +708,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/cold-chain.js"></script>
 <script defer src="/vendor/batches.js"></script>
 <script defer src="/vendor/free-goods.js"></script>
+<script defer src="/vendor/outlet-feedback.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -1336,6 +1337,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
+      <div class="sb-item" data-page="outletFeedback" onclick="goPage('outletFeedback')"><span class="ico">💬</span> Outlet Feedback <span class="sb-badge" id="badgeFeedback" style="display:none">0</span></div>
       <div class="sb-item" data-page="freeGoods" onclick="goPage('freeGoods')"><span class="ico">🎁</span> Free Goods <span class="sb-badge" id="badgeFree" style="display:none">0</span></div>
       <div class="sb-section">Accounting</div>
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
@@ -1399,6 +1401,7 @@ const pageConfig = {
   priceHistory: {title:'Price & Discount History', icon:'🕘', action:null},
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
   freeGoods: {title:'Free samples & display gifts', icon:'🎁', action:null},
+  outletFeedback: {title:'Outlet feedback', icon:'💬', action:null},
   coldChain: {title:'Cold Chain — temperature checks', icon:'🌡️', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
   settings:       {title:'Settings',        icon:'⚙️', action:null},
@@ -1519,6 +1522,7 @@ window.goPage = function(page) {
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
+    outletFeedback: () => window.outletFeedback(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
     expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
@@ -6381,6 +6385,67 @@ window.editColdLimits = async function() {
   if (chilledMin >= chilledMax) { showToast('The chiller range is not valid', 'error'); return; }
   try { await setDoc(doc(_db, 'config', 'coldChain'), { frozenMax, chilledMin, chilledMax, updatedBy: uid(), updatedAt: new Date().toISOString() }); showToast('Limits saved', 'success'); coldChain(); }
   catch (e) { showToast('Only the owner can change the limits: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  OUTLET FEEDBACK (js/outlet-feedback.js)
+//  What outlets told the reps at visits: average rating, what goes wrong
+//  most, the unhappiest outlets, and complaints / low ratings to follow up
+//  and resolve.
+// ═══════════════════════════════════════════
+window.outletFeedback = async function(days) {
+  days = days || window.__ofDays || 30; window.__ofDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof OutletFeedback === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const F = OutletFeedback;
+  try {
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const [snap, openSnap] = await Promise.all([
+      getDocs(query(collection(_db, 'outletFeedback'), where('date', '>=', since), orderBy('date', 'desc'), limit(2000))),
+      getDocs(query(collection(_db, 'outletFeedback'), where('status', '==', 'open'), limit(500))).catch(_soft(() => ({ docs: [] })))]);
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const open = openSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    window.__ofList = [...list, ...open.filter(o => !list.some(x => x.id === o.id))];
+    const kf = window.__ofKind || '';
+    const shown = list.filter(f => !kf || f.kind === kf);
+    const S = F.summary(list);
+    const badge = document.getElementById('badgeFeedback'); if (badge) { badge.textContent = open.length; badge.style.display = open.length ? '' : 'none'; }
+    const starHtml = r => `<span style="color:${r <= 2 ? 'var(--red)' : 'var(--ylw)'};letter-spacing:1px">${F.stars(r)}</span>`;
+    const topics = (f) => [...(f.good || []).map(t => `<span style="color:var(--grn)">👍 ${_esc(F.TOPICS[t] || t)}</span>`), ...(f.bad || []).map(t => `<span style="color:var(--red)">👎 ${_esc(F.TOPICS[t] || t)}</span>`)].join(' · ');
+    const card = (f, withBtn) => `<div style="padding:10px 0;border-top:1px solid var(--bdr)">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong>${_esc(f.outletName || f.outletId)}</strong> ${starHtml(f.rating)} <span style="font-size:11px">${_esc(F.label(f.kind))}</span></div>
+        <div style="font-size:11px;color:var(--tx3)">${_esc(f.date)} · ${_esc(f.byName || '')}${f.area ? ' · ' + _esc(f.area) : ''}</div></div>
+      ${f.product ? `<div style="font-size:12px">📦 Wants: <strong>${_esc(f.product)}</strong></div>` : ''}
+      ${topics(f) ? `<div style="font-size:11px;margin-top:2px">${topics(f)}</div>` : ''}
+      ${f.text ? `<div style="font-size:12px;margin-top:3px;color:var(--tx2)">“${_esc(f.text)}”</div>` : ''}
+      ${f.status === 'resolved' ? `<div style="font-size:11px;color:var(--grn);margin-top:3px">✅ Resolved by ${_esc(f.resolvedByName || '')}${f.resolution ? ': ' + _esc(f.resolution) : ''}</div>` : ''}
+      ${withBtn && f.status === 'open' ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px;margin-top:6px" onclick="resolveFeedback('${_esc(f.id)}')">✅ Resolve</button>` : ''}</div>`;
+    const kindBtns = [['', 'All'], ...Object.entries(F.KINDS).map(([k, x]) => [k, `${x.icon} ${x.label}${S.kinds[k] ? ' (' + S.kinds[k] + ')' : ''}`])]
+      .map(([k, l]) => `<button class="btn ${k === kf ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:11px" onclick="window.__ofKind='${k}';outletFeedback()">${_esc(l)}</button>`).join('');
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="outletFeedback(${d})">${d} days</button>`).join('')}
+        <span style="font-size:12px;color:var(--tx3);margin-left:8px">${S.count} feedback · average <strong style="color:var(--tx)">${S.avg == null ? '—' : S.avg + ' / 5'}</strong></span></div>
+      ${open.length ? `<div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid var(--red)"><div style="font-weight:700;font-size:13px">⚠️ To follow up (${open.length})</div>${open.map(f => card(f, true)).join('')}</div>` : ''}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px">
+        <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">What goes wrong most</div>
+          ${S.badTopics.slice(0, 7).map(t => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${_esc(t.label)}</span><strong style="color:var(--red)">${t.n}</strong></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">Nothing reported</div>'}</div>
+        <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">Least happy outlets</div>
+          ${S.outlets.slice(0, 7).map(o => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span>${_esc(o.name)} <span style="color:var(--tx3)">(${o.n})</span></span><span>${starHtml(Math.round(o.avg))} ${o.avg}</span></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">None</div>'}</div></div>
+      <div class="card" style="padding:14px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${kindBtns}</div>
+        ${shown.map(f => card(f, true)).join('') || '<div style="text-align:center;color:var(--tx3);padding:30px;font-size:13px">No feedback in this period. Reps record it in the Sales App at a visit (💬 on the visit bar) or from the outlet page.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.resolveFeedback = async function(id) {
+  const note = prompt('What was done? (e.g. called the owner, replaced the goods)', '');
+  if (note === null) return;
+  try {
+    await updateDoc(doc(_db, 'outletFeedback', id), { status: 'resolved', resolvedBy: uid(), resolvedByName: _user?.name || _user?.email || '',
+      resolvedAt: new Date().toISOString(), resolution: String(note).trim().slice(0, 300) });
+    showToast('Resolved ✓', 'success');
+    outletFeedback();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 // ═══════════════════════════════════════════

@@ -1054,6 +1054,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Outlet feedback from visits (js/outlet-feedback.js). The rep writes it;
+    // the server marks follow-up (outletFeedbackCreated); an admin resolves it.
+    match /outletFeedback/{id} {
+      allow read: if isSignedIn() && (resource.data.by == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && ud().get('role', '') in ['sales_rep', 'sub_admin', 'admin']
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'area', 'outletVisitId', 'rating', 'kind', 'good', 'bad',
+             'text', 'product', 'date', 'at', 'by', 'byName', 'zoneId'])
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.kind in ['general', 'praise', 'complaint', 'product_request', 'suggestion']
+        && request.resource.data.good is list && request.resource.data.good.size() <= 10
+        && request.resource.data.bad is list && request.resource.data.bad.size() <= 10
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500
+        && request.resource.data.product is string && request.resource.data.product.size() <= 120;
+      // Resolving a follow-up: the ERP admin or the rep's admin / regional manager.
+      allow update: if isSignedIn() && (isStsbERPAdmin() || _isAdminOrSub(ud()))
+        && resource.data.get('followUp', false) == true
+        && request.resource.data.status == 'resolved'
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'resolution']);
+      allow delete: if false;
+    }
+
     // Free samples and display gifts given to outlets (js/free-goods.js).
     // The rep records them; the office approves or rejects in the ERP.
     match /freeGoods/{id} {

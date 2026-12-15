@@ -44,6 +44,8 @@ const JS_FILES = [
   'js/cold-chain-ui.js',                   // Temperature check: banner on My Deliveries, form
   'js/free-goods.js',                      // Free samples & display gifts: rules (tests/free-goods.test.js)
   'js/free-goods-ui.js',                   // Free samples & display gifts: form, my list
+  'js/outlet-feedback.js',                 // Outlet feedback: rules (tests/outlet-feedback.test.js)
+  'js/outlet-feedback-ui.js',              // Outlet feedback: form at the visit
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
@@ -134,6 +136,7 @@ const VENDOR_FILES = {
   'js/cold-chain.js': 'vendor/cold-chain.js',
   'js/batches.js': 'vendor/batches.js',
   'js/free-goods.js': 'vendor/free-goods.js',
+  'js/outlet-feedback.js': 'vendor/outlet-feedback.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',
@@ -198,7 +201,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|cold-chain|cold-chain-ui|free-goods|free-goods-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

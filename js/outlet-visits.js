@@ -260,6 +260,7 @@
     bar.innerHTML = `<span style="font-size:16px">🏪</span>
       <div style="flex:1;min-width:0;line-height:1.3"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">At ${esc(_open.outletName)}</div>
         <div style="font-size:11px;color:${long ? 'var(--red)' : 'var(--tx3)'}">Since ${esc(hhmm(_open.checkInAt))} · ${esc(fmtDuration(min))}${long ? ' · forgot to check out?' : ''}</div></div>
+      ${typeof openOutletFeedback === 'function' ? `<button class="btn btn-ghost btn-xs" onclick="openOutletFeedback('${esc(_open.outletId)}','${esc(_open.id)}')" title="Outlet feedback">💬</button>` : ''}
       <button class="btn btn-red btn-xs" onclick="OutletVisits.checkOut()">✅ Check out</button>`;
     if (!_timer) _timer = setInterval(renderBanner, 30000);
   }
