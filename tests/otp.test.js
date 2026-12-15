@@ -132,3 +132,17 @@ test('an admin resets their own codes, then is signed out', async () => {
   // the server lets a confirmed admin reset their own account
   assert.match(read('functions/index.js'), /else if \(enrolled && !OTP\.sessionVerified\(tok\)\)/);
 });
+
+test('sign-in codes are optional, per company (config/subscription.adminOtp)', async () => {
+  const A = require('../js/admin-otp.js');
+  assert.equal(await A.isOn(async () => null), false, 'no plan (Sairah): off');
+  assert.equal(await A.isOn(async () => ({ status: 'active' })), false, 'off by default');
+  assert.equal(await A.isOn(async () => ({ adminOtp: true })), true);
+  assert.equal(await A.isOn(async () => { throw new Error('offline'); }), null, 'unknown: the server decides');
+  const boot = read('js/boot.js');
+  assert.ok(boot.indexOf('AdminOtp.isOn(') > 0 && boot.indexOf('AdminOtp.isOn(') < boot.indexOf('AdminOtp.gate('), 'checked before asking');
+  assert.match(read('public/portal/index.html'), /AdminOtp\.isOn\([\s\S]{0,200}if \(on === false\) return true;/);
+  assert.match(read('functions/index.js'), /required: who\.needs && await _otpOn\(\)/);
+  assert.match(read('firestore.rules'), /function _otpRequired\(\)/);
+  assert.match(read('storage.rules'), /config\/subscription\)\.data\.get\('adminOtp', false\) == true/);
+});

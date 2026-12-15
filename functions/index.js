@@ -3787,6 +3787,12 @@ async function _otpRole(uid) {
   const owner = roles.includes('super_admin') || (u.exists && u.get('role') === 'admin' && u.get('isOwner') === true);
   return { needs: roles.some(OTP.needsOtp), owner, email: (u.exists && u.get('email')) || '' };
 }
+// Sign-in codes are optional, per company: config/subscription.adminOtp
+// (saas/plan.js --admin-otp on). Off by default and for Sairah (no plan).
+async function _otpOn() {
+  const s = await db().doc('config/subscription').get();
+  return s.exists && s.get('adminOtp') === true;
+}
 async function _otpMark(uid, authTime) {
   const user = await admin.auth().getUser(uid);
   await admin.auth().setCustomUserClaims(uid, { ...(user.customClaims || {}), otpAt: authTime });
@@ -3819,7 +3825,7 @@ exports.adminOtp = functions.https.onRequest(async (req, res) => {
     const rec = (await ref.get()).data() || {};
     const enrolled = !!(rec.enabled && rec.secret);
     if (action === 'status') {
-      res.json({ required: who.needs, enrolled, verified: OTP.sessionVerified(tok) });
+      res.json({ required: who.needs && await _otpOn(), enrolled, verified: OTP.sessionVerified(tok) });
       return;
     }
     if (action === 'reset') {

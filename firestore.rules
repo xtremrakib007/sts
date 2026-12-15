@@ -49,12 +49,20 @@ service cloud.firestore {
     // The owner account is either role 'admin' with isOwner: true, or role
     // 'super_admin' (the ERP's name for the same account).
     //
-    // The owner and admins confirm each sign-in with a code from an
-    // authenticator app (functions/otp.js, adminOtp): the server then sets
-    // the claim otpAt to that sign-in's auth_time. Until then they have no
-    // admin powers. A new sign-in has a new auth_time, so it needs a new code.
+    // Optional, per company: when the platform turns on sign-in codes
+    // (config/subscription.adminOtp, saas/plan.js --admin-otp on), the owner
+    // and admins confirm each sign-in with a code from an authenticator app
+    // (functions/otp.js, adminOtp): the server then sets the claim otpAt to
+    // that sign-in's auth_time. Until then they have no admin powers. A new
+    // sign-in has a new auth_time, so it needs a new code. Off (the default,
+    // and always for a company without a plan) → no code needed.
+    function _otpRequired() {
+      return exists(/databases/$(database)/documents/config/subscription)
+        && get(/databases/$(database)/documents/config/subscription).data.get('adminOtp', false) == true;
+    }
     function _otpOk() {
-      return request.auth != null && request.auth.token.get('otpAt', -1) == request.auth.token.auth_time;
+      return request.auth != null
+        && (request.auth.token.get('otpAt', -1) == request.auth.token.auth_time || !_otpRequired());
     }
     function _isOwner(u)       { return ((u.get('role','') == 'admin' && u.get('isOwner', false) == true) || u.get('role','') == 'super_admin') && _otpOk(); }
     function _isAdmin(u)       { return (u.get('role','') == 'admin' || u.get('role','') == 'super_admin') && _otpOk(); }
@@ -900,7 +908,9 @@ service cloud.firestore {
       allow write: if isSignedIn() && _isOwner(ud()) && docId != 'subscription';
       // config/featureAccess: who gets the temperature check / free goods
       // (js/feature-access.js). Read by everyone signed in; set by admins.
-      allow read: if isSignedIn() && docId in ['featureAccess', 'coldChain'];
+      // config/subscription (the plan, and whether sign-in codes are on) is
+      // read before the code is asked, so anyone signed in may read it.
+      allow read: if isSignedIn() && docId in ['featureAccess', 'coldChain', 'subscription'];
       allow write: if isSignedIn() && docId == 'featureAccess' && (_isAdmin(ud()) || isStsbERPAdmin())
         && request.resource.data.keys().hasOnly(['coldChain', 'freeGoods', 'updatedBy', 'updatedAt']);
     }

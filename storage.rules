@@ -18,9 +18,14 @@ service firebase.storage {
         ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data : {};
     }
     function isStaff() { return signedIn() && profile().get('role', '') != ''; }
-    // The owner and admins have admin powers only in a sign-in confirmed with
+    // When the company has sign-in codes turned on (config/subscription.adminOtp),
+    // the owner and admins have admin powers only in a sign-in confirmed with
     // an authenticator code (firestore.rules _otpOk, functions/otp.js).
-    function otpOk() { return request.auth.token.get('otpAt', -1) == request.auth.token.auth_time; }
+    function otpOk() {
+      return request.auth.token.get('otpAt', -1) == request.auth.token.auth_time
+        || !(firestore.exists(/databases/(default)/documents/config/subscription)
+             && firestore.get(/databases/(default)/documents/config/subscription).data.get('adminOtp', false) == true);
+    }
     function isAdmin() {
       return signedIn() && (profile().get('role', '') == 'sub_admin'
         || (profile().get('role', '') in ['admin', 'super_admin'] && otpOk()));

@@ -69,7 +69,7 @@ function renderUserCards(){
       </div>
       <div class="uc-act">
         <button class="btn btn-ghost btn-sm" style="border-color:var(--blu);color:var(--blu)" onclick="openAdminResetPassword('${nm}','${escH(u.email||'')}')">🔒 Reset Password</button>
-        ${isOwner()&&['admin','super_admin'].includes(u.role)?`<button class="btn btn-ghost btn-sm" onclick="resetAdminOtp('${escH(u.uid)}','${nm}')" title="Lost phone: they set up the authenticator app again at their next sign-in">🔐 Reset sign-in codes</button>`:''}
+        ${isOwner()&&window.__adminOtpOn&&['admin','super_admin'].includes(u.role)?`<button class="btn btn-ghost btn-sm" onclick="resetAdminOtp('${escH(u.uid)}','${nm}')" title="Lost phone: they set up the authenticator app again at their next sign-in">🔐 Reset sign-in codes</button>`:''}
         ${canToggle?`<button class="btn btn-ghost btn-sm" style="border-color:${active?'var(--ylw)':'var(--grn)'};color:${active?'var(--ylw)':'var(--grn)'}" onclick="toggleUser('${escH(u.uid)}','${escH(u.status||'active')}')">${active?'🚫 Disable':'✅ Enable'}</button>`:''}
         ${canPay?`<button class="btn btn-ghost btn-sm" onclick="openPaySettings('${escH(u.uid)}')">💰 Pay</button>`:''}
         ${canDelete?`<button class="btn btn-ghost btn-sm uc-del" onclick="deleteUser('${escH(u.uid)}','${nm}')">🗑️ Delete</button>`:''}
