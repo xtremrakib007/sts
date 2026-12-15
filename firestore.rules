@@ -1100,6 +1100,40 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Company freezers lent to outlets (js/freezers.js). Registered and moved
+    // in the ERP (🧊 Freezers); reps read them to check them at visits. The
+    // server writes each check's result onto the freezer (freezerCheckCreated).
+    match /freezers/{id} {
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || isStsbERPAdmin());
+      allow create, update: if isSignedIn() && (isStsbERPAdmin() || _isAdmin(ud()))
+        && request.resource.data.serialNo is string && request.resource.data.serialNo.size() > 0 && request.resource.data.serialNo.size() <= 40
+        && request.resource.data.status in ['at_outlet', 'in_store', 'repair', 'lost', 'retired']
+        && request.resource.data.condition in ['good', 'needs_repair', 'broken']
+        && (request.resource.data.status != 'at_outlet' || (request.resource.data.outletId is string && request.resource.data.outletId.size() > 0));
+      allow delete: if false;
+    }
+
+    // A rep's freezer check at a visit. Written once; the server adds the
+    // problems it finds and updates the freezer.
+    match /freezerChecks/{id} {
+      allow read: if isSignedIn() && (resource.data.by == request.auth.uid
+        || _isAdminOrSub(ud()) || isStsbERPAdmin());
+      allow create: if isSignedIn()
+        && ud().get('role', '') in ['sales_rep', 'sub_admin', 'admin']
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['freezerId', 'serialNo', 'outletId', 'outletName', 'outletVisitId', 'present', 'working',
+             'ourStockOnly', 'clean', 'temp', 'note', 'photo', 'lat', 'lng', 'date', 'at', 'by', 'byName', 'zoneId'])
+        && request.resource.data.freezerId is string && request.resource.data.freezerId.size() > 0
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.present is bool
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.photo is string && request.resource.data.photo.size() < 400000
+        && (request.resource.data.present == false || request.resource.data.photo.size() > 0)
+        && exists(/databases/$(database)/documents/freezers/$(request.resource.data.freezerId))
+        && get(/databases/$(database)/documents/freezers/$(request.resource.data.freezerId)).data.get('outletId', '') == request.resource.data.outletId;
+      allow update, delete: if false;
+    }
+
     // Free samples and display gifts given to outlets (js/free-goods.js).
     // The rep records them; the office approves or rejects in the ERP.
     match /freeGoods/{id} {
