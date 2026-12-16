@@ -91,6 +91,8 @@ function openNPVisit(preselectedOutletId=null, opts=null) {
     visibleOutlets.map(o=>`<option value="${o.id}">${o.name}</option>`).join('');
   if(preselectedOutletId)sel.value=preselectedOutletId;
   sel.disabled=!!_npCheckout;
+  // At check-out the outlet and date are already known: ask only the reason.
+  ['npOutlet','npDate'].forEach(id=>{const g=document.getElementById(id);const f=g&&g.closest('.fgrp');if(f)f.style.display=_npCheckout?'none':'';});
   const t=document.querySelector('#mNPVisit .mttl');
   if(t)t.textContent=_npCheckout?'📝 No order — why?':'📝 Non-Productive Visit';
   const intro=document.getElementById('npIntro');

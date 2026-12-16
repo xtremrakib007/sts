@@ -128,6 +128,7 @@ test('check-out asks why there was no order, unless an order was taken or a reas
   assert.match(read('js/orders.js'), /OutletVisits\.markOrdered\(outletId\)/);
   const misc = read('js/misc.js');
   assert.match(misc, /function openNPVisit\(preselectedOutletId=null, opts=null\)/);
+  assert.match(misc, /\['npOutlet','npDate'\]\.forEach\([^\n]*_npCheckout\?'none':''/, 'check-out asks only the reason');
   assert.match(misc, /if\(co\)data\.outletVisitId=co\.visitId;/);
   assert.match(misc, /co\.onSaved\(/);
   // The separate NP buttons are gone for people who check in.
