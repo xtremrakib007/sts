@@ -1582,6 +1582,39 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Stock take count sheets (js/stock-take.js). The store team starts and
+    // counts them; the book figures and costs (books, costs) are fixed when
+    // the sheet is made. The warehouse manager or ERP admin reviews: sends
+    // lines back, posts (the differences go through stsb_stock_requests
+    // above, with its approval) or cancels.
+    match /stsb_stock_takes/{id} {
+      allow read: if isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman();
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman())
+        && request.resource.data.status == 'counting'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 1500
+        && request.resource.data.books is map && request.resource.data.costs is map
+        && request.resource.data.keys().hasOnly(['no', 'warehouseId', 'warehouseName', 'scopeLabel', 'blind', 'status', 'lines', 'books', 'costs',
+             'createdBy', 'createdByName', 'createdAt', 'updatedAt']);
+      // Counting: anyone on the store team; submit; cancel an unfinished sheet.
+      allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman())
+        && resource.data.status == 'counting'
+        && request.resource.data.status in ['counting', 'submitted', 'cancelled']
+        && request.resource.data.lines is list && request.resource.data.lines.size() == resource.data.lines.size()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'status', 'updatedAt', 'updatedBy', 'updatedByName',
+             'submittedBy', 'submittedByName', 'submittedAt', 'cancelReason', 'cancelledBy', 'cancelledAt']);
+      // Review: the warehouse manager or ERP admin.
+      allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+        && resource.data.status == 'submitted'
+        && request.resource.data.status in ['submitted', 'counting', 'posted', 'cancelled']
+        && request.resource.data.lines.size() == resource.data.lines.size()
+        && (request.resource.data.status != 'posted' || request.resource.data.postedBy == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'status', 'updatedAt', 'updatedBy', 'updatedByName',
+             'postedInvIds', 'postError', 'requestCount', 'postedBy', 'postedByName', 'postedAt', 'result',
+             'cancelReason', 'cancelledBy', 'cancelledAt']);
+      allow delete: if false;
+    }
+
     match /stsb_stock_moves/{orderId} {
       allow read: if isStsbERPAdmin();
       allow write: if false;

@@ -146,6 +146,7 @@ const VENDOR_FILES = {
   'js/outlet-feedback.js': 'vendor/outlet-feedback.js',
   'js/freezers.js': 'vendor/freezers.js',
   'js/cash-handover.js': 'vendor/cash-handover.js',
+  'js/stock-take.js': 'vendor/stock-take.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
   'js/price-lists.js': 'vendor/price-lists.js',

@@ -1236,3 +1236,47 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertFails(deleteDoc(doc(as('admin'), 'cashHandovers/h1')));
   });
 });
+
+describe('stock take (js/stock-take.js)', () => {
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, 'stsb_users/store1'), { role: 'storeman', status: 'active' });
+    await setDoc(doc(d, 'stsb_users/wm'), { role: 'warehouse_manager', status: 'active' });
+  });
+  const sheet = (u, extra = {}) => ({ no: 'ST-20261216-AB12', warehouseId: 'main', warehouseName: 'Main', scopeLabel: 'All items', blind: true,
+    status: 'counting', lines: [{ invId: 'i1', name: 'A', book: null, counted: null }, { invId: 'i2', name: 'B', book: null, counted: null }],
+    books: { i1: 30, i2: 0 }, costs: { i1: 10, i2: 4 }, createdBy: u, createdByName: u, createdAt: 'x', updatedAt: 'x', ...extra });
+  const counted = [{ invId: 'i1', name: 'A', book: null, counted: 27 }, { invId: 'i2', name: 'B', book: null, counted: 5 }];
+  test('the store team starts and counts; the book figures stay as they were', async () => {
+    await seed();
+    await assertSucceeds(setDoc(doc(as('store1'), 'stsb_stock_takes/t1'), sheet('store1')));
+    await assertFails(setDoc(doc(as('store1'), 'stsb_stock_takes/t2'), sheet('wm')), 'in their own name');
+    await assertFails(setDoc(doc(as('store1'), 'stsb_stock_takes/t3'), sheet('store1', { status: 'posted' })));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_stock_takes/t4'), sheet('rep')), 'not reps');
+    await assertSucceeds(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { lines: counted, updatedAt: 'y', updatedBy: 'store1', updatedByName: 's' }));
+    await assertFails(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { books: { i1: 27, i2: 5 } }), 'not the book figures');
+    await assertFails(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { lines: counted.slice(0, 1) }), 'not dropping lines');
+    await assertFails(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { status: 'posted', postedBy: 'store1' }), 'a storeman never posts');
+    await assertSucceeds(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { status: 'submitted', submittedBy: 'store1', submittedByName: 's', submittedAt: 'z' }));
+    await assertFails(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { lines: counted }), 'no changes after submitting');
+    await assertSucceeds(getDoc(doc(as('store1'), 'stsb_stock_takes/t1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_stock_takes/t1')));
+  });
+  test('the warehouse manager reviews: recount, post or cancel', async () => {
+    await seed();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'stsb_stock_takes/t1'), sheet('store1', { status: 'submitted', lines: counted }));
+    });
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_takes/t1'), { status: 'posted', postedBy: 'store1' }), 'in their own name');
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_takes/t1'), { status: 'posted', postedBy: 'wm', books: {} }), 'not the book figures');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_stock_takes/t1'), { status: 'counting', lines: counted, updatedAt: 'y', updatedBy: 'wm', updatedByName: 'w' }));
+    await assertSucceeds(updateDoc(doc(as('store1'), 'stsb_stock_takes/t1'), { status: 'submitted', submittedBy: 'store1' }));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_stock_takes/t1'), { status: 'posted', postedBy: 'wm', postedByName: 'w', postedAt: 'p',
+      postedInvIds: ['i1', 'i2'], requestCount: 2, postError: '', result: { differences: 2 } }));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_takes/t1'), { status: 'cancelled' }), 'posted is final');
+    await assertFails(deleteDoc(doc(as('wm'), 'stsb_stock_takes/t1')));
+    // the adjustments themselves go through stock requests
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_stock_requests/r1'), { type: 'adjust_out', invId: 'i1', qty: 3, warehouseId: 'main',
+      reason: 'Stock take ST-20261216-AB12: counted 27, book 30', stockTakeId: 't1', status: 'requested', requestedBy: 'wm' }));
+  });
+});
