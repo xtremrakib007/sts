@@ -151,7 +151,7 @@
     const ok = fileOf(f);
     if (!ok) return '';
     const u = esc(ok.url), n = esc(ok.name);
-    if (ok.kind === 'image') return `<a class="cha-img" href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${n}" loading="lazy"></a>`;
+    if (ok.kind === 'image') return `<a class="cha-img" href="${u}" target="_blank" rel="noopener" data-n="${n}" onclick="return !(window.ChatAttach&&ChatAttach.viewLink(this))"><img src="${u}" alt="${n}" loading="lazy"></a>`;
     if (ok.kind === 'video') return `<video class="cha-vid" src="${u}" controls preload="metadata"></video>`;
     if (ok.kind === 'audio') return `<audio class="cha-aud" src="${u}" controls preload="none"></audio>`;
     return `<a class="cha-doc" href="${u}" target="_blank" rel="noopener" download="${n}"><span class="cha-ico">${iconFor(ok.type, ok.name)}</span><span class="cha-dn"><b translate="no">${n}</b><small>${esc(sizeText(ok.size))}</small></span></a>`;
@@ -183,8 +183,10 @@
 .cha-pv{width:96px;height:96px;object-fit:cover;border-radius:10px;flex:none;background:#000;cursor:zoom-in}
 .cha-pv-ico{font-size:22px;flex:none}.cha-bar .cha-pvtx{display:flex;flex-direction:column;gap:2px;min-width:0}
 .cha-bar .cha-pvtx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cha-zoom{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
-.cha-zoom img,.cha-zoom video{max-width:94vw;max-height:90vh;border-radius:8px}
+.cha-zoom{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(env(safe-area-inset-top,0px) + 64px) 10px calc(env(safe-area-inset-bottom,0px) + 24px)}
+.cha-zoom img,.cha-zoom video{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:8px}
+.cha-zbtn{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px;line-height:44px;text-align:center;text-decoration:none;cursor:pointer;padding:0}
+.cha-zx{right:12px}.cha-zsave{right:66px;font-size:20px}
 .cha-menu{position:absolute;bottom:100%;left:0;margin-bottom:6px;background:var(--s1);border:1px solid var(--bdr);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px;z-index:20;min-width:190px}
 .cha-menu button{display:flex;gap:8px;width:100%;padding:9px 10px;border:0;background:none;color:var(--tx);font-size:14px;text-align:left;border-radius:8px;cursor:pointer}
 .cha-menu button:hover{background:var(--s2)}
@@ -334,19 +336,67 @@
       : `<img class="cha-pv" src="${escA(url)}" alt="${escA(file.name || 'photo')}">`;
   }
 
-  /** Full-size look at the preview; a tap closes it. */
+  // ── Full-screen viewer ─────────────────────────────────────────────
+  // Photos and videos open inside the app, fitted to the screen. A new window
+  // (target=_blank) has no way back in the Android app. Closes with ✕, a tap
+  // beside the photo, Escape, or the back button (the app's back button
+  // closes #photoViewer: js/ui.js, js/attendance.js closePhotoViewer).
+  let _viewerHist = false;
+  function closeViewer(fromHistory) {
+    if (typeof document === 'undefined') return false;
+    const el = document.getElementById('photoViewer');
+    if (!el) return false;
+    el.remove();
+    document.removeEventListener('keydown', _viewerKey);
+    if (_viewerHist) { _viewerHist = false; if (!fromHistory) { try { history.back(); } catch (e) { /* ignore */ } } }
+    return true;
+  }
+  function _viewerKey(e) { if (e.key === 'Escape') closeViewer(); }
+  function _onPop() { if (_viewerHist) { _viewerHist = false; closeViewer(true); } }
+
+  /** Opens a photo or video full screen, fitted. kind: 'image' | 'video'. */
+  function viewMedia(url, kind, name) {
+    if (!url || typeof document === 'undefined') return false;
+    closeViewer();
+    const el = document.createElement('div');
+    el.id = 'photoViewer';
+    el.className = 'cha-zoom';
+    const media = kind === 'video'
+      ? `<video src="${escA(url)}" controls autoplay playsinline></video>`
+      : `<img src="${escA(url)}" alt="${escA(name || '')}">`;
+    const save = kind === 'video' ? '' : `<a class="cha-zbtn cha-zsave" href="${escA(url)}" download="${escA(name || 'photo.jpg')}" aria-label="Save">⬇</a>`;
+    el.innerHTML = `${media}<button type="button" class="cha-zbtn cha-zx" aria-label="Close">✕</button>${save}`;
+    el.querySelector('.cha-zx').onclick = (e) => { e.stopPropagation(); closeViewer(); };
+    el.onclick = (e) => { if (e.target === el) closeViewer(); };
+    document.body.appendChild(el);
+    document.addEventListener('keydown', _viewerKey);
+    // In a browser the back button closes the photo, not the page.
+    const native = root.Capacitor && root.Capacitor.isNativePlatform && root.Capacitor.isNativePlatform();
+    if (!native && root.history && root.history.pushState) {
+      try {
+        root.history.pushState({ chaViewer: 1 }, '');
+        _viewerHist = true;
+        root.removeEventListener('popstate', _onPop);
+        root.addEventListener('popstate', _onPop);
+      } catch (e) { /* ignore */ }
+    }
+    return true;
+  }
+
+  /** A photo link in a chat bubble: opens in the viewer (onclick returns false). */
+  function viewLink(a) {
+    return !!(a && a.href && viewMedia(a.href, 'image', a.getAttribute('data-n') || ''));
+  }
+
+  /** Full-size look at a chosen file before sending. */
   function zoomPreview(file) {
     const url = previewUrl(file);
-    if (!url || typeof document === 'undefined') return;
-    const z = document.createElement('div');
-    z.className = 'cha-zoom';
-    z.innerHTML = kindOf(file.type) === 'video' ? `<video src="${escA(url)}" controls autoplay playsinline></video>` : `<img src="${escA(url)}" alt="">`;
-    z.onclick = (e) => { if (e.target === z || e.target.tagName === 'IMG') z.remove(); };
-    document.body.appendChild(z);
+    if (!url) return;
+    viewMedia(url, kindOf(file.type) === 'video' ? 'video' : 'image', file.name);
   }
 
   const api = {
-    previewUrl, previewHtml, forgetPreview, zoomPreview,
+    previewUrl, previewHtml, forgetPreview, zoomPreview, viewMedia, viewLink, closeViewer,
     menu, pickProduct, uploadShopFile,
     SHOP_MAX, STAFF_MAX, SHRINK_OVER, MAX_SIDE, SHOP_TYPES, SHOP_ACCEPT,
     typeOf, kindOf, iconFor, sizeText, cleanName, shopProblem, staffProblem, isFileUrl,
