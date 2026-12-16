@@ -115,3 +115,23 @@ test('wired into the app', () => {
   const rules = read('firestore.rules');
   assert.equal((rules.match(/match \/outletVisits\/\{visitId\}/g) || []).length, 2, 'zone and root copies');
 });
+
+test('check-out asks why there was no order, unless an order was taken or a reason given', () => {
+  assert.equal(OV.needsNoOrderReason({ id: 'v1' }, false), true);
+  assert.equal(OV.needsNoOrderReason({ id: 'v1' }, true), false, 'an order found on the server');
+  assert.equal(OV.needsNoOrderReason({ id: 'v1', ordered: true }, false), false, 'an order taken here');
+  assert.equal(OV.needsNoOrderReason({ id: 'v1', npId: 'n1' }, false), false, 'reason already given');
+  assert.equal(OV.needsNoOrderReason(null, false), false);
+  const ov = read('js/outlet-visits.js');
+  assert.match(ov, /root\.openNPVisit\(v0\.outletId, \{\s*visitId: v0\.id,/);
+  assert.match(ov, /where\('createdBy', '==', CU\.uid\), where\('outletVisitId', '==', v\.id\)/, 'orders made elsewhere count');
+  assert.match(read('js/orders.js'), /OutletVisits\.markOrdered\(outletId\)/);
+  const misc = read('js/misc.js');
+  assert.match(misc, /function openNPVisit\(preselectedOutletId=null, opts=null\)/);
+  assert.match(misc, /if\(co\)data\.outletVisitId=co\.visitId;/);
+  assert.match(misc, /co\.onSaved\(/);
+  // The separate NP buttons are gone for people who check in.
+  assert.ok(!read('index.html').includes('onclick="openNPVisit(null)"'));
+  assert.match(read('js/outlets.js'), /isDeliveryMan\(\)\|\|OutletVisits\.canUse\(\)\?'':`<button class="olx-btn np"/);
+  assert.match(read('js/routes.js'), /OutletVisits\.canUse\(\)\?'':`<button class="btn btn-ghost btn-xs" onclick="openNPVisit/);
+});
