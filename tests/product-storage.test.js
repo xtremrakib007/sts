@@ -48,7 +48,7 @@ test('import: a Storage column sets it; blank keeps the product\'s', () => {
 
 test('top sheet: products to load in three groups, on screen and printed', () => {
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/product-storage\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/product-storage\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /_loadingList\(orders\.filter\(v => v\.status !== 'delivered'\), sizeOf, storeOf\)/);
   assert.match(portal, /_loadingList\(orders, t\.sizeOf, t\.storeOf\)/);
   const pr = portal.slice(portal.indexOf('window.printTopSheet'), portal.indexOf('window.reloadTopSheet = async function() {\n  const date'));

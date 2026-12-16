@@ -53,7 +53,7 @@ test('the app, the server, the rules and the ERP', () => {
   assert.match(rules, /match \/outletFeedback\/\{id\}/);
   assert.match(rules, /request\.resource\.data\.rating is int/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/outlet-feedback\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/outlet-feedback\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="outletFeedback"/);
   assert.match(read('js/outlet-feedback-ui.js'), /delete rec\.followUp/);
 });

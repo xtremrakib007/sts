@@ -72,7 +72,7 @@ test('Sales App and ERP are wired to the staff advances collection', () => {
   assert.match(build, /'js\/advance-core\.js': 'vendor\/advance-core\.js'/);
   assert.match(read('js/advances.js'), /stsb_staff_advances/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /src="\/vendor\/advance-core\.js"/);
+  assert.match(portal, /src="\/vendor\/advance-core\.js(?:\?v=\w+)?"/);
   assert.match(portal, /collection\(_db, C\('staff_advances'\)\)/);
   const rules = read('firestore.rules');
   const block = rules.slice(rules.indexOf('function validAdvanceRequest()'), rules.indexOf('match /stsb_suppliers/'));

@@ -77,7 +77,7 @@ test('bulk margin re-prices products with a cost, carton from carton cost', () =
 
 test('ERP portal uses the shared import + margin tool', () => {
   const portal = read('public/portal/index.html');
-  assert.match(portal, /src="\/vendor\/product-import\.js"/);
+  assert.match(portal, /src="\/vendor\/product-import\.js(?:\?v=\w+)?"/);
   assert.match(portal, /window\.ProductImport\.buildImportPlan\(src\.rows, src\.existing, rule\)/);
   assert.match(portal, /window\.ProductImport\.repriceByMargin\(scope, rule\)/);
   assert.match(portal, /onclick="openPriceMargin\(\)"/);

@@ -105,7 +105,7 @@ test('WhatsApp orders use the customer\'s price when it is lower', () => {
 
 test('wired into the ERP, the Sales App, the audit trail and the website push', () => {
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/price-lists\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/price-lists\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(read('build.js'), /'js\/price-lists\.js': 'vendor\/price-lists\.js'/);
   assert.match(portal, /finance: \[[^\]]*'priceLists'/);
   assert.match(portal, /priceLists: \(\) => window\.priceLists\(\)/);

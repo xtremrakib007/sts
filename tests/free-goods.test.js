@@ -62,7 +62,7 @@ test('the app, the ERP and the rules', () => {
   assert.match(read('build.js'), /\|free-goods\|free-goods-ui\|/);
   assert.match(read('build.js'), /'js\/free-goods\.js': 'vendor\/free-goods\.js'/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/free-goods\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/free-goods\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="freeGoods"/);
   assert.match(portal, /requestStockMovement\(\{ type: 'free_goods'/);
   const rules = read('firestore.rules');

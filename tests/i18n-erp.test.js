@@ -71,8 +71,8 @@ test('the ERP loads the engine always and a language only when chosen; it has a 
   const portal = read('public/portal/index.html');
   const loader = portal.match(/<script>\(function\(\)\{var l='en';[^<]*<\/script>/);
   assert.ok(loader, 'loader in the ERP');
-  assert.match(loader[0], /'\/vendor\/i18n\.js'/);
-  assert.match(loader[0], /l!=='en'\)f\.push\('\/vendor\/i18n\/'\+l\+'\.js','\/vendor\/i18n\/erp-'\+l\+'\.js'\)/);
+  assert.match(loader[0], /'\/vendor\/i18n\.js(?:\?v=\w+)?'/);
+  assert.match(loader[0], /l!=='en'\)f\.push\('\/vendor\/i18n\/'\+l\+'\.js(?:\?v=\w+)?','\/vendor\/i18n\/erp-'\+l\+'\.js(?:\?v=\w+)?'\)/);
   assert.match(loader[0], /e\.async=false/, 'in order: the engine before the lists');
   assert.match(portal, /id="erpLang"[^>]*onchange="window\.I18N&&I18N\.set\(this\.value\)"/);
   assert.match(portal, /I18N\.choices\(langs, admin, APP_LANGS\.map\(\(x\) => x\[0\]\)\)/, 'English, checked languages, and the rest for admins');

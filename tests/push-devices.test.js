@@ -86,7 +86,7 @@ test('wiring: app, ERP portal, service worker, server, rules', () => {
   assert.match(build, /\|push-devices\|/);
   assert.match(build, /'js\/push-devices\.js': 'vendor\/push-devices\.js'/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/push-devices\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/push-devices\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /id="sbPush"[^>]*onclick="_portalPush\(true\)"/);
   assert.match(portal, /serviceWorker\.register\('\/firebase-messaging-sw\.js', \{ scope: '\/portal\/' \}\)/);
   assert.match(portal, /PushDevices\.deviceKey\('portal'/);
