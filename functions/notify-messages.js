@@ -12,14 +12,20 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const { LOC } = require('./countries');
 const rm = (v) => LOC.money(num(v), { group: false });
 const pending = (h) => !!(h && h.status === 'pending');
+// Why a credit hold was made: over the limit, bills past the credit term, or both.
+const late = (h) => num(h && h.overdueDays) > 0;
+const over = (h) => num(h && h.exceededBy) > 0;
+const creditTitle = (h) => (late(h) && !over(h) ? '💳 Overdue Bills: Approval Needed' : '💳 Credit Limit Approval Needed');
+const creditWhy = (h) => [over(h) ? `${rm(h.exceededBy)} over the credit limit` : '',
+  late(h) ? `${rm(h.overdueAmount)} overdue (${num(h.overdueDays)} days)` : ''].filter(Boolean).join(', ');
 
 function orderCreated(o, id) {
   const who = o.createdByName || o.repName || 'A rep';
   const ref = o.id || id || '';
   const base = {to: 'admins', data: {screen: 'orders', type: 'new_order', orderId: id, notifId: `order_new_${id}`}};
   if (pending(o.creditHold)) {
-    return {...base, title: '💳 Credit Limit Approval Needed',
-      body: `${who} placed ${ref} — ${rm(o.creditHold.exceededBy)} over the credit limit`};
+    return {...base, title: creditTitle(o.creditHold),
+      body: `${who} placed ${ref} — ${creditWhy(o.creditHold)}`};
   }
   if (pending(o.discount)) {
     return {...base, title: '🏷️ Discount Approval Needed',
@@ -43,7 +49,8 @@ function orderUpdated(before, after, id) {
   if (pending(before.creditHold) && after.creditHold && !pending(after.creditHold)) {
     const ok = after.creditHold.status === 'approved';
     out.push({to: 'rep', title: ok ? '✅ Credit Approved' : '❌ Order Rejected',
-      body: ok ? `Your order ${ref} was approved over the credit limit` : `Your order ${ref} was rejected: credit limit exceeded`,
+      body: ok ? `Your order ${ref} was approved (${creditWhy(after.creditHold)})`
+        : `Your order ${ref} was rejected: ${late(after.creditHold) && !over(after.creditHold) ? 'bills overdue' : 'credit limit exceeded'}`,
       data: data('credit')});
   }
   // The server held the order after it was placed (prices or credit).
@@ -54,8 +61,8 @@ function orderUpdated(before, after, id) {
       data: {...data('price_hold'), notifId: `order_${id}_price_hold`}});
   }
   if (!pending(before.creditHold) && pending(after.creditHold)) {
-    out.push({to: 'admins', title: '💳 Credit Limit Approval Needed',
-      body: `${after.createdByName || 'A rep'} placed ${ref} — ${rm(after.creditHold.exceededBy)} over the credit limit`,
+    out.push({to: 'admins', title: creditTitle(after.creditHold),
+      body: `${after.createdByName || 'A rep'} placed ${ref} — ${creditWhy(after.creditHold)}`,
       data: {...data('credit_hold'), notifId: `order_${id}_credit_hold`}});
   }
   if (pending(before.priceHold) && after.priceHold && !pending(after.priceHold)) {

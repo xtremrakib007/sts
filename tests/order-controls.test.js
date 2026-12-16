@@ -93,3 +93,15 @@ test('client no longer writes stock; admins can approve credit holds', () => {
   assert.match(orders, /async function approveCredit\(/);
   assert.match(orders, /creditHold:creditHold\?/);
 });
+
+test('credit hold: bills past the term hold the order even under the limit', () => {
+  const late = {termDays: 30, overdueDays: 45, overdueAmount: 120, overdueBills: 1};
+  const outlet = {paymentType: 'credit', creditLimit: 1000};
+  assert.deepEqual(ctl.creditCheck({outlet, outstanding: 200, orderTotal: 100, overdue: late}),
+      {status: 'pending', limit: 1000, outstanding: 200, orderTotal: 100, exceededBy: 0,
+        reason: 'overdue', termDays: 30, overdueDays: 45, overdueAmount: 120});
+  assert.equal(ctl.creditCheck({outlet, outstanding: 900, orderTotal: 200, overdue: late}).reason, 'limit+overdue');
+  assert.equal(ctl.creditCheck({outlet: {paymentType: 'credit', creditLimit: 0}, outstanding: 50, orderTotal: 50, overdue: late}).reason,
+      'overdue', 'a term without a limit still holds');
+  assert.equal(ctl.creditCheck({outlet: {paymentType: 'cash'}, outstanding: 50, orderTotal: 50, overdue: late}), null);
+});

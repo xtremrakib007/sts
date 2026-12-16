@@ -5,7 +5,10 @@
 // order that is not cancelled (delivered value less returns) plus an
 // approved opening balance, less every collection. Payments clear the
 // oldest bills first, so "unpaid for N days" is the age of the oldest bill
-// not yet covered. Used by js/orders.js and tests/outlet-account.test.js.
+// not yet covered. Bills past the outlet's credit term hold a new order for
+// approval, like going over the credit limit (overdue). Used by js/orders.js,
+// the server (functions/outlet-account.js, an identical copy) and
+// tests/outlet-account.test.js.
 (function (root) {
   'use strict';
   // The company's country: money, dates, time zone (js/countries.js).
@@ -23,50 +26,95 @@
   const daysBetween = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400e3));
   const live = (o) => o && o.status !== 'Cancelled';
 
+  // The bills still unpaid, oldest first, each with what is left and its age
+  // in days. Payments and credit notes clear the oldest bills first.
+  // excludeOrderId: the order being checked (the server sees it already saved).
+  function unpaidBills({ orders = [], collections = [], creditNotes = [], outlet = {}, today, excludeOrderId }) {
+    const bills = [];
+    const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
+    if (opening > 0) bills.push({ date: day(outlet.balanceApprovedAt || outlet.createdAt) || '0000-00-00', amount: opening });
+    orders.filter((o) => live(o) && !(excludeOrderId && o.id === excludeOrderId)).forEach((o) => {
+      const a = amountDue(o);
+      if (a > 0) bills.push({ date: o.date || day(o.createdAt), amount: a });
+    });
+    bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    let paid = collections.reduce((s, c) => s + n(c.amount), 0) + creditNotes.reduce((s, c) => s + n(c.amount), 0);
+    const out = [];
+    bills.forEach((b) => {
+      const cover = Math.min(paid, b.amount);
+      paid -= cover;
+      const left = r2(b.amount - cover);
+      if (left <= 0) return;
+      out.push({ date: b.date === '0000-00-00' ? '' : b.date, left, age: b.date && b.date !== '0000-00-00' ? daysBetween(b.date, today) : 999 });
+    });
+    return out;
+  }
+
   /**
    * @param {{orders: object[], collections: object[], outlet: object, today: string}} p
    * @return {{due: number, unpaidDays: number|null, oldestUnpaid: string, buckets: object,
    *   unpaidBills: number, lastPayment: object|null, creditLimit: number, available: number|null}}
    */
   function outletDues({ orders = [], collections = [], outlet = {}, today }) {
-    const bills = [];
-    const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
-    if (opening > 0) bills.push({ date: day(outlet.balanceApprovedAt || outlet.createdAt) || '0000-00-00', amount: opening });
-    orders.filter(live).forEach((o) => {
-      const a = amountDue(o);
-      if (a > 0) bills.push({ date: o.date || day(o.createdAt), amount: a });
-    });
-    bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    let paid = collections.reduce((s, c) => s + n(c.amount), 0);
-    const billed = bills.reduce((s, b) => s + b.amount, 0);
+    const open = unpaidBills({ orders, collections, outlet, today });
     const buckets = { d0_30: 0, d31_60: 0, d61_90: 0, d90: 0 };
-    let oldest = '';
-    let unpaidBills = 0;
-    bills.forEach((b) => {
-      const cover = Math.min(paid, b.amount);
-      paid -= cover;
-      const left = r2(b.amount - cover);
-      if (left <= 0) return;
-      unpaidBills++;
-      if (!oldest) oldest = b.date;
-      const age = b.date && b.date !== '0000-00-00' ? daysBetween(b.date, today) : 999;
-      buckets[age <= 30 ? 'd0_30' : age <= 60 ? 'd31_60' : age <= 90 ? 'd61_90' : 'd90'] += left;
-    });
+    open.forEach((b) => { buckets[b.age <= 30 ? 'd0_30' : b.age <= 60 ? 'd31_60' : b.age <= 90 ? 'd61_90' : 'd90'] += b.left; });
     Object.keys(buckets).forEach((k) => { buckets[k] = r2(buckets[k]); });
+    const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
+    const billed = opening + orders.filter(live).reduce((s, o) => s + amountDue(o), 0);
     const due = r2(Math.max(0, billed - collections.reduce((s, c) => s + n(c.amount), 0)));
     const pays = collections.filter((c) => n(c.amount) > 0)
       .map((c) => ({ date: c.date || day(c.createdAt), amount: n(c.amount), mode: c.mode || '' }))
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     const credit = outlet.paymentType === 'credit' ? n(outlet.creditLimit) : 0;
+    const oldest = open[0];
     return {
-      due, buckets, unpaidBills,
-      oldestUnpaid: due > 0 ? (oldest === '0000-00-00' ? '' : oldest) : '',
-      unpaidDays: due > 0 && oldest && oldest !== '0000-00-00' ? daysBetween(oldest, today) : null,
+      due, buckets, unpaidBills: open.length,
+      oldestUnpaid: due > 0 && oldest ? oldest.date : '',
+      unpaidDays: due > 0 && oldest && oldest.date ? oldest.age : null,
       lastPayment: pays[0] || null,
       creditLimit: credit,
       available: credit > 0 ? r2(Math.max(0, credit - due)) : null,
     };
   }
+
+  // ── Credit term ──────────────────────────────────────────────────
+  // A credit outlet pays each bill within its term (outlet form: Bill to
+  // Bill, 7–60 days or custom days). Bill to Bill: the last bill is paid when
+  // the next one comes, so any older unpaid bill is overdue. Returns the days,
+  // 0 for Bill to Bill, or null when the outlet has no term.
+  function termDays(outlet = {}) {
+    const t = String(outlet.creditTerm || '');
+    if (t === 'bill_to_bill') return 0;
+    if (t === 'custom') return n(outlet.creditCustomDays) > 0 ? Math.round(n(outlet.creditCustomDays)) : null;
+    return /^\d+$/.test(t) && Number(t) > 0 ? Number(t) : null;
+  }
+
+  /**
+   * Bills past the outlet's credit term. Null when nothing is overdue, the
+   * outlet is not on credit, or it has no term. Used by the order screen,
+   * the order check (js/orders.js) and the server (functions/index.js).
+   * @return {{termDays: number, overdueDays: number, overdueAmount: number, overdueBills: number, oldest: string}|null}
+   */
+  function overdue(p) {
+    const outlet = (p && p.outlet) || {};
+    if (outlet.paymentType !== 'credit') return null;
+    const term = termDays(outlet);
+    if (term == null) return null;
+    const open = unpaidBills(p);
+    const late = term === 0 ? open.slice(0, -1) : open.filter((b) => b.age > term);
+    if (!late.length) return null;
+    return {
+      termDays: term,
+      overdueDays: late[0].age,
+      overdueAmount: r2(late.reduce((s, b) => s + b.left, 0)),
+      overdueBills: late.length,
+      oldest: late[0].date,
+    };
+  }
+
+  /** "30-day term" / "Bill to Bill" — for messages. */
+  function termLabel(days) { return days === 0 ? 'Bill to Bill' : `${days}-day term`; }
 
   // The outlet's most recent order with products on it (newest by order
   // date, then by when it was placed).
@@ -103,7 +151,7 @@
     return { add, request, gone };
   }
 
-  const api = { outletDues, lastOrder, repeatPlan, amountDue, day };
+  const api = { outletDues, unpaidBills, termDays, overdue, termLabel, lastOrder, repeatPlan, amountDue, day };
   root.OutletAccount = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
