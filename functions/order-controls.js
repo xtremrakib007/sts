@@ -113,26 +113,38 @@ function outletOutstanding({orders, collections, outlet, excludeOrderId, creditN
 }
 
 /**
- * Decides whether a new order breaches the outlet's credit limit.
- * Only credit outlets with a positive limit are checked.
+ * Decides whether a new order is held for credit: it takes the outlet past
+ * its credit limit, or the outlet has bills past its credit term (overdue,
+ * from outlet-account.js overdue()). Only credit outlets are checked.
  * @param {object} p
  * @param {object} p.outlet
  * @param {number} p.outstanding Balance before this order.
  * @param {number} p.orderTotal
- * @return {object|null} creditHold record, or null when within limit.
+ * @param {object|null} [p.overdue] Bills past the term, or null.
+ * @return {object|null} creditHold record, or null when neither applies.
  */
-function creditCheck({outlet, outstanding, orderTotal}) {
-  const limit = num(outlet && outlet.creditLimit);
-  if (!outlet || outlet.paymentType !== 'credit' || limit <= 0) return null;
+function creditCheck({outlet, outstanding, orderTotal, overdue}) {
+  if (!outlet || outlet.paymentType !== 'credit') return null;
+  const limit = num(outlet.creditLimit);
   const after = num(outstanding) + num(orderTotal);
-  if (after <= limit) return null;
-  return {
+  const over = limit > 0 && after > limit;
+  if (!over && !overdue) return null;
+  const hold = {
     status: 'pending',
     limit,
     outstanding: Math.round(num(outstanding) * 100) / 100,
     orderTotal: num(orderTotal),
-    exceededBy: Math.round((after - limit) * 100) / 100,
+    exceededBy: over ? Math.round((after - limit) * 100) / 100 : 0,
   };
+  if (overdue) {
+    Object.assign(hold, {
+      reason: over ? 'limit+overdue' : 'overdue',
+      termDays: num(overdue.termDays),
+      overdueDays: num(overdue.overdueDays),
+      overdueAmount: num(overdue.overdueAmount),
+    });
+  }
+  return hold;
 }
 
 const isCreditHeld = (o) => !!(o && o.creditHold && o.creditHold.status === 'pending');

@@ -372,3 +372,25 @@ At the end of the day delivery staff hand the cash they collected to the cashier
 - Out of stock products go into the cart as requests; products no longer sold are named.
 - **Stopped buying:** products in two or more of the older orders but in neither of the last two are not added. They are named in the message so the rep can ask the outlet about them.
 - Everything is at today's prices and can be changed in the cart before sending. **🔁 Repeat last order** still copies the last order exactly.
+
+## 25. Credit term: overdue bills hold new orders
+
+A credit outlet has a **credit limit** and a **credit term** (outlet form: Bill to
+Bill, 7–60 days or custom days). Before, only the limit was checked. Now a
+rep's new order is also held for admin approval when the outlet has bills
+**past its term**, even if it is under the limit:
+
+- **N-day term:** any unpaid bill older than N days is overdue.
+- **Bill to Bill:** the latest bill is paid when the next delivery comes,
+  so any *older* unpaid bill is overdue.
+- Payments (and credit notes, on the server) clear the oldest bills first,
+  the same as the Collections page.
+- Outlets with no term, cash outlets and orders placed by admins are not held.
+
+The order screen shows "⚠️ Overdue: RM … past the 30-day term (oldest … days)"
+when an outlet is picked, so the rep can collect first. Held orders show
+**💳 Overdue 45d** (or "Over limit + overdue"); admins approve or reject them
+like over-limit orders, and the push says why. The server checks again on
+every new order (`functions/index.js` `_creditHold`, using
+`functions/outlet-account.js`, an identical copy of `js/outlet-account.js`).
+

@@ -71,3 +71,47 @@ test('New Order screen: account panel, banner and Repeat are wired in', () => {
   assert.match(js, /async function ocRepeatLastOrder\(\)/);
   assert.match(js, /plan\.add\.forEach\(x => _ocSetItem\(x\.product, x\.ctnQty, x\.pcsQty, null\)\)/);
 });
+
+test('credit term: bills past the term hold a new order (overdue)', () => {
+  const credit = (term, extra) => ({ paymentType: 'credit', creditLimit: 5000, creditTerm: term, ...extra });
+  assert.equal(A.termDays(credit('30')), 30);
+  assert.equal(A.termDays(credit('bill_to_bill')), 0);
+  assert.equal(A.termDays(credit('custom', { creditCustomDays: 21 })), 21);
+  assert.equal(A.termDays(credit('')), null, 'no term: nothing to enforce');
+  assert.equal(A.termDays(credit('custom')), null);
+
+  const bills = [{ id: 'a', date: '2026-10-01', total: 100 }, { id: 'b', date: '2026-11-20', total: 60 }, { id: 'c', date: '2026-12-10', total: 50 }];
+  const day = '2026-12-17';
+  // 30 days: a (77 days) is late; b (27 days) and c are not. A payment clears the oldest first.
+  assert.deepEqual(A.overdue({ orders: bills, collections: [{ amount: 30 }], outlet: credit('30'), today: day }),
+    { termDays: 30, overdueDays: 77, overdueAmount: 70, overdueBills: 1, oldest: '2026-10-01' });
+  assert.equal(A.overdue({ orders: bills, collections: [{ amount: 100 }], outlet: credit('30'), today: day }), null, 'paid off the late bill');
+  // Credit notes count as payments (the server passes them).
+  assert.equal(A.overdue({ orders: bills, collections: [{ amount: 60 }], creditNotes: [{ amount: 40 }], outlet: credit('30'), today: day }), null);
+  // Bill to Bill: everything but the newest unpaid bill is overdue.
+  const b2b = A.overdue({ orders: bills, collections: [], outlet: credit('bill_to_bill'), today: day });
+  assert.deepEqual(b2b, { termDays: 0, overdueDays: 77, overdueAmount: 160, overdueBills: 2, oldest: '2026-10-01' });
+  assert.equal(A.overdue({ orders: bills.slice(2), collections: [], outlet: credit('bill_to_bill'), today: day }), null, 'one open bill is normal');
+  // The order being checked does not count against itself; cancelled orders never count.
+  assert.equal(A.overdue({ orders: [{ id: 'x', date: '2026-01-01', total: 9 }], collections: [], outlet: credit('7'), today: day, excludeOrderId: 'x' }), null);
+  assert.equal(A.overdue({ orders: [{ id: 'x', date: '2026-01-01', total: 9, status: 'Cancelled' }], collections: [], outlet: credit('7'), today: day }), null);
+  // Cash outlets and outlets with no term are never held for this.
+  assert.equal(A.overdue({ orders: bills, collections: [], outlet: { paymentType: 'cash', creditTerm: '7' }, today: day }), null);
+  assert.equal(A.overdue({ orders: bills, collections: [], outlet: credit(''), today: day }), null);
+  // An approved opening balance is the oldest bill.
+  const open = A.overdue({ orders: [], collections: [], outlet: credit('30', { balanceStatus: 'approved', openingBalance: 80, balanceApprovedAt: '2026-09-01' }), today: day });
+  assert.equal(open.overdueAmount, 80);
+  assert.equal(A.termLabel(0), 'Bill to Bill');
+  assert.equal(A.termLabel(30), '30-day term');
+});
+
+test('credit term: the app and the server use the same rule', () => {
+  assert.equal(read('functions/outlet-account.js'), read('js/outlet-account.js'), 'functions/outlet-account.js is an identical copy');
+  const idx = read('functions/index.js');
+  assert.match(idx, /const OA = require\('\.\/outlet-account'\)/);
+  assert.match(idx, /const overdue = OA\.overdue\(\{[\s\S]*?excludeOrderId: order\.id, today: LOC\.dayStr\(new Date\(\)\)/);
+  assert.match(idx, /ctl\.creditCheck\(\{ outlet, outstanding, orderTotal: order\.total, overdue \}\)/);
+  const ord = read('js/orders.js');
+  assert.match(ord, /const late=OutletAccount\.overdue\(\{orders,collections:cols,outlet,today:todayStr\(\)\}\);/);
+  assert.match(ord, /overdue: OutletAccount\.overdue\(\{ orders, collections: colD\.map/, 'the order screen shows overdue bills');
+});

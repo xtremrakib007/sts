@@ -451,6 +451,7 @@ function _eventTime(change, ctx) {
 
 // ── Stock and credit controls ────────────────────────────────
 const ctl = require('./order-controls');
+const OA = require('./outlet-account'); // bills past the credit term (identical to js/outlet-account.js)
 const sl = require('./stock-ledger');
 const rt = require('./returns');
 const FR = require('./field-returns');
@@ -561,11 +562,13 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
 }
 
 // Credit outlets: hold a salesman's order that would take the outlet past
-// its credit limit until an admin approves it. Orders placed by admins are
+// its credit limit, or that comes while the outlet has bills past its
+// credit term, until an admin approves it. Orders placed by admins are
 // their own approval.
 async function _creditHold(order, zid) {
   const outlet = await _loadOutlet(order.outletId, zid);
-  if (outlet.paymentType !== 'credit' || !(_num(outlet.creditLimit) > 0)) return null;
+  if (outlet.paymentType !== 'credit') return null;
+  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null) return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
   if (role === 'admin' || role === 'sub_admin') return null;
@@ -580,7 +583,13 @@ async function _creditHold(order, zid) {
     creditNotes: cns.docs.map(d => d.data()),
     outlet, excludeOrderId: order.id,
   });
-  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total });
+  const overdue = OA.overdue({
+    orders: ords.docs.map(d => d.data()),
+    collections: cols.docs.map(d => d.data()),
+    creditNotes: cns.docs.map(d => d.data()),
+    outlet, excludeOrderId: order.id, today: LOC.dayStr(new Date()),
+  });
+  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue });
 }
 
 // Prices: a salesman's new order must use the catalog prices (zone

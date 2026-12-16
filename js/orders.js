@@ -149,13 +149,13 @@ async function loadOrders() {
     <td style="font-size:12px;color:var(--tx2)">${o.items?.length||0} item${(o.items?.length||0)!==1?'s':''}</td>
     <td><span style="font-family:'Syne',sans-serif;font-weight:700;color:var(--acc)">${fmt(o.total)}</span>${discBadge}</td>
     <td style="font-size:12px;color:var(--tx2)">${o.date||'—'}</td>
-    <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span>${pricePending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="${escH((o.priceHold.issues||[]).map(x=>x.name+': '+x.problem).join('\n'))}">⚠️ Prices</span>`:''}${discPending?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:3px">🏷️ Disc?</span>':''}${belowMin?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="An item\'s price after discount is below its minimum price">🔒 Below min</span>':''}${creditPending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="Over credit limit by ${fmt(o.creditHold.exceededBy)}">💳 Credit?</span>`:''}</td>
+    <td><span class="bdg ${sBadge[o.status]||'bdg-gry'}">${o.status}</span>${pricePending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="${escH((o.priceHold.issues||[]).map(x=>x.name+': '+x.problem).join('\n'))}">⚠️ Prices</span>`:''}${discPending?'<span class="bdg bdg-ylw" style="font-size:9px;margin-left:3px">🏷️ Disc?</span>':''}${belowMin?'<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="An item\'s price after discount is below its minimum price">🔒 Below min</span>':''}${creditPending?`<span class="bdg bdg-red" style="font-size:9px;margin-left:3px" title="${escH(_creditHoldWhy(o.creditHold))}">💳 ${escH(_creditHoldShort(o.creditHold))}</span>`:''}</td>
     <td>${_deliveryCell(o,today)}</td>
     <td>
       <div style="display:flex;gap:5px;flex-wrap:wrap">
         <button class="btn btn-ghost btn-xs" onclick="viewOrder('${o._docId}')">👁</button>
         ${isAdmin()&&pricePending?`<button class="btn btn-ylw btn-xs" onclick="decidePriceHold('${o._docId}','fix')" title="Set every line to the catalog price and continue">🏷️ Fix prices</button><button class="btn btn-ghost btn-xs" onclick="decidePriceHold('${o._docId}','approve')" title="Keep the prices as placed">✔ As placed</button><button class="btn btn-red btn-xs" onclick="decidePriceHold('${o._docId}','reject')" title="Reject — cancels the order">✕ Prices</button>`:''}
-        ${isAdmin()&&creditPending?`<button class="btn btn-ylw btn-xs" onclick="approveCredit('${o._docId}',true)" title="Approve over credit limit">💳 Approve</button><button class="btn btn-red btn-xs" onclick="approveCredit('${o._docId}',false)" title="Reject — cancels the order">✕ Credit</button>`:''}
+        ${isAdmin()&&creditPending?`<button class="btn btn-ylw btn-xs" onclick="approveCredit('${o._docId}',true)" title="Approve: ${escH(_creditHoldShort(o.creditHold))}">💳 Approve</button><button class="btn btn-red btn-xs" onclick="approveCredit('${o._docId}',false)" title="Reject — cancels the order">✕ Credit</button>`:''}
         ${isAdmin()&&discPending?`<button class="btn btn-ylw btn-xs" onclick="approveDiscount('${o._docId}',true)" title="Approve discount & send to ERP">🏷️ Approve</button><button class="btn btn-red btn-xs" onclick="approveDiscount('${o._docId}',false)" title="Reject discount & send to ERP at full price">✕ Disc</button>`:''}
         ${_appOrderEditable(o)?`<button class="btn btn-ghost btn-xs" title="Edit / add products" onclick="editMyOrder('${o._docId}')">✏️</button>`:''}
         ${!isAdmin()&&_appOrderEditable(o)?`<button class="btn btn-red btn-xs" title="Cancel order" onclick="cancelMyOrder('${o._docId}')">✕</button>`:''}
@@ -333,6 +333,7 @@ async function _ocLoadAccount(outletId) {
   const orders = ordD.map(d => ({ _docId: d.id, ...d.data() }));
   const acct = { outletId,
     dues: OutletAccount.outletDues({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
+    overdue: OutletAccount.overdue({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
     last: OutletAccount.lastOrder(orders),
     orders,
     bought: [...new Set(orders.filter(o => o.status !== 'Cancelled').flatMap(o => (o.items || []).map(i => i.pid || i.productId)).filter(Boolean))] };
@@ -359,6 +360,7 @@ function _ocAccountHtml(a) {
       <div style="font-size:13px">${_ocDuesLine(d)}</div>
       ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${chips}</div>` : ''}
       <div style="font-size:11px;color:var(--tx3);margin-top:6px">${pay}${credit}</div>
+      ${a.overdue ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Overdue: ${fmt(a.overdue.overdueAmount)} past the ${escH(OutletAccount.termLabel(a.overdue.termDays))} (oldest ${a.overdue.overdueDays} days). ${isAdmin() ? '' : 'A new order waits for admin approval — collect payment first.'}</div>` : ''}
       ${d.due > 0 ? `<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="closeOrderCatalog();openNewCollection('${escH(a.outletId)}')">💰 Collect payment</button>` : ''}
     </div>
     <div class="card" style="padding:12px;margin-bottom:12px">
@@ -1376,7 +1378,7 @@ async function saveOrder() {
   // Credit outlets: an order that takes the outlet past its credit limit is
   // held for admin approval (the server re-checks this on every new order).
   const creditHold=await _creditLimitCheck(outletId,total);
-  if(creditHold&&!confirm(`⚠️ Credit limit exceeded\n\nLimit: ${fmt(creditHold.limit)}\nOutstanding: ${fmt(creditHold.outstanding)}\nThis order: ${fmt(total)}\nOver by: ${fmt(creditHold.exceededBy)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
+  if(creditHold&&!confirm(`⚠️ This order needs admin approval\n\n${_creditHoldWhy(creditHold)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
   const held=hasDiscount||!!creditHold;
   // Van sale (js/van-ui.js): the rep's van must hold every line.
   const vanSale=typeof vanSaleChecked==='function'&&vanSaleChecked();
@@ -1440,7 +1442,7 @@ async function saveOrder() {
     } else if(_isOffline()){
       showToast(`📴 Order ${ordId} saved on this phone — it will be sent automatically when you are back online`,'warn');
     } else if(creditHold){
-      showToast(`Order ${ordId} placed ✅\n⏳ Over credit limit by ${fmt(creditHold.exceededBy)} — waiting for admin approval`,'warn');
+      showToast(`Order ${ordId} placed ✅\n⏳ ${_creditHoldShort(creditHold)} — waiting for admin approval`,'warn');
     } else if(hasDiscount){
       showToast(`Order ${ordId} placed ✅\n⏳ Discount ${fmt(totalDiscountAmt)} pending admin approval — will appear in ERP after approval`,'warn');
     } else {
@@ -1467,24 +1469,45 @@ async function saveOrder() {
 async function _creditLimitCheck(outletId, orderTotal) {
   const outlet=allOutlets.find(o=>o.id===outletId);
   const limit=Number(outlet?.creditLimit)||0;
-  if(!outlet||outlet.paymentType!=='credit'||limit<=0||isAdmin())return null;
+  if(!outlet||outlet.paymentType!=='credit'||isAdmin())return null;
+  if(limit<=0&&OutletAccount.termDays(outlet)==null)return null;
   try {
     const {where}=window.__SF;
     const [ordD,colD]=await Promise.all([
       sfGet('orders',[where('outletId','==',outletId)]),
       sfGet('collections',[where('outletId','==',outletId)]),
     ]);
-    const ordered=ordD.map(d=>d.data()).filter(x=>x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
-    const paid=colD.map(d=>d.data()).reduce((s,x)=>s+(Number(x.amount)||0),0);
+    const orders=ordD.map(d=>d.data()), cols=colD.map(d=>d.data());
+    const ordered=orders.filter(x=>x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
+    const paid=cols.reduce((s,x)=>s+(Number(x.amount)||0),0);
     const opening=outlet.balanceStatus==='approved'?(Number(outlet.openingBalance)||0):0;
     const outstanding=Math.max(0,ordered-paid+opening);
     const after=outstanding+(Number(orderTotal)||0);
-    if(after<=limit)return null;
-    return {status:'pending',limit,outstanding:Math.round(outstanding*100)/100,orderTotal:Number(orderTotal)||0,exceededBy:Math.round((after-limit)*100)/100};
+    const over=limit>0&&after>limit;
+    // Bills past the outlet's credit term (js/outlet-account.js) hold it too.
+    const late=OutletAccount.overdue({orders,collections:cols,outlet,today:todayStr()});
+    if(!over&&!late)return null;
+    const hold={status:'pending',limit,outstanding:Math.round(outstanding*100)/100,orderTotal:Number(orderTotal)||0,exceededBy:over?Math.round((after-limit)*100)/100:0};
+    if(late)Object.assign(hold,{reason:over?'limit+overdue':'overdue',termDays:late.termDays,overdueDays:late.overdueDays,overdueAmount:late.overdueAmount});
+    return hold;
   } catch(e) {
     console.warn('[credit] check failed — server will enforce:', e.message);
     return null;
   }
+}
+
+// Why a credit hold was made, for messages: over the limit, bills past the
+// credit term, or both.
+function _creditHoldWhy(h) {
+  if(!h)return '';
+  const lines=[];
+  if(h.exceededBy>0)lines.push(`Over credit limit by ${fmt(h.exceededBy)} (limit ${fmt(h.limit)}, owes ${fmt(h.outstanding)}, this order ${fmt(h.orderTotal)})`);
+  if(h.overdueDays>0)lines.push(`Bills overdue: ${fmt(h.overdueAmount)}, oldest ${h.overdueDays} days (${OutletAccount.termLabel(h.termDays)})`);
+  return lines.join('\n');
+}
+function _creditHoldShort(h) {
+  if(!h)return '';
+  return h.exceededBy>0&&h.overdueDays>0?'Over limit + overdue':h.overdueDays>0?`Overdue ${h.overdueDays}d`:'Over credit limit';
 }
 
 async function approveCredit(id, approve=true) {
@@ -1494,12 +1517,12 @@ async function approveCredit(id, approve=true) {
   if(!o){showToast('Order not found','error');return;}
   const h=o.creditHold;
   if(!h||h.status!=='pending'){showToast('No pending credit approval on this order','warn');return;}
-  const msg=`${approve?'APPROVE':'REJECT'} order ${o.id||id} over the credit limit?\n\nLimit: ${fmt(h.limit)}\nOutstanding: ${fmt(h.outstanding)}\nThis order: ${fmt(h.orderTotal)}\nOver by: ${fmt(h.exceededBy)}\n\n${approve?'The order continues to the ERP.':'The order will be cancelled and its stock released.'}`;
+  const msg=`${approve?'APPROVE':'REJECT'} order ${o.id||id} (credit)?\n\n${_creditHoldWhy(h)}\n\n${approve?'The order continues to the ERP.':'The order will be cancelled and its stock released.'}`;
   if(!confirm(msg))return;
   const now=new Date().toISOString();
   const decided={...h,status:approve?'approved':'rejected',decidedBy:CU.uid,decidedByName:CU.name,decidedAt:now};
   if(!approve){
-    await sfUpdate('orders',id,{creditHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:'Credit limit exceeded'});
+    await sfUpdate('orders',id,{creditHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:h.overdueDays>0&&!(h.exceededBy>0)?'Bills overdue':'Credit limit exceeded'});
   } else {
     const discPending=(o.discount&&o.discount.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');
     await sfUpdate('orders',id,discPending

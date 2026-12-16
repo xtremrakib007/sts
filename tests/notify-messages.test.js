@@ -59,3 +59,13 @@ test('reps cannot write ERP orders directly', () => {
   assert.match(block, /allow create: if isStsbERPAdmin\(\);/);
   assert.doesNotMatch(block, /allow create:[^;]*sales_rep/);
 });
+
+test('credit hold for overdue bills says so', () => {
+  const nm = require('../functions/notify-messages');
+  const h = {status: 'pending', exceededBy: 0, overdueDays: 40, overdueAmount: 250, termDays: 30};
+  const m = nm.orderCreated({id: 'ORD-1', createdByName: 'Ali', creditHold: h}, 'd1');
+  assert.equal(m.title, '💳 Overdue Bills: Approval Needed');
+  assert.match(m.body, /Ali placed ORD-1 — RM ?250\.00 overdue \(40 days\)/);
+  const rej = nm.orderUpdated({creditHold: h}, {id: 'ORD-1', creditHold: {...h, status: 'rejected'}}, 'd1');
+  assert.match(rej[0].body, /rejected: bills overdue/);
+});
