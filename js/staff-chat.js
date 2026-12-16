@@ -384,6 +384,7 @@
         drawPending('Encrypting and sending…');
         const bytes = new Uint8Array(await file.arrayBuffer());
         await Core().sendFile(S.ctx, c, { bytes, name: file.name, type: file.type }, text);
+        if (A()) A().forgetPreview(file);
         S.pending = null;
         drawPending();
       } else await Core().send(S.ctx, c, text);
@@ -501,11 +502,13 @@
     if (!box) return;
     const f = S.pending;
     if (!f) { box.innerHTML = ''; return; }
-    const icon = A() ? A().iconFor(f.type, f.name) : '📄';
-    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${icon} <b translate="no">${esc(f.name)}</b> · ${esc(sizeText(f.size))}${note ? ' · ' + esc(note) : ' · add a caption, then ➤'}
+    const pv = A() ? A().previewHtml(f) : '📄';
+    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${pv}<span class="cha-pvtx"><b translate="no">${esc(f.name)}</b><span>${esc(sizeText(f.size))}${note ? ' · ' + esc(note) : ' · add a caption, then ➤'}</span></span>
       <button class="btn btn-ghost btn-sm cha-x" id="stcPendX" title="Remove">✕</button></div>`;
     const x = $('#stcPendX');
-    if (x) x.onclick = () => { S.pending = null; drawPending(); };
+    if (x) x.onclick = () => { if (A()) A().forgetPreview(S.pending); S.pending = null; drawPending(); };
+    const img = box.querySelector('.cha-pv');
+    if (img && A()) img.onclick = () => A().zoomPreview(f);
   }
 
   async function chooseFile(accept) {
@@ -515,6 +518,7 @@
     const bad = A().staffProblem(f);
     if (bad) { toast(bad, 'error'); return; }
     f = await A().shrinkImage(f);
+    if (S.pending) A().forgetPreview(S.pending);
     S.pending = f;
     drawPending();
     const ta = $('#stcText'); if (ta) ta.focus();

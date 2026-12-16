@@ -9,6 +9,7 @@ const A = require('../js/chat-attach.js');
 const shx = require('../functions/shop-extras.js');
 const { shopSku } = require('../functions/shop-sync.js');
 const C = require('../js/staff-chat-crypto.js');
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 const root = path.join(__dirname, '..');
 const URL_OK = 'https://firebasestorage.googleapis.com/v0/b/stfm-sales.firebasestorage.app/o/shopChatFiles%2Fc1%2Fab?alt=media&token=t';
@@ -102,4 +103,27 @@ test('both apps load the helpers; the ERP gets them from /vendor; deploy sets th
   const run = (cmd, args, o = {}) => { cmds.push([cmd, ...args].join(' ')); return o.json ? null : ''; };
   require('../saas/deploy.js').deploy('sairah', { only: 'backend', dryRun: true, log: (m) => logs.push(m), run });
   assert.ok(cmds.some((c) => /gcloud storage buckets update gs:\/\/stfm-sales\.firebasestorage\.app --cors-file=/.test(c)), cmds.join('\n'));
+});
+
+test('a chosen photo or video is previewed before sending; other files show an icon', () => {
+  const made = [], freed = [];
+  const saved = globalThis.URL;
+  globalThis.URL = { createObjectURL: (f) => { made.push(f.name); return 'blob:' + f.name; }, revokeObjectURL: (u) => freed.push(u) };
+  try {
+    const photo = { name: 'shelf "1".jpg', type: 'image/jpeg', size: 1000 };
+    assert.match(A.previewHtml(photo), /<img class="cha-pv" src="blob:shelf &quot;1&quot;\.jpg" alt="shelf &quot;1&quot;\.jpg">/);
+    A.previewHtml(photo);
+    assert.deepEqual(made, ['shelf "1".jpg'], 'one address per file, however often it is drawn');
+    assert.match(A.previewHtml({ name: 'v.mp4', type: 'video/mp4' }), /<video class="cha-pv" src="blob:v\.mp4" muted playsinline/);
+    assert.match(A.previewHtml({ name: 'a.pdf', type: 'application/pdf' }), /<span class="cha-pv-ico">📕<\/span>/);
+    A.forgetPreview(photo);
+    assert.deepEqual(freed, ['blob:shelf "1".jpg']);
+    assert.equal(photo.__chaUrl, '');
+  } finally { globalThis.URL = saved; }
+  for (const f of ['js/staff-chat.js', 'js/shop-chats.js']) {
+    const src = read(f);
+    assert.match(src, /previewHtml\(/, f);
+    assert.match(src, /forgetPreview\(/, f);
+    assert.match(src, /zoomPreview\(/, f);
+  }
 });

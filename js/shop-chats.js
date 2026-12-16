@@ -151,6 +151,7 @@
         extra = { file };
       }
       await _post(extra);
+      if (_pending) A().forgetPreview(_pending);
       _pending = null;
       _drawPending();
     } catch (e) { showToast('Could not send: ' + e.message, 'error'); _drawPending(); }
@@ -161,8 +162,10 @@
     const box = document.getElementById('scPending');
     if (!box) return;
     if (!_pending || !A()) { box.innerHTML = ''; return; }
-    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${A().iconFor(_pending.type, _pending.name)} <b translate="no">${esc(_pending.name)}</b> · ${esc(A().sizeText(_pending.size))}${note ? ' · ' + esc(note) : ' · add a message, then Send'}
+    box.innerHTML = `<div class="cha-bar${note ? ' cha-busy' : ''}">${A().previewHtml(_pending)}<span class="cha-pvtx"><b translate="no">${esc(_pending.name)}</b><span>${esc(A().sizeText(_pending.size))}${note ? ' · ' + esc(note) : ' · add a message, then Send'}</span></span>
       <button class="btn btn-ghost btn-sm cha-x" onclick="shopChatClearFile()">✕</button></div>`;
+    const pv = box.querySelector('.cha-pv');
+    if (pv) { const f = _pending; pv.onclick = () => A().zoomPreview(f); }
   }
 
   async function _chooseFile(accept) {
@@ -171,6 +174,7 @@
     file = await A().shrinkImage(file);
     const bad = A().shopProblem(file);
     if (bad) { showToast(bad, 'error'); return; }
+    if (_pending) A().forgetPreview(_pending);
     _pending = file;
     _drawPending();
     document.getElementById('scReply')?.focus();
@@ -192,7 +196,7 @@
       } },
     ]);
   }
-  function shopChatClearFile() { _pending = null; _drawPending(); }
+  function shopChatClearFile() { if (A()) A().forgetPreview(_pending); _pending = null; _drawPending(); }
 
   // Unread count on the home tile from the start, for the people who answer.
   function watchShopChatBadge() { if (canShopChat() && document.getElementById('scList')) loadShopChats(); }
