@@ -348,6 +348,9 @@
     if (!el) return false;
     el.remove();
     document.removeEventListener('keydown', _viewerKey);
+    // The app's back handlers (js/ui.js __backPhoto, index.html) skip the
+    // back step this close makes, so the page behind stays.
+    root.__photoClosedAt = Date.now();
     if (_viewerHist) { _viewerHist = false; if (!fromHistory) { try { history.back(); } catch (e) { /* ignore */ } } }
     return true;
   }

@@ -207,12 +207,27 @@ new MutationObserver(() => {
 }).observe(document.documentElement, { childList: true, subtree: true });
 
 // ═══════════════ ANDROID BACK BUTTON (Capacitor) ═══════════════
+// The back button first closes a full-screen photo (#photoViewer: js/attendance.js
+// viewPhoto, js/chat-attach.js viewMedia) and does nothing else. The app has more
+// than one back handler (this one, index.html's page history and popstate), and
+// all of them run on one press: the first to close the photo notes the time, and
+// the others see it and stop, so the page behind the photo stays as it was.
+// fromHistory: called from popstate, where the browser already went back.
+window.__backPhoto=function(fromHistory){
+  if(Date.now()-(window.__photoClosedAt||0)<600)return true;
+  const el=document.getElementById('photoViewer');
+  if(!el)return false;
+  if(window.ChatAttach&&typeof ChatAttach.closeViewer==='function')ChatAttach.closeViewer(!!fromHistory);
+  else el.remove();
+  window.__photoClosedAt=Date.now();
+  return true;
+};
 window.addEventListener('load',()=>{
   if(!window.Capacitor?.isNativePlatform?.())return;
   const {App}=window.Capacitor.Plugins;
   App.addListener('backButton',()=>{
     // A full-screen photo closes first
-    if(typeof closePhotoViewer==='function'&&closePhotoViewer())return;
+    if(window.__backPhoto())return;
     // If a modal is open, close it first
     const openModal=document.querySelector('.modal.show,.moverlay.show');
     if(openModal){openModal.classList.remove('show');return;}

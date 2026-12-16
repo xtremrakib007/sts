@@ -334,6 +334,7 @@ async function loadAttHistory() {
 // Full-screen photo inside the app (a new window has no way back in the APK).
 // Closes with ✕, a tap outside the photo, Escape or the phone's back button.
 function viewPhoto(src) {
+  if(window.ChatAttach&&typeof ChatAttach.viewMedia==='function'&&ChatAttach.viewMedia(src,'image','photo.jpg'))return;
   closePhotoViewer();
   const el=document.createElement('div');
   el.id='photoViewer';
@@ -344,7 +345,7 @@ function viewPhoto(src) {
   el.addEventListener('click',e=>{if(e.target===el)closePhotoViewer();});
   document.body.appendChild(el);
 }
-function closePhotoViewer(){const el=document.getElementById('photoViewer');if(el){el.remove();return true;}return false;}
+function closePhotoViewer(){if(window.ChatAttach&&typeof ChatAttach.closeViewer==='function')return ChatAttach.closeViewer();const el=document.getElementById('photoViewer');if(el){el.remove();return true;}return false;}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePhotoViewer();});
 
 function calcH(ci,co){const[ch,cm]=ci.split(':').map(Number);const[oh,om]=co.split(':').map(Number);const m=(oh*60+om)-(ch*60+cm);return`${Math.floor(m/60)}h ${m%60}m`;}
