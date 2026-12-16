@@ -1457,7 +1457,26 @@ service cloud.firestore {
           && request.resource.data.iv is string && request.resource.data.iv.size() <= 32
           && request.resource.data.ct is string && request.resource.data.ct.size() <= 24000
           && request.resource.data.byName is string && request.resource.data.byName.size() <= 80;
-        allow update, delete: if false;
+        // Edit (the sender, within 24 hours: new ciphertext, same key version)
+        // or delete for everyone (the sender, or a group manager in a group:
+        // the ciphertext is wiped). A deleted message stays deleted.
+        allow update: if chatStaff() && request.auth.uid in chatDoc().members
+          && !resource.data.get('deleted', false)
+          && (
+            (resource.data.by == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['iv', 'ct', 'editedAt'])
+              && request.resource.data.editedAt == request.time
+              && request.time < resource.data.at + duration.value(24, 'h')
+              && request.resource.data.iv is string && request.resource.data.iv.size() > 0 && request.resource.data.iv.size() <= 32
+              && request.resource.data.ct is string && request.resource.data.ct.size() > 0 && request.resource.data.ct.size() <= 24000)
+            || ((resource.data.by == request.auth.uid || (chatDoc().type == 'group' && chatManager()))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['iv', 'ct', 'deleted', 'deletedAt', 'deletedBy'])
+              && request.resource.data.deleted == true
+              && request.resource.data.iv == '' && request.resource.data.ct == ''
+              && request.resource.data.deletedBy == request.auth.uid
+              && request.resource.data.deletedAt == request.time)
+          );
+        allow delete: if false;
       }
     }
 

@@ -17,6 +17,8 @@
 //   staffChats/{id}         { type:'dm'|'group', name, members[], memberNames{}, createdBy, kv,
 //                             locks: { v<kv>: { <uid>: wrap } }, lastAt, lastBy, lastByName, readAt{} }
 //   staffChats/{id}/messages/{m}  { by, byName, at, kv, iv, ct }   — no plain text anywhere
+//                             edited: + editedAt (the sender, within EDIT_HOURS, same key version)
+//                             deleted for everyone: iv = ct = '', deleted, deletedAt, deletedBy
 // Storage: staffChatFiles/{chatId}/{id}   encrypted files (storage.rules)
 (function (root) {
   'use strict';
@@ -24,6 +26,7 @@
   const MANAGERS = ['admin', 'sub_admin', 'super_admin'];
   const MAX_TEXT = 4000;
   const MAX_FILE = 25 * 1024 * 1024;
+  const EDIT_HOURS = 24;
   const canManageGroups = (role) => MANAGERS.includes(role);
   const dmId = (a, b) => [a, b].sort().join('_');
   const vk = (kv) => 'v' + kv;
@@ -278,8 +281,49 @@
     return _post(ctx, chat, { t: caption || '', p });
   }
 
-  /** A message's body { t, f?, p? }, or null when this phone cannot open it. */
+  // ── Editing and deleting ──
+  /** The sender can change a message's text for EDIT_HOURS after sending it. */
+  function canEdit(msg, uid, now) {
+    if (!msg || msg.deleted || msg.by !== uid) return false;
+    const at = ms(msg.at);
+    return !at || (now == null ? Date.now() : now) - at < EDIT_HOURS * 3600 * 1000;
+  }
+  /** The sender deletes for everyone; in a group, admins and Regional Managers too. */
+  function canDelete(msg, me, chat) {
+    if (!msg || msg.deleted || !me) return false;
+    return msg.by === me.uid || (!!chat && chat.type === 'group' && canManageGroups(me.role));
+  }
+
+  /** New text for one of my messages; a file or product in it stays. */
+  async function edit(ctx, chat, msg, text) {
+    const { fs, db, me } = ctx;
+    if (!canEdit(msg, me.uid)) throw new Error(`Only your own messages, within ${EDIT_HOURS} hours, can be edited.`);
+    const t = String(text || '').trim();
+    if (t.length > MAX_TEXT) throw new Error(`Message too long (most ${MAX_TEXT} characters).`);
+    const old = await readBody(ctx, chat, msg);
+    if (!old) throw new Error('This phone cannot open that message.');
+    if (!t && !old.f && !old.p) throw new Error('The message is empty — delete it instead.');
+    if (t === old.t) return false;
+    const { key } = await chatKey(ctx, chat, msg.kv);
+    const body = { t };
+    if (old.f) body.f = old.f;
+    if (old.p) body.p = old.p;
+    const e = await C.encryptMsg(key, body, chat.id, me.uid);
+    await fs.updateDoc(fs.doc(db, 'staffChats', chat.id, 'messages', msg.id), { iv: e.iv, ct: e.ct, editedAt: fs.serverTimestamp() });
+    return true;
+  }
+
+  /** Deletes a message for everyone: what it said (and its file's key) is wiped. */
+  async function remove(ctx, chat, msg) {
+    const { fs, db, me } = ctx;
+    if (!canDelete(msg, me, chat)) throw new Error('You can only delete your own messages.');
+    await fs.updateDoc(fs.doc(db, 'staffChats', chat.id, 'messages', msg.id),
+      { iv: '', ct: '', deleted: true, deletedAt: fs.serverTimestamp(), deletedBy: me.uid });
+  }
+
+  /** A message's body { t, f?, p? }, { deleted } when deleted, or null when this phone cannot open it. */
   async function readBody(ctx, chat, msg) {
+    if (msg && msg.deleted) return { t: '', deleted: true };
     try {
       const { key } = await chatKey(ctx, chat, msg.kv);
       const b = await C.decryptMsg(key, msg, chat.id);
@@ -332,7 +376,7 @@
   }
 
   const api = { MANAGERS, MAX_TEXT, canManageGroups, dmId, identityState, setupIdentity, restoreIdentity, changePin, refreshProfile,
-    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, sendFile, sendProduct, readBody, readText, openFile, MAX_FILE, markRead, isUnread, title, ms, requestDirectory, invite };
+    chatKey, openDm, createGroup, setMembers, leave, rename, heal, send, sendFile, sendProduct, EDIT_HOURS, canEdit, canDelete, edit, remove, readBody, readText, openFile, MAX_FILE, markRead, isUnread, title, ms, requestDirectory, invite };
   root.StaffChatCore = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis);
