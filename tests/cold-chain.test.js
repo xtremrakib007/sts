@@ -65,7 +65,7 @@ test('wiring: app, server, rules, ERP, top sheet', () => {
   assert.match(rules, /match \/coldChecks\/\{id\}/);
   assert.match(rules, /request\.resource\.data\.frozenTemp is number/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/cold-chain\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/cold-chain\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="coldChain"/);
   assert.match(portal, /coldChain: \(\) => window\.coldChain\(\)/);
   assert.match(portal, /warehouse: \['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain'/);

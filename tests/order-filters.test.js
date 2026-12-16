@@ -47,7 +47,7 @@ test('salesman and route dropdown options', () => {
 
 test('ERP Sales Orders page uses the folders and filters', () => {
   const html = read('public/portal/index.html');
-  assert.match(html, /<script defer src="\/vendor\/order-filters\.js"><\/script>/);
+  assert.match(html, /<script defer src="\/vendor\/order-filters\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(read('build.js'), /'js\/order-filters\.js': 'vendor\/order-filters\.js'/);
   for (const id of ['soRep', 'soRoute', 'soFrom', 'soTo', 'soDateBy', 'soFolders']) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /OF\.filterOrders\(list, f\)/);

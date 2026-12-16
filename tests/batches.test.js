@@ -68,7 +68,7 @@ test('the ERP: goods-received note, picking, recall and rules', () => {
   assert.match(portal, /addDoc\(collection\(_db, C\('batches'\)\)/);
   assert.match(portal, /patch\.pickBatches = lines; patch\.batchNos = window\.Batches\.searchKeys\(lines\)/);
   assert.match(portal, /where\('batchNos', 'array-contains', k\)/);
-  assert.match(portal, /<script defer src="\/vendor\/batches\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/batches\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(read('build.js'), /'js\/batches\.js': 'vendor\/batches\.js'/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_batches\/\{batchId\}/);

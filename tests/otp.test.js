@@ -96,7 +96,7 @@ test('wiring: server, rules, Sales App, ERP portal, owner reset', () => {
   const boot = read('js/boot.js');
   assert.ok(boot.indexOf('AdminOtp.gate(') > 0 && boot.indexOf('AdminOtp.gate(') < boot.indexOf("if (CU.role === 'super_admin')"), 'before the app loads');
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/admin-otp\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/admin-otp\.js(?:\?v=\w+)?"><\/script>/);
   assert.equal((portal.match(/if \(!\(await _adminOtpGate\(user, r\.profile\)\)\) return;/g) || []).length, 2, 'both sign-in paths');
   const b = read('build.js');
   assert.match(b, /'js\/admin-otp\.js': 'vendor\/admin-otp\.js'/);

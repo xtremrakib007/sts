@@ -84,7 +84,7 @@ test('recount and sheet numbers', () => {
 test('wired into the ERP, roles and rules', () => {
   assert.match(read('build.js'), /'js\/stock-take\.js': 'vendor\/stock-take\.js'/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/stock-take\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/stock-take\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /stockTake: \(\) => window\.stockTake\(\)/);
   assert.match(portal, /warehouse: \['inventory', 'stockTake'/);
   assert.match(portal, /window\.postStockTake = async[\s\S]{0,600}requestStockMovement\(r\)/);

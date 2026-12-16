@@ -29,7 +29,7 @@ test('Sales App: tile for all staff, page, scripts in order, notification tap', 
 test('ERP portal: Staff Chat in every mode, shared scripts from /vendor', () => {
   const portal = read('public/portal/index.html');
   for (const f of ['staff-chat-crypto', 'staff-chat-core', 'staff-chat']) {
-    assert.match(portal, new RegExp(`<script defer src="/vendor/${f}\\.js"></script>`));
+    assert.match(portal, new RegExp(`<script defer src="/vendor/${f}\\.js(?:\\?v=\\w+)?"></script>`));
     assert.match(read('build.js'), new RegExp(`'js/${f}\\.js': 'vendor/${f}\\.js'`));
   }
   assert.match(portal, /function buildSidebar\(\) \{\n  _buildSidebarBase\(\);/);

@@ -75,7 +75,7 @@ test('invoices carry a random token and print an e-Invoice QR code', () => {
   assert.match(p, /crypto\.getRandomValues\(new Uint8Array\(16\)\)/);
   assert.match(p, /tx\.set\(invRef, \{ \.\.\._invoiceFromOrder\(orderId, o, no\), einvoiceToken \}\)/);
   assert.match(read('js/invoice-template.js'), /Scan for E-Invoice/);
-  assert.match(p, /<script defer src="\/vendor\/qrcode\.js"><\/script>/);
+  assert.match(p, /<script defer src="\/vendor\/qrcode\.js(?:\?v=\w+)?"><\/script>/);
   const page = read('public/einvoice.html');
   assert.match(page, /setDoc\(doc\(db, 'stsb_einvoice_requests', invoiceNo\), data\)/);
   assert.match(page, /\/\^\[a-f0-9\]\{32\}\$\/\.test\(token\)/);
@@ -140,7 +140,7 @@ test('ERP products page reads the Sales App catalogue and offers Excel/CSV impor
   assert.match(p, /const \[prods, inv(, mins)?\] = await Promise\.all\(\[_allProducts\(\)/);
   assert.match(p, /onclick="exportProducts\('xlsx'\)"/);
   assert.match(p, /accept="\.xlsx,\.csv/);
-  assert.match(p, /<script defer src="\/vendor\/read-excel-file\.js"><\/script>/);
+  assert.match(p, /<script defer src="\/vendor\/read-excel-file\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(p, /const _xlSafe = v => \(typeof v === 'string' && \/\^\[=\+@\\t\\r\]\/\.test\(v\)\)/, 'no spreadsheet formula injection');
   assert.match(p, /<html lang="en" data-theme="light">/, 'light by default');
   assert.match(p, /localStorage\.setItem\('erp-theme', next\)/);

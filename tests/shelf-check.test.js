@@ -97,7 +97,7 @@ test('wiring: required at check-out, app screens, rules, ERP', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /match \/shelfChecks\/\{id\}/); assert.match(rules, /match \/shelfCheckPhotos\/\{id\}/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/shelf-check\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/shelf-check\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="shelfChecks"/);
   assert.match(portal, /shelfChecks: \(\) => window\.shelfChecks\(\)/);
   assert.match(portal, /ShelfCheck\.reportHtml\(ShelfCheck\.summary\(list\)/);

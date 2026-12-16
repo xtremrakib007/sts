@@ -35,7 +35,7 @@ test('several failures on one page: one notice, the worst kind, one reference', 
 
 test('ERP: no silent empty lists; notice with Retry and reference', () => {
   const p = read('public/portal/index.html');
-  assert.match(p, /<script defer src="\/vendor\/load-state\.js"><\/script>/);
+  assert.match(p, /<script defer src="\/vendor\/load-state\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(read('build.js'), /'js\/load-state\.js': 'vendor\/load-state\.js'/);
   // The old silent fallbacks are gone (badge counters only warn in the console)
   assert.doesNotMatch(p, /\.catch\(\s*\(\)\s*=>\s*\(\s*\{\s*docs:\s*\[\]\s*\}\s*\)\s*\)/);

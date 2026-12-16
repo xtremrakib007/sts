@@ -52,7 +52,7 @@ test('local day uses the given time zone', () => {
 
 test('ERP portal has the Delivery Report page; the Sales App records payment and shows the delivery dashboard', () => {
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/delivery-report\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/delivery-report\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="deliveryReport"/);
   assert.match(portal, /window\.DeliveryReport\.buildDeliveryReport\(orders, st\)/);
   assert.match(read('build.js'), /'js\/delivery-report\.js': 'vendor\/delivery-report\.js'/);

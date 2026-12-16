@@ -278,6 +278,24 @@ async function build() {
     }
   }
 
+  // Versions on the portal's /vendor/ addresses, so browsers fetch the new
+  // files instead of year-old cached ones (scripts/vendor-stamp.js).
+  {
+    const VS = require('./scripts/vendor-stamp.js');
+    const versions = {};
+    const all = crypto.createHash('sha256');
+    for (const [from, to] of Object.entries(VENDOR_FILES)) {
+      const buf = fs.readFileSync(from);
+      versions[to] = VS.hash(buf);
+      all.update(to).update(buf);
+    }
+    const portalFile = path.join('public', 'portal', 'index.html');
+    const before = fs.readFileSync(portalFile, 'utf8');
+    const after = VS.stamp(before, versions, all.digest('hex').slice(0, 10));
+    if (after !== before) fs.writeFileSync(portalFile, after, 'utf8');
+    console.log(`   🔖 public/portal/index.html: ${(after.match(/\/vendor\/[^"']+\?v=/g) || []).length} vendor addresses versioned`);
+  }
+
   // The ERP portal also ships inside the app: storemen work in its
   // warehouse pages (js/boot.js _openWarehouse). public/portal is its source.
   fs.mkdirSync(path.join('www', 'portal'), { recursive: true });

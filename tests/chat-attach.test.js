@@ -94,7 +94,7 @@ test('both apps load the helpers; the ERP gets them from /vendor; deploy sets th
   assert.match(fs.readFileSync(path.join(root, 'build.js'), 'utf8'), /'js\/chat-attach\.js': 'vendor\/chat-attach\.js'/);
   assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /<script src="js\/chat-attach\.js"><\/script>/);
   const portal = fs.readFileSync(path.join(root, 'public/portal/index.html'), 'utf8');
-  assert.match(portal, /<script defer src="\/vendor\/chat-attach\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/chat-attach\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /getBytes as _stBytes/);
   const cors = JSON.parse(fs.readFileSync(path.join(root, 'storage-cors.json'), 'utf8'));
   assert.deepEqual(cors[0].method, ['GET'], 'downloads only');

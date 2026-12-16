@@ -59,7 +59,7 @@ test('draft purchase orders: one per supplier, in the stock unit with cartons no
 
 test('ERP: Reorder Suggestions page, drafts on HQ Orders, GRN by stock item', () => {
   const html = read('public/portal/index.html');
-  assert.match(html, /<script defer src="\/vendor\/reorder\.js"><\/script>/);
+  assert.match(html, /<script defer src="\/vendor\/reorder\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(read('build.js'), /'js\/reorder\.js': 'vendor\/reorder\.js'/);
   assert.match(html, /data-page="reorder"/);
   assert.match(html, /priceHistory, reorder,/);

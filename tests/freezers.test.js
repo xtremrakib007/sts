@@ -98,7 +98,7 @@ test('wired into the app, server, rules and ERP', () => {
   assert.match(rules, /match \/freezers\/\{id\}/);
   assert.match(rules, /match \/freezerChecks\/\{id\}/);
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/freezers\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/freezers\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="freezers"/);
   assert.match(portal, /freezers: \(\) => window\.freezers\(\)/);
 });
