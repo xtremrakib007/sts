@@ -341,3 +341,13 @@ At the end of the day delivery staff hand the cash they collected to the cashier
 - **Review (Warehouse Manager / ERP admin):** the differences with their value, totals short / over / net and the match rate. A line whose stock moved since the count started is marked. Tick lines and **↩️ Send back for recount**, **✖️ Cancel**, or **✅ Post**.
 - **Posting** makes one stock adjustment per difference (counted − book at the start), in the sheet's warehouse, with the sheet number in the reason. They go through the normal stock requests: above the approval limit they wait in **✅ Stock Approvals** for a second admin; then they appear in Stock Movements and the accounts.
 - Data: `stsb_stock_takes` (the store team cannot change the book figures; only the Warehouse Manager / ERP admin post or send back).
+
+## 24. Suggested order at the outlet
+
+**Sales App → New Order**, after choosing the outlet: **🛒 Suggested order** (under the last order, and above the products while the cart is empty).
+
+- It looks at the outlet's last 6 orders from the past 120 days (cancelled ones are ignored).
+- A product is suggested when the outlet bought it in at least half of those orders, or in the last one. The quantity is what it usually buys, adjusted for how long it has been since the last order compared with its usual gap between orders (from half to one and a half times). Products bought in cartons are rounded to whole cartons.
+- Out of stock products go into the cart as requests; products no longer sold are named.
+- **Stopped buying:** products in two or more of the older orders but in neither of the last two are not added. They are named in the message so the rep can ask the outlet about them.
+- Everything is at today's prices and can be changed in the cart before sending. **🔁 Repeat last order** still copies the last order exactly.

@@ -334,6 +334,7 @@ async function _ocLoadAccount(outletId) {
   const acct = { outletId,
     dues: OutletAccount.outletDues({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
     last: OutletAccount.lastOrder(orders),
+    orders,
     bought: [...new Set(orders.filter(o => o.status !== 'Cancelled').flatMap(o => (o.items || []).map(i => i.pid || i.productId)).filter(Boolean))] };
   // Another outlet may have been picked while this one loaded.
   if (document.getElementById('ordOutlet')?.value === outletId) { _ocAcct = acct; _ocBought = new Set(acct.bought); }
@@ -363,7 +364,10 @@ function _ocAccountHtml(a) {
     <div class="card" style="padding:12px;margin-bottom:12px">
       ${o ? `<div style="font-size:12px;font-weight:700">🔁 Last order <span style="font-weight:500;color:var(--tx3)">${escH(o.id || '')} · ${escH(o.date || '')}</span></div>
         <div style="font-size:11px;color:var(--tx2);margin:4px 0 8px">${o.items.length} product${o.items.length === 1 ? '' : 's'} · ${fmt(OutletAccount.amountDue(o))} — ${items}</div>
-        <button class="btn btn-primary btn-sm" onclick="ocRepeatLastOrder()">🔁 Repeat this order</button>`
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-primary btn-sm" onclick="ocRepeatLastOrder()">🔁 Repeat this order</button>
+          <button class="btn btn-ghost btn-sm" onclick="ocSuggestedOrder()">🛒 Suggested order</button>
+        </div>`
       : '<div style="font-size:12px;color:var(--tx3)">🔁 No earlier orders for this outlet</div>'}
     </div>`;
 }
@@ -393,7 +397,7 @@ async function _ocRenderBanner() {
     if (document.getElementById('ordOutlet')?.value !== id) return;
     el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:var(--s2);border-bottom:1px solid var(--bdr);font-size:12px">
       <span>${_ocDuesLine(a.dues)}</span>
-      ${a.last && !ordItems.length ? `<button class="btn btn-ghost btn-xs" style="margin-left:auto" onclick="ocRepeatLastOrder()">🔁 Repeat last order</button>` : ''}</div>`;
+      ${a.last && !ordItems.length ? `<span style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-ghost btn-xs" onclick="ocSuggestedOrder()">🛒 Suggested</button><button class="btn btn-ghost btn-xs" onclick="ocRepeatLastOrder()">🔁 Repeat last order</button></span>` : ''}</div>`;
   } catch (e) { el.innerHTML = ''; }
 }
 
@@ -405,18 +409,42 @@ async function ocRepeatLastOrder() {
   if (!a.last) { showToast('No earlier order for this outlet', 'info'); return; }
   if ((ordItems.length || ordRequests.length) && !confirm('Replace the products already in the cart with the last order?')) return;
   const plan = OutletAccount.repeatPlan(a.last, pid => allProducts.find(p => p.id === pid), _ocIsOut);
-  ordItems = []; ordRequests = []; _ocDraft = {};
-  plan.add.forEach(x => _ocSetItem(x.product, x.ctnQty, x.pcsQty, null));
-  plan.request.forEach(x => { const it = _ocBuildItem(x.product, x.ctnQty, x.pcsQty); if (it) ordRequests.push(_ocRequestLine(it)); });
-  if (!ordItems.length && !ordRequests.length) { showToast('None of the last order\'s products are sold any more', 'warn'); return; }
-  document.getElementById('ocOutletLabel').textContent = outletName(id);
-  ['ocStep1', 'ocStep2'].forEach(s => { const el = document.getElementById(s); if (el) el.style.display = 'none'; });
-  document.getElementById('ocStep3').style.display = 'flex';
-  ocRenderCart(); ocUpdateCartBtn();
+  if (!_ocFillCart(id, plan)) { showToast('None of the last order\'s products are sold any more', 'warn'); return; }
   const notes = [`${ordItems.length} product${ordItems.length === 1 ? '' : 's'} added at today's prices`];
   if (plan.request.length) notes.push(`${plan.request.length} out of stock — requested`);
   if (plan.gone.length) notes.push(`not sold any more: ${plan.gone.join(', ')}`);
   showToast('🔁 ' + notes.join(' · ') + '. Check the quantities.', plan.gone.length || plan.request.length ? 'warn' : 'success');
+}
+
+// Puts a plan ({ add, request }) in the cart and opens it. False when empty.
+function _ocFillCart(outletId, plan) {
+  ordItems = []; ordRequests = []; _ocDraft = {};
+  plan.add.forEach(x => _ocSetItem(x.product, x.ctnQty, x.pcsQty, null));
+  plan.request.forEach(x => { const it = _ocBuildItem(x.product, x.ctnQty, x.pcsQty); if (it) ordRequests.push(_ocRequestLine(it)); });
+  if (!ordItems.length && !ordRequests.length) return false;
+  document.getElementById('ocOutletLabel').textContent = outletName(outletId);
+  ['ocStep1', 'ocStep2'].forEach(s => { const el = document.getElementById(s); if (el) el.style.display = 'none'; });
+  document.getElementById('ocStep3').style.display = 'flex';
+  ocRenderCart(); ocUpdateCartBtn();
+  return true;
+}
+
+// Suggested order: what the outlet usually buys, sized for the time since
+// its last order (js/suggested-order.js). Products it stopped buying are
+// named so the rep can ask about them.
+async function ocSuggestedOrder() {
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (!id) { showToast('Select an outlet first', 'warn'); return; }
+  const [a] = await Promise.all([_ocLoadAccount(id), _ocLoadPL(id)]);
+  const plan = SuggestedOrder.plan(a.orders || [], { today: todayStr(), findProduct: pid => allProducts.find(p => p.id === pid), isOut: _ocIsOut });
+  if (!plan.basis.orders) { showToast('No earlier orders for this outlet — nothing to suggest yet', 'info'); return; }
+  if ((ordItems.length || ordRequests.length) && !confirm('Replace the products already in the cart with the suggested order?')) return;
+  if (!_ocFillCart(id, plan)) { showToast('None of the products this outlet buys are sold any more', 'warn'); return; }
+  const notes = [`${ordItems.length} product${ordItems.length === 1 ? '' : 's'} suggested`, SuggestedOrder.basisText(plan.basis)];
+  if (plan.request.length) notes.push(`${plan.request.length} out of stock — requested`);
+  if (plan.lapsed.length) notes.push(`stopped buying: ${plan.lapsed.slice(0, 3).map(x => x.name).join(', ')}${plan.lapsed.length > 3 ? ` +${plan.lapsed.length - 3}` : ''} — ask about them`);
+  if (plan.gone.length) notes.push(`not sold any more: ${plan.gone.join(', ')}`);
+  showToast('🛒 ' + notes.join(' · ') + '. Check the quantities.', plan.lapsed.length || plan.request.length || plan.gone.length ? 'warn' : 'success');
 }
 
 function _ocPopulateOutlets(routeId) {
