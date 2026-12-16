@@ -262,7 +262,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   // Checked in at the outlet? (js/order-gate.js)
   _ordGate={phone:opts.phone||null};
   if(!opts.gated&&!_ordGateExempt()){
-    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:preselectedOutletId||''});
+    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:preselectedOutletId||'',visited:!!(preselectedOutletId&&OutletVisits.visitedToday(preselectedOutletId))});
     if(d.ask){_ordGateAsk(d);return;}
     if(d.outletId)preselectedOutletId=d.outletId;
   }
@@ -1389,7 +1389,7 @@ async function saveOrder() {
   if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
   // How the order was taken: at the outlet, by phone, or without check-in (js/order-gate.js).
   const exempt=_ordGateExempt();
-  const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt});
+  const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt,visited:!!(window.OutletVisits&&OutletVisits.visitedToday(outletId))});
   const gateErr=exempt?'':OrderGate.saveError({mode:OrderGate.modeOf(_visitRules),exempt,fields:channel});
   if(gateErr){showToast(gateErr,'error');return;}
 

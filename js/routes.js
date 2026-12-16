@@ -28,7 +28,7 @@ async function loadRoutes() {
         <div class="oc-mini-sub">${o.type}${o.area?' · '+o.area:''}</div>
       </div>
       <div class="oc-mini-btns" onclick="event.stopPropagation()">
-        <button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')">📦</button>
+        ${OutletVisits.orderOk(o.id)?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')">📦</button>`:OutletVisits.buttonHtml(o.id)}
         ${o.phone?`<button class="btn btn-grn btn-xs" onclick="openWhatsApp('${o.id}')">💬</button>`:''}
       </div>
     </div>`).join('');
@@ -190,7 +190,7 @@ function viewRouteOutlets(routeId) {
           </div>
         </div>
         <div style="display:flex;gap:5px;flex-shrink:0">
-          <button class="btn btn-primary btn-xs" onclick="closeM('mRouteDetail');openNewOrder('${o.id}')">📦</button>
+          ${OutletVisits.orderOk(o.id)?`<button class="btn btn-primary btn-xs" onclick="closeM('mRouteDetail');openNewOrder('${o.id}')">📦</button>`:OutletVisits.buttonHtml(o.id)}
           ${o.phone?`<button class="btn btn-grn btn-xs" onclick="openWhatsApp('${o.id}')">💬</button>`:''}
           ${o.lat&&o.lng?`<button class="btn btn-blu btn-xs" onclick="openDirections('${o.id}')">🗺️</button>`:''}
         </div>
@@ -351,7 +351,7 @@ function _todayPlanHtml(date,data){
       <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(o.name)}</div>
         <div style="font-size:11px;color:var(--tx3)">${badge[s.state]}${s.km!=null?` · ${s.km<1?Math.round(s.km*1000)+' m':s.km.toFixed(1)+' km'}`:''}${a&&a.ordered?` · ${fmt(a.orderValue)}`:''}${a&&a.noOrder?` · ${escH(a.noOrder)}`:''}</div></div>
       ${OutletVisits.buttonHtml(o.id)}
-      ${s.state==='todo'||s.state==='checked_in'?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>
+      ${s.state==='todo'||s.state==='checked_in'?`${OutletVisits.orderOk(o.id)?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>`:''}
         ${OutletVisits.canUse()?'':`<button class="btn btn-ghost btn-xs" onclick="openNPVisit('${o.id}')" title="Visited, no order">📝</button>`}
         ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${Number(o.lat)},${Number(o.lng)}&travelmode=driving','_blank')" title="Directions">🧭</button>`:''}`:''}
     </div>`;}).join('')||'<div style="font-size:12px;color:var(--tx3)">No outlets on today\'s routes.</div>'}
