@@ -180,6 +180,11 @@
 .cha-dn b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cha-dn small{font-size:11px;opacity:.75}
 .cha-bar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid var(--bdr);font-size:12px;color:var(--tx2)}
 .cha-bar .cha-x{margin-left:auto}.cha-busy{opacity:.6;pointer-events:none}
+.cha-pv{width:96px;height:96px;object-fit:cover;border-radius:10px;flex:none;background:#000;cursor:zoom-in}
+.cha-pv-ico{font-size:22px;flex:none}.cha-bar .cha-pvtx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cha-bar .cha-pvtx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cha-zoom{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.cha-zoom img,.cha-zoom video{max-width:94vw;max-height:90vh;border-radius:8px}
 .cha-menu{position:absolute;bottom:100%;left:0;margin-bottom:6px;background:var(--s1);border:1px solid var(--bdr);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px;z-index:20;min-width:190px}
 .cha-menu button{display:flex;gap:8px;width:100%;padding:9px 10px;border:0;background:none;color:var(--tx);font-size:14px;text-align:left;border-radius:8px;cursor:pointer}
 .cha-menu button:hover{background:var(--s2)}
@@ -306,7 +311,42 @@
     return f;
   }
 
+  // ── Preview of a chosen file before it is sent ──
+  // Photos and videos show as they will look; other files as an icon.
+  // The local address is made once per file and freed with forgetPreview.
+  function previewUrl(file) {
+    if (!file || typeof URL === 'undefined' || !URL.createObjectURL) return '';
+    const k = kindOf(file.type);
+    if (k !== 'image' && k !== 'video') return '';
+    if (!file.__chaUrl) { try { file.__chaUrl = URL.createObjectURL(file); } catch (e) { return ''; } }
+    return file.__chaUrl;
+  }
+  function forgetPreview(file) {
+    if (file && file.__chaUrl) { try { URL.revokeObjectURL(file.__chaUrl); } catch (e) { /* gone */ } file.__chaUrl = ''; }
+  }
+  const escA = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  /** The thumbnail (photo or video) or icon for the bar above the message box. */
+  function previewHtml(file) {
+    const url = previewUrl(file);
+    if (!url) return `<span class="cha-pv-ico">${iconFor(file && file.type, file && file.name)}</span>`;
+    return kindOf(file.type) === 'video'
+      ? `<video class="cha-pv" src="${escA(url)}" muted playsinline preload="metadata"></video>`
+      : `<img class="cha-pv" src="${escA(url)}" alt="${escA(file.name || 'photo')}">`;
+  }
+
+  /** Full-size look at the preview; a tap closes it. */
+  function zoomPreview(file) {
+    const url = previewUrl(file);
+    if (!url || typeof document === 'undefined') return;
+    const z = document.createElement('div');
+    z.className = 'cha-zoom';
+    z.innerHTML = kindOf(file.type) === 'video' ? `<video src="${escA(url)}" controls autoplay playsinline></video>` : `<img src="${escA(url)}" alt="">`;
+    z.onclick = (e) => { if (e.target === z || e.target.tagName === 'IMG') z.remove(); };
+    document.body.appendChild(z);
+  }
+
   const api = {
+    previewUrl, previewHtml, forgetPreview, zoomPreview,
     menu, pickProduct, uploadShopFile,
     SHOP_MAX, STAFF_MAX, SHRINK_OVER, MAX_SIDE, SHOP_TYPES, SHOP_ACCEPT,
     typeOf, kindOf, iconFor, sizeText, cleanName, shopProblem, staffProblem, isFileUrl,
