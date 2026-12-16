@@ -109,14 +109,17 @@ service firebase.storage {
 
     // Staff Chat files: encrypted in the sender's browser (js/staff-chat-core.js),
     // so only ciphertext is stored. The chat's members read and add them.
+    // Firebase lets a Storage rule read only a couple of Firestore documents
+    // per request, so this reads at most one: a private chat's id is the two
+    // members' uids (uidA_uidB), so it needs none; a group reads its chat.
+    // Who may be in a chat is already checked by firestore.rules (staffChats).
+    function isDmMember(chatId) {
+      let ids = chatId.split('_');
+      return ids.size() == 2 && request.auth.uid in ids;
+    }
     function isChatMember(chatId) {
-      let p = erpProfile();
-      return signedIn()
-        && p.get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic',
-             'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager']
-        && p.get('status', 'active') == 'active'
-        && firestore.exists(/databases/(default)/documents/staffChats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/staffChats/$(chatId)).data.members;
+      return signedIn() && (isDmMember(chatId)
+        || request.auth.uid in firestore.get(/databases/(default)/documents/staffChats/$(chatId)).data.members);
     }
     match /staffChatFiles/{chatId}/{file} {
       allow read: if isChatMember(chatId);
