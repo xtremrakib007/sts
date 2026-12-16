@@ -331,3 +331,13 @@ At the end of the day delivery staff hand the cash they collected to the cashier
 - **ERP → 💵 Cash Handover** (cashier and ERP admin): **💵 Count & confirm** — enter the cash counted; a different count needs a note. The driver cannot confirm their own.
 - **Short:** the admins are told (function `cashHandoverUpdated`) and it stays under **⚠️ Short — open until resolved** until an ERP admin presses **☑️ Resolve**: paid back, deducted from salary, found / counting error, or written off. **Shortages by person** totals them.
 - Data: `cashHandovers` (written once by the driver; the cashier's count and the admin's resolution are each added once).
+
+## 23. Stock take (count sheets)
+
+**ERP → 📋 Stock Take** (store team, Warehouse Manager, ERP admin).
+
+- **＋ Start a count:** choose the warehouse and, if you like, one category, storage type (frozen / fresh / others), part of a name, or only items with stock. **🙈 Blind count** (on by default) hides the book figure from the counter. The book quantity and cost of every item are fixed at that moment. Several people? Start one sheet each.
+- **Counting (on the phone):** search by name / SKU, type each count; it saves by itself every few seconds (or **💾 Save**). **✅ Submit** when done. Items not counted are left alone — they are *not* taken as zero.
+- **Review (Warehouse Manager / ERP admin):** the differences with their value, totals short / over / net and the match rate. A line whose stock moved since the count started is marked. Tick lines and **↩️ Send back for recount**, **✖️ Cancel**, or **✅ Post**.
+- **Posting** makes one stock adjustment per difference (counted − book at the start), in the sheet's warehouse, with the sheet number in the reason. They go through the normal stock requests: above the approval limit they wait in **✅ Stock Approvals** for a second admin; then they appear in Stock Movements and the accounts.
+- Data: `stsb_stock_takes` (the store team cannot change the book figures; only the Warehouse Manager / ERP admin post or send back).

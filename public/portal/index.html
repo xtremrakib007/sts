@@ -712,6 +712,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/outlet-feedback.js"></script>
 <script defer src="/vendor/freezers.js"></script>
 <script defer src="/vendor/cash-handover.js"></script>
+<script defer src="/vendor/stock-take.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
@@ -998,14 +999,14 @@ window.doLogout = async () => {
 // (js/roles.js PORTAL_MODES).
 const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse' };
 const MODE_PAGES = {
-  store: ['picking', 'coldChain', 'inventory', 'storeRequests', 'stockLedger', 'staffChat'],
+  store: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['inventory', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1294,6 +1295,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Warehouse</div>
       <div class="sb-item" data-page="picking" onclick="goPage('picking')"><span class="ico">📦</span> Picking &amp; Packing</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">🏬</span> Stock Levels</div>
+      <div class="sb-item" data-page="stockTake" onclick="goPage('stockTake')"><span class="ico">📋</span> Stock Take</div>
       <div class="sb-item" data-page="storeRequests" onclick="goPage('storeRequests')"><span class="ico">📥</span> Stock In / Out</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
     `;
@@ -1307,6 +1309,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="products" onclick="goPage('products')"><span class="ico">🛍️</span> Products</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
+      <div class="sb-item" data-page="stockTake" onclick="goPage('stockTake')"><span class="ico">📋</span> Stock Take <span class="sb-badge" id="badgeStockTake" style="display:none">0</span></div>
       <div class="sb-item" data-page="stockApprovals" onclick="goPage('stockApprovals')"><span class="ico">✅</span> Stock Approvals</div>
       <div class="sb-item" data-page="warehouses" onclick="goPage('warehouses')"><span class="ico">🏬</span> Warehouses</div>
       <div class="sb-item" data-page="vans" onclick="goPage('vans')"><span class="ico">🚚</span> Vans <span class="sb-badge" id="badgeVans" style="display:none">0</span></div>
@@ -1433,6 +1436,7 @@ const pageConfig = {
   hrSettings:     {title:'HR Settings',    icon:'🛠️', action:null},
   hrCashPay:      {title:'Cash Salaries',  icon:'💵', action:null},
   storeRequests:  {title:'Stock In / Out',    icon:'📥', action:null},
+  stockTake:      {title:'Stock Take',        icon:'📋', action:null},
 };
 
 // Storeman, DIC and Cashier may open only their own pages (MODE_PAGES).
@@ -1521,7 +1525,7 @@ window.goPage = function(page) {
   }
   const renders = {
     dashboard, inventory, salesOrders, discounts, invoices, collections,
-    stockLedger: () => window.stockLedger(), stockApprovals: () => window.stockApprovals(), warehouses: () => window.warehouses(), vans: () => window.vans(),
+    stockLedger: () => window.stockLedger(), stockTake: () => window.stockTake(), stockApprovals: () => window.stockApprovals(), warehouses: () => window.warehouses(), vans: () => window.vans(),
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
@@ -6581,6 +6585,261 @@ window.resolveFeedback = async function(id) {
       resolvedAt: new Date().toISOString(), resolution: String(note).trim().slice(0, 300) });
     showToast('Resolved ✓', 'success');
     outletFeedback();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ═══════════════════════════════════════════
+//  STOCK TAKE (js/stock-take.js)
+//  Count sheets: the store team counts a warehouse (all, or a category /
+//  storage type) on the phone; the warehouse manager or ERP admin reviews
+//  the differences and posts them as stock adjustments (the usual approval
+//  above the value limit still applies).
+// ═══════════════════════════════════════════
+const _stCanPost = () => _appRole === 'erp' || _appRole === 'warehouse';
+const _stWho = () => ({ by: uid(), name: _user?.name || _user?.email || '' });
+// The book figures and costs fixed when the sheet was made (the lines'
+// copies are only for display while counting).
+const _stLines = (t) => (t.lines || []).map(l => ({ ...l, book: t.books && t.books[l.invId] != null ? t.books[l.invId] : l.book,
+  unitCost: t.costs && t.costs[l.invId] != null ? t.costs[l.invId] : l.unitCost }));
+
+window.stockTake = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof StockTake === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const ST = StockTake;
+  try {
+    const snap = await getDocs(query(collection(_db, C('stock_takes')), orderBy('createdAt', 'desc'), limit(60)));
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__stList = list;
+    const open = list.filter(t => t.status === 'counting' || t.status === 'submitted');
+    const badge = document.getElementById('badgeStockTake'); const waiting = list.filter(t => t.status === 'submitted').length;
+    if (badge) { badge.textContent = waiting; badge.style.display = waiting && _stCanPost() ? '' : 'none'; }
+    const card = (t) => {
+      const S = ST.summary(_stLines(t));
+      const btns = [
+        t.status === 'counting' ? `<button class="btn btn-primary" style="padding:4px 12px;font-size:12px" onclick="openStockCount('${_esc(t.id)}')">📝 Count</button>` : '',
+        t.status === 'submitted' && _stCanPost() ? `<button class="btn btn-primary" style="padding:4px 12px;font-size:12px" onclick="reviewStockTake('${_esc(t.id)}')">🔍 Review &amp; post</button>` : '',
+        t.status === 'counting' && (_stCanPost() || t.createdBy === uid()) ? `<button class="btn btn-ghost" style="padding:4px 12px;font-size:12px" onclick="window.__stCur=(window.__stList||[]).find(x=>x.id==='${_esc(t.id)}');cancelStockTake()">✖️ Cancel</button>` : '',
+        t.status === 'posted' || (t.status === 'submitted' && !_stCanPost()) ? `<button class="btn btn-ghost" style="padding:4px 12px;font-size:12px" onclick="reviewStockTake('${_esc(t.id)}')">View</button>` : '',
+      ].join('');
+      return `<div style="padding:12px 0;border-top:1px solid var(--bdr)">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+          <div><strong>${_esc(t.no || t.id)}</strong> <span style="font-size:12px;color:var(--tx3)">· ${_esc(t.warehouseName || 'Main warehouse')}${t.scopeLabel ? ' · ' + _esc(t.scopeLabel) : ''}</span>
+            <div style="font-size:11px;color:var(--tx3)">${_esc(String(t.createdAt || '').slice(0, 16).replace('T', ' '))} · ${_esc(t.createdByName || '')}${t.blind ? ' · 🙈 blind count' : ''}</div></div>
+          <div style="font-size:12px;font-weight:700">${_esc(ST.statusLabel(t.status))}</div></div>
+        <div style="font-size:12px;margin-top:4px">${S.counted}/${S.lines} counted (${S.progress}%)${t.status !== 'counting' || !t.blind ? ` · ${S.differences} difference${S.differences === 1 ? '' : 's'}${S.differences ? ` · short <strong style="color:var(--red)">${fmt(S.shortValue)}</strong> · over <strong>${fmt(S.excessValue)}</strong>` : ''}` : ''}${t.status === 'posted' ? ` · ${t.requestCount || 0} adjustment(s) posted by ${_esc(t.postedByName || '')}` : ''}</div>
+        ${t.postError ? `<div style="font-size:11px;color:var(--red)">⚠️ ${_esc(t.postError)}</div>` : ''}
+        <div style="display:flex;gap:6px;margin-top:6px">${btns}</div></div>`;
+    };
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <button class="btn btn-primary" onclick="startStockTake()">＋ Start a count</button>
+        <span style="font-size:12px;color:var(--tx3)">Count a warehouse (or one category / storage type) on the phone; the differences are posted as stock adjustments after review.</span></div>
+      ${open.length ? `<div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid var(--ylw)"><div style="font-weight:700;font-size:13px">Open counts (${open.length})</div>${open.map(card).join('')}</div>` : ''}
+      <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px">Done</div>
+        ${list.filter(t => !open.includes(t)).map(card).join('') || '<div style="text-align:center;color:var(--tx3);padding:24px;font-size:13px">No finished counts yet.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.startStockTake = async function() {
+  const whs = await _loadWarehouses();
+  const inv = await getDocs(collection(_db, C('inventory')));
+  window.__stInv = inv.docs.map(d => ({ id: d.id, ...d.data() }));
+  const cats = [...new Set(window.__stInv.map(v => String(v.category || '').trim()).filter(Boolean))].sort();
+  const PS = window.ProductStorage;
+  _stockModal('mStockTakeNew', '📋 Start a count', `
+    <div class="fgrp"><label class="flbl">Warehouse</label><select class="finp" id="stWh">${_whActive().map(w => `<option value="${_esc(w.id)}">${_esc(w.name)}</option>`).join('')}</select></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="fgrp"><label class="flbl">Category</label><select class="finp" id="stCat"><option value="">All categories</option>${cats.map(c => `<option>${_esc(c)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Storage</label><select class="finp" id="stSto"><option value="">All</option>${PS ? PS.TYPES.map(t => `<option value="${t}">${_esc(PS.LABEL[t])}</option>`).join('') : ''}</select></div></div>
+    <div class="fgrp"><label class="flbl">Only items whose name / SKU has</label><input class="finp" id="stQ" placeholder="optional"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="stStock"> Only items with stock on the books</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="stBlind" checked> 🙈 Blind count — the counter does not see the book figure</label>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Best done when no picking is going on. Several people? Start one sheet each (by category or storage).</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mStockTakeNew')">Cancel</button><button class="btn btn-primary" id="stGo" onclick="createStockTake()">Start counting</button>`);
+};
+
+window.createStockTake = async function() {
+  const ST = StockTake, PS = window.ProductStorage;
+  const wh = document.getElementById('stWh').value, cat = document.getElementById('stCat').value, sto = document.getElementById('stSto').value;
+  const q = document.getElementById('stQ').value.trim();
+  const built = ST.buildLines(window.__stInv || [], wh, { category: cat, storage: sto, search: q, withStockOnly: document.getElementById('stStock').checked },
+    PS ? (v) => PS.storageOf(v) : null);
+  if (built.error) { showToast(built.error, 'error'); return; }
+  const w = (window.__wh || []).find(x => x.id === wh) || {};
+  const me = _stWho(), now = new Date().toISOString();
+  const books = {}, costs = {};
+  for (const l of built.lines) { books[l.invId] = l.book; costs[l.invId] = l.unitCost; }
+  const blind = document.getElementById('stBlind').checked;
+  const btn = document.getElementById('stGo'); if (btn) btn.disabled = true;
+  try {
+    const ref = await addDoc(collection(_db, C('stock_takes')), {
+      no: ST.sheetNo(_localDate(new Date())), warehouseId: wh, warehouseName: w.name || 'Main warehouse',
+      scopeLabel: [cat, sto && PS ? PS.LABEL[sto] : '', q ? `“${q}”` : ''].filter(Boolean).join(' · ') || 'All items',
+      blind, status: 'counting', lines: built.lines.map(l => ({ ...l, book: blind ? null : l.book, unitCost: null })), books, costs,
+      createdBy: me.by, createdByName: me.name, createdAt: now, updatedAt: now });
+    closeModal('mStockTakeNew');
+    showToast(`Count sheet started: ${built.lines.length} items`, 'success');
+    openStockCount(ref.id);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+};
+
+// ── Counting (phone-friendly) ──
+window.openStockCount = async function(id) {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const d = await getDoc(doc(_db, C('stock_takes'), id));
+    if (!d.exists()) { mc.innerHTML = '<div class="card" style="padding:20px">Sheet not found.</div>'; return; }
+    const t = { id: d.id, ...d.data() };
+    if (t.status !== 'counting') { reviewStockTake(id); return; }
+    window.__stCur = t; window.__stDirty = false; window.__stQ = '';
+    mc.innerHTML = `<div class="card" style="padding:12px 14px;margin-bottom:10px;position:sticky;top:0;z-index:5">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+          <div><strong>📋 ${_esc(t.no)}</strong> <span style="font-size:12px;color:var(--tx3)">· ${_esc(t.warehouseName)} · ${_esc(t.scopeLabel || '')}</span>
+            <div id="stProg" style="font-size:12px"></div></div>
+          <div style="display:flex;gap:6px"><button class="btn btn-ghost" style="padding:5px 12px;font-size:12px" onclick="saveStockCount()">💾 Save</button>
+            <button class="btn btn-primary" style="padding:5px 12px;font-size:12px" onclick="submitStockCount()">✅ Submit</button></div></div>
+        <div style="display:flex;gap:6px;margin-top:8px"><input class="finp" id="stSearch" placeholder="🔍 Name, SKU or barcode" oninput="window.__stQ=this.value;_stRenderCount()">
+          <select class="finp" id="stShow" style="max-width:150px" onchange="_stRenderCount()"><option value="">All</option><option value="todo">Not counted</option><option value="done">Counted</option></select></div></div>
+      <div class="card" style="padding:4px 14px" id="stRows"></div>
+      <div style="text-align:center;margin:12px 0"><button class="btn btn-ghost" onclick="stockTake()">← Back to all counts</button></div>`;
+    _stRenderCount();
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window._stRenderCount = function() {
+  const t = window.__stCur; if (!t) return;
+  const ST = StockTake, q = String(window.__stQ || '').toLowerCase(), show = document.getElementById('stShow')?.value || '';
+  const S = ST.summary(t.lines);
+  const prog = document.getElementById('stProg');
+  if (prog) prog.innerHTML = `${S.counted}/${S.lines} counted · <span style="color:var(--tx3)">${S.progress}%</span>${window.__stDirty ? ' · <span style="color:var(--ylw)">not saved</span>' : ''}`;
+  const rows = t.lines.map((l, i) => ({ l, i })).filter(({ l }) => (!q || [l.name, l.sku].some(x => String(x || '').toLowerCase().includes(q)))
+    && (!show || (show === 'todo' ? l.counted == null : l.counted != null)));
+  document.getElementById('stRows').innerHTML = rows.slice(0, 300).map(({ l, i }) => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bdr)${l.recount ? ';background:rgba(234,179,8,.08)' : ''}">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">${_esc(l.name)}${l.recount ? ' <span style="font-size:10px;color:var(--ylw)">RECOUNT</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--tx3)">${_esc(l.sku || '')}${l.unit ? ' · ' + _esc(l.unit) : ''}${l.book != null ? ` · book ${_n(l.book)}` : ''}</div></div>
+      <input class="finp" style="width:90px;text-align:right;font-size:16px" type="number" inputmode="decimal" min="0" step="any" value="${l.counted == null ? '' : l.counted}" placeholder="—" onchange="_stSet(${i},this)"></div>`).join('')
+    + (rows.length > 300 ? `<div style="font-size:12px;color:var(--tx3);padding:10px 0">Showing 300 of ${rows.length} — search to find the rest.</div>` : '')
+    || '<div style="text-align:center;color:var(--tx3);padding:20px;font-size:13px">Nothing here.</div>';
+};
+
+window._stSet = function(i, el) {
+  const t = window.__stCur; const r = StockTake.parseCount(el.value);
+  if (r.error) { showToast(r.error, 'error'); el.value = t.lines[i].counted == null ? '' : t.lines[i].counted; return; }
+  t.lines[i] = { ...t.lines[i], counted: r.counted }; if (r.counted != null) delete t.lines[i].recount;
+  window.__stDirty = true;
+  clearTimeout(window.__stTimer); window.__stTimer = setTimeout(() => saveStockCount(true), 4000);
+  const S = StockTake.summary(t.lines); const prog = document.getElementById('stProg');
+  if (prog) prog.innerHTML = `${S.counted}/${S.lines} counted · <span style="color:var(--tx3)">${S.progress}%</span> · <span style="color:var(--ylw)">not saved</span>`;
+};
+
+window.saveStockCount = async function(quiet) {
+  const t = window.__stCur; if (!t || !window.__stDirty) { if (!quiet) showToast('Saved ✓', 'success'); return true; }
+  clearTimeout(window.__stTimer);
+  const me = _stWho();
+  try {
+    await updateDoc(doc(_db, C('stock_takes'), t.id), { lines: t.lines, updatedAt: new Date().toISOString(), updatedBy: me.by, updatedByName: me.name });
+    window.__stDirty = false; if (!quiet) showToast('Saved ✓', 'success');
+    const prog = document.getElementById('stProg'); if (prog) prog.innerHTML = prog.innerHTML.replace(/ · <span style="color:var\(--ylw\)">not saved<\/span>/, '');
+    return true;
+  } catch (e) { showToast('Not saved: ' + e.message, 'error'); return false; }
+};
+
+window.submitStockCount = async function() {
+  const t = window.__stCur; if (!t) return;
+  const ok = StockTake.canSubmit(t);
+  if (ok.error) { showToast(ok.error, 'error'); return; }
+  if (ok.notCounted && !confirm(`${ok.notCounted} item(s) are not counted. They will be left as they are (not taken as zero).\n\nSubmit for review?`)) return;
+  if (!(await saveStockCount(true))) return;
+  const me = _stWho();
+  try {
+    await updateDoc(doc(_db, C('stock_takes'), t.id), { status: 'submitted', submittedBy: me.by, submittedByName: me.name, submittedAt: new Date().toISOString() });
+    window.__stCur = null; showToast('Submitted for review ✓', 'success'); stockTake();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Review & post (warehouse manager / ERP admin) ──
+window.reviewStockTake = async function(id) {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [d, inv] = await Promise.all([getDoc(doc(_db, C('stock_takes'), id)), getDocs(collection(_db, C('inventory'))).catch(_soft(() => ({ docs: [] })))]);
+    if (!d.exists()) { mc.innerHTML = '<div class="card" style="padding:20px">Sheet not found.</div>'; return; }
+    const t = { id: d.id, ...d.data() }, ST = StockTake;
+    window.__stCur = t;
+    const live = Object.fromEntries(inv.docs.map(x => [x.id, ST.whQty(x.data(), t.warehouseId)]));
+    const V = ST.variances(_stLines(t)), S = ST.summary(_stLines(t));
+    const f = window.__stFilter || 'diff';
+    const rows = V.filter(l => f === 'all' || (f === 'diff' ? l.diff != null && l.diff !== 0 : l.counted == null));
+    const canAct = t.status === 'submitted' && _stCanPost();
+    const moved = (l) => live[l.invId] != null && t.status !== 'posted' && Math.abs(live[l.invId] - _n(l.book)) > 0.009;
+    mc.innerHTML = `<div class="card" style="padding:14px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong>📋 ${_esc(t.no)}</strong> <span style="font-size:12px;color:var(--tx3)">· ${_esc(t.warehouseName)} · ${_esc(t.scopeLabel || '')}</span>
+          <div style="font-size:11px;color:var(--tx3)">Started ${_esc(String(t.createdAt || '').slice(0, 16).replace('T', ' '))} by ${_esc(t.createdByName || '')}${t.submittedByName ? ` · submitted by ${_esc(t.submittedByName)}` : ''}</div></div>
+          <div style="font-weight:700;font-size:13px">${_esc(ST.statusLabel(t.status))}</div></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:10px">
+          ${[['Counted', `${S.counted}/${S.lines}`], ['Match', S.accuracy == null ? '—' : S.accuracy + '%'], ['Differences', S.differences], ['Short', fmt(S.shortValue)], ['Over', fmt(S.excessValue)], ['Net', fmt(S.netValue)]]
+            .map(([k, v]) => `<div><div style="font-size:11px;color:var(--tx3)">${k}</div><div style="font-size:17px;font-weight:700">${v}</div></div>`).join('')}</div>
+        ${t.postError ? `<div style="font-size:12px;color:var(--red);margin-top:6px">⚠️ ${_esc(t.postError)} — press Post again to finish.</div>` : ''}</div>
+      <div class="card" style="padding:14px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${[['diff', `Differences (${S.differences})`], ['todo', `Not counted (${S.notCounted})`], ['all', 'All']].map(([k, l]) =>
+          `<button class="btn ${k === f ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:11px" onclick="window.__stFilter='${k}';reviewStockTake('${_esc(t.id)}')">${l}</button>`).join('')}</div>
+        <div class="twrap"><table><thead><tr>${canAct ? '<th></th>' : ''}<th>Item</th><th style="text-align:right">Book</th><th style="text-align:right">Counted</th><th style="text-align:right">Difference</th><th style="text-align:right">Value</th></tr></thead><tbody>
+        ${rows.map(l => `<tr>${canAct ? `<td>${l.diff ? `<input type="checkbox" class="stRc" value="${_esc(l.invId)}" title="Recount">` : ''}</td>` : ''}
+          <td style="font-size:12px"><strong>${_esc(l.name)}</strong><div style="color:var(--tx3)">${_esc(l.sku || '')}${l.unit ? ' · ' + _esc(l.unit) : ''}</div>${moved(l) ? `<div style="color:var(--ylw);font-size:11px">Stock moved since the count started (now ${live[l.invId]}); the difference uses the book figure at the start.</div>` : ''}</td>
+          <td style="text-align:right">${_n(l.book)}</td><td style="text-align:right">${l.counted == null ? '—' : l.counted}</td>
+          <td style="text-align:right;font-weight:700;color:${l.diff < 0 ? 'var(--red)' : l.diff > 0 ? 'var(--blu)' : 'inherit'}">${l.diff == null ? '' : (l.diff > 0 ? '+' : '') + l.diff}</td>
+          <td style="text-align:right">${l.value == null ? '' : fmt(l.value)}</td></tr>`).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:20px">Nothing here.</td></tr>`}
+        </tbody></table></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          ${canAct ? `<button class="btn btn-primary" onclick="postStockTake()">✅ Post ${S.differences} difference${S.differences === 1 ? '' : 's'}</button>
+            <button class="btn btn-ghost" onclick="recountStockTake()">↩️ Send ticked lines back for recount</button>
+            <button class="btn btn-ghost" style="color:var(--red)" onclick="cancelStockTake()">✖️ Cancel sheet</button>` : ''}
+          <button class="btn btn-ghost" onclick="stockTake()">← Back</button></div>
+        ${canAct ? '<div style="font-size:11px;color:var(--tx3);margin-top:6px">Posting makes one stock adjustment per difference. Adjustments above the approval limit wait in ✅ Stock Approvals for a second admin.</div>' : ''}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+window.postStockTake = async function() {
+  const t = window.__stCur; if (!t || t.status !== 'submitted') return;
+  const reqs = StockTake.requestsFor({ ...t, lines: _stLines(t) }, t.id);
+  const done = new Set(t.postedInvIds || []);
+  const todo = reqs.filter(r => !done.has(r.invId));
+  if (!confirm(`Post ${todo.length} stock adjustment(s) for ${t.no}?`)) return;
+  const me = _stWho(), ref = doc(_db, C('stock_takes'), t.id);
+  const posted = [...done];
+  try {
+    for (const r of todo) { await requestStockMovement(r); posted.push(r.invId); }
+  } catch (e) {
+    await updateDoc(ref, { postedInvIds: posted, postError: `Stopped after ${posted.length} of ${reqs.length}: ${e.message}`.slice(0, 300), updatedAt: new Date().toISOString(), updatedBy: me.by, updatedByName: me.name }).catch(() => {});
+    showToast('Stopped: ' + e.message, 'error'); reviewStockTake(t.id); return;
+  }
+  const S = StockTake.summary(_stLines(t));
+  try {
+    await updateDoc(ref, { status: 'posted', postedInvIds: posted, requestCount: reqs.length, postError: '', postedBy: me.by, postedByName: me.name, postedAt: new Date().toISOString(),
+      result: { counted: S.counted, differences: S.differences, shortValue: S.shortValue, excessValue: S.excessValue, netValue: S.netValue } });
+    showToast(`Posted ✓ ${reqs.length} adjustment(s) — see Stock Movements / Stock Approvals`, 'success'); stockTake();
+  } catch (e) { showToast('Adjustments sent, but the sheet could not be closed: ' + e.message, 'error'); }
+};
+
+window.recountStockTake = async function() {
+  const t = window.__stCur; if (!t) return;
+  const ids = [...document.querySelectorAll('.stRc:checked')].map(x => x.value);
+  if (!ids.length) { showToast('Tick the lines to count again', 'warn'); return; }
+  const me = _stWho();
+  try {
+    await updateDoc(doc(_db, C('stock_takes'), t.id), { status: 'counting', lines: StockTake.recount(t.lines, ids), updatedAt: new Date().toISOString(), updatedBy: me.by, updatedByName: me.name });
+    showToast(`${ids.length} line(s) sent back for recount`, 'success'); stockTake();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+window.cancelStockTake = async function() {
+  const t = window.__stCur; if (!t) return;
+  const why = prompt('Why cancel this count?', ''); if (why === null) return;
+  const me = _stWho();
+  try {
+    await updateDoc(doc(_db, C('stock_takes'), t.id), { status: 'cancelled', cancelReason: String(why).trim().slice(0, 200), cancelledBy: me.by, cancelledAt: new Date().toISOString() });
+    showToast('Cancelled', 'success'); stockTake();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
