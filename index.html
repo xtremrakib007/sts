@@ -2812,6 +2812,8 @@
     /* ===== ANDROID BACK BUTTON (Capacitor / history API) ===== */
     // Intercept popstate (Android back) — go to previous page or exit confirmation
     window.addEventListener('popstate', function(e) {
+        // A full-screen photo closes first; the page stays (js/ui.js __backPhoto)
+        if (window.__backPhoto && window.__backPhoto(true)) return;
         const hist = window.__pageHistory;
         if (hist && hist.length > 1) {
             hist.pop(); // remove current
@@ -2877,6 +2879,8 @@
     document.addEventListener('deviceready', () => {
         if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
             window.Capacitor.Plugins.App.addListener('backButton', () => {
+                // A full-screen photo closes first, and nothing else happens
+                if (window.__backPhoto && window.__backPhoto()) return;
                 const hist = window.__pageHistory;
                 const activePage = document.querySelector('.page.active');
                 const activeDash = activePage && activePage.id === 'pageDashboard';

@@ -136,5 +136,15 @@ test('photos open full screen inside the app, fitted, with a way back', () => {
   assert.match(src, /pushState\(\{ chaViewer: 1 \}/, 'browser back closes the photo');
   assert.match(src, /onclick="return !\(window\.ChatAttach&&ChatAttach\.viewLink\(this\)\)"/, 'shop chat photos too');
   assert.match(read('js/staff-chat.js'), /isImage\(b\.f\) && A\(\) && A\(\)\.viewMedia\) \{ A\(\)\.viewMedia\(st\.url, 'image', b\.f\.n\)/);
-  assert.match(read('js/ui.js'), /closePhotoViewer\(\)\)return;/);
+  assert.match(read('js/ui.js'), /if\(window\.__backPhoto\(\)\)return;/);
+});
+
+test('the back button closes a photo first and does nothing else', () => {
+  const ui = read('js/ui.js'), html = read('index.html');
+  assert.match(ui, /window\.__backPhoto=function\(fromHistory\)\{\s*if\(Date\.now\(\)-\(window\.__photoClosedAt\|\|0\)<600\)return true;/);
+  assert.match(ui, /App\.addListener\('backButton',\(\)=>\{\s*\/\/[^\n]*\n\s*if\(window\.__backPhoto\(\)\)return;/);
+  assert.match(html, /addEventListener\('popstate', function\(e\) \{\s*\/\/[^\n]*\n\s*if \(window\.__backPhoto && window\.__backPhoto\(true\)\) return;/);
+  assert.match(html, /addListener\('backButton', \(\) => \{\s*\/\/[^\n]*\n\s*if \(window\.__backPhoto && window\.__backPhoto\(\)\) return;/);
+  assert.match(read('js/chat-attach.js'), /root\.__photoClosedAt = Date\.now\(\);/);
+  assert.match(read('js/attendance.js'), /function viewPhoto\(src\) \{\s*if\(window\.ChatAttach&&typeof ChatAttach\.viewMedia==='function'/);
 });
