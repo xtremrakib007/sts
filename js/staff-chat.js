@@ -484,6 +484,8 @@
     if (!c || !b || !b.f) return;
     const st = S.files.get(id);
     if (st && st.url) {
+      // Photos open full screen inside the app, fitted (js/chat-attach.js).
+      if (isImage(b.f) && A() && A().viewMedia) { A().viewMedia(st.url, 'image', b.f.n); return; }
       if (kindOf(b.f) === 'doc' || isImage(b.f)) {
         const a = document.createElement('a');
         a.href = st.url; a.target = '_blank'; a.rel = 'noopener';

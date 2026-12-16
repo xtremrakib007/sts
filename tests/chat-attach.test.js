@@ -127,3 +127,14 @@ test('a chosen photo or video is previewed before sending; other files show an i
     assert.match(src, /zoomPreview\(/, f);
   }
 });
+
+test('photos open full screen inside the app, fitted, with a way back', () => {
+  const src = read('js/chat-attach.js');
+  assert.match(src, /\.cha-zoom img,\.cha-zoom video\{[^}]*max-width:100%;max-height:100%[^}]*object-fit:contain/);
+  assert.match(src, /el\.id = 'photoViewer'/, 'the Android back button closes #photoViewer (js/ui.js)');
+  assert.match(src, /class="cha-zbtn cha-zx" aria-label="Close"/);
+  assert.match(src, /pushState\(\{ chaViewer: 1 \}/, 'browser back closes the photo');
+  assert.match(src, /onclick="return !\(window\.ChatAttach&&ChatAttach\.viewLink\(this\)\)"/, 'shop chat photos too');
+  assert.match(read('js/staff-chat.js'), /isImage\(b\.f\) && A\(\) && A\(\)\.viewMedia\) \{ A\(\)\.viewMedia\(st\.url, 'image', b\.f\.n\)/);
+  assert.match(read('js/ui.js'), /closePhotoViewer\(\)\)return;/);
+});
