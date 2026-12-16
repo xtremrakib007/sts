@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const F = require('firebase/firestore');
-const { doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, orderBy, serverTimestamp, setLogLevel } = F;
+const { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, orderBy, serverTimestamp, setLogLevel } = F;
 const Core = require('../js/staff-chat-core.js');
 
 setLogLevel('silent');
@@ -183,6 +183,71 @@ describe('private chats', () => {
     await assertFails(updateDoc(ref, { members: ['rep', 'rep2'] }));
     await assertFails(updateDoc(ref, { kv: 2 }));
     await assertFails(updateDoc(ref, { 'locks.v0': {} }), 'only the current version');
+  });
+});
+
+describe('edit and delete', () => {
+  const msgs = async (ctx, id) => (await getDocs(query(collection(ctx.db, 'staffChats', id, 'messages'), orderBy('at')))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  test('the sender edits (within 24 hours) and deletes for everyone; the other person cannot', async () => {
+    const p = await ready('rep', 'driver', 'rep2');
+    const id = await Core.openDm(p.rep, 'driver', await directory(p.rep));
+    await Core.send(p.rep, await chatOf(p.rep, id), 'Ambil 5 ctn');
+    await Core.send(p.driver, await chatOf(p.driver, id), 'OK');
+    let [m1, m2] = await msgs(p.rep, id);
+    const chat = await chatOf(p.rep, id);
+    assert.equal(Core.canEdit(m1, 'rep'), true);
+    assert.equal(Core.canEdit(m2, 'rep'), false, 'not someone else\'s');
+    assert.equal(Core.canEdit(m1, 'rep', Core.ms(m1.at) + 25 * 3600 * 1000), false, 'not after 24 hours');
+    assert.equal(Core.canDelete(m2, p.rep.me, chat), false, 'not someone else\'s in a private chat');
+
+    assert.equal(await Core.edit(p.rep, chat, m1, 'Ambil 6 ctn'), true);
+    assert.deepEqual(await texts(p.driver, id), ['Ambil 6 ctn', 'OK'], 'the other person reads the new text');
+    [m1] = await msgs(p.rep, id);
+    assert.ok(m1.editedAt, 'marked edited');
+    assert.equal(await Core.edit(p.rep, chat, m1, 'Ambil 6 ctn'), false, 'no change, nothing written');
+    await assert.rejects(Core.edit(p.rep, chat, m1, '  '), /delete it instead/);
+    await assert.rejects(Core.edit(p.driver, await chatOf(p.driver, id), m1, 'x'), /Only your own/);
+
+    const ref = doc(as('driver'), 'staffChats', id, 'messages', m1.id);
+    await assertFails(updateDoc(ref, { iv: 'a', ct: 'b', editedAt: serverTimestamp() }), 'the driver cannot edit rep\'s message');
+    await assertFails(updateDoc(ref, { iv: '', ct: '', deleted: true, deletedAt: serverTimestamp(), deletedBy: 'driver' }), 'nor delete it');
+    const mine = doc(as('rep'), 'staffChats', id, 'messages', m1.id);
+    await assertFails(updateDoc(mine, { iv: 'a', ct: 'b', editedAt: serverTimestamp(), kv: 2 }), 'not the key version');
+    await assertFails(updateDoc(mine, { iv: 'a', ct: 'b', editedAt: serverTimestamp(), by: 'driver' }), 'not the sender');
+    await assertFails(updateDoc(mine, { iv: '', ct: 'still here', deleted: true, deletedAt: serverTimestamp(), deletedBy: 'rep' }), 'a delete wipes it');
+    await assertFails(deleteDoc(mine), 'never removed outright');
+    await assertFails(getDoc(doc(as('rep2'), 'staffChats', id, 'messages', m1.id)));
+
+    await Core.remove(p.rep, chat, m1);
+    [m1] = await msgs(p.driver, id);
+    assert.equal(m1.deleted, true);
+    assert.equal(m1.ct, '');
+    assert.deepEqual(await Core.readBody(p.driver, chat, m1), { t: '', deleted: true });
+    assert.deepEqual(await texts(p.driver, id), ['', 'OK']);
+    await assertFails(updateDoc(mine, { iv: 'a', ct: 'b', editedAt: serverTimestamp() }), 'a deleted message stays deleted');
+    await assert.rejects(Core.edit(p.rep, chat, m1, 'back'), /Only your own/);
+
+    // Over 24 hours old: the rules refuse an edit; deleting still works.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'staffChats', id, 'messages', 'old'), { ...m2, by: 'rep', byName: 'Ali', at: new Date(Date.now() - 25 * 3600 * 1000) });
+    });
+    const oldRef = doc(as('rep'), 'staffChats', id, 'messages', 'old');
+    await assertFails(updateDoc(oldRef, { iv: 'a', ct: 'b', editedAt: serverTimestamp() }), 'too late to edit');
+    await assertSucceeds(updateDoc(oldRef, { iv: '', ct: '', deleted: true, deletedAt: serverTimestamp(), deletedBy: 'rep' }));
+  });
+
+  test('in a group, admins and Regional Managers delete anyone\'s message; members only their own', async () => {
+    const p = await ready('sub', 'rep', 'rep2');
+    const id = await Core.createGroup(p.sub, 'Team', ['rep', 'rep2'], await directory(p.sub));
+    await Core.send(p.rep, await chatOf(p.rep, id), 'wrong group sorry');
+    const [m] = await msgs(p.sub, id);
+    assert.equal(Core.canDelete(m, p.rep2.me, await chatOf(p.rep2, id)), false);
+    await assertFails(updateDoc(doc(as('rep2'), 'staffChats', id, 'messages', m.id), { iv: '', ct: '', deleted: true, deletedAt: serverTimestamp(), deletedBy: 'rep2' }));
+    await assertFails(updateDoc(doc(as('sub'), 'staffChats', id, 'messages', m.id), { iv: 'a', ct: 'b', editedAt: serverTimestamp() }), 'managers do not edit others');
+    const chat = await chatOf(p.sub, id);
+    assert.equal(Core.canDelete(m, p.sub.me, chat), true);
+    await Core.remove(p.sub, chat, m);
+    assert.deepEqual(await texts(p.rep2, id), ['']);
   });
 });
 

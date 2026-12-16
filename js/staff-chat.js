@@ -18,8 +18,10 @@
     unsubDir: null, unsubChats: null, unsubMsgs: null, openId: '', msgs: [], texts: new Map(),
     state: '', search: '', onUnread: [], pendingOpen: '', healing: new Set(),
     people: {}, unsubPeople: null, askedPeople: false,
-    files: new Map(), pending: null, sending: false,
+    files: new Map(), pending: null, sending: false, stamps: new Map(),
   };
+  // A message's version: an edit or a delete changes it, so it is opened again.
+  const stamp = (m) => (m.deleted ? 'deleted' : String(m.iv || ''));
 
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const $ = (sel) => (S.el ? S.el.querySelector(sel) : null);
@@ -328,9 +330,9 @@
     if (!c) return;
     let changed = false;
     for (const m of S.msgs) {
-      if (S.texts.has(m.id)) continue;
+      if (S.texts.has(m.id) && S.stamps.get(m.id) === stamp(m)) continue;
       const b = await Core().readBody(S.ctx, c, m);
-      S.texts.set(m.id, b);
+      S.texts.set(m.id, b); S.stamps.set(m.id, stamp(m));
       if (b && b.f && isImage(b.f) && b.f.s <= AUTO_IMG) loadFile(c, m.id, b.f);
       changed = true;
     }
@@ -349,19 +351,22 @@
       const day = dayOf(m.at);
       let out = '';
       if (day && day !== lastDay) { out += `<div class="stc-day">${esc(dayLabel(m.at))}</div>`; lastDay = day; lastBy = ''; }
-      const b = S.texts.has(m.id) ? S.texts.get(m.id) : undefined;
-      const body = b === undefined ? '<i class="stc-dim">🔒 …</i>'
+      const b = S.texts.has(m.id) && S.stamps.get(m.id) === stamp(m) ? S.texts.get(m.id) : undefined;
+      const body = m.deleted ? '<i class="stc-dim">🚫 This message was deleted</i>'
+        : b === undefined ? '<i class="stc-dim">🔒 …</i>'
         : b === null ? '<i class="stc-dim">🔒 This message can\'t be opened on this phone</i>'
         : bodyHtml(m.id, b);
       const showName = c.type === 'group' && !mine && m.by !== lastBy;
       lastBy = m.by;
+      const acts = !m.deleted && b && (Core().canEdit(m, uid) || Core().canDelete(m, me(), c));
       out += `<div class="stc-msg${mine ? ' mine' : ''}"><div class="stc-bub">
         ${showName ? `<div class="stc-from" translate="no">${esc(nameOf(m.by, c) || m.byName)}</div>` : ''}${body}
-        <div class="stc-time">${esc(when(m.at))}</div></div></div>`;
+        <div class="stc-time">${m.editedAt && !m.deleted ? 'edited · ' : ''}${esc(when(m.at))}${acts ? ` <button class="stc-act" data-act="${esc(m.id)}" title="Edit or delete">⋯</button>` : ''}</div></div></div>`;
       return out;
     }).join('');
     box.innerHTML = html || '<div class="stc-empty">🔒 Messages here are end-to-end encrypted. Say hello!</div>';
     box.querySelectorAll('[data-file]').forEach((el) => { el.onclick = (e) => { e.preventDefault(); fileTap(el.dataset.file); }; });
+    box.querySelectorAll('[data-act]').forEach((el) => { el.onclick = (e) => { e.preventDefault(); e.stopPropagation(); msgMenu(el.dataset.act); }; });
     if (nearBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = '1'; }
   }
 
@@ -389,6 +394,43 @@
         : 'Not sent: ' + e.message, 'error');
       drawPending();
     } finally { S.sending = false; btn.disabled = false; ta.focus(); }
+  }
+
+  // ── Edit and delete ──
+  function msgMenu(id) {
+    const c = S.chats.find((x) => x.id === S.openId);
+    const m = S.msgs.find((x) => x.id === id);
+    const b = S.texts.get(id);
+    if (!c || !m || !b) return;
+    const canE = Core().canEdit(m, me().uid), canD = Core().canDelete(m, me(), c);
+    const other = m.by !== me().uid;
+    const box = modal(`<div class="stc-mh"><b>Message</b><button class="btn btn-ghost btn-sm" data-close>✕</button></div>
+      ${canE ? `<textarea id="stcEditTx" class="finp" rows="4" maxlength="${Core().MAX_TEXT}" placeholder="${b.f || b.p ? 'Caption' : 'Message'}">${esc(b.t)}</textarea>
+        <button class="btn btn-primary btn-sm" id="stcEditGo" style="width:100%;margin-top:6px">✏️ Save changes</button>
+        <p class="stc-note">Everyone in the chat sees it marked “edited”. You can edit for ${Core().EDIT_HOURS} hours after sending.</p>`
+        : m.by === me().uid ? `<p class="stc-note">Messages can be edited for ${Core().EDIT_HOURS} hours after sending.</p>` : ''}
+      ${canD ? `<button class="btn btn-ghost btn-sm" id="stcDelGo" style="width:100%;color:var(--red,#dc2626)">🗑️ Delete for everyone${other ? ` (${esc(nameOf(m.by, c) || m.byName)}'s message)` : ''}</button>` : ''}`);
+    const save = box.querySelector('#stcEditGo');
+    if (save) save.onclick = async () => {
+      save.disabled = true;
+      try {
+        const changed = await Core().edit(S.ctx, c, m, box.querySelector('#stcEditTx').value);
+        closeModal();
+        if (changed) toast('Message edited.', 'success');
+      } catch (e) { save.disabled = false; toast(/permission/i.test(String(e.code || e.message)) ? `Too late to edit (${Core().EDIT_HOURS} hours).` : e.message, 'error'); }
+    };
+    const del = box.querySelector('#stcDelGo');
+    if (del) del.onclick = async () => {
+      if (!(root.confirm ? root.confirm('Delete this message for everyone? This cannot be undone.') : true)) return;
+      del.disabled = true;
+      try {
+        await Core().remove(S.ctx, c, m);
+        const st = S.files.get(id);
+        if (st && st.url) { try { URL.revokeObjectURL(st.url); } catch (e) { /* gone */ } }
+        S.files.delete(id);
+        closeModal(); toast('Message deleted.', 'success');
+      } catch (e) { del.disabled = false; toast(e.message, 'error'); }
+    };
   }
 
   // ── Files and products ──
@@ -716,6 +758,7 @@
 .stc-msg.mine .stc-bub{background:var(--acc);color:#fff;border-radius:14px 14px 4px 14px}
 .stc-from{font-size:11px;font-weight:700;color:var(--acc);margin-bottom:2px}
 .stc-time{font-size:10px;opacity:.7;text-align:right;margin-top:2px}
+.stc-act{border:0;background:none;color:inherit;font-size:14px;line-height:1;padding:0 2px 0 6px;cursor:pointer;opacity:.9}
 .stc-day{text-align:center;font-size:11px;color:var(--tx3);margin:10px 0 6px}
 .stc-dim{color:var(--tx3);font-size:12px}.stc-msg.mine .stc-dim{color:rgba(255,255,255,.8)}
 .stc-send{display:flex;gap:8px;padding:10px;border-top:1px solid var(--bdr);align-items:flex-end}
