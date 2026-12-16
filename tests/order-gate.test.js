@@ -59,3 +59,32 @@ test('the app: gate before the order, channel saved, visit bar, owner setting', 
   assert.ok(html.indexOf('js/outlet-visits.js') < html.indexOf('js/order-gate.js'));
   assert.match(read('build.js'), /\|outlet-visits\|order-gate\|/);
 });
+
+test('checked in at the outlet earlier today: no new check-in, counted as a visit', () => {
+  const G = require('../js/order-gate.js');
+  for (const mode of ['remind', 'required']) {
+    assert.deepEqual(G.decide({ mode, exempt: false, open: null, outletId: 'o1', visited: true }), { go: true, outletId: 'o1' }, mode);
+    assert.deepEqual(G.decide({ mode, exempt: false, open: { id: 'v2', outletId: 'o2', outletName: 'B' }, outletId: 'o1', visited: true }),
+      { go: true, outletId: 'o1' }, 'checked in elsewhere now, but o1 was visited today');
+    assert.equal(G.decide({ mode, exempt: false, open: null, outletId: 'o1', visited: false }).ask, 'checkin', 'not visited: asked');
+  }
+  assert.equal(G.decide({ mode: 'required', exempt: false, open: null, outletId: '', visited: true }).ask, 'checkin', 'no outlet chosen: asked');
+  assert.deepEqual(G.channelFields({ open: null, outletId: 'o1', visited: true }), { orderChannel: 'visit' });
+  assert.equal(G.saveError({ mode: 'required', exempt: false, fields: G.channelFields({ open: null, outletId: 'o1', visited: true }) }), '');
+  assert.deepEqual(G.channelFields({ open: null, outletId: 'o1', visited: false }), { orderChannel: 'no_checkin' });
+});
+
+test('reps see order buttons only after checking in at the outlet today', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const ov = read('js/outlet-visits.js');
+  assert.match(ov, /function orderOk\(outletId\) \{ return !canUse\(\) \|\| isCheckedInAt\(outletId\) \|\| !!visitedToday\(outletId\); \}/);
+  assert.match(ov, /where\('createdBy', '==', CU\.uid\), where\('date', '==', today\)/, "today's visits from the server");
+  assert.match(ov, /_visited\(outletId, ref\.id\);/);
+  assert.match(read('js/orders.js'), /visited:!!\(preselectedOutletId&&OutletVisits\.visitedToday\(preselectedOutletId\)\)/);
+  assert.match(read('js/orders.js'), /visited:!!\(window\.OutletVisits&&OutletVisits\.visitedToday\(outletId\)\)/);
+  const outlets = read('js/outlets.js'), routes = read('js/routes.js');
+  assert.match(outlets, /isDeliveryMan\(\)\|\|!OutletVisits\.orderOk\(o\.id\)\?'':`<button class="olx-btn ord"/);
+  assert.match(outlets, /OutletVisits\.orderOk\(o\.id\)\?`<button class="btn btn-primary btn-sm"[^`]*📦 New Order/);
+  assert.equal((routes.match(/OutletVisits\.orderOk\(o\.id\)\?/g) || []).length, 3);
+});

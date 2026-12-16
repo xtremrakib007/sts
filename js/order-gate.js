@@ -26,11 +26,13 @@
   /**
    * What to do when a rep starts an order.
    * open: the open visit ({id, outletId, outletName}) or null.
+   * visited: checked in at outletId earlier today (then checked out): no new check-in.
    * @return {{go: true, outletId?: string} | {ask: 'checkin'|'switch', outletId: string, from?: string, canSkip: boolean}}
    */
-  function decide({ mode, exempt, open, outletId }) {
+  function decide({ mode, exempt, open, outletId, visited }) {
     if (exempt || mode === 'off') return { go: true };
     if (open && (!outletId || open.outletId === outletId)) return { go: true, outletId: open.outletId };
+    if (outletId && visited) return { go: true, outletId };
     const canSkip = mode !== 'required';
     if (open) return { ask: 'switch', outletId, from: open.outletName || '', canSkip };
     return { ask: 'checkin', outletId: outletId || '', canSkip };
@@ -48,8 +50,8 @@
    * How the order was taken, saved on the order.
    * phone: {reason, note} when the rep chose a phone order.
    */
-  function channelFields({ open, outletId, phone, exempt }) {
-    if (open && open.outletId === outletId) return { orderChannel: 'visit' };
+  function channelFields({ open, outletId, phone, exempt, visited }) {
+    if ((open && open.outletId === outletId) || (outletId && visited)) return { orderChannel: 'visit' };
     if (phone && !phoneError(phone)) {
       const note = String(phone.note || '').trim();
       return { orderChannel: 'phone', phoneReason: phone.reason + (note ? ': ' + note : '') };

@@ -306,6 +306,11 @@ When a rep taps New Order without being checked in at that outlet, the app asks:
 - **📞 Phone order** — needs a reason (outlet called / WhatsApp, outlet was closed, regular phone order, other + note).
 - **Continue without check-in** — only while the rule is *Remind*.
 
+**Order buttons only after check-in (reps).** On the outlet card, the outlet details, today's plan and the route lists, a rep sees **📦 Order** only once they have checked in at that outlet today. Before that, they see **🏪 Check in**.
+- **Already checked in today:** after checking in at an outlet earlier in the day, even if they have checked out since, the rep can order there again without a new check-in. The order counts as a visit order and links to that visit.
+- **Phone orders:** still from the **Orders** page, with a reason.
+- **Admins and regional managers:** see the Order buttons as before.
+
 The owner sets the rule in **Rep Monitoring → Check-ins**: *Remind* (default), *Required* or *Off* (`config/visitRules.orderCheckIn`). Each order saves how it was taken (`orderChannel`: visit / phone / no_checkin, with `phoneReason`); **Rep Monitoring → Orders** shows **📞 Phone** and **No check-in** badges. Admins and regional managers are not asked.
 
 **No order: the reason at check-out (NP).** When a rep checks out and no order was taken during that visit, the app asks **📝 No order — why?** with the NP reasons: Outlet Closed, Owner Not Available, No Stock Needed, Payment Issues, Will Order Later, Competitor Locked or Others, plus notes and an optional photo. **Save & check out** records it as the visit's NP record, linked by `outletVisitId`, then checks out.

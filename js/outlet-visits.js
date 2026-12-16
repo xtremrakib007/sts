@@ -93,6 +93,34 @@
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const KEY = () => { try { return 'stsb_openVisit_' + CU.uid; } catch (e) { return 'stsb_openVisit_'; } }; // eslint-disable-line no-undef
   let _open = null, _busy = false, _timer = null;
+  // Outlets this person checked in at today: { date, map: { outletId: visitId } }.
+  // Ordering there again later in the day needs no new check-in.
+  const DAY_KEY = () => { try { return 'stsb_visitedToday_' + CU.uid; } catch (e) { return 'stsb_visitedToday_'; } }; // eslint-disable-line no-undef
+  let _day = { date: '', map: {} };
+  function _today() {
+    try { return todayStr(); } catch (e) { // eslint-disable-line no-undef
+      const d = new Date(), p = (x) => String(x).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+  }
+  function _dayMap() {
+    const t = _today();
+    if (_day.date !== t) {
+      _day = { date: t, map: {} };
+      try { const s = JSON.parse(localStorage.getItem(DAY_KEY()) || 'null'); if (s && s.date === t && s.map) _day = s; } catch (e) { /* private mode */ }
+    }
+    return _day.map;
+  }
+  function _visited(outletId, visitId) {
+    const m = _dayMap();
+    if (!outletId || !visitId || m[outletId]) return;
+    m[outletId] = visitId;
+    try { localStorage.setItem(DAY_KEY(), JSON.stringify(_day)); } catch (e) { /* private mode */ }
+  }
+  /** The visit id when this person checked in at the outlet today (open or closed), else ''. */
+  function visitedToday(outletId) { return (outletId && _dayMap()[outletId]) || ''; }
+  /** Order buttons for this outlet: reps after checking in there today; everyone else always. */
+  function orderOk(outletId) { return !canUse() || isCheckedInAt(outletId) || !!visitedToday(outletId); }
 
   /** Sales reps and regional managers check in at outlets. */
   function canUse() {
@@ -144,7 +172,11 @@
   }
 
   /** Link fields for an order / collection / NP visit at this outlet. */
-  function linkFor(outletId) { return _open && _open.outletId === outletId ? { outletVisitId: _open.id } : {}; }
+  function linkFor(outletId) {
+    if (_open && _open.outletId === outletId) return { outletVisitId: _open.id };
+    const v = visitedToday(outletId);
+    return v ? { outletVisitId: v } : {};
+  }
 
   /** On sign-in: find this person's open visit (this phone, else the server). */
   async function restore() {
@@ -161,6 +193,11 @@
           await sfUpdate('outletVisits', v.id, autoCloseFields()).catch((e) => console.warn('[OutletVisits] auto-close failed:', e.message)); // eslint-disable-line no-undef
         }
       }
+      // Today's visits, open or closed: ordering there again needs no new check-in.
+      try {
+        const td = await sfGet('outletVisits', [where('createdBy', '==', CU.uid), where('date', '==', today)]); // eslint-disable-line no-undef
+        td.forEach((d) => { const x = d.data() || {}; _visited(x.outletId, d.id); });
+      } catch (e) { /* the phone's own list still works */ }
       const live = open.find((v) => !isStale(v, today));
       const keep = live && _open && _open.id === live.id ? _open : {};
       _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date,
@@ -197,6 +234,7 @@
       };
       const ref = await sfAdd('outletVisits', data); // eslint-disable-line no-undef
       _remember({ id: ref.id, outletId, outletName: data.outletName, checkInAt: now, date: data.date });
+      _visited(outletId, ref.id);
       const v = root.VisitProof.verdict(proof, outlet);
       const where = v ? root.VisitProof.label(v) : '';
       showToast(`🏪 Checked in at ${outlet.name}${where ? ' · ' + where : ''}`, v && v.status === 'away' ? 'warn' : 'success'); // eslint-disable-line no-undef
@@ -360,7 +398,7 @@
 
   const api = {
     OUT_FIELDS, LONG_MIN, durationMin, fmtDuration, closeFields, autoCloseFields, isStale, outProofRec, summary, hhmm,
-    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, markOrdered, markNoOrder, needsNoOrderReason, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
+    canUse, current, isCheckedInAt, visitedToday, orderOk, linkFor, restore, checkIn, checkOut, markShelfDone, markOrdered, markNoOrder, needsNoOrderReason, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
   };
   root.OutletVisits = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

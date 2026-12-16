@@ -120,7 +120,7 @@ async function loadOutlets() {
       </div>
       <div class="olx-actions" onclick="event.stopPropagation()">
         ${OutletVisits.buttonHtml(o.id,'card')}
-        ${isDeliveryMan()?'':`<button class="olx-btn ord" onclick="openNewOrder('${o.id}')">Order</button>`}
+        ${isDeliveryMan()||!OutletVisits.orderOk(o.id)?'':`<button class="olx-btn ord" onclick="openNewOrder('${o.id}')">Order</button>`}
         <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${o.id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
         <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${o.id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
         ${isDeliveryMan()||OutletVisits.canUse()?'':`<button class="olx-btn np" onclick="openNPVisit('${o.id}')" title="NP Visit">📄 NP</button>`}
@@ -1240,7 +1240,7 @@ async function viewOutlet(id) {
     <!-- Action buttons -->
     <div style="display:flex;gap:7px;margin-bottom:14px;flex-wrap:wrap">
       ${OutletVisits.buttonHtml(o.id,'sm',"closeM('mOutletDetail')")}
-      <button class="btn btn-primary btn-sm" style="flex:1;min-width:100px" onclick="closeM('mOutletDetail');openNewOrder('${o.id}')">📦 New Order</button>
+      ${OutletVisits.orderOk(o.id)?`<button class="btn btn-primary btn-sm" style="flex:1;min-width:100px" onclick="closeM('mOutletDetail');openNewOrder('${o.id}')">📦 New Order</button>`:''}
       ${hasPhone?`<button class="btn btn-grn btn-sm" style="flex:1;min-width:90px" onclick="openWhatsApp('${o.id}')">💬 WhatsApp</button>`:''}
       <button class="btn btn-blu btn-sm" style="flex:1;min-width:90px" onclick="openDirections('${o.id}')" title="${hasPinned?'Open directions':'No location pinned'}">🗺️ Direction</button>
       <button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="viewOutletQR('${o.id}')">📷 QR Code</button>
