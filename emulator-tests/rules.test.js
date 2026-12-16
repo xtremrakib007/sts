@@ -663,6 +663,13 @@ describe('chat files (storage)', () => {
     await assertFails(uploadBytes(ref(st('rep'), 'staffChatFiles/rep_rep2/abcdefghijklmnop5678'), new Uint8Array(10), { contentType: 'image/jpeg' }), 'ciphertext only');
     await assertFails(uploadBytes(ref(st('rep'), path), new Uint8Array(10), enc), 'no replacing');
     await assertFails(uploadBytes(ref(st('rep'), 'staffChatFiles/nochat/abcdefghijklmnop5678'), new Uint8Array(10), enc), 'no such chat');
+    // A group: its members (read from the chat), nobody else
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'staffChats/grp1'), { type: 'group', members: ['rep', 'driver'], kv: 1 }));
+    await assertSucceeds(uploadBytes(ref(st('driver'), 'staffChatFiles/grp1/abcdefghijklmnopG001'), new Uint8Array(10), enc));
+    await assertSucceeds(getBytes(ref(st('rep'), 'staffChatFiles/grp1/abcdefghijklmnopG001')));
+    await assertFails(getBytes(ref(st('rep2'), 'staffChatFiles/grp1/abcdefghijklmnopG001')), 'not in the group');
+    await assertFails(uploadBytes(ref(st('rep2'), 'staffChatFiles/grp1/abcdefghijklmnopG002'), new Uint8Array(10), enc), 'not in the group');
+    await assertFails(uploadBytes(ref(st('rep2'), 'staffChatFiles/a_b/abcdefghijklmnopG003'), new Uint8Array(10), enc), 'not one of the two');
   });
 });
 
