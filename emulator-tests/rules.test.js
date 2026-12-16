@@ -1215,6 +1215,11 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h4'), ho('driver', { received: 80 })), 'not the cashier\'s fields');
     await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h5'), ho('driver', { declared: -1 })));
     await assertFails(setDoc(doc(as('rep'), 'cashHandovers/h6'), ho('rep')), 'reps do not');
+    // With the notes counted and the day's figures.
+    await assertSucceeds(setDoc(doc(as('driver'), 'cashHandovers/h7'), ho('driver', { denoms: [{ v: 50, c: 1 }, { v: 10, c: 3 }], counted: 80,
+      report: { deliveries: { done: 3 }, pay: { cash: { n: 1, amount: 80 } }, cheques: [] } })));
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h8'), ho('driver', { denoms: 'lots' })), 'the count is a list');
+    await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h9'), ho('driver', { report: 'x' })), 'the day is a map');
     await assertSucceeds(getDoc(doc(as('driver'), 'cashHandovers/h1')));
     await assertFails(getDoc(doc(as('rep'), 'cashHandovers/h1')));
     await assertSucceeds(getDocs(query(collection(as('cashier'), 'cashHandovers'), where('status', '==', 'submitted'))));
@@ -1227,7 +1232,8 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertFails(updateDoc(doc(as('rep'), 'cashHandovers/h1'), count('rep')));
     await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('admin')), 'in their own name');
     await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { declared: 70 })), 'not the driver\'s figures');
-    await assertSucceeds(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier')));
+    await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { receivedDenoms: 'x' })), 'the cashier\'s count is a list');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { receivedDenoms: [{ v: 50, c: 1 }], chequesReceived: true })));
     await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), count('cashier', { status: 'ok', received: 80, diff: 0 })), 'only once');
     const res = (u, extra = {}) => ({ status: 'resolved', resolution: 'salary', resolutionNote: 'Dec payroll', resolvedBy: u, resolvedByName: u, resolvedAt: 'z', ...extra });
     await assertFails(updateDoc(doc(as('cashier'), 'cashHandovers/h1'), res('cashier')), 'the cashier does not resolve');

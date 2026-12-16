@@ -327,8 +327,14 @@ Company freezers lent to shops are registered in the ERP: **🧊 Freezers at Out
 At the end of the day delivery staff hand the cash they collected to the cashier.
 
 - **Sales App → My Deliveries** shows **💵 Cash to hand over**: their cash payments today (taken at delivery or recorded as a cash collection) that are not in an earlier handover. **💵 Hand over cash** lists them, lets them add what they paid out of it on the road (fuel, toll, parking, meal, vehicle repair, other — keep the receipts), shows what they should hold, and asks how much they are handing over. A different amount needs a reason.
+- **Every delivery is marked first.** Every delivery due today or earlier must be marked before the driver can hand over. That means delivered in full, partly delivered or not delivered, with the payment: 💵 cash, 🧾 cheque, 🏦 online or 📒 credit (not paid). If any are still Assigned or In Transit, the form lists them instead.
+- **📊 Today's deliveries** in the form shows:
+  - deliveries in full, partly and not delivered, and the value delivered;
+  - money taken by method: cash, cheque (each cheque's number, bank and amount, to hand over with the cash), online (already in the bank) and credit (delivered, not paid);
+  - the cash sum: cash from deliveries + cash from old dues − already handed over today − spent on the road = **should hold**.
+- **🧮 Count your cash:** the driver enters how many of each note (RM100, 50, 20, 10, 5, 1) and coin (50, 20, 10, 5 sen) they have. The total is worked out, and becomes the amount handed over. Counting is optional; the amount can still be typed.
 - The server works the cash out again from the collections (function `cashHandoverCreated`). The cashier counts against that figure; a warning shows if the phone's figure differs or a cash payment that day is missing from the handover.
-- **ERP → 💵 Cash Handover** (cashier and ERP admin): **💵 Count & confirm** — enter the cash counted; a different count needs a note. The driver cannot confirm their own.
+- **ERP → 💵 Cash Handover** (cashier and ERP admin): every handover shows the driver's day, their note-and-coin count and their cheques. **💵 Count & confirm**: the cashier counts each note and coin next to the driver's count, and the total fills in the cash counted. They tick **All cheques received**. A different count, or missing cheques, needs a note. The driver cannot confirm their own.
 - **Short:** the admins are told (function `cashHandoverUpdated`) and it stays under **⚠️ Short — open until resolved** until an ERP admin presses **☑️ Resolve**: paid back, deducted from salary, found / counting error, or written off. **Shortages by person** totals them.
 - Data: `cashHandovers` (written once by the driver; the cashier's count and the admin's resolution are each added once).
 

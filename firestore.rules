@@ -1156,7 +1156,9 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.status == 'submitted'
         && request.resource.data.keys().hasOnly(['date', 'lines', 'collected', 'expenses', 'expensesTotal', 'expected', 'declared', 'note',
-             'status', 'at', 'by', 'byName', 'zoneId'])
+             'status', 'at', 'by', 'byName', 'zoneId', 'denoms', 'counted', 'report'])
+        && (!('denoms' in request.resource.data) || (request.resource.data.denoms is list && request.resource.data.denoms.size() <= 10))
+        && (!('report' in request.resource.data) || request.resource.data.report is map)
         && request.resource.data.date is string && request.resource.data.date.size() == 10
         && request.resource.data.lines is list && request.resource.data.lines.size() <= 200
         && request.resource.data.expenses is list && request.resource.data.expenses.size() <= 10
@@ -1171,7 +1173,8 @@ service cloud.firestore {
         && request.resource.data.confirmedBy == request.auth.uid
         && request.resource.data.get('cashierNote', '').size() <= 300
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'received', 'diff', 'cashierNote', 'confirmedBy', 'confirmedByName', 'confirmedAt']);
+             .hasOnly(['status', 'received', 'diff', 'cashierNote', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'receivedDenoms', 'chequesReceived'])
+        && (!('receivedDenoms' in request.resource.data) || (request.resource.data.receivedDenoms is list && request.resource.data.receivedDenoms.size() <= 10));
       // Resolving a shortage: an admin.
       allow update: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin())
         && resource.data.status == 'short'

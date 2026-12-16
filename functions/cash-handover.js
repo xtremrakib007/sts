@@ -42,6 +42,13 @@
     found: 'Found / counting error',
     written_off: 'Written off',
   };
+  // Ringgit notes and coins, largest first, for counting the cash.
+  const NOTES = [100, 50, 20, 10, 5, 1];
+  const COINS = [0.5, 0.2, 0.1, 0.05];
+  const DENOMS = NOTES.concat(COINS);
+  const MAX_PIECES = 5000;
+  // Orders still to be delivered.
+  const OPEN = ['Assigned', 'In Transit'];
   const MAX_EXPENSE = 1000;
   const MAX_EXPENSES = 10;
 
@@ -98,7 +105,108 @@
     const note = str(h.note).slice(0, 300);
     if (Math.abs(declared - expected) > 0.009 && !note) return { error: 'The amount is different from what you should hold — say why' };
     if (!lines.length && !(declared > 0)) return { error: 'No cash to hand over today' };
-    return { rec: { date: h.date, lines, collected, expenses: ex.list, expensesTotal, expected, declared, note } };
+    if (num(h.openDeliveries) > 0) return { error: `Mark ${num(h.openDeliveries)} open deliver${num(h.openDeliveries) === 1 ? 'y' : 'ies'} first (delivered or not delivered)` };
+    const rec = { date: h.date, lines, collected, expenses: ex.list, expensesTotal, expected, declared, note };
+    if (h.denoms != null) {
+      const cnt = countCash(h.denoms);
+      if (cnt.error) return { error: cnt.error };
+      if (cnt.pieces && Math.abs(cnt.total - declared) > 0.009) return { error: `The notes and coins add up to ${cnt.total.toFixed(2)}, not ${declared.toFixed(2)}` };
+      if (cnt.pieces) { rec.denoms = cnt.list; rec.counted = cnt.total; }
+    }
+    if (h.report) rec.report = reportRec(h.report);
+    return { rec };
+  }
+
+  const denomLabel = (v) => (v >= 1 ? `RM ${v}` : `${Math.round(v * 100)} sen`);
+
+  /**
+   * Notes and coins counted. counts: { '100': 3, '0.5': 4 } or [{ v, c }].
+   * @return {{error}|{lines, list, total, notes, coins, pieces}}
+   *   list: [{ v, c }] (only the ones counted), what is saved.
+   */
+  function countCash(counts) {
+    const map = {};
+    if (Array.isArray(counts)) counts.forEach((x) => { if (x) map[String(num(x.v))] = x.c; });
+    else Object.assign(map, counts || {});
+    const lines = [], list = [];
+    let total = 0, notes = 0, coins = 0, pieces = 0;
+    for (const v of DENOMS) {
+      const raw = map[String(v)];
+      if (raw === '' || raw == null) continue;
+      const c = Number(raw);
+      if (!Number.isInteger(c) || c < 0) return { error: `Count of ${denomLabel(v)} must be a whole number` };
+      if (!c) continue;
+      if (c > MAX_PIECES) return { error: `Too many ${denomLabel(v)}` };
+      const amount = r2(v * c);
+      lines.push({ v, c, amount, label: denomLabel(v), coin: v < 1 });
+      list.push({ v, c });
+      total += amount; pieces += c;
+      if (v < 1) coins += amount; else notes += amount;
+    }
+    return { lines, list, total: r2(total), notes: r2(notes), coins: r2(coins), pieces };
+  }
+
+  const localDay = (v) => {
+    if (!v) return '';
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    const d = typeof v.toDate === 'function' ? v.toDate() : typeof v.seconds === 'number' ? new Date(v.seconds * 1000) : new Date(v);
+    if (isNaN(d)) return '';
+    const p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  const modeOf = (c) => {
+    const m = str(c && c.mode).toLowerCase();
+    return m === 'cash' ? 'cash' : m === 'cheque' ? 'cheque' : m.startsWith('online') || m === 'bank transfer' ? 'online' : 'other';
+  };
+
+  /**
+   * The driver's day, for the handover screen and the cashier.
+   * orders: the driver's orders (deliveryManId == who); collections: theirs.
+   * deliveries: done today (delivered in full / partly, not delivered) and
+   *   still open (due today or before, not marked yet).
+   * pay: money taken today by method; credit = delivered but not paid.
+   * cash: from deliveries and from other collections (old dues).
+   */
+  function dayReport({ orders, collections, who, date } = {}) {
+    const mine = (orders || []).filter(Boolean);
+    const doneToday = mine.filter((o) => (o.status === 'Delivered' && localDay(o.deliveredAt) === date)
+      || (o.status === 'Failed' && localDay(o.failedAt) === date));
+    const open = mine.filter((o) => OPEN.includes(o.status) && str(o.deliveryDate || o.date).slice(0, 10) <= date);
+    const delivered = doneToday.filter((o) => o.status === 'Delivered');
+    const value = (o) => num(o.deliveredTotal != null ? o.deliveredTotal : o.total);
+    const deliveries = {
+      done: doneToday.length,
+      full: delivered.filter((o) => !o.partial).length,
+      partial: delivered.filter((o) => o.partial).length,
+      failed: doneToday.filter((o) => o.status === 'Failed').length,
+      open: open.map((o) => ({ id: str(o.id || o._docId), outletId: str(o.outletId), status: o.status })),
+      value: r2(delivered.reduce((s, o) => s + value(o), 0)),
+    };
+    const pay = { cash: { n: 0, amount: 0 }, cheque: { n: 0, amount: 0 }, online: { n: 0, amount: 0 }, other: { n: 0, amount: 0 }, credit: { n: 0, amount: 0 } };
+    const cheques = [];
+    let cashDeliveries = 0, cashOther = 0;
+    for (const c of collections || []) {
+      if (!c || c.createdBy !== who || c.date !== date || c.status === 'rejected' || !(num(c.amount) > 0)) continue;
+      const m = modeOf(c), amt = r2(c.amount);
+      pay[m].n++; pay[m].amount = r2(pay[m].amount + amt);
+      if (m === 'cheque') cheques.push({ no: str(c.paymentRef || c.chequeNo).slice(0, 40), bank: str(c.chequeBank).slice(0, 40), date: str(c.chequeDate).slice(0, 10), amount: amt, outletId: str(c.outletId) });
+      if (m === 'cash') { if (c.source === 'delivery' || c.orderId) cashDeliveries += amt; else cashOther += amt; }
+    }
+    for (const o of delivered) {
+      const unpaid = r2(value(o) - num(o.paymentAmount));
+      if (unpaid > 0.009) { pay.credit.n++; pay.credit.amount = r2(pay.credit.amount + unpaid); }
+    }
+    return { date, deliveries, pay, cheques, cash: { deliveries: r2(cashDeliveries), other: r2(cashOther), total: r2(cashDeliveries + cashOther) } };
+  }
+
+  /** What is saved with the handover: numbers only, small. */
+  function reportRec(rep) {
+    if (!rep) return null;
+    const d = rep.deliveries, p = rep.pay;
+    const pick = (x) => ({ n: x.n, amount: x.amount });
+    return { deliveries: { done: d.done, full: d.full, partial: d.partial, failed: d.failed, open: d.open.length, value: d.value },
+      pay: { cash: pick(p.cash), cheque: pick(p.cheque), online: pick(p.online), credit: pick(p.credit) },
+      cheques: rep.cheques.slice(0, 50), cash: rep.cash };
   }
 
   /** What the cashier's count means. expected: the server's figure when there is one. */
@@ -139,7 +247,7 @@
       body: `${str(h.date)} · expected ${r2(expectedOf(h)).toFixed(2)}, received ${r2(h.received).toFixed(2)} (short ${Math.abs(r2(h.diff)).toFixed(2)})${h.cashierNote ? ' · ' + str(h.cashierNote).slice(0, 100) : ''}` };
   }
 
-  const api = { EXPENSE_KINDS, STATUS, RESOLUTIONS, MAX_EXPENSE, MAX_EXPENSES, isCash, cashFor, handedIds, cleanExpenses, validate, confirm,
+  const api = { EXPENSE_KINDS, STATUS, RESOLUTIONS, MAX_EXPENSE, MAX_EXPENSES, NOTES, COINS, DENOMS, MAX_PIECES, OPEN, denomLabel, countCash, localDay, dayReport, reportRec, isCash, cashFor, handedIds, cleanExpenses, validate, confirm,
     expectedOf, summary, statusLabel, alertText };
   root.CashHandover = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

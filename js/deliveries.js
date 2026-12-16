@@ -224,7 +224,7 @@ async function startDelivery(ordDocId) {
 // deducts only that from stock and releases the rest of the reservation.
 // The proof (photo, receiver, GPS) is stored once in deliveryProofs/{order}.
 const FAIL_REASONS=['Customer not available','Shop closed','Customer refused','Wrong address','Payment not ready','Other'];
-const PAY_METHODS={cash:'💵 Cash',cheque:'🧾 Cheque',online:'🏦 Online',pending:'⏳ Not paid'};
+const PAY_METHODS={cash:'💵 Cash',cheque:'🧾 Cheque',online:'🏦 Online',pending:'📒 Credit (not paid)'};
 const PAY_MODE={cash:'Cash',cheque:'Cheque',online:'Online Transfer'}; // collection "mode", as in the Collection page
 let _podPhoto='', _cdOrder=null, _cdSigned=false;
 
@@ -370,7 +370,7 @@ async function saveCompleteDelivery(ordDocId) {
     const due=patch.deliveredTotal??(Number(o.total)||0);
     const m=document.querySelector('input[name="cdPayM"]:checked')?.value||'pending';
     const amt=m==='pending'?0:Math.round((Number(document.getElementById('cdAmt').value)||0)*100)/100;
-    if(m!=='pending'&&!(amt>0)){showToast('Enter the amount received, or choose "Not paid"','error');return;}
+    if(m!=='pending'&&!(amt>0)){showToast('Enter the amount received, or choose "Credit"','error');return;}
     if(amt>due+0.009){showToast(`Amount is more than the delivered value (${fmt(due)})`,'error');return;}
     const ref=m==='cheque'?document.getElementById('cdChqNo').value.trim():m==='online'?document.getElementById('cdRef').value.trim():'';
     if(m==='cheque'&&!ref){showToast('Enter the cheque number','error');return;}

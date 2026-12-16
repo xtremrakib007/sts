@@ -7020,6 +7020,7 @@ window.cashHandover = async function(days) {
           <div style="font-size:12px;font-weight:700;color:${col}">${_esc(H.statusLabel(h.status))}</div></div>
         <div style="font-size:12px;margin-top:3px">Cash collected <strong>${fmt(srv ? srv.collected : h.collected)}</strong> (${(h.lines || []).length} payments)${h.expensesTotal ? ` − spent <strong>${fmt(h.expensesTotal)}</strong>` : ''} = should hold <strong>${fmt(exp)}</strong> · handed <strong>${fmt(h.declared)}</strong>${h.received != null ? ` · received <strong>${fmt(h.received)}</strong>` : ''}${h.diff ? ` · <strong style="color:${h.diff < 0 ? 'var(--red)' : 'var(--blu)'}">${h.diff < 0 ? 'short ' + fmt(-h.diff) : 'over ' + fmt(h.diff)}</strong>` : ''}</div>
         ${exps ? `<div style="font-size:11px;color:var(--tx3)">${exps}</div>` : ''}
+        ${_chReportLine(h)}
         ${h.note ? `<div style="font-size:11px;color:var(--tx2)">Driver: “${_esc(h.note)}”</div>` : ''}
         ${h.cashierNote ? `<div style="font-size:11px;color:var(--tx2)">Cashier${h.confirmedByName ? ' ' + _esc(h.confirmedByName) : ''}: “${_esc(h.cashierNote)}”</div>` : ''}
         ${h.status === 'resolved' ? `<div style="font-size:11px;color:var(--grn)">☑️ ${_esc(H.RESOLUTIONS[h.resolution] || h.resolution)} — ${_esc(h.resolvedByName || '')}${h.resolutionNote ? ': ' + _esc(h.resolutionNote) : ''}</div>` : ''}
@@ -7046,11 +7047,49 @@ window.cashHandover = async function(days) {
   } catch (e) { mc.innerHTML = _errBox(e); }
 };
 
+// The driver's day on a handover: deliveries, money by method, notes counted.
+window._chReportLine = function(h) {
+  const r = h.report, H = CashHandover, out = [];
+  if (r) {
+    const d = r.deliveries || {}, p = r.pay || {};
+    const m = (x) => x && x.n ? `${fmt(x.amount)} (${x.n})` : fmt(0);
+    out.push(`🚚 ${d.done || 0} deliveries (${d.full || 0} full · ${d.partial || 0} part · ${d.failed || 0} not delivered) · value ${fmt(d.value)}`);
+    out.push(`💵 Cash ${m(p.cash)} · 🧾 Cheque ${m(p.cheque)} · 🏦 Online ${m(p.online)} · 📒 Credit ${m(p.credit)}`);
+  }
+  if (h.denoms && h.denoms.length) out.push('🧮 ' + h.denoms.map(x => `${H.denomLabel(x.v)} × ${x.c}`).join(' · '));
+  if (h.receivedDenoms && h.receivedDenoms.length) out.push('🧮 Cashier: ' + h.receivedDenoms.map(x => `${H.denomLabel(x.v)} × ${x.c}`).join(' · '));
+  if (r && r.cheques && r.cheques.length) out.push(`🧾 Cheques: ${r.cheques.map(c => `${_esc(c.no || '?')}${c.bank ? ' ' + _esc(c.bank) : ''} ${fmt(c.amount)}`).join(' · ')}${h.chequesReceived != null ? ` — ${h.chequesReceived ? '✅ received' : '⚠️ not all received'}` : ''}`);
+  return out.length ? `<div style="font-size:11px;color:var(--tx2)">${out.map(x => `<div>${x.startsWith('🧮') || x.startsWith('🧾 Cheques') ? x : _esc(x)}</div>`).join('')}</div>` : '';
+};
+
+window._chCashierCount = {};
+window._chRecvDenom = function(inp, exp) {
+  window._chCashierCount[inp.dataset.v] = inp.value;
+  const c = CashHandover.countCash(window._chCashierCount);
+  const tot = document.getElementById('chRecvDenomTot');
+  if (tot) tot.textContent = c.error ? c.error : `Counted ${fmt(c.total)}`;
+  const recv = document.getElementById('chRecv');
+  if (recv && !c.error && c.pieces) { recv.value = c.total.toFixed(2); _chRecvDiff(exp); }
+};
+
 window.confirmCashHandover = function(id) {
   const h = (window.__chList || []).find(x => x.id === id); if (!h) return;
   const exp = CashHandover.expectedOf(h);
+  const H = CashHandover;
+  window._chCashierCount = {};
+  const driverCount = (h.denoms || []).reduce((m, x) => (m[String(x.v)] = x.c, m), {});
+  const cheques = (h.report && h.report.cheques) || [];
   _stockModal('mCashConfirm', `💵 ${_esc(h.byName || '')} · ${_esc(h.date)}`, `
     <div style="font-size:13px;margin-bottom:8px">Should hold <strong>${fmt(exp)}</strong>${h.server ? ' (checked against the collections)' : ''} · says handed <strong>${fmt(h.declared)}</strong></div>
+    ${_chReportLine({ report: h.report })}
+    <div style="border:1px solid var(--bdr);border-radius:8px;padding:8px 10px;margin:8px 0">
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px">🧮 Count the notes and coins</div>
+      <div class="twrap"><table><thead><tr><th>Note / coin</th><th>Driver</th><th>You counted</th></tr></thead><tbody>
+      ${H.DENOMS.map(v => `<tr><td>${_esc(H.denomLabel(v))}</td><td>${driverCount[String(v)] != null ? driverCount[String(v)] : '—'}</td>
+        <td><input class="finp" data-v="${v}" type="number" min="0" step="1" style="width:80px;padding:4px" oninput="_chRecvDenom(this, ${exp})"></td></tr>`).join('')}
+      </tbody></table></div>
+      <div id="chRecvDenomTot" style="font-size:12px;font-weight:700;margin-top:6px"></div></div>
+    ${cheques.length ? `<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px"><input type="checkbox" id="chChqOk"> All ${cheques.length} cheque${cheques.length === 1 ? '' : 's'} received (${fmt(cheques.reduce((s, c) => s + _n(c.amount), 0))})</label>` : ''}
     <div class="fgrp"><label class="flbl">Cash you counted *</label><input class="finp" id="chRecv" type="number" step="0.01" min="0" value="${_n(h.declared).toFixed(2)}" oninput="_chRecvDiff(${exp})"></div>
     <div id="chRecvDiff" style="font-size:12px;min-height:16px"></div>
     <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="chRecvNote" maxlength="300" placeholder="e.g. RM50 note torn, counted with Ahmad"></div>`,
@@ -7074,10 +7113,18 @@ window.saveCashConfirm = async function(id) {
   const r = CashHandover.confirm(CashHandover.expectedOf(h), received);
   const note = document.getElementById('chRecvNote').value.trim().slice(0, 300);
   if (r.status !== 'ok' && !note) { showToast('The count is different — add a note', 'error'); return; }
+  const cnt = CashHandover.countCash(window._chCashierCount || {});
+  if (cnt.error) { showToast(cnt.error, 'error'); return; }
+  if (cnt.pieces && Math.abs(cnt.total - received) > 0.009) { showToast(`The notes and coins add up to ${fmt(cnt.total)}`, 'error'); return; }
+  const chq = document.getElementById('chChqOk');
+  if (chq && !chq.checked && !note) { showToast('Not all cheques received — add a note', 'error'); return; }
   const btn = document.getElementById('chRecvBtn'); if (btn) btn.disabled = true;
   try {
+    const extra = {};
+    if (cnt.pieces) extra.receivedDenoms = cnt.list;
+    if (chq) extra.chequesReceived = chq.checked;
     await updateDoc(doc(_db, 'cashHandovers', id), { status: r.status, received, diff: r.diff, cashierNote: note,
-      confirmedBy: uid(), confirmedByName: _user?.name || _user?.email || '', confirmedAt: new Date().toISOString() });
+      confirmedBy: uid(), confirmedByName: _user?.name || _user?.email || '', confirmedAt: new Date().toISOString(), ...extra });
     closeModal('mCashConfirm');
     showToast(r.status === 'short' ? `Saved — short ${fmt(-r.diff)}` : 'Received ✓', r.status === 'short' ? 'warn' : 'success');
     cashHandover();
