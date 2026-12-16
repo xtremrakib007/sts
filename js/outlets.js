@@ -123,7 +123,7 @@ async function loadOutlets() {
         ${isDeliveryMan()?'':`<button class="olx-btn ord" onclick="openNewOrder('${o.id}')">Order</button>`}
         <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${o.id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
         <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${o.id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
-        ${isDeliveryMan()?'':`<button class="olx-btn np" onclick="openNPVisit('${o.id}')" title="NP Visit">📄 NP</button>`}
+        ${isDeliveryMan()||OutletVisits.canUse()?'':`<button class="olx-btn np" onclick="openNPVisit('${o.id}')" title="NP Visit">📄 NP</button>`}
         ${isAdmin()?`<button class="olx-btn del" onclick="delOutlet('${o.id}')" title="Delete outlet" aria-label="Delete outlet">🗑️</button>`:''}
         <button class="olx-btn more" onclick="openOutletMenu('${o.id}',this)" aria-label="More options">⋮</button>
       </div>

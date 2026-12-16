@@ -1424,6 +1424,8 @@ async function saveOrder() {
       creditHold:creditHold?{...creditHold,at:new Date().toISOString()}:null,
       createdAt:window.__SF.serverTimestamp()
     });
+    // Checked in here: this visit has an order, so check-out asks no reason.
+    if(window.OutletVisits&&OutletVisits.markOrdered)OutletVisits.markOrdered(outletId);
 
     // ── 2. Stock reservation and ERP sync run server-side in real time
     //       (erpBridge Cloud Functions). Held orders reserve stock but reach

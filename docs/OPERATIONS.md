@@ -308,6 +308,12 @@ When a rep taps New Order without being checked in at that outlet, the app asks:
 
 The owner sets the rule in **Rep Monitoring → Check-ins**: *Remind* (default), *Required* or *Off* (`config/visitRules.orderCheckIn`). Each order saves how it was taken (`orderChannel`: visit / phone / no_checkin, with `phoneReason`); **Rep Monitoring → Orders** shows **📞 Phone** and **No check-in** badges. Admins and regional managers are not asked.
 
+**No order: the reason at check-out (NP).** When a rep checks out and no order was taken during that visit, the app asks **📝 No order — why?** with the NP reasons: Outlet Closed, Owner Not Available, No Stock Needed, Payment Issues, Will Order Later, Competitor Locked or Others, plus notes and an optional photo. **Save & check out** records it as the visit's NP record, linked by `outletVisitId`, then checks out.
+- If an order was taken during the visit, check-out asks nothing. That includes an order made from another screen, which the app finds on the server.
+- Cancelling the form leaves the rep checked in.
+- The separate **📄 NP** buttons are gone for reps and regional managers. Other staff, who don't check in, still have them on the outlet card and today's plan.
+- The **NP Visits** report and Rep Monitoring are unchanged.
+
 ## 20. Who gets the temperature check and free goods
 
 An admin chooses who can use each one in the ERP: **🌡️ Cold Chain → 👥 Who can use** and **🎁 Free Goods → 👥 Who can use**. Tick whole roles, then mark named people **✅ Add** or **⛔ Leave out**. Each person's line shows whether they will get it. Saved in `config/featureAccess`; the database refuses anyone not allowed (`featureOk` in `firestore.rules`).

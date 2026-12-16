@@ -11,6 +11,8 @@
 // One visit is open at a time; checking in elsewhere checks out first.
 // Orders, collections and NP visits made at the outlet while checked in
 // carry its outletVisitId. Admins see the visits in Rep Monitoring.
+// No order during the visit: the check-out asks why (the NP form, js/misc.js
+// openNPVisit) and saves that as the visit's NP record before checking out.
 // The rules let the rep add only the check-out, once (firestore.rules).
 // Pure parts are tested in tests/outlet-visits.test.js.
 (function (root) {
@@ -115,6 +117,32 @@
   const current = () => _open;
   const isCheckedInAt = (outletId) => !!(_open && _open.outletId === outletId);
 
+  /**
+   * Does the check-out need a no-order reason? Not when an order was taken
+   * during the visit (here or found on the server) or a reason is already given.
+   */
+  function needsNoOrderReason(visit, hasOrder) {
+    return !!visit && !visit.ordered && !visit.npId && !hasOrder;
+  }
+
+  /** An order was saved at this outlet while checked in (js/orders.js). */
+  function markOrdered(outletId) {
+    if (_open && _open.outletId === outletId && !_open.ordered) _remember({ ..._open, ordered: true });
+  }
+  /** The no-order reason (NP visit) for the open visit is saved (js/misc.js). */
+  function markNoOrder(visitId, npId) {
+    if (_open && _open.id === visitId && _open.npId !== npId) _remember({ ..._open, npId });
+  }
+
+  /** An order on the server for this visit (one made on another screen or before a reload). */
+  async function _orderOnServer(v) {
+    try {
+      const { where } = window.__SF;
+      const docs = await sfGet('orders', [where('createdBy', '==', CU.uid), where('outletVisitId', '==', v.id)]); // eslint-disable-line no-undef
+      return docs.some((d) => String((d.data() || {}).status || '').toLowerCase() !== 'cancelled');
+    } catch (e) { return false; }
+  }
+
   /** Link fields for an order / collection / NP visit at this outlet. */
   function linkFor(outletId) { return _open && _open.outletId === outletId ? { outletVisitId: _open.id } : {}; }
 
@@ -134,8 +162,9 @@
         }
       }
       const live = open.find((v) => !isStale(v, today));
-      const done = live && _open && _open.id === live.id ? _open.shelfCheckId : null;
-      _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date, ...(done ? { shelfCheckId: done } : {}) } : null);
+      const keep = live && _open && _open.id === live.id ? _open : {};
+      _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date,
+        ...(keep.shelfCheckId ? { shelfCheckId: keep.shelfCheckId } : {}), ...(keep.ordered ? { ordered: true } : {}), ...(keep.npId ? { npId: keep.npId } : {}) } : null);
     } catch (e) {
       console.warn('[OutletVisits] restore failed:', e.message);
       if (_open && isStale(_open, todayStr())) _remember(null); // eslint-disable-line no-undef
@@ -215,6 +244,26 @@
         if (ok && nextOutletId) checkIn(nextOutletId);
       });
       return false;
+    }
+    // No order this visit: ask why (the NP form), then check out.
+    if (needsNoOrderReason(_open, false) && typeof root.openNPVisit === 'function') {
+      const v0 = _open;
+      _busy = true;
+      let hasOrder = false;
+      try { hasOrder = await _orderOnServer(v0); } finally { _busy = false; }
+      if (hasOrder) { if (_open && _open.id === v0.id) _remember({ ..._open, ordered: true }); }
+      else {
+        root.openNPVisit(v0.outletId, {
+          visitId: v0.id,
+          onSaved: async (npId) => {
+            markNoOrder(v0.id, npId);
+            if (!_open || _open.id !== v0.id) return;
+            const ok = await checkOut(note);
+            if (ok && nextOutletId) checkIn(nextOutletId);
+          },
+        });
+        return false;
+      }
     }
     _busy = true;
     const v = _open;
@@ -311,7 +360,7 @@
 
   const api = {
     OUT_FIELDS, LONG_MIN, durationMin, fmtDuration, closeFields, autoCloseFields, isStale, outProofRec, summary, hhmm,
-    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
+    canUse, current, isCheckedInAt, linkFor, restore, checkIn, checkOut, markShelfDone, markOrdered, markNoOrder, needsNoOrderReason, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
   };
   root.OutletVisits = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

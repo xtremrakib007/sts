@@ -661,7 +661,7 @@
                             <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🏪 Outlets</div>
                             <div style="font-size:11px;color:var(--tx3)">Manage customer outlets. Opening balance requires admin approval.</div>
                         </div>
-                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm" onclick="openNPVisit(null)" title="Log visit with no order">📝 NP Visit</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openDuplicateOutlets()" style="display:none" title="Outlets added more than once">🔍 Duplicates</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openBulkAssign()" style="display:none" title="Move many outlets to another rep or route at once">🔄 Bulk Assign</button> <button class="btn btn-ghost btn-sm" onclick="exportOutlets()" id="exportOutletsBtn" style="display:none">📥 Export CSV</button> <button class="btn btn-primary btn-sm" id="addOutletBtn" onclick="openNewOutlet()">+ Add Outlet</button></div>
+                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm admin-only" onclick="openDuplicateOutlets()" style="display:none" title="Outlets added more than once">🔍 Duplicates</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openBulkAssign()" style="display:none" title="Move many outlets to another rep or route at once">🔄 Bulk Assign</button> <button class="btn btn-ghost btn-sm" onclick="exportOutlets()" id="exportOutletsBtn" style="display:none">📥 Export CSV</button> <button class="btn btn-primary btn-sm" id="addOutletBtn" onclick="openNewOutlet()">+ Add Outlet</button></div>
                     </div>
                     <div id="shopSignupsSection" style="display:none;margin-bottom:18px"><div class="sec-title" style="font-size:14px;font-weight:700;margin-bottom:8px">🆕 Shop sign-ups — new businesses waiting for approval</div><div id="shopSignupsList"></div></div>
                     <div id="pendingBalancesSection" style="display:none;margin-bottom:18px">
@@ -2290,7 +2290,7 @@
                     onclick='closeM("mNPVisit")'>✕</button>
             </div>
             <div class="mbody">
-                <div
+                <div id="npIntro"
                     style="background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.2);border-radius:var(--r2);padding:10px 13px;margin-bottom:14px;font-size:12px;color:var(--tx2)">
                     📋 Log visits where no order was placed — closed outlet, owner unavailable, product not needed, etc.
                 </div>
@@ -2328,7 +2328,7 @@
                 </div>
             </div>
             <div class="mfoot"><button class="btn btn-ghost btn-sm" onclick='closeM("mNPVisit")'>Cancel</button> <button
-                    class="btn btn-primary btn-sm" onclick="saveNPVisit()">📝 Log Visit</button></div>
+                    class="btn btn-primary btn-sm" id="npSaveBtn" onclick="saveNPVisit()">📝 Log Visit</button></div>
         </div>
     </div>
     <div class="moverlay" id="mSalesTarget">

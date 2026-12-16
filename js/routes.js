@@ -352,7 +352,7 @@ function _todayPlanHtml(date,data){
         <div style="font-size:11px;color:var(--tx3)">${badge[s.state]}${s.km!=null?` · ${s.km<1?Math.round(s.km*1000)+' m':s.km.toFixed(1)+' km'}`:''}${a&&a.ordered?` · ${fmt(a.orderValue)}`:''}${a&&a.noOrder?` · ${escH(a.noOrder)}`:''}</div></div>
       ${OutletVisits.buttonHtml(o.id)}
       ${s.state==='todo'||s.state==='checked_in'?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>
-        <button class="btn btn-ghost btn-xs" onclick="openNPVisit('${o.id}')" title="Visited, no order">📝</button>
+        ${OutletVisits.canUse()?'':`<button class="btn btn-ghost btn-xs" onclick="openNPVisit('${o.id}')" title="Visited, no order">📝</button>`}
         ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${Number(o.lat)},${Number(o.lng)}&travelmode=driving','_blank')" title="Directions">🧭</button>`:''}`:''}
     </div>`;}).join('')||'<div style="font-size:12px;color:var(--tx3)">No outlets on today\'s routes.</div>'}
   </div>`;

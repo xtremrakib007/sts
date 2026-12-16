@@ -79,13 +79,24 @@ function _handleQRResult(raw) {
 }
 
 // ═══════════════ NON-PRODUCTIVE VISIT ═══════════════
-function openNPVisit(preselectedOutletId=null) {
+// Since check-in / check-out, the NP form opens at check-out when no order
+// was taken during the visit (js/outlet-visits.js): opts = { visitId, onSaved(npId) }.
+let _npCheckout=null;
+function openNPVisit(preselectedOutletId=null, opts=null) {
+  _npCheckout=opts&&opts.visitId?opts:null;
   // Populate outlets
   const visibleOutlets=isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid);
   const sel=document.getElementById('npOutlet');
   sel.innerHTML='<option value="">Select outlet...</option>'+
     visibleOutlets.map(o=>`<option value="${o.id}">${o.name}</option>`).join('');
   if(preselectedOutletId)sel.value=preselectedOutletId;
+  sel.disabled=!!_npCheckout;
+  const t=document.querySelector('#mNPVisit .mttl');
+  if(t)t.textContent=_npCheckout?'📝 No order — why?':'📝 Non-Productive Visit';
+  const intro=document.getElementById('npIntro');
+  if(intro)intro.textContent=_npCheckout?'No order was taken during this visit. Choose the reason, then you are checked out.':'📋 Log visits where no order was placed — closed outlet, owner unavailable, product not needed, etc.';
+  const btn=document.getElementById('npSaveBtn');
+  if(btn)btn.textContent=_npCheckout?'📝 Save & check out':'📝 Log Visit';
   document.getElementById('npDate').value=todayStr();
   document.getElementById('npNotes').value='';
   document.getElementById('npReason').value='';
@@ -144,11 +155,15 @@ async function saveNPVisit() {
     zoneId:CU.zoneId||null,
     type:'non_productive'
   };
+  const co=_npCheckout;
+  if(co)data.outletVisitId=co.visitId;
   try{
-    await sfAdd('visits',data);
+    const ref=await sfAdd('visits',data);
     closeM('mNPVisit');
+    _npCheckout=null;
     showToast('Non-productive visit logged 📝','success');
     if(typeof refreshRoutePlan==='function')refreshRoutePlan();
+    if(co&&typeof co.onSaved==='function')co.onSaved(ref&&ref.id||'saved');
   }catch(e){showToast('Error saving visit: '+e.message,'error');}
   } finally { _npSaving=false; }
 }
