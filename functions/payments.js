@@ -58,9 +58,14 @@ function invoiceState(inv, allocated) {
   const legacyPaid = inv.legacyPaid !== undefined ? round2(inv.legacyPaid)
     : (inv.status === 'paid' && inv.paidAmount === undefined ? total : 0);
   const paidAmount = round2(Math.min(total, Math.max(0, allocated) + legacyPaid));
-  const balance = Math.max(0, round2(total - paidAmount));
+  // Bad debt written off with approval (js/write-offs.js): owed no more, not paid either.
+  const writtenOff = round2(Math.min(Math.max(0, Number(inv.writtenOff) || 0), total - paidAmount));
+  const balance = Math.max(0, round2(total - paidAmount - writtenOff));
   let status = inv.status || 'issued';
-  if (isOpen(inv)) status = balance <= EPS ? 'paid' : paidAmount > EPS ? 'partial' : 'issued';
+  if (isOpen(inv)) {
+    status = balance > EPS ? (paidAmount + writtenOff > EPS ? 'partial' : 'issued')
+      : writtenOff > EPS ? 'written_off' : 'paid';
+  }
   return { paidAmount, balance, status, legacyPaid };
 }
 

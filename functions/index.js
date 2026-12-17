@@ -3512,6 +3512,91 @@ exports.applyCollectionToInvoices = functions.firestore.document(`${erp.erpCol('
 });
 
 // ═══════════════════════════════════════════════════════════════
+// BAD-DEBT WRITE-OFFS (js/write-offs.js) — stsb_writeoffs/{id}. Finance
+// asks, an ERP admin approves (rules). The server checks the amount against
+// what is owed now (a new request, and again on approval), then applies the
+// approved total to the invoice (writtenOff → balance, status written_off)
+// and to the Sales App outlet (outlets/{id}.writtenOff, root and zone copy).
+// Totals are re-summed from every applied write-off, so a retry or a
+// reversal never counts twice. The books: ledgerFromWriteOffs (bad_debt).
+// ═══════════════════════════════════════════════════════════════
+const WO = require('./write-offs');
+const _woCol = () => db().collection(erp.erpCol('writeoffs'));
+
+/** What is owed now, with this write-off not taken off. */
+async function _writeOffBalance(w, selfId) {
+  if (w.invoiceId) {
+    const s = await _invCol().doc(w.invoiceId).get();
+    if (!s.exists) return 0;
+    const inv = s.data();
+    if (!pay.isOpen(inv)) return 0;
+    const [cols, wos] = await Promise.all([
+      _collCol().where('allocInvoiceIds', 'array-contains', w.invoiceId).get(),
+      _woCol().where('invoiceId', '==', w.invoiceId).get(),
+    ]);
+    const others = wos.docs.filter((d) => d.id !== selfId).map((d) => d.data());
+    return pay.invoiceState({ ...inv, writtenOff: WO.forInvoice(w.invoiceId, others) }, pay.allocatedTo(w.invoiceId, cols.docs.map((d) => d.data()))).balance;
+  }
+  const outlet = await _loadOutlet(w.outletId, w.zoneId);
+  const [ords, cols, cns, wos] = await Promise.all([
+    db().collection('orders').where('outletId', '==', w.outletId).get(),
+    db().collection('collections').where('outletId', '==', w.outletId).get(),
+    db().collection(erp.erpCol('credit_notes')).where('outletId', '==', w.outletId).get(),
+    _woCol().where('outletId', '==', w.outletId).get(),
+  ]);
+  const others = wos.docs.filter((d) => d.id !== selfId).map((d) => d.data());
+  return ctl.outletOutstanding({
+    orders: ords.docs.map((d) => ({ id: d.id, ...d.data() })), collections: cols.docs.map((d) => d.data()),
+    creditNotes: cns.docs.map((d) => d.data()), outlet: { ...outlet, writtenOff: WO.forOutlet(w.outletId, others) },
+  });
+}
+
+/** Re-sum the applied write-offs onto the invoice and the outlet. */
+async function _applyWriteOffs(w) {
+  const nowIso = new Date().toISOString();
+  if (w.invoiceId) {
+    await db().runTransaction(async (tx) => {
+      const ref = _invCol().doc(w.invoiceId);
+      const s = await tx.get(ref);
+      if (!s.exists) return;
+      const wos = await tx.get(_woCol().where('invoiceId', '==', w.invoiceId));
+      const writtenOff = WO.forInvoice(w.invoiceId, wos.docs.map((d) => d.data()));
+      const allocated = await _allocatedNow(tx, w.invoiceId);
+      tx.update(ref, { ..._invoicePatch({ ...s.data(), writtenOff }, allocated, nowIso), writtenOff });
+    });
+  }
+  if (w.outletId) {
+    const wos = await _woCol().where('outletId', '==', w.outletId).get();
+    const writtenOff = WO.forOutlet(w.outletId, wos.docs.map((d) => d.data()));
+    const outlet = await _loadOutlet(w.outletId, w.zoneId);
+    const zid = outlet.zoneId || outlet._zoneId || w.zoneId || '';
+    const patch = { writtenOff, writtenOffAt: nowIso };
+    const paths = [`outlets/${w.outletId}`, ...(zid ? [`zones/${zid}/outlets/${w.outletId}`] : [])];
+    await Promise.all(paths.map((p) => db().doc(p).update(patch).catch((e) => { if (e.code !== 5) throw e; })));
+  }
+}
+
+exports.writeOffControls = functions.firestore.document(`${erp.erpCol('writeoffs')}/{id}`).onWrite(async (ch, ctx) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  if (!after) return before && WO.counts(before) ? _applyWriteOffs(before) : null;
+  const ref = ch.after.ref;
+  const nowIso = new Date().toISOString();
+  const newRequest = after.status === 'pending' && !after.checkedAt;
+  const approval = after.status === 'approved' && !after.appliedAt;
+  if (newRequest || approval) {
+    const balance = await _writeOffBalance(after, ctx.params.id);
+    const problem = WO.requestProblem(after) || WO.amountProblem(after.amount, balance);
+    if (problem) return ref.update({ status: 'refused', error: problem, refusedAt: nowIso, [newRequest ? 'balanceAtRequest' : 'balanceAtApproval']: balance });
+    if (newRequest) return ref.update({ checkedAt: nowIso, balanceAtRequest: balance });
+    await ref.update({ appliedAt: nowIso, date: _todayLocal(), balanceAtApproval: balance });
+    return _applyWriteOffs({ ...after, appliedAt: nowIso });
+  }
+  if (WO.counts(after) !== WO.counts(before)) return _applyWriteOffs(after);
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
 // AUDIT TRAIL — critical changes recorded by the server (functions/audit.js):
 // prices, invoices, orders, stock, payments, credit notes, credit limits,
 // salaries, user roles and settings. audit_trail/{eventId}: one entry per
@@ -3557,6 +3642,7 @@ exports.auditTrailWarehouses = _auditTrigger('Warehouses');
 exports.auditTrailStockRequests = _auditTrigger('StockRequests');
 exports.auditTrailPayments = _auditTrigger('Payments');
 exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');
+exports.auditTrailWriteOffs = _auditTrigger('WriteOffs');
 exports.auditTrailPurchaseOrders = _auditTrigger('PurchaseOrders');
 exports.auditTrailSupplierBills = _auditTrigger('SupplierBills');
 exports.auditTrailSupplierPayments = _auditTrigger('SupplierPayments');
@@ -3703,6 +3789,7 @@ exports.ledgerFromSupplierReturns = _ledgerTrigger(`${erp.erpCol('supplier_retur
 exports.ledgerFromExpenses = _ledgerTrigger(`${erp.erpCol('expenses')}/{id}`, 'expense');
 exports.ledgerFromPayslips = _ledgerTrigger(`${erp.erpCol('hr_payslips')}/{id}`, 'payslip');
 exports.ledgerFromAdvances = _ledgerTrigger(`${erp.erpCol('staff_advances')}/{id}`, 'staff_advance');
+exports.ledgerFromWriteOffs = _ledgerTrigger(`${erp.erpCol('writeoffs')}/{id}`, 'bad_debt');
 
 // Manual journal entries (opening balances, bank transfers, corrections)
 exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate(async (snap, ctx) => {
@@ -3736,7 +3823,7 @@ exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }
   const ref = ch.after.ref;
   const sources = [['invoices', 'invoice'], ['collections', 'collection'], ['credit_notes', 'credit_note'], ['stock_ledger', 'stock'],
     ['purchase_invoices', 'supplier_bill'], ['supplier_payments', 'supplier_payment'], ['supplier_returns', 'supplier_return'],
-    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance']];
+    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance'], ['writeoffs', 'bad_debt']];
   const done = {};
   try {
     await ref.update({ status: 'running', startedAt: new Date().toISOString() });

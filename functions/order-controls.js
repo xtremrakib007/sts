@@ -111,7 +111,8 @@ function outletOutstanding({orders, collections, outlet, excludeOrderId, creditN
       .reduce((s, c) => s + num(c.amount), 0);
   const credited = (creditNotes || []).reduce((s, c) => s + num(c.amount), 0);
   const opening = outlet && outlet.balanceStatus === 'approved' ? num(outlet.openingBalance) : 0;
-  return Math.max(0, ordered - paid - credited + opening);
+  const writtenOff = outlet ? num(outlet.writtenOff) : 0; // bad debt written off with approval (js/write-offs.js)
+  return Math.max(0, ordered - paid - credited + opening - writtenOff);
 }
 
 /**

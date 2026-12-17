@@ -20,6 +20,7 @@ const WATCH = [
   { name: 'StockRequests', path: 'stsb_stock_requests/{id}', kind: 'stock_request', fields: ['status', 'type', 'items', 'qty', 'reason'] },
   { name: 'Payments', path: 'stsb_collections/{id}', kind: 'payment', fields: ['amount', 'status', 'method', 'ref', 'invoiceId', 'orderRef', 'outletId'] },
   { name: 'CreditNotes', path: 'stsb_credit_notes/{id}', kind: 'credit_note', fields: null },
+  { name: 'WriteOffs', path: 'stsb_writeoffs/{id}', kind: 'write_off', fields: null },
   { name: 'PurchaseOrders', path: 'stsb_hq_orders/{id}', kind: 'purchase_order', fields: ['status', 'supplier', 'items', 'approvedBy', 'grns'] },
   { name: 'SupplierBills', path: 'stsb_purchase_invoices/{id}', kind: 'supplier_bill', fields: null },
   { name: 'SupplierPayments', path: 'stsb_supplier_payments/{id}', kind: 'supplier_payment', fields: null },
@@ -38,7 +39,7 @@ const WATCH = [
 // Never worth an entry: timestamps, sync bookkeeping, device pings.
 const NOISE = /^(updatedAt|createdAt|syncedAt|lastSyncAt|lastSeen|fcmToken|fcmUpdatedAt|pushEnabled|lastLat|lastLng|lastLocationAt|lastAccuracy|_.*)$/;
 // Changed only by the server (payments applied, stock recalculated): source "server".
-const SERVER_FIELDS = new Set(['paidAmount', 'balance', 'legacyPaid', 'paidAt', 'allocations', 'allocInvoiceIds', 'unapplied', 'allocatedAt', 'stockLevel', 'shopSyncedAt']);
+const SERVER_FIELDS = new Set(['paidAmount', 'balance', 'legacyPaid', 'paidAt', 'allocations', 'allocInvoiceIds', 'unapplied', 'allocatedAt', 'stockLevel', 'shopSyncedAt', 'writtenOff', 'writtenOffAt', 'checkedAt', 'appliedAt', 'balanceAtRequest', 'balanceAtApproval']);
 
 const MAX = 600;
 function short(v) {

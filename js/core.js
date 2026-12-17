@@ -315,6 +315,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 // the root mirror are both started before waiting, so offline both are queued.
 // A payment the ERP rejected or voided no longer counts in any total
 // (js/payment-controls.js; the server copies erpStatus onto the payment).
+// Bad debt written off with approval in the ERP (js/write-offs.js): the
+// server keeps the outlet's total in outlets/{id}.writtenOff; it is owed no more.
+function outletWrittenOff(o) { return Math.max(0, Number(o && o.writtenOff) || 0); }
 function payCounts(c) { return !!c && !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')); }
 
 async function sfAdd(colName, data) {

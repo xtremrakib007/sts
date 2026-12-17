@@ -23,6 +23,7 @@ after(() => env.cleanup());
 
 const USERS = {
   owner: { role: 'admin', isOwner: true },
+  sa: { role: 'super_admin' },
   admin: { role: 'admin', zoneId: 'z1' },
   sub: { role: 'sub_admin', zoneId: 'z1' },
   rep: { role: 'sales_rep', zoneId: 'z1' },
@@ -1399,5 +1400,64 @@ describe('collections audit: no double posting, no silent edits, voids with reas
     await assertFails(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'void', voidRequest: decided('approved'), voidReason: 'other reason', voidedAt: 'now', voidedBy: 'owner' }), 'the reason asked for');
     await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'void', voidRequest: decided('approved'), voidReason: 'Entered twice', voidedAt: 'now', voidedBy: 'owner' }));
     await assertFails(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'accepted' }), 'a void stays void');
+  });
+});
+
+describe('bad-debt write-offs: a reason, asked by Finance, approved by an ERP admin, never deleted', () => {
+  const ask = (by, extra = {}) => ({ outletId: 'out1', customer: 'Kedai A', amount: 120, reason: 'Shop closed, owner gone', status: 'pending',
+    requestedBy: by, requestedByName: by, requestedAt: '2026-12-17T10:00:00Z', ...extra });
+  const decide = (status, by, extra = {}) => ({ status, decidedBy: by, decidedByName: by, decidedAt: 'now', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_writeoffs/p1'), ask('finance'));
+      await setDoc(doc(d, 'stsb_writeoffs/p2'), ask('sa'));
+      await setDoc(doc(d, 'stsb_writeoffs/p3'), ask('owner'));
+      await setDoc(doc(d, 'stsb_writeoffs/ok'), { ...ask('finance'), ...decide('approved', 'owner'), appliedAt: 't' });
+      await setDoc(doc(d, 'outlets/out1'), { name: 'Kedai A', createdBy: 'rep', zoneId: 'z1' });
+      await setDoc(doc(d, 'zones/z1/outlets/out1'), { name: 'Kedai A', createdBy: 'rep', zoneId: 'z1' });
+    });
+  });
+  test('asking: Finance or an ERP admin, in their own name, with an amount and a reason', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_writeoffs/n1'), ask('finance')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_writeoffs/n2'), ask('owner', { invoiceId: 'inv1', invoiceNo: 'INV-1', outletId: '' })));
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_writeoffs/n3'), ask('cashier')), 'not cashiers');
+    await assertFails(setDoc(doc(as('admin'), 'stsb_writeoffs/n3'), ask('admin')), 'not Sales App admins');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('owner')), 'in their own name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { reason: '' })), 'a reason');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { amount: 0 })), 'an amount');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { outletId: '' })), 'a customer or an invoice');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { status: 'approved' })), 'not approved already');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { appliedAt: 'x' })), 'the server applies it');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_writeoffs/p1')), 'not for the field');
+  });
+  test('deciding: an ERP admin, not the person who asked (except the owner); turning down needs a note', async () => {
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_writeoffs/p1'), decide('approved', 'finance')), 'Finance cannot approve');
+    await assertFails(updateDoc(doc(as('sa'), 'stsb_writeoffs/p2'), decide('approved', 'sa')), 'not their own request');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_writeoffs/p3'), decide('approved', 'owner')), 'the owner has nobody above them');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/p1'), decide('approved', 'finance')), 'in their own name');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/p1'), decide('approved', 'owner', { amount: 1000 })), 'the amount stays');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/p1'), decide('approved', 'owner', { appliedAt: 'x' })), 'the server applies it');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/p2'), decide('rejected', 'owner')), 'turning down needs a note');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_writeoffs/p2'), decide('rejected', 'owner', { decisionNote: 'Try a payment plan first' })));
+    await assertSucceeds(updateDoc(doc(as('sa'), 'stsb_writeoffs/p1'), decide('approved', 'sa')));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_writeoffs/p1')), 'never deleted');
+  });
+  test('reversing an approved write-off: an ERP admin, with a reason', async () => {
+    const rev = (by, extra = {}) => ({ status: 'reversed', reversedBy: by, reversedByName: by, reversedAt: 'now', ...extra });
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_writeoffs/ok'), rev('finance', { reverseReason: 'Paid after all' })), 'not Finance');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/ok'), rev('owner')), 'a reason');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/ok'), { status: 'pending' }), 'not back to waiting');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_writeoffs/ok'), rev('owner', { reverseReason: 'Paid after all' })));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_writeoffs/ok'), { status: 'approved' }), 'a reversal stays');
+  });
+  test('the outlet\'s written-off total is the server\'s', async () => {
+    await assertFails(updateDoc(doc(as('rep'), 'outlets/out1'), { writtenOff: 500 }), 'a rep cannot clear a debt');
+    await assertFails(updateDoc(doc(as('owner'), 'outlets/out1'), { writtenOff: 500 }), 'nor an admin');
+    await assertFails(updateDoc(doc(as('admin'), 'zones/z1/outlets/out1'), { writtenOff: 500 }), 'nor in the zone copy');
+    await assertFails(setDoc(doc(as('rep'), 'outlets/out9'), { name: 'New', createdBy: 'rep', zoneId: 'z1', writtenOff: 50 }), 'nor on a new outlet');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'outlets/out1'), { phone: '0123' }), 'other outlet edits are fine');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'zones/z1/outlets/out1'), { phone: '0123' }));
+    await assertSucceeds(deleteDoc(doc(as('admin'), 'zones/z1/outlets/out1')), 'zone admins still delete zone outlets');
   });
 });

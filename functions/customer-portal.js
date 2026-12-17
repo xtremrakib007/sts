@@ -88,22 +88,27 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
   const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
   const lines = live.map((o) => ({o, amount: r2(orderValue(o)), paid: 0}));
   if (opening > 0) lines.unshift({opening: true, amount: r2(opening), paid: 0});
+  // A payment the ERP rejected or voided does not count (js/payment-controls.js).
+  const counted = (c) => !!c && !c._deleted && !['rejected', 'void'].includes(String(c.erpStatus || c.status || ''));
+  // Bad debt written off with approval (js/write-offs.js) clears the oldest bills.
+  const writtenOff = Math.max(0, n(outlet.writtenOff));
   let free = 0;
   for (const c of collections) {
     const amt = n(c.amount);
-    if (amt <= 0 || c.status === 'rejected') continue;
+    if (amt <= 0 || !counted(c)) continue;
     const ln = c.orderId && lines.find((l) => l.o && (l.o.id === c.orderId || l.o._docId === c.orderId));
     if (ln) {
       const take = Math.min(amt, ln.amount - ln.paid); ln.paid += take; free += amt - take;
     } else free += amt;
   }
+  free += writtenOff;
   for (const ln of lines) {
     if (free <= 0) break;
     const take = Math.min(free, ln.amount - ln.paid); ln.paid += take; free -= take;
   }
   const byOrder = new Map(lines.filter((l) => l.o).map((l) => [l.o, l]));
   const sales = r2(live.reduce((s, o) => s + orderValue(o), 0));
-  const paid = r2(collections.filter((c) => c.status !== 'rejected').reduce((s, c) => s + n(c.amount), 0));
+  const paid = r2(collections.filter(counted).reduce((s, c) => s + n(c.amount), 0));
   return {
     outlet: {name: outlet.name || '', address: cleanAddress(outlet.address), route: outlet.route || ''},
     company: {
@@ -115,8 +120,9 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
       {name: String(salesman.name || '').split(' ')[0], phone: String(salesman.phone || '')} : null,
     updatedAt: new Date().toISOString(),
     shopUrl: cleanShopUrl(shopUrl),
-    balance: r2(Math.max(0, sales + opening - paid)),
+    balance: r2(Math.max(0, sales + opening - paid - writtenOff)),
     credit: r2(free),
+    writtenOff: r2(writtenOff),
     opening: r2(opening),
     orders: [...orders].filter((o) => !o.appDeleted)
       .sort((a, b) => String(dayOf(b)).localeCompare(String(dayOf(a)))).slice(0, 50)
@@ -137,7 +143,7 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           })),
         };
       }),
-    payments: [...collections].filter((c) => c.status !== 'rejected')
+    payments: [...collections].filter(counted)
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 50)
       .map((c) => ({date: c.date || '', amount: r2(n(c.amount)), method: c.mode || c.method || ''})),
   };

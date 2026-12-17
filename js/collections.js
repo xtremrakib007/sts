@@ -72,7 +72,7 @@ async function loadOutletDues() {
     if (o.date && (!oldest[o.outletId] || o.date < oldest[o.outletId])) oldest[o.outletId] = o.date; });
   colD.forEach(d => { const c = d.data(); if (c.outletId && payCounts(c)) paid[c.outletId] = (paid[c.outletId] || 0) + (Number(c.amount) || 0); });
   const mine = isAdmin() ? allOutlets : allOutlets.filter(o => o.createdBy === CU.uid || o.assignedRepId === CU.uid);
-  const rows = mine.map(o => ({ o, due: Math.round(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + (o.balanceStatus === 'approved' ? Number(o.openingBalance) || 0 : 0)) * 100) / 100 }))
+  const rows = mine.map(o => ({ o, due: Math.round(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + (o.balanceStatus === 'approved' ? Number(o.openingBalance) || 0 : 0) - outletWrittenOff(o)) * 100) / 100 }))
     .filter(r => r.due > 0).sort((a, b) => b.due - a.due);
   if (!rows.length) { box.innerHTML = '<div class="dues-box dues-clear">✅ No outlet dues — everything is collected.</div>'; return; }
   const total = rows.reduce((s, r) => s + r.due, 0);
@@ -101,10 +101,11 @@ async function loadOutletPendingBalance(outletId) {
   const oOrders=ordD.map(d=>d.data()).filter(x=>x.outletId===outletId&&x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
   const oCols=colD.map(d=>d.data()).filter(x=>x.outletId===outletId&&payCounts(x)).reduce((s,x)=>s+x.amount,0);
   const approvedBal=outlet.balanceStatus==='approved'?outlet.openingBalance:0;
-  const outstanding=Math.max(0,oOrders-oCols+approvedBal);
+  const writtenOff=outletWrittenOff(outlet);
+  const outstanding=Math.max(0,oOrders-oCols+approvedBal-writtenOff);
   _pendingAmt=outstanding;
   if(outstanding>0){
-    document.getElementById('pendingBalanceText').textContent=`Outstanding balance: ${fmt(outstanding)} (Total Orders: ${fmt(oOrders)} − Collected: ${fmt(oCols)}${approvedBal>0?' + Opening Balance: '+fmt(approvedBal):''})`;
+    document.getElementById('pendingBalanceText').textContent=`Outstanding balance: ${fmt(outstanding)} (Total Orders: ${fmt(oOrders)} − Collected: ${fmt(oCols)}${approvedBal>0?' + Opening Balance: '+fmt(approvedBal):''}${writtenOff>0?' − Written off: '+fmt(writtenOff):''})`;
     info.style.display='';
   } else {
     info.style.display='none';

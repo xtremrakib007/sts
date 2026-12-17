@@ -40,7 +40,8 @@
       if (a > 0) bills.push({ date: o.date || day(o.createdAt), amount: a });
     });
     bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    let paid = collections.filter(counted).reduce((s, c) => s + n(c.amount), 0) + creditNotes.reduce((s, c) => s + n(c.amount), 0);
+    // Bad debt written off with approval (js/write-offs.js) clears the oldest bills too.
+    let paid = collections.filter(counted).reduce((s, c) => s + n(c.amount), 0) + creditNotes.reduce((s, c) => s + n(c.amount), 0) + n(outlet.writtenOff);
     const out = [];
     bills.forEach((b) => {
       const cover = Math.min(paid, b.amount);
@@ -64,7 +65,7 @@
     Object.keys(buckets).forEach((k) => { buckets[k] = r2(buckets[k]); });
     const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
     const billed = opening + orders.filter(live).reduce((s, o) => s + amountDue(o), 0);
-    const due = r2(Math.max(0, billed - collections.filter(counted).reduce((s, c) => s + n(c.amount), 0)));
+    const due = r2(Math.max(0, billed - collections.filter(counted).reduce((s, c) => s + n(c.amount), 0) - n(outlet.writtenOff)));
     const pays = collections.filter((c) => counted(c) && n(c.amount) > 0)
       .map((c) => ({ date: c.date || day(c.createdAt), amount: n(c.amount), mode: c.mode || '' }))
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));

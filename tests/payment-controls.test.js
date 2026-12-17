@@ -112,7 +112,7 @@ test('wired in: identical server copy, server triggers, rules, ERP and app scree
   assert.match(sync, /'erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus'/, 'the write-back does not loop');
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_collections\/\{collectionId\} \{[\s\S]*?allow delete: if false;/);
-  assert.match(rules, /!\(subCol in \['productOverrides', 'collections'\]\)/, 'the zone catch-all does not open payments');
+  assert.match(rules, /!\(subCol in \['productOverrides', 'collections'[^\]]*\]\)/, 'the zone catch-all does not open payments');
   assert.equal((rules.match(/allow delete: if false; \/\/ voided in the ERP, never deleted/g) || []).length, 2, 'root and zone payments');
   const erp = read('public/portal/index.html');
   for (const fn of ['payVoidRequest', 'payVoidDecide']) assert.match(erp, new RegExp(`window\\.${fn} = async function`));
