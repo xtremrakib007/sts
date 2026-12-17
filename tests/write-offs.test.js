@@ -93,7 +93,7 @@ test('wired in: server copy, trigger, books, audit, rules, ERP screens', () => {
   assert.match(idx, /exports\.writeOffControls = functions\.firestore\.document\(`\$\{erp\.erpCol\('writeoffs'\)\}\/\{id\}`\)\.onWrite/);
   assert.match(idx, /WO\.amountProblem\(after\.amount, balance\)/, 'checked against what is owed');
   assert.match(idx, /exports\.ledgerFromWriteOffs = _ledgerTrigger\(`\$\{erp\.erpCol\('writeoffs'\)\}\/\{id\}`, 'bad_debt'\);/);
-  assert.match(idx, /\['writeoffs', 'bad_debt'\]\]/, 'the ledger rebuild includes write-offs');
+  assert.match(idx, /\['writeoffs', 'bad_debt'\][\],]/, 'the ledger rebuild includes write-offs');
   assert.match(idx, /exports\.auditTrailWriteOffs = _auditTrigger\('WriteOffs'\);/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_writeoffs\/\{woId\} \{[\s\S]*?allow delete: if false;/);
@@ -104,5 +104,5 @@ test('wired in: server copy, trigger, books, audit, rules, ERP screens', () => {
   assert.match(erp, /<script defer src="\/vendor\/write-offs\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(erp, /writeOffs: \(\) => window\.writeOffsPage\(\)/);
   assert.match(read('build.js'), /'js\/write-offs\.js': 'vendor\/write-offs\.js'/);
-  assert.match(read('js/roles.js'), /'dailyClose', 'writeOffs', 'journal'/);
+  assert.match(read('js/roles.js'), /'dailyClose', (?:'\w+', )*'writeOffs', 'journal'/);
 });

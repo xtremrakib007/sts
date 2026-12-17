@@ -41,10 +41,10 @@
     storeman: { mode: 'store', pages: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'picking' },
     dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
     cashier: { mode: 'cashier', pages: ['approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'collections' },
-    finance: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'writeOffs', 'journal', 'finReports', 'staffChat'], home: 'receivables' },
+    finance: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'staffChat'], home: 'receivables' },
     hr_manager: { mode: 'hr', pages: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'hrEmployees' },
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
-    warehouse_manager: { mode: 'warehouse', pages: ['approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'], home: 'inventory' },
+    warehouse_manager: { mode: 'warehouse', pages: ['approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'], home: 'inventory' },
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). My HR is not one: it is hidden from staff. */
   const APP_PAGES = {

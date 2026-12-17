@@ -2007,6 +2007,19 @@ service cloud.firestore {
             && 'report' in resource.data));
       allow delete: if false;
     }
+    // SST tax report (functions/tax-report.js): Finance asks for a period
+    // (YYYY-MM_YYYY-MM) to be worked out; the server writes the report.
+    match /stsb_tax_reports/{periodId} {
+      allow read: if isStsbFinanceAdmin();
+      allow create, update: if isStsbFinanceAdmin()
+        && periodId.matches('^[0-9]{4}-[0-9]{2}_[0-9]{4}-[0-9]{2}$')
+        && (resource == null
+              ? request.resource.data.keys().hasOnly(['period', 'refreshAt', 'refreshBy'])
+              : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refreshAt', 'refreshBy']))
+        && request.resource.data.refreshBy == request.auth.uid
+        && request.resource.data.refreshAt is string;
+      allow delete: if false;
+    }
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
       allow read, create, delete: if isStsbFinanceAdmin();
@@ -2016,6 +2029,8 @@ service cloud.firestore {
       allow read, create, update, delete: if isStsbERPAdmin();
       // Warehouse Manager receives goods (goods-received notes) on placed orders
       allow read: if isStsbWarehouseMgr();
+      // Finance reads them for supplier prices (js/supplier-prices.js)
+      allow read: if isStsbFinance();
       allow update: if isStsbWarehouseMgr() && resource.data.status in ['ordered', 'partially_received']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items', 'status', 'receivedAt', 'receivedBy', 'grns', 'updatedAt'])
         && request.resource.data.status in ['partially_received', 'received'];
@@ -2111,6 +2126,61 @@ service cloud.firestore {
             && request.resource.data.reversedBy == request.auth.uid
             && _woReasonOk(request.resource.data.get('reverseReason', '')))
         );
+    }
+
+    // Fixed assets (js/fixed-assets.js). Finance records them; the server
+    // keeps the depreciation (accumulated, bookValue, lastDepMonth) and
+    // writes one record per month in stsb_asset_depreciation. Once a month is
+    // posted, the cost, life and dates are fixed; an asset is then disposed
+    // of (with a reason), never deleted. Voiding is for mistakes before any
+    // depreciation.
+    function _assetFields() {
+      return ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth',
+        'openingDepreciation', 'fundedBy', 'notes', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'];
+    }
+    function _assetOk(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 120
+        && d.cost is number && d.cost > 0
+        && d.get('residual', 0) is number && d.get('residual', 0) >= 0 && d.get('residual', 0) < d.cost
+        && d.lifeMonths is int && d.lifeMonths >= 1 && d.lifeMonths <= 600
+        && d.purchaseDate is string && d.purchaseDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.fundedBy in ['cash', 'bank', 'supplier', 'opening'];
+    }
+    match /stsb_assets/{assetId} {
+      allow read: if isStsbFinanceAdmin();
+      allow delete: if false;
+      allow create: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(_assetFields())
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdBy == request.auth.uid
+        && _assetOk(request.resource.data);
+      allow update: if isStsbFinanceAdmin() && resource.data.status == 'active' && (
+          // Details; the money and dates only before any depreciation is posted
+          (request.resource.data.status == 'active'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                 resource.data.get('lastDepMonth', '') == ''
+                   ? ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth', 'openingDepreciation', 'fundedBy', 'notes', 'updatedBy', 'updatedAt']
+                   : ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'notes', 'updatedBy', 'updatedAt'])
+            && request.resource.data.get('updatedBy', '') == request.auth.uid
+            && _assetOk(request.resource.data))
+          // Sold, scrapped or lost: with the date, what it fetched and a reason
+          || (request.resource.data.status == 'disposed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'disposedOn', 'disposalProceeds', 'disposalMethod', 'disposalReason', 'disposedBy', 'disposedByName', 'disposedAt'])
+            && request.resource.data.disposedBy == request.auth.uid
+            && request.resource.data.disposedOn is string && request.resource.data.disposedOn >= resource.data.purchaseDate
+            && request.resource.data.disposalProceeds is number && request.resource.data.disposalProceeds >= 0
+            && request.resource.data.disposalMethod in ['cash', 'bank']
+            && _woReasonOk(request.resource.data.get('disposalReason', '')))
+          // Entered by mistake, before any depreciation was posted
+          || (request.resource.data.status == 'void' && resource.data.get('lastDepMonth', '') == ''
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidReason', 'voidedBy', 'voidedAt'])
+            && request.resource.data.voidedBy == request.auth.uid
+            && _woReasonOk(request.resource.data.get('voidReason', '')))
+        );
+    }
+    match /stsb_asset_depreciation/{entryId} {
+      allow read: if isStsbFinanceAdmin();
+      allow write: if false;
     }
 
     // Customer price lists (js/price-lists.js): their own prices for chosen
