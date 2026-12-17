@@ -119,7 +119,7 @@ test('wired in: identical server copy, server triggers, rules, ERP and app scree
   assert.match(erp, /rejectReason: why\.trim\(\)\.slice\(0, 200\)/);
   assert.match(erp, /dupClearedBy: uid\(\)/);
   assert.match(erp, /PaymentControls\.duplicatesOf\(cand, others\)/);
-  assert.ok(erp.includes('<script defer src="/vendor/payment-controls.js"></script>'));
+  assert.match(erp, /<script defer src="\/vendor\/payment-controls\.js(?:\?v=\w+)?"><\/script>/, 'the build adds ?v= to the address');
   assert.match(read('build.js'), /'js\/payment-controls\.js': 'vendor\/payment-controls\.js'/);
   const app = read('js/collections.js');
   assert.match(app, /async function requestCollectionVoid\(docId\)/);
