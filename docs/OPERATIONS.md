@@ -420,11 +420,15 @@ Always open for a rep, whatever the setting:
   the outlet).
 - **🔓 Opened for you today**: what an admin opened for them (below).
 
-**Route requests.** A rep taps **🙋 Ask to open another route or outlet for
-today** (or tries to order at an outlet that is not open) and picks the whole
-route or some of its outlets, with a reason. Admins get a notification; the
-request shows on the **Routes** page under 🙋 Route requests, with **Open for
-today** / **Decline**. The rep gets a notification with the answer. An approval
+**🔐 Route permission** (home screen tile). A rep sees two tabs, **Routes**
+(every route) and **Outlets** (every outlet, with its route), and a search box.
+What is already open shows ✅ Open, what is asked for ⏳ Requested. They tick the
+routes and outlets they need, write why, and tap **Send**: one request per
+route, and the ticked outlets together. They get here from the tile, from
+New Order (🔐 Ask to open…), or by trying to order at an outlet that is not
+open (that outlet comes ticked). Admins get a notification; the same tile shows
+them the requests waiting, with **Open for today** / **Decline**, and what was
+decided today (the waiting ones also show on the **Routes** page). The rep gets a notification with the answer. An approval
 lasts for that day only. Stored in `routeRequests` (Firestore rules: a rep
 creates only their own pending request; admins and regional managers decide,
 once).

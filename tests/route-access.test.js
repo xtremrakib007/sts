@@ -112,6 +112,18 @@ test('a route request needs a route or outlets, the day and a reason', () => {
   assert.equal(A.requestLabel({ routeName: 'West', outletIds: ['w1', 'w2'] }), '2 outlets on West');
 });
 
+test('what the rep ticks becomes one request per route, and the outlets together', () => {
+  const base = { repId: 'ali', date, reason: 'Covering', status: 'pending' };
+  const r = A.buildRequests({ routeIds: ['west'], outletIds: ['w1', 'e1', 'e2', 'nope'], routes, outlets, base });
+  assert.deepEqual(r.map((q) => [q.routeId, q.routeName, q.outletIds]), [['west', 'West', []], ['', 'East', ['e1', 'e2']]]);
+  assert.equal(r[0].reason, 'Covering');
+  const mixed = A.buildRequests({ routeIds: [], outletIds: ['e1', 'n1'], routes, outlets, base });
+  assert.deepEqual(mixed.map((q) => [q.routeName, q.outletNames]), [['', ['E1', 'N1']]]);
+  const many = Array.from({ length: 35 }, (_, i) => ({ id: 'm' + i, name: 'M' + i, routeId: 'west' }));
+  assert.deepEqual(A.buildRequests({ outletIds: many.map((o) => o.id), routes, outlets: many, base }).map((q) => q.outletIds.length), [30, 5]);
+  assert.equal(A.requestLabel(mixed[0]), '2 outlets');
+});
+
 test('weekly visits: one per rep per day per outlet', () => {
   const visits = [
     { outletId: 'n1', createdBy: 'ali', date: '2026-11-09' },
@@ -135,7 +147,11 @@ test('wired into the app', () => {
   assert.ok(read('build.js').includes("'js/route-access.js'"));
   const orders = read('js/orders.js');
   assert.ok(orders.includes('RouteAccess.view('), 'New Order shows routes');
-  assert.ok(orders.includes('routeRequests'), 'reps can ask for another route');
+  const ui = read('js/route-access-ui.js');
+  assert.ok(ui.includes("collection(SF.db,'routeRequests')") && ui.includes('RouteAccess.buildRequests('), 'reps can ask for routes and outlets');
+  assert.ok(html.includes('<script src="js/route-access-ui.js"></script>') && read('build.js').includes("'js/route-access-ui.js'"));
+  assert.match(html, /page:'routeAccess', +ico:'🔐', lbl:'Route permission'/, 'a tile on the home screen');
+  assert.ok(html.includes('id="pageRouteAccess"') && read('js/ui.js').includes("if(pg==='routeAccess')loadRoutePermission();"));
   assert.ok(orders.includes('RouteAccess.weekCounts(') && read('js/outlets.js').includes('_outletWeekBadge(o.id)'), 'managers see visits this week');
   assert.ok(read('js/misc.js').includes('routeAccess:'), 'the owner chooses the routes reps see');
   // Rules: a rep sends only their own pending request; managers decide.

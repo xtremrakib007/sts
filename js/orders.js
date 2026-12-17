@@ -380,7 +380,7 @@ function _ocRenderPick(){
       (cards.length?`<div class="ocp-routes">${cards.join('')}</div>`:'<div style="padding:16px;color:var(--tx3);font-size:13px">No routes to show.</div>'));
     if(_ocRestricted()){
       const mine=_ocMyRequests.map(r=>`<div style="font-size:12px;padding:6px 0;border-top:1px solid var(--bdr)">${r.status==='approved'?'✅':r.status==='rejected'?'❌':'⏳'} ${escH(RouteAccess.requestLabel(r))} <span style="color:var(--tx3)">· ${r.status==='approved'?'opened':r.status==='rejected'?'declined'+(r.note?': '+escH(r.note):''):'waiting for approval'}</span></div>`).join('');
-      parts.push(`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRouteRequest()">🙋 Ask to open another route or outlet for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`);
+      parts.push(`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRoutePermission()">🔐 Ask to open another route or outlet for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`);
     }
     html=parts.join('');
   }
@@ -421,104 +421,7 @@ function ocChangeOutlet(){
 function _ocNotOpen(id){
   const o=allOutlets.find(x=>x.id===id)||{};
   const mode=RouteAccess.modeOf(_visitRules);
-  if(confirm(`${o.name||'This outlet'} is not on your ${mode==='today'?"routes for today":'routes'}.\n\nAsk an admin to open it for you today?`))openRouteRequest(id);
-}
-
-// ── Ask an admin to open a route or some outlets, for today ──────────────
-function _rrModal(){
-  let el=document.getElementById('mRouteReq');
-  if(el)return el;
-  el=document.createElement('div');
-  el.className='moverlay';el.id='mRouteReq';el.style.display='none';
-  el.innerHTML=`<div class="modal" style="max-width:460px"><div class="mhdr"><div class="mttl">🙋 Open a route for today</div>
-    <button class="mcls" onclick='closeM("mRouteReq")'>✕</button></div><div class="mbody" id="rrBody"></div></div>`;
-  document.body.appendChild(el);
-  return el;
-}
-function openRouteRequest(outletId){
-  _rrModal();
-  const o=outletId?allOutlets.find(x=>x.id===outletId):null;
-  const routes=allRoutes.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
-  document.getElementById('rrBody').innerHTML=`
-    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">An admin opens it for you for today only. You get a notification when they answer.</div>
-    <div class="fgrp"><label class="flbl">Route *</label><select class="finp" id="rrRoute" onchange="_rrOutlets()"><option value="">— choose —</option>${routes.map(r=>`<option value="${escH(r.id)}"${o&&o.routeId===r.id?' selected':''}>${escH(r.name||r.id)}</option>`).join('')}</select></div>
-    <div class="fgrp"><label class="flbl">What to open</label>
-      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px"><input type="radio" name="rrWhat" value="route"${o?'':' checked'} onchange="_rrOutlets()"> The whole route</label>
-      <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="radio" name="rrWhat" value="outlets"${o?' checked':''} onchange="_rrOutlets()"> Only some outlets</label></div>
-    <div id="rrOutlets" style="max-height:220px;overflow:auto;margin-bottom:10px"></div>
-    <div class="fgrp"><label class="flbl">Why? *</label><input class="finp" id="rrReason" maxlength="200" placeholder="e.g. covering for Bob, shop called for stock"></div>
-    <button class="btn btn-primary" style="width:100%" id="rrSend" onclick="sendRouteRequest()">Send request</button>`;
-  _rrOutlets(o?[o.id]:[]);
-  if(o&&!o.routeId){const r=document.querySelector('input[name=rrWhat][value=outlets]');if(r)r.checked=true;}
-  openM('mRouteReq');
-}
-function _rrOutlets(checked){
-  const box=document.getElementById('rrOutlets');if(!box)return;
-  const routeId=document.getElementById('rrRoute')?.value||'';
-  const what=(document.querySelector('input[name=rrWhat]:checked')||{}).value;
-  if(what!=='outlets'){box.innerHTML='';return;}
-  const keep=new Set(Array.isArray(checked)?checked:[...box.querySelectorAll('input:checked')].map(i=>i.value));
-  const outs=allOutlets.filter(o=>o.status!=='inactive'&&!o.deleted&&(routeId?o.routeId===routeId:keep.has(o.id)))
-    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
-  box.innerHTML=outs.length?outs.map(o=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;border-top:1px solid var(--bdr)"><input type="checkbox" value="${escH(o.id)}"${keep.has(o.id)?' checked':''}> ${escH(o.name||o.id)}</label>`).join('')
-    :'<div style="font-size:12px;color:var(--tx3)">Choose the route to see its outlets.</div>';
-}
-async function sendRouteRequest(){
-  const routeId=document.getElementById('rrRoute')?.value||'';
-  const what=(document.querySelector('input[name=rrWhat]:checked')||{}).value;
-  const outletIds=what==='outlets'?[...document.querySelectorAll('#rrOutlets input:checked')].map(i=>i.value):[];
-  const r=allRoutes.find(x=>x.id===routeId);
-  const rec={repId:CU.uid,repName:CU.name||'',zoneId:CU.zoneId||null,date:todayStr(),routeId:what==='outlets'?'':routeId, // only the ticked outlets, or the whole route
-    routeName:r?r.name||'':'',
-    outletIds,outletNames:outletIds.map(id=>(allOutlets.find(o=>o.id===id)||{}).name||'').slice(0,30),reason:(document.getElementById('rrReason')?.value||'').trim()};
-  if(what==='outlets'&&!outletIds.length){showToast('Tick the outlets to open','warn');return;}
-  if(what!=='outlets'&&!routeId){showToast('Choose the route','warn');return;}
-  const err=RouteAccess.requestError({...rec,routeId:rec.routeId||null});if(err){showToast(err,'error');return;}
-  const btn=document.getElementById('rrSend');if(btn){btn.disabled=true;btn.textContent='Sending…';}
-  try{
-    const SF=window.__SF;
-    await SF.addDoc(SF.collection(SF.db,'routeRequests'),{...rec,status:'pending',at:new Date().toISOString()});
-    closeM('mRouteReq');
-    showToast('Request sent. You will get a notification when an admin answers.','success');
-    if(document.getElementById('orderCatalog')?.style.display==='flex'){await _ocLoadAccess();_ocRenderPick();}
-  }catch(e){showToast('Could not send: '+e.message,'error');}
-  finally{if(btn){btn.disabled=false;btn.textContent='Send request';}}
-}
-
-// ── Admins: route requests waiting (Routes page) ─────────────────────────
-async function _loadRouteRequests(){
-  const SF=window.__SF;
-  const q=await SF.getDocs(SF.query(SF.collection(SF.db,'routeRequests'),SF.where('status','==','pending')));
-  const today=todayStr();
-  return q.docs.map(d=>({id:d.id,...d.data()}))
-    .filter(r=>r.date>=today&&(isOwner()||!CU.zoneId||r.zoneId===CU.zoneId))
-    .sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
-}
-async function renderRouteRequests(boxId){
-  const box=document.getElementById(boxId||'routeRequests');
-  if(!box)return;
-  if(!isAdmin()){box.innerHTML='';return;}
-  let list=[];
-  try{list=await _loadRouteRequests();}catch(e){box.innerHTML='';console.warn('[route requests]',e.message);return;}
-  box.innerHTML=list.length?`<div class="card" style="padding:12px;margin-bottom:12px;border-color:var(--ylw)">
-    <div style="font-weight:700;margin-bottom:6px">🙋 Route requests (${list.length})</div>
-    ${list.map(r=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);flex-wrap:wrap">
-      <div style="flex:1;min-width:180px"><div style="font-size:13px;font-weight:600">${escH(r.repName||'A rep')} · ${escH(RouteAccess.requestLabel(r))}</div>
-        <div style="font-size:11px;color:var(--tx3)">${escH(r.date)}${r.outletNames&&r.outletNames.length>1?' · '+r.outletNames.map(escH).join(', '):''} · “${escH(r.reason||'')}”</div></div>
-      <button class="btn btn-grn btn-xs" onclick="decideRouteRequest('${escH(r.id)}',true)">✓ Open for today</button>
-      <button class="btn btn-red btn-xs" onclick="decideRouteRequest('${escH(r.id)}',false)">✕ Decline</button></div>`).join('')}
-  </div>`:'';
-}
-async function decideRouteRequest(id,ok){
-  if(!isAdmin())return;
-  let note='';
-  if(!ok){const n=prompt('Why? (optional, the rep sees it)');if(n===null)return;note=n.trim();}
-  try{
-    const SF=window.__SF;
-    await SF.updateDoc(SF.doc(SF.db,'routeRequests',id),{status:ok?'approved':'rejected',decidedBy:CU.uid,decidedByName:CU.name||'',decidedAt:new Date().toISOString(),...(note?{note:note.slice(0,200)}:{})});
-    showToast(ok?'Opened for today':'Declined','success');
-    renderRouteRequests();
-  }catch(e){showToast('Could not save: '+e.message,'error');}
+  if(confirm(`${o.name||'This outlet'} is not on your ${mode==='today'?"routes for today":'routes'}.\n\nAsk an admin to open it for you today?`))openRoutePermission(id);
 }
 
 // ── Admins and managers: visits per outlet this week ─────────────────────

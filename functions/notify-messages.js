@@ -126,7 +126,7 @@ function routeRequested(q, id) {
   if (!q || q.status !== 'pending') return null;
   return {to: 'admins', title: '🙋 Route Request',
     body: `${q.repName || 'A rep'} asks to open ${routeWhat(q)} for ${q.date || 'today'}${q.reason ? ': ' + String(q.reason).slice(0, 120) : ''}`,
-    data: {screen: 'routes', type: 'route_request', notifId: `routereq_${id}`}};
+    data: {screen: 'routeAccess', type: 'route_request', notifId: `routereq_${id}`}};
 }
 function routeDecided(before, after, id) {
   if (!before || !after || before.status !== 'pending' || !['approved', 'rejected'].includes(after.status)) return null;
@@ -134,7 +134,7 @@ function routeDecided(before, after, id) {
   return {to: 'rep', title: ok ? '🔓 Route opened' : '❌ Route request declined',
     body: ok ? `${routeWhat(after)} is open for you on ${after.date}. You can take orders there.`
       : `${routeWhat(after)}: ${after.decidedByName || 'the admin'} declined${after.note ? ' (' + String(after.note).slice(0, 120) + ')' : ''}.`,
-    data: {screen: ok ? 'orders' : 'routes', type: 'route_request', notifId: `routereq_${id}`}};
+    data: {screen: 'routeAccess', type: 'route_request', notifId: `routereq_${id}`}};
 }
 
 module.exports = {orderCreated, orderUpdated, outletCreated, attendance, checkedOut, advanceRequested, routeRequested, routeDecided};

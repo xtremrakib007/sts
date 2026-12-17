@@ -156,9 +156,30 @@
     Object.values(out).forEach((c) => { c.reps = c.reps.size; });
     return out;
   }
+  /**
+   * The requests to send for what the rep ticked on the Route permission
+   * page: one per route, and the outlets in groups of MAX_OUTLETS (with the
+   * route's name when they are all on one route).
+   */
+  function buildRequests({ routeIds, outletIds, routes, outlets, base }) {
+    const rById = Object.fromEntries((routes || []).map((r) => [r.id, r]));
+    const oById = Object.fromEntries((outlets || []).map((o) => [o.id, o]));
+    const picked = new Set(routeIds || []);
+    const out = [...picked].filter((id) => rById[id]).map((id) => ({ ...base, routeId: id, routeName: rById[id].name || '', outletIds: [], outletNames: [] }));
+    // Outlets on a route asked for whole are already in it.
+    const outs = [...new Set(outletIds || [])].filter((id) => oById[id] && !picked.has(oById[id].routeId));
+    for (let i = 0; i < outs.length; i += MAX_OUTLETS) {
+      const part = outs.slice(i, i + MAX_OUTLETS);
+      const rIds = new Set(part.map((id) => oById[id].routeId || ''));
+      const one = rIds.size === 1 ? rById[[...rIds][0]] : null;
+      out.push({ ...base, routeId: '', routeName: one ? one.name || '' : '', outletIds: part, outletNames: part.map((id) => oById[id].name || '') });
+    }
+    return out;
+  }
+
   const countLabel = (n) => (n ? `${n} visit${n === 1 ? '' : 's'} this week` : 'Not visited this week');
 
-  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, weekCounts, countLabel };
+  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, weekCounts, countLabel };
   root.RouteAccess = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

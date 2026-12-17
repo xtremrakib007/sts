@@ -76,7 +76,7 @@ test('route requests: admins hear of it, the rep hears the answer', () => {
   const a = nmr.routeRequested(q, 'r1');
   assert.equal(a.to, 'admins');
   assert.match(a.body, /Ali asks to open West for 2026-12-17: Covering for Bob/);
-  assert.equal(a.data.screen, 'routes');
+  assert.equal(a.data.screen, 'routeAccess');
   assert.equal(nmr.routeRequested({ ...q, status: 'approved' }, 'r1'), null);
   const ok = nmr.routeDecided(q, { ...q, status: 'approved', outletIds: ['o1', 'o2'] }, 'r1');
   assert.equal(ok.to, 'rep');

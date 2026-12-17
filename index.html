@@ -879,6 +879,16 @@
                     <div id="productsGrid"
                         style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px"></div>
                 </div>
+                <div id="pageRouteAccess" class="page">
+                    <div class="page-hdr">
+                        <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
+                        <div class="page-hdr-info">
+                            <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🔐 Route permission</div>
+                            <div style="font-size:11px;color:var(--tx3)">Open more routes or outlets for today</div>
+                        </div>
+                    </div>
+                    <div id="rpBody"></div>
+                </div>
                 <div id="pageRoutes" class="page">
                     <div class="page-hdr">
                         <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
@@ -2603,6 +2613,7 @@
     <script src="js/route-access.js"></script>
     <script src="js/route-plan.js"></script>
     <script src="js/routes.js"></script>
+    <script src="js/route-access-ui.js"></script>
     <script src="js/deliveries.js"></script>
     <script src="js/rep-reports.js"></script>
     <script src="js/reports.js"></script>
@@ -2689,6 +2700,7 @@
         { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN,...R_SALES],  badgeId:'pendBadge'       },
         { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
         { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN,...R_SALES]                 },
+        { page:'routeAccess',   ico:'🔐', lbl:'Route permission', roles:[...R_ADMIN,...R_SALES]                },
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
