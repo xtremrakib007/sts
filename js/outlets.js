@@ -100,7 +100,7 @@ async function loadOutlets() {
   function buildOutletCard(o,i){
     const oOrders=orders.filter(x=>x.outletId===o.id&&x.status!=='Cancelled').reduce((s,x)=>s+(Number(x.total)||0),0);
     const oCol=cols.filter(x=>x.outletId===o.id&&payCounts(x)).reduce((s,x)=>s+(Number(x.amount)||0),0);
-    const due=Math.max(0,oOrders-oCol+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0));
+    const due=Math.max(0,oOrders-oCol+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0)-outletWrittenOff(o));
     const km=distKm(o);
     const sign=o.signboardPhoto||'';
     const cover=o.coverPhoto||o.interiorPhoto||sign;
@@ -1214,7 +1214,7 @@ async function viewOutlet(id) {
   const oOrders=ordD.map(d=>({_docId:d.id,...d.data()})).filter(x=>x.outletId===id);
   const oCols=colD.map(d=>d.data()).filter(x=>x.outletId===id);
   const approvedBalance=o.balanceStatus==='approved'?Number(o.openingBalance)||0:0;
-  const led=outletLedger(oOrders,oCols,approvedBalance);
+  const led=outletLedger(oOrders,oCols,approvedBalance,outletWrittenOff(o));
   const totalSales=led.sales, totalPaid=led.paid;
   window.__odLedger={outletId:id,...led};
   const hasPinned=!!(o.lat&&o.lng);
@@ -1275,7 +1275,7 @@ async function viewOutlet(id) {
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:14px">
       <button class="od-stat" data-tab="orders" onclick="_odTab('orders')"><div style="color:var(--acc)">${fmt(totalSales)}</div><span>Total Sales · ${led.orders.length} ›</span></button>
       <button class="od-stat" data-tab="payments" onclick="_odTab('payments')"><div style="color:var(--grn)">${fmt(totalPaid)}</div><span>Collected · ${led.payments.length} ›</span></button>
-      <button class="od-stat" data-tab="pending" onclick="_odTab('pending')"><div style="color:var(--red)">${fmt(led.outstanding)}</div><span>Outstanding · ${led.pending.length} ›</span></button>
+      <button class="od-stat" data-tab="pending" onclick="_odTab('pending')"><div style="color:var(--red)">${fmt(led.outstanding)}</div><span>Outstanding · ${led.pending.length} ›${led.writtenOff>0?`<br>${fmt(led.writtenOff)} written off`:''}</span></button>
     </div>
 
     ${o.openingBalance>0?`<div style="background:${o.balanceStatus==='approved'?'rgba(34,197,94,.07)':'rgba(245,158,11,.07)'};border:1px solid ${o.balanceStatus==='approved'?'rgba(34,197,94,.2)':'rgba(245,158,11,.2)'};border-radius:var(--r2);padding:10px;margin-bottom:12px;font-size:12px">Opening Balance: ${fmt(o.openingBalance)} — <strong>${o.balanceStatus==='approved'?'✅ Approved':o.balanceStatus==='rejected'?'❌ Rejected':'⏳ Pending Admin Approval'}</strong></div>`:''}
@@ -1291,7 +1291,8 @@ async function viewOutlet(id) {
 // An order counts for its delivered value less returns (same as dues).
 // Payments tied to an order (delivery payments) go to that order first;
 // the rest pay off the oldest orders (and the opening balance) first.
-function outletLedger(orders, cols, opening) {
+function outletLedger(orders, cols, opening, writtenOff) {
+  writtenOff=Number(writtenOff)||0; // approved bad-debt write-offs clear the oldest bills, like a payment
   const r2=v=>Math.round(v*100)/100;
   const due=o=>Math.max(0,(o.deliveredTotal!=null?Number(o.deliveredTotal):Number(o.total)||0)-(Number(o.returnedTotal)||0));
   const day=o=>o.date||(typeof o.createdAt==='string'?o.createdAt.slice(0,10):'');
@@ -1306,11 +1307,12 @@ function outletLedger(orders, cols, opening) {
     const ln=c.orderId&&lines.find(l=>l.o&&(l.o.id===c.orderId||l.o._docId===c.orderId||l.o._docId===c.orderDocId));
     if(ln){const take=Math.min(amt,ln.amount-ln.paid);ln.paid+=take;free+=amt-take;} else free+=amt;
   }
+  free+=writtenOff;
   for(const ln of lines){ if(free<=0)break; const take=Math.min(free,ln.amount-ln.paid); ln.paid+=take; free-=take; }
   lines.forEach(l=>{l.paid=r2(l.paid);l.balance=r2(l.amount-l.paid);});
   const sales=r2(live.reduce((s,o)=>s+due(o),0)), paid=r2(cols.reduce((s,c)=>s+(Number(c.amount)||0),0));
   return {
-    sales, paid, outstanding:r2(Math.max(0,sales+opening-paid)), credit:r2(free),
+    sales, paid, writtenOff:r2(writtenOff), outstanding:r2(Math.max(0,sales+opening-paid-writtenOff)), credit:r2(free),
     orders:[...lines].filter(l=>l.o).reverse(),
     pending:lines.filter(l=>l.balance>0.009),
     payments:[...cols].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))),

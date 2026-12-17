@@ -1682,7 +1682,7 @@ async function _creditLimitCheck(outletId, orderTotal) {
     const ordered=orders.filter(x=>x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
     const paid=cols.filter(payCounts).reduce((s,x)=>s+(Number(x.amount)||0),0);
     const opening=outlet.balanceStatus==='approved'?(Number(outlet.openingBalance)||0):0;
-    const outstanding=Math.max(0,ordered-paid+opening);
+    const outstanding=Math.max(0,ordered-paid+opening-outletWrittenOff(outlet));
     const after=outstanding+(Number(orderTotal)||0);
     const over=limit>0&&after>limit;
     // Bills past the outlet's credit term (js/outlet-account.js) hold it too.

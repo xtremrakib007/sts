@@ -702,6 +702,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/admin-otp.js"></script>
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/payment-controls.js"></script>
+<script defer src="/vendor/write-offs.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/push-devices.js"></script>
@@ -807,14 +808,14 @@ function badgeStatus(s) {
     partially_delivered:'badge-orange', pending_approval:'badge-yellow', posted:'badge-green',
     approved:'badge-green', rejected:'badge-red', processing:'badge-blue',
     dispatched:'badge-blue', delivered:'badge-green', cancelled:'badge-gray',
-    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red', partial:'badge-orange', issued:'badge-blue',
+    paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red', partial:'badge-orange', issued:'badge-blue', written_off:'badge-gray',
     accepted:'badge-green', active:'badge-green', inactive:'badge-gray',
     suspended:'badge-red', low:'badge-yellow', out:'badge-red',
     discount_pending:'badge-orange', cod:'badge-blue', credit30:'badge-purple',
     collection_pending:'badge-yellow', collection_accepted:'badge-green'
   };
   const label = {
-    pending_erp:'Pending ERP', discount_pending:'Discount Pending',
+    pending_erp:'Pending ERP', discount_pending:'Discount Pending', written_off:'Written off',
     collection_pending:'Coll. Pending', collection_accepted:'Coll. Accepted'
   };
   return `<span class="badge ${map[s]||'badge-gray'}">${label[s]||s}</span>`;
@@ -1004,7 +1005,7 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'journal', 'finReports', 'staffChat'],
+  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'writeOffs', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
@@ -1356,6 +1357,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
       <div class="sb-item" data-page="dailyClose" onclick="goPage('dailyClose')"><span class="ico">📊</span> Daily Close</div>
+      <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-section">Admin</div>
@@ -1398,6 +1400,7 @@ const pageConfig = {
   expenses:       {title:'Expenses',        icon:'🧾'},
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
   dailyClose:     {title:'Daily Close', icon:'📊'},
+  writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
@@ -1545,7 +1548,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -5760,7 +5763,7 @@ window.saveBackup = async function(now) {
 // ── Audit trail (server-written, functions/audit.js) ─────────────
 const _AUD_KIND = { product: 'Product', zone_price: 'Zone price', min_price: 'Minimum price', erp_product: 'ERP product', invoice: 'Invoice',
   erp_order: 'Order (ERP)', order: 'Order (app)', stock: 'Stock movement', stock_request: 'Stock request', payment: 'Payment',
-  credit_note: 'Credit note', purchase_order: 'Purchase order', supplier_bill: 'Supplier bill', supplier_payment: 'Supplier payment', supplier_return: 'Return to supplier', expense: 'Expense', journal_entry: 'Journal entry', day_close: 'Day close', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
+  credit_note: 'Credit note', write_off: 'Bad-debt write-off', purchase_order: 'Purchase order', supplier_bill: 'Supplier bill', supplier_payment: 'Supplier payment', supplier_return: 'Return to supplier', expense: 'Expense', journal_entry: 'Journal entry', day_close: 'Day close', outlet: 'Outlet', employee: 'Employee', user: 'User', erp_user: 'ERP user', settings: 'Settings' };
 const _AUD_SRC = { erp: 'ERP', sales_app: 'Sales App', website: 'Website', whatsapp: 'WhatsApp', server: 'Automatic' };
 function _audChanges(ch) {
   const keys = Object.keys(ch || {});
@@ -5977,6 +5980,130 @@ window.plDelete = async function() {
   catch (err) { showToast('Could not delete: ' + err.message, 'error'); }
 };
 
+// ── Bad-debt write-offs (js/write-offs.js) ──
+// Finance or an ERP admin asks (amount + reason); an ERP admin approves or
+// turns it down, not the person who asked (the owner excepted). The server
+// checks the amount against what is owed, applies it to the invoice and the
+// outlet, and posts Dr 6960 Bad debts / Cr 1100 Receivable.
+const _woIsOwner = () => _user?.role === 'admin' && _user?.isOwner === true;
+window.writeOffsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('writeoffs'))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })))]);
+    window.__woOutlets = outs.docs.map(d => { const o = d.data(); return { id: d.id, name: o.name || d.id, zoneId: o.zoneId || o._zoneId || '', writtenOff: Number(o.writtenOff) || 0 }; })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const rank = { pending: 0, refused: 1, approved: 2, rejected: 3, reversed: 4 };
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')));
+    const W = window.WriteOffs;
+    const waiting = list.filter(w => w.status === 'pending').length;
+    const badge = document.getElementById('badgeWriteOffs'); if (badge) { badge.textContent = waiting; badge.style.display = waiting ? '' : 'none'; }
+    const canDecide = _appRole === 'erp';
+    const year = _localDate().slice(0, 4);
+    const thisYear = list.filter(w => W.counts(w) && String(w.date || '').startsWith(year)).reduce((s, w) => s + (Number(w.amount) || 0), 0);
+    const color = { pending: 'var(--ylw)', approved: 'var(--red)', refused: 'var(--red)', rejected: 'var(--tx3)', reversed: 'var(--tx3)' };
+    const rows = list.map(w => {
+      const notes = [];
+      if (w.status === 'pending' && w.balanceAtRequest !== undefined) notes.push(`Owed when asked: ${fmt(w.balanceAtRequest)}`);
+      if (w.decidedByName) notes.push(`${w.status === 'rejected' ? 'Turned down' : 'Approved'} by ${_esc(w.decidedByName)}${w.decidedBy && w.decidedBy === w.requestedBy ? ' (own request)' : ''}${w.decisionNote ? ': “' + _esc(w.decisionNote) + '”' : ''}`);
+      if (w.status === 'approved' && !w.appliedAt) notes.push('⏳ Being checked and applied…');
+      if (w.status === 'reversed') notes.push(`Reversed by ${_esc(w.reversedByName || '')}: “${_esc(w.reverseReason || '')}”`);
+      if (w.status === 'refused') notes.push(`<span style="color:var(--red)">${_esc(w.error || 'Refused')}</span>`);
+      const act = [];
+      if (canDecide && w.status === 'pending') {
+        act.push(W.mayApprove(w, uid(), _woIsOwner()) ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',true)">✅ Approve</button>`
+          : '<span style="font-size:10px;color:var(--tx3)">Another ERP admin approves</span>');
+        act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',false)">Turn down</button>`);
+      }
+      if (canDecide && W.counts(w)) act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffReverse('${_esc(w.id)}')">↩️ Reverse</button>`);
+      return `<tr style="${['rejected', 'reversed', 'refused'].includes(w.status) ? 'opacity:.65' : ''}">
+        <td style="font-size:11px">${_esc(String(w.requestedAt || '').slice(0, 10))}</td>
+        <td><strong>${_esc(w.customer || '—')}</strong>${w.invoiceNo ? `<div style="font-size:11px;font-family:'DM Mono',monospace">${_esc(w.invoiceNo)}</div>` : '<div style="font-size:10px;color:var(--tx3)">Outlet balance</div>'}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace;${w.status === 'reversed' ? 'text-decoration:line-through' : ''}">${fmt(w.amount || 0)}</td>
+        <td style="font-size:12px;max-width:260px">${_esc(w.reason || '')}<div style="font-size:10px;color:var(--tx3)">asked by ${_esc(w.requestedByName || '')}</div></td>
+        <td><span style="font-weight:600;color:${color[w.status] || 'var(--tx2)'}">${_esc(W.label(w))}</span>${notes.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:3px">${notes.join('<br>')}</div>` : ''}</td>
+        <td style="white-space:nowrap">${act.join(' ')}</td></tr>`;
+    }).join('');
+    const opts = window.__woOutlets.map(o => `<option value="${_esc(o.name)}"></option>`).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Bad-Debt Write-offs</div><div class="page-sub">${waiting} waiting for approval · ${fmt(thisYear)} written off in ${year}</div></div>
+        <div class="srch-bar"><button class="btn btn-primary" onclick="document.getElementById('woForm').style.display=''">➕ Write off a debt</button></div></div>
+      <div class="card" id="woForm" style="display:none;margin-bottom:14px;padding:14px">
+        <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">For a debt the customer will not pay. An ERP admin approves it (not you, unless you are the owner); then the customer owes that much less, in the ERP and in the Sales App, and it is booked as a bad-debt expense. To write off one invoice, use ✂️ on Receivables.</div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px">
+          <div class="fgrp"><label class="flbl">Customer (outlet)</label><input class="finp" id="woOutlet" list="woOutletList" placeholder="Type to search"><datalist id="woOutletList">${opts}</datalist></div>
+          <div class="fgrp"><label class="flbl">Amount</label><input class="finp" id="woAmount" type="number" min="0.01" step="0.01"></div>
+        </div>
+        <div class="fgrp"><label class="flbl">Reason (required)</label><input class="finp" id="woReason" maxlength="200" placeholder="e.g. Shop closed, owner cannot be reached since June"></div>
+        <button class="btn btn-primary" onclick="writeOffSubmitForm()">Ask for approval</button>
+        <button class="btn btn-ghost" onclick="document.getElementById('woForm').style.display='none'">Cancel</button>
+      </div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Asked</th><th>Customer</th><th style="text-align:right">Amount</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No write-offs</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+async function _writeOffAsk(w) {
+  const problem = window.WriteOffs.requestProblem(w);
+  if (problem) { showToast(problem, 'warn'); return false; }
+  await addDoc(collection(_db, C('writeoffs')), {
+    outletId: w.outletId || '', customer: String(w.customer || '').slice(0, 120), ...(w.invoiceId ? { invoiceId: w.invoiceId, invoiceNo: w.invoiceNo || '' } : {}),
+    ...(w.zoneId ? { zoneId: w.zoneId } : {}), amount: window.WriteOffs.r2(w.amount), reason: String(w.reason).trim().slice(0, 200),
+    status: 'pending', requestedBy: uid(), requestedByName: _user?.name || '', requestedAt: new Date().toISOString(),
+  });
+  showToast('Write-off asked — waiting for an ERP admin to approve', 'success');
+  return true;
+}
+window.writeOffSubmitForm = async function() {
+  const name = document.getElementById('woOutlet').value.trim();
+  const o = (window.__woOutlets || []).find(x => x.name === name);
+  if (!o) return showToast('Pick the customer from the list', 'warn');
+  try {
+    if (await _writeOffAsk({ outletId: o.id, customer: o.name, zoneId: o.zoneId, amount: Number(document.getElementById('woAmount').value), reason: document.getElementById('woReason').value })) writeOffsPage();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// From Receivables: write off what is left on one invoice.
+window.writeOffInvoice = async function(invoiceId) {
+  const rec = (window.__rcvDocs || []).find(x => x.id === invoiceId);
+  if (!rec) return;
+  const v = rec.v, bal = window.Receivables.balanceOf(v);
+  const amt = prompt(`Write off a bad debt on ${v.invoiceNo || invoiceId} (${v.customer || ''})?\nAn ERP admin must approve it.\n\nAmount (owed now: ${bal.toFixed(2)}):`, bal.toFixed(2));
+  if (amt === null) return;
+  const why = prompt('Reason (required) — why will it not be paid?');
+  if (why === null) return;
+  try {
+    if (await _writeOffAsk({ invoiceId, invoiceNo: v.invoiceNo || '', outletId: v.outletId || '', customer: v.customer || '', amount: Number(amt), reason: why })) receivables();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.writeOffDecide = async function(id, approve) {
+  try {
+    const s = await getDoc(doc(_db, C('writeoffs'), id));
+    const w = s.data() || {};
+    if (w.status !== 'pending') return showToast('Already decided', 'info');
+    let note = '';
+    if (approve) {
+      if (!window.WriteOffs.mayApprove(w, uid(), _woIsOwner())) return showToast('Another ERP admin must approve your own request', 'warn');
+      if (!confirm(`Write off ${fmt(w.amount || 0)} owed by ${w.customer || 'the customer'}${w.invoiceNo ? ' on ' + w.invoiceNo : ''}?\nReason: ${w.reason}\n\nThe customer then owes that much less (ERP and Sales App), and it is booked as a bad-debt expense.`)) return;
+    } else {
+      note = prompt('Turn down this write-off? Note for Finance (required):');
+      if (note === null) return;
+      if (!note.trim()) return showToast('A note is needed', 'warn');
+    }
+    await updateDoc(s.ref, { status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString(), ...(approve ? {} : { decisionNote: note.trim().slice(0, 200) }) });
+    showToast(approve ? 'Approved — being applied' : 'Turned down', approve ? 'warn' : 'success');
+    writeOffsPage();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.writeOffReverse = async function(id) {
+  const why = prompt('Reverse this write-off (for example the customer paid after all)? The customer owes it again and the books are corrected.\n\nReason (required):');
+  if (why === null) return;
+  if (!why.trim()) return showToast('A reason is needed', 'warn');
+  try {
+    await updateDoc(doc(_db, C('writeoffs'), id), { status: 'reversed', reversedBy: uid(), reversedByName: _user?.name || '', reversedAt: new Date().toISOString(), reverseReason: why.trim().slice(0, 200) });
+    showToast('Write-off reversed', 'success'); writeOffsPage();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
 // ── Receivables: open invoices by customer, aged by days past due ──
 async function receivables() {
   const mc = document.getElementById('mainContent');
@@ -6007,7 +6134,7 @@ function _rcvRender() {
   const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
   const rows = A.customers.map(c => {
     const open = st.open === c.key;
-    const inv = open ? `<tr><td colspan="${B.length + 2}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button></td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    const inv = open ? `<tr><td colspan="${B.length + 2}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
     return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
       ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
       <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td></tr>${inv}`;

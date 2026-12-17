@@ -42,7 +42,7 @@ function computeOutletDues({ outlets, orders, collections }, minDue = 0.01) {
   const out = [];
   for (const o of outlets) {
     const opening = o.balanceStatus === 'approved' ? n(o.openingBalance) : 0;
-    const due = r2(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + opening));
+    const due = r2(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + opening - n(o.writtenOff))); // less bad debt written off (js/write-offs.js)
     if (due >= Math.max(0.01, n(minDue))) {
       out.push({ outletId: o.id, name: o.name || o.id, repId: outletRep(o), zoneId: o.zoneId || o._zoneId || null,
         phone: o.phone || '', due, firstOrderDate: oldest[o.id] || null });

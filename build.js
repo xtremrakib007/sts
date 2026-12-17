@@ -136,6 +136,7 @@ const VENDOR_FILES = {
   'js/hr-portal.js': 'vendor/hr-portal.js',
   'js/roles.js': 'vendor/roles.js',
   'js/payment-controls.js': 'vendor/payment-controls.js',
+  'js/write-offs.js': 'vendor/write-offs.js',
   'js/admin-otp.js': 'vendor/admin-otp.js',
   'js/countries.js': 'vendor/countries.js',
   'js/plan.js': 'vendor/plan.js',

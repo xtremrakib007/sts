@@ -192,7 +192,7 @@ function _renderDeliveryDashboard(ordDocs, attDocs, colDocs = []) {
   const owed={}, paidBy={};
   ordDocs.forEach(d=>{const o=d.data(); if(!o.outletId||o.status==='Cancelled')return; owed[o.outletId]=(owed[o.outletId]||0)+_orderAmountDue(o);});
   colDocs.forEach(d=>{const c=d.data(); if(c.outletId&&payCounts(c)) paidBy[c.outletId]=(paidBy[c.outletId]||0)+(Number(c.amount)||0);});
-  const dues=allOutlets.map(o=>({o,due:Math.round(Math.max(0,(owed[o.id]||0)-(paidBy[o.id]||0)+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0))*100)/100}))
+  const dues=allOutlets.map(o=>({o,due:Math.round(Math.max(0,(owed[o.id]||0)-(paidBy[o.id]||0)+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0)-outletWrittenOff(o))*100)/100}))
     .filter(r=>r.due>0.009).sort((a,b)=>b.due-a.due);
   const duesCard=`<div class="card" style="margin-bottom:12px"><div class="card-hdr"><div><div class="card-ttl">🧾 Dues to collect</div><div class="card-sub">${dues.length?`${dues.length} outlet${dues.length>1?'s':''} · ${fmt(dues.reduce((s,r)=>s+r.due,0))}`:'Nothing owed'}</div></div></div>
     ${dues.map(({o,due})=>`<div class="dd-row" style="cursor:default"><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escH(o.name)}</div>

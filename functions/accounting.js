@@ -28,6 +28,7 @@
     6200: ['Utilities (electricity, water, internet)', 'expense'], 6300: ['Transport & fuel', 'expense'], 6400: ['Marketing', 'expense'],
     6500: ['Bank charges', 'expense'], 6600: ['Repairs & maintenance', 'expense'], 6700: ['Office & supplies', 'expense'],
     6800: ['Licences, fees & insurance', 'expense'], 6900: ['Other expenses', 'expense'], 6950: ['Cash over / short', 'expense'],
+    6960: ['Bad debts written off', 'expense'],
   };
   const typeOf = (code) => (CHART[code] ? CHART[code][1] : String(code)[0] === '6' ? 'expense' : String(code)[0] === '4' ? 'income' : 'asset');
   const nameOf = (code, custom) => (custom && custom[code] && custom[code].name) || (CHART[code] ? CHART[code][0] : String(code));
@@ -105,6 +106,11 @@
         if (!['active', 'settled', 'completed'].includes(d.status) || !d.paidOutDate) return none(d.paidOutDate);
         return { date: d.paidOutDate, ref: d.ref || '', memo: `Staff advance · ${d.staffName || d.name || ''}`,
           lines: pair(1400, moneyAccount(d.paidOutMethod), num(d.approvedAmount || d.amount)) };
+      }
+      case 'bad_debt': { // A customer debt written off with approval (js/write-offs.js): an expense, owed no more
+        if (d.status !== 'approved' || !d.appliedAt) return none(d.date);
+        return { date: d.date || String(d.decidedAt || d.requestedAt || '').slice(0, 10), ref: d.invoiceNo || '', memo: `Bad debt written off · ${d.customer || ''}${d.reason ? ' · ' + String(d.reason).slice(0, 80) : ''}`,
+          lines: pair(6960, 1100, num(d.amount)) };
       }
       default: return none();
     }

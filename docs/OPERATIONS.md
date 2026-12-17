@@ -552,3 +552,28 @@ same entry can never post twice.
 
 Logic: `js/payment-controls.js` (copied to `functions/`); server trigger
 `collectionControls`; rules in `firestore.rules`.
+
+## 31. Bad-debt write-offs
+
+For money a customer will not pay (shop closed, owner gone, dispute lost).
+Nothing is deleted or edited away; the debt is written off with a reason and
+an approval.
+
+- **Ask.** Finance or an ERP admin: Accounting → ✂️ **Bad-Debt Write-offs** →
+  **Write off a debt** (an outlet's balance), or ✂️ next to an invoice on
+  **Receivables** (what is left on that invoice). An amount and a reason are
+  required. The server checks the amount against what is owed now and shows
+  it; asking for more is refused.
+- **Approve.** An ERP admin (owner / super admin) approves, or turns it down
+  with a note. You cannot approve your own request, except the owner. The
+  amount is checked again on approval.
+- **What it does.** The invoice's balance drops (status *Written off*), and
+  the outlet owes that much less everywhere: Sales App balances and credit
+  holds, overdue reminders, the customer's statement link. In the books:
+  Dr 6960 *Bad debts written off*, Cr 1100 *Accounts receivable*.
+- **Reverse.** If the customer pays after all, an ERP admin presses
+  **↩️ Reverse** with a reason: the debt and the books come back, then record
+  the payment as usual.
+
+Every step is in the Audit Log. Logic: `js/write-offs.js` (copied to
+`functions/`); server trigger `writeOffControls`, books `ledgerFromWriteOffs`.

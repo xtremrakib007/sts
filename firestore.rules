@@ -102,6 +102,13 @@ service cloud.firestore {
     // deleted: a wrong one is rejected or voided in the ERP. Staff may only
     // ask for a void, with a reason; the ERP's decision (erpStatus …) is
     // written by the server alone.
+    // Bad-debt write-offs (js/write-offs.js): only the server sets an outlet's
+    // written-off total (outlets/{id}.writtenOff).
+    function _outletWriteOffKept() {
+      return resource == null
+        ? !request.resource.data.keys().hasAny(['writtenOff', 'writtenOffAt'])
+        : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['writtenOff', 'writtenOffAt']);
+    }
     function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo']; }
     function _payServerKeys() { return ['erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus']; }
     function _payCreateClean() { return !request.resource.data.keys().hasAny(_payServerKeys().concat(['voidRequest'])); }
@@ -312,7 +319,7 @@ service cloud.firestore {
               update: if isSignedIn() && (
                   _isZoneAdmin(ud(), zoneId)
                   || (_isSalesRep(ud()) && _inZone(ud(), zoneId))
-                );
+                ) && _outletWriteOffKept();
         allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
       }
 
@@ -457,8 +464,9 @@ service cloud.firestore {
         // check-ins too (a rep reads only their own).
         allow read:  if isSignedIn() && _inZone(ud(), zoneId) && !(subCol in ['outlets', 'outletVisits']);
         // Zone prices have their own rule (the writer must sign the change);
-        // payments too (collections audit: never edited or deleted).
-        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && !(subCol in ['productOverrides', 'collections']);
+        // payments too (collections audit: never edited or deleted), and
+        // outlets (their own rule: a written-off total is set by the server).
+        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && !(subCol in ['productOverrides', 'collections', 'outlets']);
       }
     }
 
@@ -563,7 +571,7 @@ service cloud.firestore {
                 _isAdminOrSub(ud()) || _isSalesRep(ud())
                 // Portal: create/update only their own outlet record
                 || (isPortalUser() && request.resource.data.createdBy == request.auth.uid)
-              );
+              ) && _outletWriteOffKept();
       allow delete: if isSignedIn() && _isAdmin(ud());
     }
 
@@ -2072,6 +2080,37 @@ service cloud.firestore {
               || (request.resource.data.status == 'accepted' && request.resource.data.voidRequest.status == 'rejected'
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidRequest', 'updatedAt']))
             ));
+    }
+
+    // Bad-debt write-offs (js/write-offs.js): Finance or an ERP admin asks,
+    // with an amount and a reason, in their own name. An ERP admin approves
+    // or turns it down (with a note); not the person who asked, unless they
+    // are the owner. An approved one can be reversed, with a reason. The
+    // server checks the amount, applies it and posts it; never deleted.
+    function _woReasonOk(v) { return v is string && v.size() > 0 && v.size() <= 200; }
+    match /stsb_writeoffs/{woId} {
+      allow read: if isStsbFinanceAdmin();
+      allow delete: if false;
+      allow create: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['outletId', 'customer', 'invoiceId', 'invoiceNo', 'zoneId', 'amount', 'reason', 'status', 'requestedBy', 'requestedByName', 'requestedAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.amount is number && request.resource.data.amount > 0
+        && _woReasonOk(request.resource.data.reason)
+        && (request.resource.data.get('outletId', '') != '' || request.resource.data.get('invoiceId', '') != '');
+      allow update: if isStsbERPAdmin() && (
+          (resource.data.status == 'pending'
+            && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'])
+            && request.resource.data.decidedBy == request.auth.uid
+            && (request.resource.data.status == 'approved'
+                ? (resource.data.requestedBy != request.auth.uid || stsbProfile().get('isOwner', false) == true)
+                : _woReasonOk(request.resource.data.get('decisionNote', ''))))
+          || (resource.data.status == 'approved' && request.resource.data.status == 'reversed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reversedBy', 'reversedByName', 'reversedAt', 'reverseReason'])
+            && request.resource.data.reversedBy == request.auth.uid
+            && _woReasonOk(request.resource.data.get('reverseReason', '')))
+        );
     }
 
     // Customer price lists (js/price-lists.js): their own prices for chosen
