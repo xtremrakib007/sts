@@ -703,6 +703,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/payment-controls.js"></script>
 <script defer src="/vendor/write-offs.js"></script>
+<script defer src="/vendor/approvals.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/push-devices.js"></script>
@@ -1003,12 +1004,12 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const MODE_PAGES = {
   store: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
-  cashier: ['collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
+  cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'writeOffs', 'journal', 'finReports', 'staffChat'],
-  hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'writeOffs', 'journal', 'finReports', 'staffChat'],
+  hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1261,7 +1262,7 @@ function _buildSidebarBase() {
     document.body.classList.toggle('limited-mode', _appRole === 'hr' || _appRole === 'support');
     nav.innerHTML = `<div class="sb-section">${MODE_SECTIONS[_appRole]}</div>` + MODE_PAGES[_appRole].filter(p => p !== 'staffChat').map(p => {
       const c = pageConfig[p] || { title: p, icon: '•' };
-      const badge = { waInbox: 'badgeWaInbox', shopChats: 'badgeShopChats' }[p];
+      const badge = { waInbox: 'badgeWaInbox', shopChats: 'badgeShopChats', approvals: 'badgeApprovals' }[p];
       return `<div class="sb-item" data-page="${p}" onclick="goPage('${p}')"><span class="ico">${c.icon}</span> ${_esc(c.title)}${badge ? ` <span class="sb-badge" id="${badge}" style="display:none">0</span>` : ''}</div>`;
     }).join('');
     return;
@@ -1284,6 +1285,7 @@ function _buildSidebarBase() {
   if (_appRole === 'cashier') {
     nav.innerHTML = `
       <div class="sb-section">Cashier</div>
+      <div class="sb-item" data-page="approvals" onclick="goPage('approvals')"><span class="ico">📥</span> Approvals Inbox <span class="sb-badge" id="badgeApprovals" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
       <div class="sb-item" data-page="cashHandover" onclick="goPage('cashHandover')"><span class="ico">💵</span> Cash Handover <span class="sb-badge" id="badgeCash" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
@@ -1307,6 +1309,7 @@ function _buildSidebarBase() {
     nav.innerHTML = `
       <div class="sb-section">Main</div>
       <div class="sb-item" data-page="dashboard" onclick="goPage('dashboard')"><span class="ico">🏠</span> Dashboard</div>
+      <div class="sb-item" data-page="approvals" onclick="goPage('approvals')"><span class="ico">📥</span> Approvals Inbox <span class="sb-badge" id="badgeApprovals" style="display:none">0</span></div>
       <div class="sb-item" data-page="businessOverview" onclick="goPage('businessOverview')"><span class="ico">📊</span> Business Overview</div>
       <div class="sb-item" data-page="products" onclick="goPage('products')"><span class="ico">🛍️</span> Products</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
@@ -1401,6 +1404,7 @@ const pageConfig = {
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
   dailyClose:     {title:'Daily Close', icon:'📊'},
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
+  approvals:      {title:'Approvals Inbox', icon:'📥'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
@@ -1548,7 +1552,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -1677,6 +1681,7 @@ async function updateBadges() {
   if (!_db) return;
   try {
     if (_appRole === 'store' || _appRole === 'dic') return;
+    _approvalsBadge();
     if (_appRole === 'cashier') {
       const c = await getDocs(query(collection(_db, C('collections')), where('status','==','pending_erp'))).catch((e)=>{console.warn('[badge]',e.code||e.message);return {size:0};});
       setBadge('badgeColl', c.size); return;
@@ -5978,6 +5983,61 @@ window.plDelete = async function() {
   if (!e.id || !confirm(`Delete the price list "${e.name}"? Its customers go back to normal prices.`)) return;
   try { await deleteDoc(doc(_db, C('price_lists'), e.id)); showToast('Price list deleted'); window.priceLists(); }
   catch (err) { showToast('Could not delete: ' + err.message, 'error'); }
+};
+
+// ── Approvals inbox (js/approvals.js) ──
+// Everything waiting for a decision that this person may take, oldest
+// first. Each item opens the page that decides it (its own rules and
+// buttons). Only the sources whose page this role can open are read.
+const _apCanOpen = (page) => !_limited() || (MODE_PAGES[_appRole] || []).includes(page);
+async function _approvalsLoad(quiet) {
+  const A = window.Approvals;
+  if (!A) return { items: [], failed: [] };
+  const failed = [];
+  const pairs = await Promise.all(A.sourcesFor(_apCanOpen, _appRole).map(s =>
+    getDocs(query(collection(_db, s.root ? s.col : C(s.col)), where(s.where[0], s.where[1], s.where[2]), limit(300)))
+      .then(snap => [s.key, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
+      .catch(e => { failed.push(s.label); if (quiet) console.warn('[approvals]', s.key, e.code || e.message); else _soft(null, s.label)(e); return [s.key, []]; })));
+  return { items: A.build(Object.fromEntries(pairs)), failed };
+}
+async function _approvalsBadge() {
+  try {
+    const { items } = await _approvalsLoad(true);
+    setBadge('badgeApprovals', items.length);
+    setBadge('badgeWriteOffs', items.filter(i => i.key === 'writeOff').length);
+  } catch (e) { console.warn('[approvals] badge', e.message); }
+}
+window.approvalsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const A = window.Approvals;
+    const { items, failed } = await _approvalsLoad(false);
+    window.__apItems = items;
+    setBadge('badgeApprovals', items.length);
+    const st = window.__apState = window.__apState || { key: '' };
+    const now = Date.now(), S = A.summary(items, now);
+    const shown = st.key ? items.filter(i => i.key === st.key) : items;
+    const chips = A.SOURCES.filter(s => S.per[s.key]).map(s => `<button class="btn ${st.key === s.key ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="__apState.key=${st.key === s.key ? "''" : `'${s.key}'`};approvalsPage()">${s.icon} ${_esc(s.label)} · ${S.per[s.key]}</button>`).join(' ');
+    const rows = shown.map(i => {
+      const own = A.ownRequest(i, uid());
+      const late = i.atMs && now - i.atMs > 864e5;
+      return `<tr>
+        <td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td>
+        <td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td>
+        <td style="font-size:12px;max-width:280px">${i.why ? `“${_esc(i.why)}”` : '<span style="color:var(--tx3)">—</span>'}${i.who ? `<div style="font-size:10px;color:var(--tx3)">${_esc(i.who)}${own ? ' (you — another admin decides)' : ''}</div>` : ''}</td>
+        <td style="font-size:12px;white-space:nowrap;color:${late ? 'var(--red)' : 'var(--tx3)'}">${_esc(A.age(i.atMs, now) || '—')}</td>
+        <td><button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="goPage('${_esc(i.page)}')">Open →</button></td></tr>`;
+    }).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Approvals Inbox</div><div class="page-sub">${S.total} waiting${S.overADay ? ` · <span style="color:var(--red)">${S.overADay} for more than a day</span>` : ''} · oldest first</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="approvalsPage()">🔄 Refresh</button></div></div>
+      ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${chips}</div>` : ''}
+      ${failed.length ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--ylw)">⚠️ Could not read: ${_esc(failed.join(', '))} — open those pages to check.</div>` : ''}
+      <div class="card"><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Why / who asked</th><th>Waiting</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for a decision 🎉</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
 // ── Bad-debt write-offs (js/write-offs.js) ──
