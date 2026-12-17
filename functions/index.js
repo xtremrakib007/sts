@@ -814,6 +814,12 @@ async function _bridgeCollection(change, ctx, zoneId) {
     await db().runTransaction(async (tx) => {
       const cur = await tx.get(ref);
       if (!cur.exists || erp.isStaleEvent(cur.data(), eventTime)) return;
+      // An accepted payment is voided in the ERP, never deleted from the app:
+      // it keeps counting and the deletion is shown for someone to look at.
+      if (cur.data().status === 'accepted' || cur.data().status === 'void') {
+        tx.set(ref, { appDeletedAt: nowIso, _srcEventTime: eventTime }, { merge: true });
+        return;
+      }
       tx.set(ref, { ...erp.deletionPatch('collection', nowIso), _srcEventTime: eventTime }, { merge: true });
     });
     console.log(`[→ERP] collection deleted ${docId}`);
@@ -828,12 +834,43 @@ async function _bridgeCollection(change, ctx, zoneId) {
     const cur = await tx.get(ref);
     const erpCurrent = cur.exists ? cur.data() : null;
     if (erp.isStaleEvent(erpCurrent, eventTime)) return;
-    const payload = erp.buildErpCollection({ collection: after, erpCurrent, docId, zoneId: zid, outlet, nowIso });
+    const built = erp.buildErpCollection({ collection: after, erpCurrent, docId, zoneId: zid, outlet, nowIso });
+    // Once the ERP has decided, the money fields stay as they were (collections audit).
+    const { payload, blocked } = PAYC.lockPatch(erpCurrent, built);
+    if (blocked) payload.appEditBlocked = { at: nowIso, by: after.updatedBy || '', fields: blocked };
+    const vr = PAYC.relayVoidRequest(after, erpCurrent);
+    if (vr) payload.voidRequest = vr;
     if (payload.createdAt) payload.createdAt = FieldValue.serverTimestamp();
     tx.set(ref, { ...payload, _srcEventTime: eventTime }, { merge: true });
   });
   console.log(`[→ERP] collection ${docId}`);
 }
+
+// ── Collections audit (js/payment-controls.js) ──
+// Every ERP payment: (1) once, look for the same payment entered before
+// (dupOf: accepting it then needs someone to say it is not a duplicate);
+// (2) copy the ERP's decision (accepted / rejected / void, the reason, a
+// void request) onto the Sales App copy, so a rejected or voided payment
+// stops counting in the app's balances, holds and reminders.
+const PAYC = require('./payment-controls');
+exports.collectionControls = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite(async (ch, ctx) => {
+  if (!ch.after.exists) return null;
+  const c = { id: ctx.params.id, ...ch.after.data() };
+  const before = ch.before.exists ? ch.before.data() : null;
+  if (!c.dupCheckedAt && !c._deleted && ['pending_erp', 'accepted'].includes(c.status)) {
+    const col = db().collection(erp.erpCol('collections'));
+    const q = c.outletId ? col.where('outletId', '==', c.outletId) : c.customer ? col.where('customer', '==', c.customer) : null;
+    const others = q ? (await q.limit(500).get()).docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+    const dups = PAYC.duplicatesOf(c, others);
+    await ch.after.ref.update({ dupCheckedAt: new Date().toISOString(), ...(dups.length ? { dupOf: dups.map((d) => d.id), dupWhy: dups.map((d) => d.why) } : {}) });
+  }
+  if (!c.appDocId || (before && PAYC.sameAppStatus(PAYC.appStatus(before), PAYC.appStatus(c)))) return null;
+  const patch = { ...PAYC.appStatus(c), erpStatusAt: new Date().toISOString() };
+  const refs = [db().doc(`collections/${c.appDocId}`)];
+  if (c.zoneId) refs.push(db().doc(`zones/${c.zoneId}/collections/${c.appDocId}`));
+  await Promise.all(refs.map((r) => r.update(patch).catch((e) => { if (e.code !== 5) throw e; })));
+  return null;
+});
 
 exports.erpBridgeOrderRoot = functions.firestore
   .document('orders/{orderId}')

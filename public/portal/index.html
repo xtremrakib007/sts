@@ -701,6 +701,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/roles.js"></script>
 <script defer src="/vendor/admin-otp.js"></script>
 <script defer src="/vendor/receivables.js"></script>
+<script defer src="/vendor/payment-controls.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/push-devices.js"></script>
@@ -1954,10 +1955,16 @@ window.saveCollection = async function() {
 //  Only after ERP accepts can delivery be confirmed
 // ═══════════════════════════════════════════
 window.erpAcceptCollection = async function(collId, orderId) {
-  if (!confirm('Accept this collection? Delivery can then be confirmed.')) return;
+  let cur = {};
+  try { const s = await getDoc(doc(_db, C('collections'), collId)); cur = s.exists() ? s.data() : {}; } catch (e) { return showToast('Error: ' + e.message, 'error'); }
+  const dup = Array.isArray(cur.dupOf) && cur.dupOf.length;
+  // Collections audit: a possible duplicate is accepted only by someone who says it is not one.
+  if (dup) {
+    if (!confirm(`⚠️ This payment may repeat ${cur.dupOf.length === 1 ? 'another payment' : cur.dupOf.length + ' other payments'} (${(cur.dupWhy || []).join('; ')}).\n\nCheck it first. Accept it as a separate payment?`)) return;
+  } else if (!confirm('Accept this collection? Delivery can then be confirmed.')) return;
   try {
     await updateDoc(doc(_db, C('collections'), collId), {
-      status: 'accepted', acceptedAt: ts(), acceptedBy: uid()
+      status: 'accepted', acceptedAt: ts(), acceptedBy: uid(), ...(dup ? { dupClearedBy: uid(), dupClearedAt: new Date().toISOString() } : {})
     });
     // Update order: collection accepted, now delivery can proceed
     if (orderId) {
@@ -1973,13 +1980,43 @@ window.erpAcceptCollection = async function(collId, orderId) {
 };
 
 window.erpRejectCollection = async function(collId, orderId) {
-  if (!confirm('Reject this collection?')) return;
+  const why = prompt('Reject this collection? It will no longer count in the outlet\'s balance.\n\nReason (required):');
+  if (why === null) return;
+  if (!why.trim()) return showToast('A reason is needed to reject a payment', 'warn');
   try {
-    await updateDoc(doc(_db, C('collections'), collId), { status:'rejected', rejectedAt:ts(), rejectedBy:uid() });
+    await updateDoc(doc(_db, C('collections'), collId), { status:'rejected', rejectedAt:ts(), rejectedBy:uid(), rejectReason: why.trim().slice(0, 200) });
     if (orderId) await updateDoc(doc(_db, C('orders'), orderId), { collectionStatus:'collection_rejected', updatedAt:ts() }).catch(()=>{});
     showToast('Collection rejected','error');
     collections();
   } catch(e) { showToast('Error: '+e.message,'error'); }
+};
+
+// ── Collections audit: an accepted payment is voided, never edited or deleted.
+// Finance asks with a reason; an ERP admin (owner / super admin) approves.
+// The journal reverses it and its invoices are worked out again by the server.
+window.payVoidRequest = async function(collId) {
+  const why = prompt('Ask to void this payment? An ERP admin must approve it.\n\nReason (required):');
+  if (why === null) return;
+  if (!why.trim()) return showToast('A reason is needed', 'warn');
+  try {
+    await updateDoc(doc(_db, C('collections'), collId), { voidRequest: { status: 'pending', reason: why.trim().slice(0, 200), by: uid(), byName: _user?.name || '', at: new Date().toISOString() }, updatedAt: ts() });
+    showToast('Void requested — waiting for approval', 'success'); collections();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.payVoidDecide = async function(collId, approve) {
+  try {
+    const s = await getDoc(doc(_db, C('collections'), collId));
+    const v = s.data() || {};
+    const vr = v.voidRequest || {};
+    if (vr.status !== 'pending' || v.status !== 'accepted') return showToast('No void waiting', 'info');
+    const own = vr.by === uid() ? '\n\nYou asked for this yourself; approving it is recorded under your name.' : '';
+    if (approve && !confirm(`Void the payment of ${fmt(v.amount || 0)} from ${v.customer || 'the customer'}?\nReason: ${vr.reason}${own}\n\nThe journal is reversed and the invoices updated.`)) return;
+    const decided = { ...vr, status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString() };
+    await updateDoc(s.ref, approve
+      ? { status: 'void', voidRequest: decided, voidReason: vr.reason, voidedAt: decided.decidedAt, voidedBy: uid(), updatedAt: ts() }
+      : { voidRequest: decided, updatedAt: ts() });
+    showToast(approve ? 'Payment voided' : 'Void turned down — the payment stands', approve ? 'warn' : 'success'); collections();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 // ═══════════════════════════════════════════
@@ -4558,6 +4595,17 @@ window.saveInvPayment = async function() {
   const amount = Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100;
   if (!(amount > 0)) return showToast('Enter the amount received', 'warn');
   if (amount > bal + 0.005) return showToast(`More than the balance (${fmt(bal)})`, 'warn');
+  // Collections audit: the same payment entered twice (same reference, or same amount, method and day).
+  const cand = { id: '', outletId: v.outletId || '', customer: v.customer || '', amount, method: document.getElementById('ipMethod').value,
+    date: document.getElementById('ipDate').value || _localDate(), ref: document.getElementById('ipRef').value.trim() };
+  let dupOk = false;
+  try {
+    const col = collection(_db, C('collections'));
+    const others = (await getDocs(cand.outletId ? query(col, where('outletId', '==', cand.outletId)) : query(col, where('invoiceId', '==', v.id)))).docs.map(d => ({ id: d.id, ...d.data() }));
+    const dups = window.PaymentControls ? window.PaymentControls.duplicatesOf(cand, others) : [];
+    if (dups.length && !confirm(`⚠️ This looks like a payment already recorded (${dups.map(x => x.why).join('; ')}).\n\nRecord it anyway as a separate payment?`)) return;
+    dupOk = dups.length > 0;
+  } catch (e) { console.warn('[duplicate check]', e.message); }
   const btn = document.getElementById('ipSave'); btn.disabled = true;
   try {
     const ref = await addDoc(collection(_db, C('collections')), {
@@ -4568,7 +4616,8 @@ window.saveInvPayment = async function() {
       status: 'pending_erp', createdAt: ts(),
     });
     // Received at the office: accepted at once (the cashier rules allow pending → accepted).
-    await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid() });
+    await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid(), ...(dupOk ? { dupClearedBy: uid(), dupClearedAt: new Date().toISOString() } : {}) })
+      .catch((e) => { if (e.code !== 'permission-denied') throw e; showToast('Saved, but it may repeat another payment — accept it in Collections after checking', 'warn'); });
     closeModal('mInvPay');
     showToast(`Payment ${fmt(amount)} recorded ✓ — the invoice updates in a few seconds`, 'success');
     setTimeout(() => { if (window.__curPage === 'invoices') invoices(); if (window.__curPage === 'receivables') receivables(); }, 2500);
@@ -5989,24 +6038,44 @@ async function collections() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const snap = await getDocs(query(collection(_db, C('collections')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
-    let rows='',pending=0,accepted=0;
+    let rows='',pending=0,accepted=0,flagged=0,voidWaiting=0;
+    const canAskVoid = ['erp', 'finance'].includes(_appRole), canDecide = _appRole === 'erp';
+    const byId = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
     snap.forEach(d=>{
       const v=d.data();
+      if (v._deleted) return;
       if(v.status==='pending_erp')pending++;
       if(v.status==='accepted')accepted+=v.amount||0;
-      rows+=`<tr>
-        <td>${v.customer||v.orderRef||'—'}</td>
-        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.amount||0)}</td>
-        <td><span class="badge badge-gray">${v.method||'—'}</span></td>
-        <td style="font-family:'DM Mono',monospace;font-size:11px">${v.orderRef||'—'}</td>
+      const vr = v.voidRequest && ['pending_erp', 'accepted'].includes(v.status) ? v.voidRequest : null;
+      if (vr && vr.status === 'pending') voidWaiting++;
+      // Collections audit flags: possible duplicate, a refused Sales App change, a void request.
+      const notes = [];
+      if (Array.isArray(v.dupOf) && v.dupOf.length && v.status !== 'rejected' && v.status !== 'void') {
+        if (!v.dupClearedBy) flagged++;
+        notes.push(`<span style="color:${v.dupClearedBy ? 'var(--tx3)' : 'var(--ylw)'}">⚠️ Possible duplicate of ${v.dupOf.map(id => { const o = byId[id] || {}; return `${_esc(o.date || '')} ${fmt(o.amount || 0)} ${_esc(o.method || '')}`; }).join(', ')} — ${_esc((v.dupWhy || []).join('; '))}${v.dupClearedBy ? ' · checked, accepted' : ''}</span>`);
+      }
+      if (v.appEditBlocked) notes.push(`<span style="color:var(--red)">🔒 A Sales App change was refused (${_esc(Object.keys(v.appEditBlocked.fields || {}).join(', '))}) — accepted payments are voided, not edited</span>`);
+      if (v.appDeletedAt) notes.push('<span style="color:var(--red)">🔒 Deleted in the Sales App after acceptance — it still counts; void it if it is wrong</span>');
+      if (v.status === 'rejected' && v.rejectReason) notes.push(`<span style="color:var(--tx3)">Rejected: ${_esc(v.rejectReason)}</span>`);
+      if (v.status === 'void') notes.push(`<span style="color:var(--tx3)">Void: ${_esc(v.voidReason || '')}${v.voidRequest && v.voidRequest.decidedByName ? ' · approved by ' + _esc(v.voidRequest.decidedByName) : ''}</span>`);
+      if (vr && vr.status === 'pending') notes.push(`<span style="color:var(--ylw)">🚫 Void asked by ${_esc(vr.byName || '')}${vr.from === 'sales_app' ? ' (Sales App)' : ''}: “${_esc(vr.reason)}”</span>`);
+      if (vr && vr.status === 'rejected') notes.push(`<span style="color:var(--tx3)">Void turned down by ${_esc(vr.decidedByName || '')}</span>`);
+      rows+=`<tr style="${v.status === 'void' || v.status === 'rejected' ? 'opacity:.6' : ''}">
+        <td>${_esc(v.customer||v.orderRef||'—')}${notes.length ? `<div style="font-size:11px;margin-top:3px">${notes.join('<br>')}</div>` : ''}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--acc);${v.status === 'void' ? 'text-decoration:line-through' : ''}">${fmt(v.amount||0)}</td>
+        <td><span class="badge badge-gray">${_esc(v.method||'—')}</span>${v.ref ? `<div style="font-size:10px;color:var(--tx3)">${_esc(v.ref)}</div>` : ''}</td>
+        <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(v.orderRef||'—')}</td>
         <td>${badgeStatus(v.status||'pending_erp')}</td>
-        <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
+        <td style="font-size:11px;color:var(--tx3)">${_esc(v.date||fmtDate(v.createdAt))}</td>
         <td style="white-space:nowrap">
           ${v.status==='pending_erp'?`
-            <button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="erpAcceptCollection('${d.id}','${v.orderRef||''}')">✅ Accept</button>
-            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="erpRejectCollection('${d.id}','${v.orderRef||''}')">✕ Reject</button>
+            <button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="erpAcceptCollection('${d.id}','${_esc(v.orderRef||'')}')">✅ Accept</button>
+            <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="erpRejectCollection('${d.id}','${_esc(v.orderRef||'')}')">✕ Reject</button>
           `:''}
-          ${v.status==='accepted'?'<span style="font-size:11px;color:var(--acc)">✓ Accepted</span>':''}
+          ${v.status==='accepted' && !(vr && vr.status === 'pending') ? `<span style="font-size:11px;color:var(--acc)">✓ Accepted</span>${canAskVoid ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px;margin-left:4px" onclick="payVoidRequest('${d.id}')">🚫 Void…</button>` : ''}` : ''}
+          ${v.status==='accepted' && vr && vr.status === 'pending' ? (canDecide
+            ? `<button class="btn btn-danger" style="padding:4px 9px;font-size:11px" onclick="payVoidDecide('${d.id}',true)">Approve void</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="payVoidDecide('${d.id}',false)">Keep</button>`
+            : '<span style="font-size:11px;color:var(--ylw)">⏳ Void waiting for an ERP admin</span>') : ''}
         </td>
       </tr>`;
     });
@@ -6014,6 +6083,8 @@ async function collections() {
       <div class="pbar"><div><div class="page-title">Collections</div>
       <div class="page-sub">Accepted: <strong style="color:var(--acc)">${fmt(accepted)}</strong>${pending>0?` · <strong style="color:var(--ylw)">${pending} pending ERP acceptance</strong>`:''}</div></div></div>
       ${pending>0?`<div class="alert alert-yellow">⏳ <strong>${pending}</strong> collection(s) from Sales App are waiting acceptance. <strong>Delivery cannot be confirmed until collection is accepted for COD orders.</strong></div>`:''}
+      ${flagged>0?`<div class="alert alert-yellow">⚠️ <strong>${flagged}</strong> payment(s) may have been entered twice — check them before accepting.</div>`:''}
+      ${voidWaiting>0?`<div class="alert alert-yellow">🚫 <strong>${voidWaiting}</strong> void request(s) ${_appRole === 'erp' ? 'waiting for your approval' : 'waiting for an ERP admin'}.</div>`:''}
       <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th><th>Amount</th><th>Method</th><th>Order Ref</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No collections yet</td></tr>'}</tbody></table></div></div>`;
   } catch(e) { mc.innerHTML=`${_errBox(e)}`; }

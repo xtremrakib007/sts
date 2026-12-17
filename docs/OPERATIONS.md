@@ -521,3 +521,34 @@ The list at the top says what is still open. **🔒 Close the day** signs it
 off with your name; with open points a note is required. A closed day cannot
 be refreshed or reopened. **📤 Share** sends the summary as text (WhatsApp).
 Logic: `functions/daily-close.js`.
+
+## 30. Collections audit (payments)
+
+Every payment keeps one id from the Sales App to the ERP (`collections/{id}`,
+`zones/{z}/collections/{id}` and `stsb_collections/{id}` share it), so the
+same entry can never post twice.
+
+- **Possible duplicates.** When a payment reaches the ERP, the server
+  compares it with the outlet's other payments: the same reference
+  (cheque or transfer no.), or the same amount, method and day. A match
+  shows "⚠ Possible duplicate" on ERP → Collections; accepting it asks you
+  to confirm and records who cleared it. Recording a payment against an
+  invoice in the ERP warns the same way.
+- **Accepted money is locked.** Once the ERP has accepted, rejected or
+  voided a payment, a Sales App change to its amount, method, date, outlet
+  or order is not carried over: the ERP shows "App edit refused" with the
+  old and new values. Deleting an accepted payment in the app does not
+  remove it either ("deleted in the app after acceptance").
+- **Rejecting needs a reason** (up to 200 characters), saved with your name.
+- **Voids, not deletes.** Nobody can delete a payment any more. In the Sales
+  App, 🚫 Void asks for a reason and sends a request (the person who took
+  the payment, or an admin). In the ERP, finance can ask to void an
+  accepted payment; an ERP admin (owner / super admin) approves or keeps
+  it. An approved void reverses the ledger entry.
+- **Rejected and voided payments stop counting** everywhere: outlet
+  balances and credit holds, overdue reminders, cash handover, day summary,
+  daily close, rep performance and commission, dashboards and reports. The
+  app shows them struck through with the ERP's reason.
+
+Logic: `js/payment-controls.js` (copied to `functions/`); server trigger
+`collectionControls`; rules in `firestore.rules`.

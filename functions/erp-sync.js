@@ -16,6 +16,8 @@ const SYNC_META_FIELDS = [
   'erpSynced', 'erpSyncedAt', 'erpSyncError',
   '_syncedFromERP', '_syncedFromSales', '_syncedAt',
   'stockDeducted', 'stockDeductedAt', 'stockUnmatched', 'stockSyncError',
+  // The ERP's decision on a payment, copied onto the Sales App collection.
+  'erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus',
 ];
 
 /**
@@ -231,6 +233,8 @@ function buildErpCollection({collection: c, erpCurrent = null, docId, zoneId, ou
     orderRef: c.orderId || c.orderRef || '',
     amount: num(c.amount),
     method: c.mode || c.paymentMethod || '',
+    // Cheque / transfer number: duplicate checks and the journal reference.
+    ref: c.paymentRef || c.chequeNo || c.ref || undefined,
     date: c.date || '',
     notes: c.notes || '',
     repId: c.createdBy || '',

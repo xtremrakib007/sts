@@ -40,7 +40,8 @@
         sales,
         delivered: rm(liveOrd.filter((o) => o.status === 'Delivered').reduce((s, o) => s + num(o.total), 0)),
         avgOrder: liveOrd.length ? rm(sales / liveOrd.length) : 0,
-        collected: rm(col.reduce((s, c) => s + num(c.amount), 0)),
+        // Rejected or voided by the ERP: no collection credit (js/payment-controls.js).
+        collected: rm(col.filter((c) => !['rejected', 'void'].includes(String(c.erpStatus || c.status || ''))).reduce((s, c) => s + num(c.amount), 0)),
         noOrderVisits: vis.length,
         outlets: outlets.size,
         daysWorked: days.size,

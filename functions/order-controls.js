@@ -106,7 +106,9 @@ function outletOutstanding({orders, collections, outlet, excludeOrderId, creditN
   const ordered = (orders || [])
       .filter((o) => o.status !== 'Cancelled' && o.id !== excludeOrderId)
       .reduce((s, o) => s + num(o.deliveredTotal != null ? o.deliveredTotal : o.total), 0);
-  const paid = (collections || []).reduce((s, c) => s + num(c.amount), 0);
+  // A payment the ERP rejected or voided does not count (js/payment-controls.js).
+  const paid = (collections || []).filter((c) => c && !c._deleted && !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')))
+      .reduce((s, c) => s + num(c.amount), 0);
   const credited = (creditNotes || []).reduce((s, c) => s + num(c.amount), 0);
   const opening = outlet && outlet.balanceStatus === 'approved' ? num(outlet.openingBalance) : 0;
   return Math.max(0, ordered - paid - credited + opening);

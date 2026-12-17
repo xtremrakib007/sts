@@ -35,6 +35,8 @@ function computeOutletDues({ outlets, orders, collections }, minDue = 0.01) {
     if (d && (!oldest[o.outletId] || d < oldest[o.outletId])) oldest[o.outletId] = d;
   }
   for (const c of collections) {
+    // A payment the ERP rejected or voided does not count (js/payment-controls.js).
+    if (['rejected', 'void'].includes(String(c.erpStatus || c.status || ''))) continue;
     if (c.outletId) paid[c.outletId] = (paid[c.outletId] || 0) + n(c.amount);
   }
   const out = [];

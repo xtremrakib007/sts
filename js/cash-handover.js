@@ -20,6 +20,8 @@
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const r2 = (v) => Math.round(num(v) * 100) / 100;
   const str = (v) => String(v == null ? '' : v).trim();
+  // Rejected or voided by the ERP (status on the ERP record, erpStatus on the app copy).
+  const dropped = (c) => ['rejected', 'void'].includes(str(c && (c.erpStatus || c.status)));
 
   const EXPENSE_KINDS = {
     fuel: '⛽ Fuel',
@@ -62,7 +64,7 @@
   function cashFor(collections, who, date, handedIds) {
     const done = new Set(handedIds || []);
     const lines = (collections || [])
-      .filter((c) => c && c.createdBy === who && c.date === date && isCash(c) && c.status !== 'rejected' && num(c.amount) > 0 && !done.has(c.id))
+      .filter((c) => c && c.createdBy === who && c.date === date && isCash(c) && !dropped(c) && num(c.amount) > 0 && !done.has(c.id))
       .map((c) => ({ id: c.id, outletId: c.outletId || '', amount: r2(c.amount), orderId: c.orderId || '', source: c.source || '' }));
     return { lines, total: r2(lines.reduce((s, l) => s + l.amount, 0)) };
   }
@@ -186,7 +188,7 @@
     const cheques = [];
     let cashDeliveries = 0, cashOther = 0;
     for (const c of collections || []) {
-      if (!c || c.createdBy !== who || c.date !== date || c.status === 'rejected' || !(num(c.amount) > 0)) continue;
+      if (!c || c.createdBy !== who || c.date !== date || dropped(c) || !(num(c.amount) > 0)) continue;
       const m = modeOf(c), amt = r2(c.amount);
       pay[m].n++; pay[m].amount = r2(pay[m].amount + amt);
       if (m === 'cheque') cheques.push({ no: str(c.paymentRef || c.chequeNo).slice(0, 40), bank: str(c.chequeBank).slice(0, 40), date: str(c.chequeDate).slice(0, 10), amount: amt, outletId: str(c.outletId) });

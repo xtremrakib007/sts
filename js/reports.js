@@ -108,9 +108,10 @@ async function renderNPVisitsRpt(cutStr) {
     </div>`;
 }
 function renderColRpt(cols) {
-  const total=cols.reduce((s,c)=>s+c.amount,0);
-  const cash=cols.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
-  const digital=cols.filter(c=>c.mode!=='Cash').reduce((s,c)=>s+c.amount,0);
+  const live=cols.filter(payCounts); // rejected / voided payments do not count
+  const total=live.reduce((s,c)=>s+c.amount,0);
+  const cash=live.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
+  const digital=live.filter(c=>c.mode!=='Cash').reduce((s,c)=>s+c.amount,0);
   const byOu={};allOutlets.forEach(o=>{byOu[o.id]={n:o.name,t:0};});
   cols.forEach(c=>{if(byOu[c.outletId])byOu[c.outletId].t+=c.amount;});
   const top=Object.values(byOu).sort((a,b)=>b.t-a.t).filter(o=>o.t>0);

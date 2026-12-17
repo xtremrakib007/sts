@@ -46,6 +46,7 @@ async function loadDeleteRequests() {
   const {where,orderBy}=window.__SF;
   const docs=await sfGet('deleteRequests',[where('status','==','pending')]);
   const requests=docs.map(d=>({_docId:d.id,...d.data()}));
+  window.__delReq=Object.fromEntries(requests.map(r=>[r.itemId,r])); // reason for a payment void (_executeDelete)
   const typeIcon={outlet:'🏪',order:'📦',collection:'💰',product:'🛒',route:'🗺️',broadcast:'📢'};
 
   const body=document.getElementById('mDeleteReqBody');
@@ -259,14 +260,15 @@ async function _executeDelete(itemType, itemId) {
       await sfUpdate('orders',itemId,{status:'Cancelled',cancelledBy:CU.uid,cancelledAt:new Date().toISOString()});
       loadOrders();renderDashboard();updateBadges();break;
     case 'collection':{
+      // Collections audit: payments are never deleted. An old delete request
+      // becomes a void request for the office (decided in the ERP).
       const _xDocs=await sfGet('collections');
-      const _xT=_xDocs.find(d=>d.data().id===itemId);
+      const _xT=_xDocs.find(d=>d.data().id===itemId||d.id===itemId);
       if(_xT){
-        const _xZ=_xT.data().zoneId||_ownerZoneFilter||((!isOwner()&&CU.zoneId)?CU.zoneId:null);
-        await Promise.all([
-          window.__SF.deleteDoc(window.__SF.doc(window.__SF.db,'collections',_xT.id)).catch(()=>{}),
-          _xZ?window.__SF.deleteDoc(window.__SF.doc(window.__SF.db,'zones',_xZ,'collections',_xT.id)).catch(()=>{}):Promise.resolve()
-        ]);
+        const r=(window.__delReq||{})[itemId]||{};
+        const reason=`${r.reason||'Delete request'}${r.requestedByName?' (asked by '+r.requestedByName+')':''}`.slice(0,200);
+        await sfUpdate('collections',_xT.id,{voidRequest:{status:'pending',reason,by:CU.uid,byName:CU.name||'',at:new Date().toISOString()}});
+        showToast('Payments are not deleted — sent to the office to void','info');
       }
       loadCollections();break;}
     case 'product':
