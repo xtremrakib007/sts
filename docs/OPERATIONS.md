@@ -451,3 +451,43 @@ day**:
 **📷 Check out for the day** then takes the selfie as before. **📤 Share** sends
 the summary as text (WhatsApp) to a manager. The **📋 My day** home tile shows
 the same for today or any earlier day. Logic: `js/day-summary.js`.
+
+## 28. WhatsApp payment reminders to customers (overdue bills)
+
+ERP → Settings → **🔔 Dues reminder** has a second card, **💳 WhatsApp payment
+reminders to customers** (saved to `stsb_config/paymentReminders`; super admin
+or ERP admin). It is off until you tick it. WhatsApp itself must be on
+(Settings → WhatsApp).
+
+Once a day, at or after the chosen hour (Malaysia time), `paymentRemindersHourly`
+looks at every **credit** outlet with a **credit term** — the same overdue
+check that holds new orders (§25): bills older than the term, after payments
+and credit notes. An outlet gets a WhatsApp when:
+
+- it has been overdue at least **First reminder after** days, and owes at
+  least **Only if overdue at least** RM past the term;
+- it was not reminded in the last **Repeat every** days;
+- it has had fewer than **At most reminders per bill** for the same oldest
+  bill (a payment that clears that bill starts the count again for the next).
+
+Skipped: cash outlets, outlets without a term, no mobile number, outlets marked
+`whatsappOptOut`/`payReminderOff`, and customers who replied **STOP ALL**
+(STOP alone only stops promotions; a payment reminder is not a promotion).
+
+The message (English, Malay or both) shows the overdue amount, how many bills,
+the oldest bill's date, the total balance and the customer's account link
+(made the first time if the outlet had none), ending "If you have already paid,
+please ignore this message". **📣 Send now** runs it straight away; outlets
+already reminded today are not sent twice. The card shows the last run: how
+many outlets are overdue, how many were reminded, who and why others were
+skipped. Messages appear in Settings → WhatsApp → recent messages as
+**💳 Payment reminder**. Per outlet, `payReminders/{outletId}` (server only)
+keeps the last day, the oldest bill and the count.
+
+**Official Cloud API:** WhatsApp only lets a business send free text to a
+customer who wrote in the last 24 hours. For the rest, create a **Utility**
+template in Meta with one body variable `{{1}}` (the whole message goes there),
+wait for approval and enter its name and language in **Cloud API template for
+reminders**. If empty, the general Cloud template is used. With the default
+WhatsApp Web sender (wa-sender) no template is needed.
+Logic: `functions/payment-reminder.js`.

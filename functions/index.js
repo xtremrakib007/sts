@@ -1580,6 +1580,100 @@ exports.duesReminderRunNow = functions.firestore.document(`${erp.erpCol('config'
   return null;
 });
 
+// ─────────────────────────────────────────────────────────────
+// WHATSAPP PAYMENT REMINDERS — customers with bills past their credit term
+// (functions/payment-reminder.js). ERP → Settings → Dues reminder →
+// "WhatsApp payment reminders" (stsb_config/paymentReminders). Once a day
+// at/after the set hour; each outlet at most every N days and N times for
+// the same oldest bill. Messages go through waOutbox (consent: STOP ALL).
+// Server-only record per outlet: payReminders/{outletId}.
+// ─────────────────────────────────────────────────────────────
+const payRem = require('./payment-reminder');
+const PAYREM_CFG = () => db().doc(`${erp.erpCol('config')}/paymentReminders`);
+
+async function _sendPaymentReminders(cfg, reason) {
+  const now = new Date();
+  const local = LOC.parts(now);
+  const waCfg = (await db().doc(`${erp.erpCol('config')}/whatsapp`).get()).data() || {};
+  if (!waCfg.enabled) {
+    const lastRun = { at: now.toISOString(), reason, error: 'WhatsApp is off (ERP → Settings → WhatsApp)' };
+    await PAYREM_CFG().set({ lastRunDay: local.day, lastRun }, { merge: true });
+    return lastRun;
+  }
+  const outletSnap = await db().collection('outlets').where('paymentType', '==', 'credit').get();
+  let outlets = outletSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => OA.termDays(o) != null);
+  const [ords, cols, cns, recs, co, erpCo] = await Promise.all([
+    db().collection('orders').get(),
+    db().collection('collections').get(),
+    db().collection(erp.erpCol('credit_notes')).get(),
+    db().collection('payReminders').get(),
+    db().doc('config/company').get().catch(() => null),
+    db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
+  ]);
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || (co && co.exists && co.data().name) || 'ST Fresh Mart';
+  const reminders = {};
+  recs.docs.forEach((d) => { reminders[d.id] = d.data(); });
+  const input = () => ({
+    outlets, reminders, cfg, company, today: local.day, now: now.toISOString(),
+    orders: ords.docs.map((d) => d.data()),
+    collections: cols.docs.map((d) => d.data()),
+    creditNotes: cns.docs.map((d) => d.data()),
+    sign: waCfg.senderName || company,
+    portalBase: waCfg.portalBase || wa.DEFAULT_CONFIG.portalBase,
+  });
+  let r = payRem.plan(input());
+  // The message links to the customer's account page: make the link the
+  // first time (same 32-hex token as the app), on the root and zone copies.
+  const noToken = r.send.map((s) => outlets.find((o) => o.id === s.outletId)).filter((o) => o && !portal.isValidToken(o.portalToken));
+  if (noToken.length) {
+    for (const o of noToken) {
+      const token = require('crypto').randomBytes(16).toString('hex');
+      const stamp = { portalToken: token, portalCreatedAt: now.toISOString(), portalCreatedBy: 'payment_reminder' };
+      const refs = [db().doc(`outlets/${o.id}`)];
+      if (o.zoneId) refs.push(db().doc(`zones/${o.zoneId}/outlets/${o.id}`));
+      await Promise.all(refs.map((ref) => ref.update(stamp).catch((e) => { if (e.code !== 5) console.warn('[payrem] portal token', o.id, e.message); })));
+      o.portalToken = token;
+    }
+    r = payRem.plan(input());
+  }
+  let sent = 0, already = 0;
+  const list = [];
+  for (const m of r.send) {
+    try {
+      await db().doc(`waOutbox/${m.id}`).create(m.doc);
+      await db().doc(`payReminders/${m.outletId}`).set(m.record);
+      sent++;
+      list.push({ outletId: m.outletId, outletName: m.doc.outletName || '', to: m.to, amount: m.doc.overdueAmount, count: m.record.count });
+    } catch (e) {
+      if (e.code === 6 || /already exists/i.test(e.message || '')) { already++; continue; } // already sent today
+      console.error('[payrem] queue', m.outletId, e.message);
+    }
+  }
+  const lastRun = {
+    at: now.toISOString(), reason, overdue: r.overdue, amount: Math.round(r.amount * 100) / 100,
+    sent, already, skipped: r.skipped, list: list.slice(0, 20),
+  };
+  await PAYREM_CFG().set({ lastRunDay: local.day, lastRun }, { merge: true });
+  console.log('[payrem]', JSON.stringify({ ...lastRun, list: list.length }));
+  return lastRun;
+}
+
+exports.paymentRemindersHourly = functions.pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const snap = await PAYREM_CFG().get();
+  const cfg = snap.exists ? snap.data() : null;
+  if (!payRem.runDue(cfg, LOC.parts(new Date()))) return null;
+  await _sendPaymentReminders(cfg, 'schedule');
+  return null;
+});
+
+exports.paymentRemindersRunNow = functions.firestore.document(`${erp.erpCol('config')}/paymentReminders`).onUpdate(async (change) => {
+  const before = change.before.data() || {}, after = change.after.data() || {};
+  if (!after.runNowAt || after.runNowAt === before.runNowAt) return null;
+  try { await _sendPaymentReminders(after, 'manual'); }
+  catch (e) { await change.after.ref.set({ lastRun: { at: new Date().toISOString(), reason: 'manual', error: e.message } }, { merge: true }); }
+  return null;
+});
+
 // ═══════════════════════════════════════════════════════════════
 // CUSTOMER PORTAL — /customer?t=TOKEN (hosting rewrite /api/customer-portal)
 // A shop opens its private link (shared by its salesman) and sees its
