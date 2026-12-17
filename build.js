@@ -75,6 +75,7 @@ const JS_FILES = [
   'js/route-plan.js',
   'js/routes.js',
   'js/route-access-ui.js',                 // 🔐 Route permission page (home tile)
+  'js/day-summary.js',                     // 📋 My day: a rep's end-of-day summary (tests/day-summary.test.js)
   'js/deliveries.js',
   'js/rep-reports.js',                     // Rep Perf + Timeline logic (tests/rep-reports.test.js)
   'js/reports.js',
@@ -214,7 +215,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|suggested-order|route-access|route-access-ui|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|suggested-order|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

@@ -436,3 +436,18 @@ once).
 **Visits this week** (admins and managers): outlet cards on the Outlets page and
 on New Order show **👣 N× this week**, counted from check-ins since Monday, one
 per rep per day.
+
+## 27. My day: the rep's end-of-day summary
+
+When a **sales rep** taps **Check Out** on Attendance, they first see **📋 Your
+day**:
+
+- what is still open: still checked in at an outlet, changes waiting to send,
+  orders waiting for approval, and the cash to hand in;
+- orders (count, value, average), collections by method, outlets visited and
+  ordered (strike rate), check-ins with time spent;
+- today's route plan (visited / planned, outlets missed) and no-order reasons.
+
+**📷 Check out for the day** then takes the selfie as before. **📤 Share** sends
+the summary as text (WhatsApp) to a manager. The **📋 My day** home tile shows
+the same for today or any earlier day. Logic: `js/day-summary.js`.
