@@ -704,6 +704,8 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/payment-controls.js"></script>
 <script defer src="/vendor/write-offs.js"></script>
 <script defer src="/vendor/approvals.js"></script>
+<script defer src="/vendor/supplier-prices.js"></script>
+<script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
 <script defer src="/vendor/shelf-check.js"></script>
 <script defer src="/vendor/push-devices.js"></script>
@@ -1006,10 +1008,10 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'writeOffs', 'journal', 'finReports', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
+  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -1348,6 +1350,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="transfers" onclick="goPage('transfers')"><span class="ico">↔️</span> Transfers</div>
       <div class="sb-item" data-page="suppliers" onclick="goPage('suppliers')"><span class="ico">🏭</span> Suppliers</div>
       <div class="sb-item" data-page="purchaseBills" onclick="goPage('purchaseBills')"><span class="ico">📑</span> Supplier Bills &amp; Payments</div>
+      <div class="sb-item" data-page="supplierPrices" onclick="goPage('supplierPrices')"><span class="ico">💹</span> Supplier Prices</div>
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
@@ -1361,6 +1364,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
       <div class="sb-item" data-page="dailyClose" onclick="goPage('dailyClose')"><span class="ico">📊</span> Daily Close</div>
       <div class="sb-item" data-page="taxReport" onclick="goPage('taxReport')"><span class="ico">🧾</span> SST Report</div>
+      <div class="sb-item" data-page="fixedAssets" onclick="goPage('fixedAssets')"><span class="ico">🚚</span> Fixed Assets</div>
       <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
@@ -1400,6 +1404,7 @@ const pageConfig = {
   businessOverview:{title:'Business Overview', icon:'📊'},
   syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
   purchaseBills:  {title:'Supplier Bills & Payments', icon:'📑'},
+  supplierPrices: {title:'Supplier Prices', icon:'💹'},
   stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
   expenses:       {title:'Expenses',        icon:'🧾'},
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
@@ -1407,6 +1412,7 @@ const pageConfig = {
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
+  fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
@@ -1545,7 +1551,7 @@ window.goPage = function(page) {
     auditTrail: () => window.auditTrail(),
     businessOverview: () => window.businessOverview(),
     syncMonitor: () => window.syncMonitor(),
-    purchaseBills: () => window.purchaseBills(),
+    purchaseBills: () => window.purchaseBills(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
@@ -1554,7 +1560,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -5757,12 +5763,24 @@ async function _backupCard() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkOn" ${b.enabled ? 'checked' : ''}> Nightly backup</label>
       <input class="finp" id="bkBucket" style="width:auto;min-width:220px" placeholder="bucket name, e.g. stfm-sales-backups" value="${_esc(b.bucket || '')}">
       <button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="saveBackup()">Save</button><button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="saveBackup(true)">Back up now</button></div>
-    <div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
+    <div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>
+    <div style="font-weight:700;margin:14px 0 6px">🛒 Website's database</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">The shop's Firebase project is copied the same night to its own bucket. The ERP's account needs access to that project first (docs/OPERATIONS.md §1).</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkShopOn" ${b.shopEnabled ? 'checked' : ''}> Nightly backup of the website</label>
+      <input class="finp" id="bkShopProject" style="width:auto;min-width:160px" placeholder="project, e.g. stfreshperak" value="${_esc(b.shopProject || 'stfreshperak')}">
+      <input class="finp" id="bkShopBucket" style="width:auto;min-width:220px" placeholder="bucket, e.g. stfreshperak-backups" value="${_esc(b.shopBucket || '')}"></div>
+    ${_bkLine(b.lastShopRun)}`;
+}
+function _bkLine(r) {
+  return `<div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
 }
 window.saveBackup = async function(now) {
-  const bucket = (document.getElementById('bkBucket').value || '').trim().replace(/^gs:\/\//, '').replace(/\/.*$/, '');
+  const clean = (id) => (document.getElementById(id)?.value || '').trim().replace(/^gs:\/\//, '').replace(/\/.*$/, '');
+  const bucket = clean('bkBucket');
+  const shop = { shopEnabled: !!document.getElementById('bkShopOn')?.checked, shopProject: clean('bkShopProject') || 'stfreshperak', shopBucket: clean('bkShopBucket') };
+  if (shop.shopEnabled && !shop.shopBucket) return showToast('Enter the bucket for the website\'s backup', 'warn');
   try {
-    await setDoc(doc(_db, C('config'), 'backup'), { enabled: !!document.getElementById('bkOn').checked, bucket, updatedAt: new Date().toISOString(), updatedBy: uid(), ...(now ? { runNowAt: new Date().toISOString() } : {}) }, { merge: true });
+    await setDoc(doc(_db, C('config'), 'backup'), { enabled: !!document.getElementById('bkOn').checked, bucket, ...shop, updatedAt: new Date().toISOString(), updatedBy: uid(), ...(now ? { runNowAt: new Date().toISOString() } : {}) }, { merge: true });
     showToast(now ? 'Backup started — the result shows here in a minute' : 'Backup settings saved ✓', 'success'); setTimeout(_backupCard, now ? 20000 : 500);
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
@@ -5985,6 +6003,169 @@ window.plDelete = async function() {
   if (!e.id || !confirm(`Delete the price list "${e.name}"? Its customers go back to normal prices.`)) return;
   try { await deleteDoc(doc(_db, C('price_lists'), e.id)); showToast('Price list deleted'); window.priceLists(); }
   catch (err) { showToast('Could not delete: ' + err.message, 'error'); }
+};
+
+// ── Fixed assets and depreciation (js/fixed-assets.js) ──
+// Vans, freezers and equipment. The server posts the depreciation every
+// month and keeps each asset's book value.
+window.fixedAssetsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const FA = window.FixedAssets;
+  const st = window.__faState = window.__faState || { show: 'active' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(collection(_db, C('assets')));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+    window.__faAssets = all;
+    const month = _localDate().slice(0, 7);
+    const active = all.filter(a => a.status === 'active');
+    const sum = (f) => active.reduce((s, a) => s + (Number(f(a)) || 0), 0);
+    const cost = sum(a => a.cost), acc = sum(a => (Number(a.openingDepreciation) || 0) + (Number(a.accumulated) || 0));
+    const monthly = sum(a => (FA.schedule(a).find(x => x.month === month) || {}).amount);
+    const list = all.filter(a => st.show === 'all' || a.status === st.show);
+    const kpi = (label, val, color) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val">${val}</div><div class="kpi-lbl">${label}</div></div>`;
+    const stBadge = { active: '<span class="badge badge-green">In use</span>', disposed: '<span class="badge badge-gray">Disposed</span>', void: '<span class="badge badge-red">Void</span>' };
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Fixed Assets</div><div class="page-sub">Depreciated every month, straight line. Posted to the books automatically.</div></div>
+        <div class="srch-bar"><select class="finp" style="width:auto" onchange="__faState.show=this.value;fixedAssetsPage()">${[['active', 'In use'], ['disposed', 'Disposed'], ['void', 'Void'], ['all', 'All']].map(([v, l]) => `<option value="${v}"${v === st.show ? ' selected' : ''}>${l}</option>`).join('')}</select>
+          <button class="btn btn-ghost" onclick="fixedAssetsExport()">⬇️ Excel</button><button class="btn btn-primary" onclick="assetForm()">＋ Add asset</button></div></div>
+      <div class="kpi-grid" style="margin-bottom:14px">${kpi('Assets in use', active.length, 'var(--blu)')}${kpi('Cost', fmt(cost), 'var(--acc)')}${kpi('Depreciated so far', fmt(acc), 'var(--ylw)')}${kpi('Book value', fmt(cost - acc), 'var(--acc)')}${kpi('Depreciation this month', fmt(monthly), 'var(--red)')}</div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Asset</th><th>Category</th><th>Bought</th><th style="text-align:right">Cost</th><th style="text-align:right">Per month</th><th style="text-align:right">Depreciated</th><th style="text-align:right">Book value</th><th>Status</th><th></th></tr></thead><tbody>
+        ${list.map(a => {
+          const sch = FA.schedule(a), dep = (Number(a.openingDepreciation) || 0) + (Number(a.accumulated) || 0);
+          return `<tr><td><strong>${_esc(a.name)}</strong>${a.assetNo ? ` <span style="color:var(--tx3);font-size:11px">${_esc(a.assetNo)}</span>` : ''}${a.serialNo || a.location ? `<div style="font-size:11px;color:var(--tx3)">${_esc([a.serialNo, a.location].filter(Boolean).join(' · '))}</div>` : ''}</td>
+            <td>${_esc(FA.label(a.category))}</td><td>${_esc(a.purchaseDate)}</td><td style="text-align:right">${fmt(a.cost)}</td>
+            <td style="text-align:right">${sch.length ? fmt(sch[0].amount) : '—'}<div style="font-size:11px;color:var(--tx3)">${a.lifeMonths} mo</div></td>
+            <td style="text-align:right">${fmt(dep)}${a.lastDepMonth ? `<div style="font-size:11px;color:var(--tx3)">to ${_esc(a.lastDepMonth)}</div>` : ''}</td>
+            <td style="text-align:right;font-weight:700">${a.status === 'active' ? fmt(Number(a.cost) - dep) : '—'}</td>
+            <td>${stBadge[a.status] || _esc(a.status)}${a.status === 'disposed' ? `<div style="font-size:11px;color:var(--tx3)">${_esc(a.disposedOn)} · ${fmt(a.disposalProceeds)}</div>` : ''}</td>
+            <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="assetSchedule('${a.id}')">📅</button>${a.status === 'active' ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="assetForm('${a.id}')">✏️</button><button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="assetDispose('${a.id}')">Dispose</button>${!a.lastDepMonth ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px;color:var(--red)" onclick="assetVoid('${a.id}')">Void</button>` : ''}` : ''}</td></tr>`;
+        }).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:24px">No assets yet. Add your vans, freezers and equipment.</td></tr>'}
+      </tbody></table></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:8px">Each finished month is posted on the 1st (Dr 6970 Depreciation, Cr 1590 Accumulated depreciation). An asset bought before you started using the ERP: choose "Already owned", and enter the depreciation already taken.</div>`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.assetForm = function(id) {
+  const FA = window.FixedAssets;
+  const a = (window.__faAssets || []).find(x => x.id === id) || { category: 'vehicle', lifeMonths: 60, fundedBy: 'bank', purchaseDate: _localDate(), residual: 0 };
+  const locked = !!a.lastDepMonth;
+  const dis = locked ? 'disabled' : '';
+  _stockModal('mAsset', id ? '✏️ Edit asset' : '＋ Add asset', `
+    ${locked ? '<div class="alert alert-blue" style="margin-bottom:10px">Depreciation has been posted, so the cost, life and dates are fixed. Dispose of it and add it again if they were wrong.</div>' : ''}
+    <div class="frow"><div class="fgrp"><label class="flbl">Name *</label><input class="finp" id="faName" maxlength="120" value="${_esc(a.name || '')}" placeholder="e.g. Van WXX 1234"></div>
+      <div class="fgrp"><label class="flbl">Category</label><select class="finp" id="faCat" onchange="if(!document.getElementById('faLife').disabled)document.getElementById('faLife').value=(FixedAssets.CATEGORIES[this.value]||[])[1]||60">${Object.entries(FA.CATEGORIES).map(([k, v]) => `<option value="${k}"${k === a.category ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Asset no.</label><input class="finp" id="faNo" maxlength="40" value="${_esc(a.assetNo || '')}"></div>
+      <div class="fgrp"><label class="flbl">Serial / plate no.</label><input class="finp" id="faSerial" maxlength="60" value="${_esc(a.serialNo || '')}"></div>
+      <div class="fgrp"><label class="flbl">Where</label><input class="finp" id="faLoc" maxlength="80" value="${_esc(a.location || '')}" placeholder="e.g. Ipoh store"></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Cost *</label><input class="finp" id="faCost" type="number" min="0" step="0.01" value="${a.cost || ''}" ${dis}></div>
+      <div class="fgrp"><label class="flbl">Residual value</label><input class="finp" id="faRes" type="number" min="0" step="0.01" value="${a.residual || 0}" ${dis}></div>
+      <div class="fgrp"><label class="flbl">Useful life (months)</label><input class="finp" id="faLife" type="number" min="1" max="600" step="1" value="${a.lifeMonths || 60}" ${dis}></div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Bought on *</label><input class="finp" id="faDate" type="date" value="${_esc(a.purchaseDate || '')}" ${dis}></div>
+      <div class="fgrp"><label class="flbl">Paid by</label><select class="finp" id="faFund" ${dis} onchange="document.getElementById('faOpenRow').style.display=this.value==='opening'?'':'none'">${[['bank', 'Bank'], ['cash', 'Cash'], ['supplier', 'Owed to supplier'], ['opening', 'Already owned (opening balance)']].map(([k, l]) => `<option value="${k}"${k === a.fundedBy ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Supplier</label><input class="finp" id="faSup" maxlength="80" value="${_esc(a.supplier || '')}"></div></div>
+    <div class="frow" id="faOpenRow" style="${a.fundedBy === 'opening' ? '' : 'display:none'}"><div class="fgrp"><label class="flbl">Depreciation already taken</label><input class="finp" id="faOpenDep" type="number" min="0" step="0.01" value="${a.openingDepreciation || 0}" ${dis}></div>
+      <div class="fgrp"><label class="flbl">Depreciate from (month)</label><input class="finp" id="faStart" type="month" value="${_esc(a.startMonth || '')}" ${dis}></div></div>
+    <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="faNotes" maxlength="200" value="${_esc(a.notes || '')}"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mAsset')">Cancel</button><button class="btn btn-primary" id="faSave">Save</button>`, true);
+  document.getElementById('faSave').onclick = async () => {
+    const v = (x) => document.getElementById(x).value;
+    const d = { name: v('faName').trim(), category: v('faCat'), assetNo: v('faNo').trim(), serialNo: v('faSerial').trim(), location: v('faLoc').trim(), supplier: v('faSup').trim(), notes: v('faNotes').trim() };
+    if (!locked) Object.assign(d, { cost: Math.round((parseFloat(v('faCost')) || 0) * 100) / 100, residual: Math.round((parseFloat(v('faRes')) || 0) * 100) / 100, lifeMonths: parseInt(v('faLife'), 10) || 0,
+      purchaseDate: v('faDate'), fundedBy: v('faFund'), openingDepreciation: v('faFund') === 'opening' ? Math.round((parseFloat(v('faOpenDep')) || 0) * 100) / 100 : 0, startMonth: v('faFund') === 'opening' ? v('faStart') : '' });
+    const err = FA.problem({ ...a, ...d });
+    if (err) return showToast(err, 'warn');
+    try {
+      if (id) await updateDoc(doc(_db, C('assets'), id), { ...d, updatedBy: uid(), updatedAt: new Date().toISOString() });
+      else await addDoc(collection(_db, C('assets')), { ...d, status: 'active', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mAsset'); showToast('Asset saved ✓ — depreciation is posted in a few seconds', 'success'); fixedAssetsPage();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.assetSchedule = function(id) {
+  const FA = window.FixedAssets;
+  const a = (window.__faAssets || []).find(x => x.id === id); if (!a) return;
+  let left = Number(a.cost) - (Number(a.openingDepreciation) || 0);
+  const rows = FA.schedule(a).map(x => { left -= x.amount; return `<tr${a.lastDepMonth && x.month <= a.lastDepMonth ? '' : ' style="color:var(--tx3)"'}><td>${x.month}</td><td style="text-align:right">${fmt(x.amount)}</td><td style="text-align:right">${fmt(left)}</td><td>${a.lastDepMonth && x.month <= a.lastDepMonth ? '✓ posted' : ''}</td></tr>`; }).join('');
+  _stockModal('mAssetSch', `📅 ${_esc(a.name)}: depreciation`, `<div class="twrap" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Month</th><th style="text-align:right">Depreciation</th><th style="text-align:right">Book value after</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" style="color:var(--tx3)">Nothing to depreciate</td></tr>'}</tbody></table></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mAssetSch')">Close</button>`, true);
+};
+window.assetDispose = function(id) {
+  const a = (window.__faAssets || []).find(x => x.id === id); if (!a) return;
+  _stockModal('mAssetDis', `Dispose of ${_esc(a.name)}`, `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Sold, scrapped, lost or written off. Depreciation stops the month it goes; the books take it out at its book value and show the gain or loss.</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Date</label><input class="finp" id="fdDate" type="date" value="${_localDate()}"></div>
+      <div class="fgrp"><label class="flbl">Sold for (0 if scrapped)</label><input class="finp" id="fdAmt" type="number" min="0" step="0.01" value="0"></div>
+      <div class="fgrp"><label class="flbl">Money into</label><select class="finp" id="fdMethod"><option value="bank">Bank</option><option value="cash">Cash</option></select></div></div>
+    <div class="fgrp"><label class="flbl">Reason *</label><input class="finp" id="fdWhy" maxlength="200" placeholder="e.g. Sold to …, scrapped after accident"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mAssetDis')">Cancel</button><button class="btn btn-danger" id="fdSave">Dispose</button>`);
+  document.getElementById('fdSave').onclick = async () => {
+    const why = document.getElementById('fdWhy').value.trim(), on = document.getElementById('fdDate').value;
+    if (!why || !on) return showToast('Enter the date and a reason', 'warn');
+    if (on < a.purchaseDate) return showToast('The date is before it was bought', 'warn');
+    try {
+      await updateDoc(doc(_db, C('assets'), id), { status: 'disposed', disposedOn: on, disposalProceeds: Math.round((parseFloat(document.getElementById('fdAmt').value) || 0) * 100) / 100,
+        disposalMethod: document.getElementById('fdMethod').value, disposalReason: why, disposedBy: uid(), disposedByName: _user?.name || '', disposedAt: new Date().toISOString() });
+      closeModal('mAssetDis'); showToast('Disposed ✓', 'success'); fixedAssetsPage();
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+  };
+};
+window.assetVoid = async function(id) {
+  const why = (prompt('Why void this asset? (entered by mistake)') || '').trim();
+  if (!why) return;
+  try { await updateDoc(doc(_db, C('assets'), id), { status: 'void', voidReason: why.slice(0, 200), voidedBy: uid(), voidedAt: new Date().toISOString() }); showToast('Voided', 'success'); fixedAssetsPage(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.fixedAssetsExport = async function() {
+  const FA = window.FixedAssets;
+  const header = ['Asset no.', 'Name', 'Category', 'Serial / plate', 'Where', 'Bought', 'Cost', 'Residual', 'Life (months)', 'Depreciated', 'Book value', 'Status', 'Disposed on', 'Sold for'];
+  const rows = (window.__faAssets || []).map(a => { const dep = (Number(a.openingDepreciation) || 0) + (Number(a.accumulated) || 0);
+    return [a.assetNo, a.name, FA.label(a.category), a.serialNo, a.location, a.purchaseDate, a.cost, a.residual || 0, a.lifeMonths, dep, a.status === 'active' ? Number(a.cost) - dep : 0, a.status, a.disposedOn || '', a.disposalProceeds ?? '']; });
+  const name = `fixed-assets-${_localDate()}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
+};
+
+// ── Supplier prices (js/supplier-prices.js) ──
+// What each supplier charged per stock item, from goods received on HQ
+// orders, and the price rises.
+window.supplierPricesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const st = window.__spState = window.__spState || { q: '', pct: 5, days: 90 };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(collection(_db, C('hq_orders')));
+    const SP = window.SupplierPrices;
+    const list = SP.purchases(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    const items = SP.compare(list);
+    const since = _plusDays(_localDate(), -st.days);
+    const rs = SP.rises(list, { pct: st.pct, since });
+    const q = st.q.trim().toLowerCase();
+    const shown = items.filter(it => !q || it.name.toLowerCase().includes(q) || it.suppliers.some(s => s.supplier.toLowerCase().includes(q)));
+    window.__spItems = items;
+    const sup = (it) => it.suppliers.map((s, i) => `<div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;${i === 0 && it.suppliers.length > 1 ? 'color:var(--acc);font-weight:700' : ''}">
+        <span>${i === 0 && it.suppliers.length > 1 ? '🏆 ' : ''}${_esc(s.supplier)}</span><span>${fmt(s.last)} <span style="color:var(--tx3);font-weight:400">(${_esc(String(s.lastAt).slice(0, 10))} · low ${fmt(s.min)} · high ${fmt(s.max)} · avg ${fmt(s.avg)}${s.changePct ? ` · ${s.changePct > 0 ? '▲' : '▼'}${Math.abs(s.changePct)}%` : ''})</span></span></div>`).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Supplier Prices</div><div class="page-sub">From goods received on HQ orders · ${items.length} item(s), ${list.length} receipt line(s)</div></div>
+        <div class="srch-bar"><input class="finp" style="width:auto;min-width:200px" placeholder="Search item or supplier" value="${_esc(st.q)}" onchange="__spState.q=this.value;supplierPricesPage()">
+          <button class="btn btn-ghost" onclick="supplierPricesExport()">⬇️ Excel</button></div></div>
+      <div class="card" style="margin-bottom:14px"><div style="padding:12px 14px 0;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap">📈 Price rises
+          <span style="font-weight:400;font-size:12px">over <input type="number" class="finp" style="width:60px;padding:4px" min="0" max="100" value="${st.pct}" onchange="__spState.pct=Math.max(0,+this.value||0);supplierPricesPage()"> % in the last
+          <select class="finp" style="width:auto;padding:4px" onchange="__spState.days=+this.value;supplierPricesPage()">${[30, 90, 180, 365].map(d => `<option value="${d}"${d === st.days ? ' selected' : ''}>${d} days</option>`).join('')}</select></span></div>
+        <div class="twrap"><table><thead><tr><th>Received</th><th>Item</th><th>Supplier</th><th style="text-align:right">Before</th><th style="text-align:right">Now</th><th style="text-align:right">Rise</th></tr></thead><tbody>
+          ${rs.map(r => `<tr><td>${_esc(r.day)}</td><td>${_esc(r.name)}</td><td>${_esc(r.supplier)}</td><td style="text-align:right">${fmt(r.before)} <span style="color:var(--tx3);font-size:11px">${_esc(r.beforeDay)}</span></td><td style="text-align:right;font-weight:700">${fmt(r.unitCost)}</td><td style="text-align:right;color:var(--red);font-weight:700">▲${r.risePct}%</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:16px">No price rises in this time</td></tr>'}
+        </tbody></table></div></div>
+      <div class="card"><div style="padding:12px 14px 0;font-weight:700">Price per supplier (last price, cheapest first)</div><div class="twrap"><table><thead><tr><th>Item</th><th>Suppliers</th><th style="text-align:right">Gap</th></tr></thead><tbody>
+        ${shown.map(it => `<tr><td style="vertical-align:top"><strong>${_esc(it.name || it.invId)}</strong></td><td>${sup(it)}</td><td style="text-align:right;vertical-align:top">${it.spreadPct ? `<span style="color:var(--ylw);font-weight:700">${it.spreadPct}%</span>` : '—'}</td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--tx3);padding:20px">No goods received with a unit cost yet</td></tr>'}
+      </tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.supplierPricesExport = async function() {
+  const items = window.__spItems || [];
+  const header = ['Item', 'Supplier', 'Last price', 'Last received', 'Lowest', 'Highest', 'Average', 'Change since first %', 'Receipts', 'Cheapest'];
+  const rows = items.flatMap(it => it.suppliers.map((s, i) => [it.name, s.supplier, s.last, String(s.lastAt).slice(0, 10), s.min, s.max, s.avg, s.changePct, s.count, i === 0 && it.suppliers.length > 1 ? 'yes' : '']));
+  const name = `supplier-prices-${_localDate()}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
 };
 
 // ── SST tax report (functions/tax-report.js) ──
@@ -10926,6 +11107,16 @@ window.saveGRN = async function(hqId) {
     it.invId = invId;
   });
   if (!posts.length) { showToast('Enter a received quantity and stock item for at least one line','error'); return; }
+  // Dearer than the last receipt from this supplier? (js/supplier-prices.js)
+  let dearer = [];
+  try {
+    const SP = window.SupplierPrices;
+    if (SP) {
+      const all = await getDocs(query(collection(_db, C('hq_orders')), where('supplier', '==', v.supplier || '')));
+      dearer = SP.checkReceipt(SP.purchases(all.docs.map(d => ({ id: d.id, ...d.data() }))), v.supplier || '', lines);
+    }
+  } catch (_) { dearer = []; }
+  if (dearer.length && !confirm(`Price rise from ${v.supplier || 'this supplier'}:\n\n${dearer.map(x => `• ${x.name}: ${fmt(x.before)} → ${fmt(x.unitCost)} (+${x.risePct}%)`).join('\n')}\n\nPost the receipt at these prices?`)) return;
   const complete = items.every(it => _n(it.receivedQty) >= _n(it.qty));
   try {
     await Promise.all(posts.map(requestStockMovement));

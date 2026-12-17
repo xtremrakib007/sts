@@ -28,9 +28,16 @@ Optional, extra safety: **Firestore → Disaster recovery → Point-in-time
 recovery: on**. It keeps 7 days of every change, so a mistake can be undone
 to the minute.
 
-Do the same for the shop's project `stfreshperak` (bucket
-`stfreshperak-backups`). The shop has no backup screen; use a Cloud
-Scheduler job or `gcloud firestore export` monthly.
+The shop's project `stfreshperak` is backed up the same night from the
+same screen (**🛒 Website's database**). One-time setup, in the
+`stfreshperak` project: create the bucket `stfreshperak-backups` (same
+lifecycle rule), then **IAM → Grant access** to
+`stfm-sales@appspot.gserviceaccount.com`: role **Cloud Datastore Import
+Export Admin** on the project and **Storage Admin** on the bucket. The
+export itself runs as the shop project's Firestore service agent
+(`service-<number>@gcp-sa-firestore.iam.gserviceaccount.com`), which also
+needs **Storage Admin** on the bucket. Then tick **Nightly backup of the
+website**, enter the bucket, **Save**, **Back up now** and check it says ✅.
 
 ## 2. Restoring
 
@@ -623,3 +630,38 @@ charged SST but wholesale did not.
 Nothing is posted to the books (account 2500 SST payable is not used). Check
 the figures before filing. Export to Excel or print. Logic:
 `functions/tax-report.js`.
+
+## 34. Supplier Prices
+
+ERP → Purchasing → 💹 **Supplier Prices** (owner, Finance, Warehouse
+Manager) shows, per stock item, what each supplier charged on the goods
+received on HQ orders: the last price, the lowest, highest and average, and
+who is cheapest now. **Price rises** lists receipts dearer than the last one
+from the same supplier by more than the percentage you choose (5% by
+default). When goods are received, the ERP compares each line with that
+supplier's last price and asks before posting a dearer one. Export to Excel.
+Logic: `js/supplier-prices.js`.
+
+## 35. Fixed Assets
+
+ERP → Accounting → 🚚 **Fixed Assets** (owner and Finance) keeps the vans,
+freezers, chillers and equipment. Each asset is depreciated in equal monthly
+amounts (straight line) over its useful life, down to its residual value,
+starting in the month it was bought.
+
+- **Add asset**: cost, residual value, useful life (suggested per category),
+  date bought and how it was paid (bank, cash, owed to the supplier, or
+  **Already owned** for assets from before the ERP: enter the depreciation
+  already taken and the month to carry on from).
+- The server posts each finished month on the 1st (`depreciationMonthly`),
+  and catches up straight away when an asset is saved (`assetDepreciation`):
+  Dr 6970 Depreciation, Cr 1590 Accumulated depreciation. The asset itself is
+  Dr 1500 Fixed assets, Cr the money account, 2000 or 3900.
+- Once a month is posted the cost, life and dates are fixed. **Dispose** (sold,
+  scrapped or lost) with the date, what it fetched and a reason: depreciation
+  stops that month and the books take it out at book value, with the gain
+  (4900) or loss (6975). **Void** is only for an asset entered by mistake
+  before any depreciation. Assets are never deleted.
+- 📅 shows the whole schedule. Export to Excel.
+
+Logic: `js/fixed-assets.js` (and its identical copy `functions/fixed-assets.js`).

@@ -18,6 +18,7 @@
     1000: ['Cash on hand', 'asset'], 1010: ['Bank', 'asset'], 1090: ['Payments received before accounting (to sort)', 'asset'],
     1100: ['Accounts receivable (customers)', 'asset'],
     1200: ['Inventory (stock)', 'asset'], 1300: ['Advances to suppliers', 'asset'], 1400: ['Staff advances', 'asset'],
+    1500: ['Fixed assets (vehicles, freezers, equipment)', 'asset'], 1590: ['Accumulated depreciation', 'asset'],
     2000: ['Accounts payable (suppliers)', 'liability'], 2050: ['Goods received, not yet billed', 'liability'],
     2300: ['Due to / from HQ (transfers)', 'liability'], 2400: ['Salaries payable', 'liability'],
     2410: ['EPF / SOCSO / EIS payable', 'liability'], 2420: ['Income tax (PCB) & zakat payable', 'liability'], 2500: ['SST payable', 'liability'],
@@ -28,7 +29,7 @@
     6200: ['Utilities (electricity, water, internet)', 'expense'], 6300: ['Transport & fuel', 'expense'], 6400: ['Marketing', 'expense'],
     6500: ['Bank charges', 'expense'], 6600: ['Repairs & maintenance', 'expense'], 6700: ['Office & supplies', 'expense'],
     6800: ['Licences, fees & insurance', 'expense'], 6900: ['Other expenses', 'expense'], 6950: ['Cash over / short', 'expense'],
-    6960: ['Bad debts written off', 'expense'],
+    6960: ['Bad debts written off', 'expense'], 6970: ['Depreciation', 'expense'], 6975: ['Loss on disposal of assets', 'expense'],
   };
   const typeOf = (code) => (CHART[code] ? CHART[code][1] : String(code)[0] === '6' ? 'expense' : String(code)[0] === '4' ? 'income' : 'asset');
   const nameOf = (code, custom) => (custom && custom[code] && custom[code].name) || (CHART[code] ? CHART[code][0] : String(code));
@@ -112,6 +113,13 @@
         return { date: d.date || String(d.decidedAt || d.requestedAt || '').slice(0, 10), ref: d.invoiceNo || '', memo: `Bad debt written off · ${d.customer || ''}${d.reason ? ' · ' + String(d.reason).slice(0, 80) : ''}`,
           lines: pair(6960, 1100, num(d.amount)) };
       }
+      case 'fixed_asset': { // An asset bought (or already owned), and its disposal (js/fixed-assets.js)
+        const FA = typeof module === 'object' && module.exports ? require('./fixed-assets') : root.FixedAssets;
+        if (!FA) return none(d.purchaseDate);
+        return { date: d.purchaseDate || '', ref: d.assetNo || '', memo: `Fixed asset · ${d.name || ''}${d.status === 'disposed' ? ' · disposed ' + (d.disposedOn || '') : ''}`, lines: FA.postings(d) };
+      }
+      case 'depreciation': // One month's depreciation of one asset (server-written)
+        return { date: d.date || '', ref: d.assetNo || '', memo: `Depreciation ${d.month || ''} · ${d.name || ''}`, lines: pair(6970, 1590, num(d.amount)) };
       default: return none();
     }
   }

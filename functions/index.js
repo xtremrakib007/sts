@@ -3714,6 +3714,7 @@ exports.auditTrailStockRequests = _auditTrigger('StockRequests');
 exports.auditTrailPayments = _auditTrigger('Payments');
 exports.auditTrailCreditNotes = _auditTrigger('CreditNotes');
 exports.auditTrailWriteOffs = _auditTrigger('WriteOffs');
+exports.auditTrailAssets = _auditTrigger('Assets');
 exports.auditTrailPurchaseOrders = _auditTrigger('PurchaseOrders');
 exports.auditTrailSupplierBills = _auditTrigger('SupplierBills');
 exports.auditTrailSupplierPayments = _auditTrigger('SupplierPayments');
@@ -3861,6 +3862,56 @@ exports.ledgerFromExpenses = _ledgerTrigger(`${erp.erpCol('expenses')}/{id}`, 'e
 exports.ledgerFromPayslips = _ledgerTrigger(`${erp.erpCol('hr_payslips')}/{id}`, 'payslip');
 exports.ledgerFromAdvances = _ledgerTrigger(`${erp.erpCol('staff_advances')}/{id}`, 'staff_advance');
 exports.ledgerFromWriteOffs = _ledgerTrigger(`${erp.erpCol('writeoffs')}/{id}`, 'bad_debt');
+exports.ledgerFromAssets = _ledgerTrigger(`${erp.erpCol('assets')}/{id}`, 'fixed_asset');
+exports.ledgerFromDepreciation = _ledgerTrigger(`${erp.erpCol('asset_depreciation')}/{id}`, 'depreciation');
+
+// ═══════════════════════════════════════════════════════════════
+// FIXED ASSETS (functions/fixed-assets.js): one depreciation record per
+// asset and finished month (stsb_asset_depreciation/{assetId}_{YYYY-MM}),
+// caught up when an asset is saved and on the 1st of every month. Months
+// after a disposal, or of a voided asset, are set to 0 (the books reverse
+// them). The asset keeps the total so far (accumulated, bookValue).
+// ═══════════════════════════════════════════════════════════════
+const FA = require('./fixed-assets');
+async function _depreciateAsset(ref, a, upTo) {
+  const col = db().collection(erp.erpCol('asset_depreciation'));
+  const posted = await col.where('assetId', '==', ref.id).get();
+  const keep = new Set(a.status === 'void' ? [] : FA.schedule(a).map((x) => x.month));
+  const batch = db().batch();
+  let accumulated = 0, lastMonth = '', writes = 0;
+  for (const d of posted.docs) {
+    const x = d.data();
+    if (!keep.has(x.month)) { if (Number(x.amount)) { batch.update(d.ref, { amount: 0, reversedAt: new Date().toISOString(), reversedWhy: a.status === 'void' ? 'asset voided' : 'after disposal' }); writes++; } continue; }
+    accumulated += Number(x.amount) || 0;
+    if (x.month > lastMonth) lastMonth = x.month;
+  }
+  for (const x of FA.due(a, posted.docs.filter((d) => keep.has(d.data().month)).map((d) => d.data().month), upTo)) {
+    batch.set(col.doc(`${ref.id}_${x.month}`), { assetId: ref.id, assetNo: a.assetNo || '', name: a.name || '', month: x.month, amount: x.amount, date: FA.lastDay(x.month), createdAt: new Date().toISOString() });
+    accumulated += x.amount; writes++;
+    if (x.month > lastMonth) lastMonth = x.month;
+  }
+  accumulated = Math.round(accumulated * 100) / 100;
+  const bookValue = Math.round((Number(a.cost) - Number(a.openingDepreciation || 0) - accumulated) * 100) / 100;
+  if (accumulated !== a.accumulated || bookValue !== a.bookValue || (lastMonth || '') !== (a.lastDepMonth || '')) {
+    batch.update(ref, { accumulated, bookValue, lastDepMonth: lastMonth, depreciatedAt: new Date().toISOString() }); writes++;
+  }
+  if (writes) await batch.commit();
+  return writes;
+}
+exports.assetDepreciation = functions.firestore.document(`${erp.erpCol('assets')}/{id}`).onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  const a = ch.after.data();
+  if (FA.problem(a)) return null;
+  return _depreciateAsset(ch.after.ref, a, FA.lastFinishedMonth(_todayLocal()));
+});
+exports.depreciationMonthly = functions.runWith({ timeoutSeconds: 300 }).pubsub.schedule('15 3 1 * *').timeZone(LOC.timeZone).onRun(async () => {
+  const all = await db().collection(erp.erpCol('assets')).where('status', '==', 'active').get();
+  const upTo = FA.lastFinishedMonth(_todayLocal());
+  for (const d of all.docs) {
+    try { if (!FA.problem(d.data())) await _depreciateAsset(d.ref, d.data(), upTo); } catch (e) { console.error('[depreciation]', d.id, e.message); }
+  }
+  return null;
+});
 
 // Manual journal entries (opening balances, bank transfers, corrections)
 exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate(async (snap, ctx) => {
@@ -3894,7 +3945,8 @@ exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }
   const ref = ch.after.ref;
   const sources = [['invoices', 'invoice'], ['collections', 'collection'], ['credit_notes', 'credit_note'], ['stock_ledger', 'stock'],
     ['purchase_invoices', 'supplier_bill'], ['supplier_payments', 'supplier_payment'], ['supplier_returns', 'supplier_return'],
-    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance'], ['writeoffs', 'bad_debt']];
+    ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance'], ['writeoffs', 'bad_debt'],
+    ['assets', 'fixed_asset'], ['asset_depreciation', 'depreciation']];
   const done = {};
   try {
     await ref.update({ status: 'running', startedAt: new Date().toISOString() });
@@ -4137,12 +4189,33 @@ exports.waCampaignRun = functions.runWith({ timeoutSeconds: 300, memory: '512MB'
 // ═══════════════════════════════════════════════════════════════
 // BACKUPS — a full Firestore export every night to a Cloud Storage bucket
 // (stsb_config/backup: { enabled, bucket }), and on demand (runNowAt).
+// The website's project (stfreshperak) is exported the same night to its
+// own bucket when shopEnabled and shopBucket are set (lastShopRun).
 // Setup and restore: docs/OPERATIONS.md.
 // ═══════════════════════════════════════════════════════════════
 const BACKUP_CFG = () => db().doc(`${erp.erpCol('config')}/backup`);
+const _BUCKET_OK = (b) => /^[a-z0-9][a-z0-9._-]{1,220}$/.test(String(b || ''));
+const _PROJECT_OK = (p) => /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(String(p || ''));
+// The shop's project: the functions' account needs "Cloud Datastore Import
+// Export Admin" there, and write access on the shop's bucket.
+async function _runShopBackup(cfg, reason) {
+  const project = cfg.shopProject || 'stfreshperak';
+  if (!cfg.shopEnabled || !_BUCKET_OK(cfg.shopBucket) || !_PROJECT_OK(project)) return null;
+  const prefix = `gs://${cfg.shopBucket}/firestore/${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  try {
+    const client = new (require('@google-cloud/firestore').v1.FirestoreAdminClient)();
+    const [op] = await client.exportDocuments({ name: client.databasePath(project, '(default)'), outputUriPrefix: prefix, collectionIds: [] });
+    await BACKUP_CFG().set({ lastShopRun: { at: new Date().toISOString(), reason, ok: true, project, to: prefix, operation: op.name || '' } }, { merge: true });
+  } catch (e) {
+    console.error('[backup shop]', e.message);
+    await BACKUP_CFG().set({ lastShopRun: { at: new Date().toISOString(), reason, ok: false, project, error: e.message.slice(0, 300) } }, { merge: true });
+  }
+  return null;
+}
 async function _runBackup(reason) {
   const cfg = (await BACKUP_CFG().get()).data() || {};
-  if (!cfg.enabled || !/^[a-z0-9][a-z0-9._-]{1,220}$/.test(String(cfg.bucket || ''))) return null;
+  await _runShopBackup(cfg, reason);
+  if (!cfg.enabled || !_BUCKET_OK(cfg.bucket)) return null;
   const project = process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
   const prefix = `gs://${cfg.bucket}/firestore/${new Date().toISOString().replace(/[:.]/g, '-')}`;
   try {

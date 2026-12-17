@@ -168,6 +168,8 @@ const VENDOR_FILES = {
   'node_modules/read-excel-file/bundle/read-excel-file.min.js': 'vendor/read-excel-file.js',
   'node_modules/write-excel-file/bundle/write-excel-file.min.js': 'vendor/write-excel-file.js',
   'js/i18n.js': 'vendor/i18n.js',
+  'js/supplier-prices.js': 'vendor/supplier-prices.js',
+  'js/fixed-assets.js': 'vendor/fixed-assets.js',
 };
 // Languages for the ERP: the Sales App's list plus the ERP's own (loaded only
 // in the chosen language, see the loader in public/portal/index.html).

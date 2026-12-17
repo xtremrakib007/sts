@@ -1476,3 +1476,44 @@ describe('SST report: Finance asks, the server works it out', () => {
     await assertFails(deleteDoc(doc(as('owner'), 'stsb_tax_reports/2026-01_2026-02')), 'never deleted');
   });
 });
+
+describe('fixed assets: Finance records, the server depreciates, never deleted', () => {
+  const asset = (by, extra = {}) => ({ name: 'Van WXX 1', category: 'vehicle', cost: 60000, residual: 6000, purchaseDate: '2026-01-15', lifeMonths: 60, fundedBy: 'bank',
+    status: 'active', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_assets/new'), asset('finance'));
+      await setDoc(doc(d, 'stsb_assets/old'), asset('finance', { lastDepMonth: '2026-11', accumulated: 9900, bookValue: 50100 }));
+      await setDoc(doc(d, 'stsb_asset_depreciation/old_2026-11'), { assetId: 'old', month: '2026-11', amount: 900 });
+    });
+  });
+  test('adding and editing', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_assets/a1'), asset('finance')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_assets/a2'), asset('owner')), 'in their own name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_assets/a2'), asset('finance', { accumulated: 100 })), 'depreciation is the server\'s');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_assets/a2'), asset('finance', { lifeMonths: 0 })), 'a life');
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_assets/a2'), asset('cashier')), 'not cashiers');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_assets/new')), 'not the field');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/new'), { cost: 55000, updatedBy: 'finance', updatedAt: 'now' }), 'before any depreciation');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), { cost: 55000, updatedBy: 'finance', updatedAt: 'now' }), 'the cost is fixed once posted');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/old'), { location: 'Ipoh', updatedBy: 'finance', updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), { accumulated: 0, updatedBy: 'finance', updatedAt: 'now' }));
+  });
+  test('disposing, voiding, never deleting; depreciation is server-only', async () => {
+    const dis = (extra = {}) => ({ status: 'disposed', disposedOn: '2026-12-01', disposalProceeds: 40000, disposalMethod: 'bank', disposalReason: 'Sold', disposedBy: 'finance', disposedByName: 'f', disposedAt: 'now', ...extra });
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), dis({ disposalReason: '' })), 'a reason');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/old'), dis()));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), { status: 'active' }), 'a disposal stays');
+    const voided = { status: 'void', voidReason: 'Entered twice', voidedBy: 'finance', voidedAt: 'now' };
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/new'), voided));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_assets/new')), 'never deleted');
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_asset_depreciation/old_2026-11')));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_asset_depreciation/old_2026-11'), { amount: 0 }), 'server only');
+  });
+  test('Finance reads HQ orders for supplier prices', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_hq_orders/h1'), { supplier: 'A', status: 'received' }));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_hq_orders/h1')));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_hq_orders/h1'), { status: 'cancelled' }), 'read only');
+  });
+});
