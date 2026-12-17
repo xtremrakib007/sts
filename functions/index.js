@@ -2960,6 +2960,92 @@ exports.rsposPull = functions.pubsub.schedule('every 2 minutes').timeZone(LOC.ti
   return null;
 });
 
+// ═══════════════════════════════════════════════════════════════
+// DAILY CLOSE BY CHANNEL (functions/daily-close.js) — ERP → 📊 Daily close.
+// stsb_daily_close/{date}: the ERP writes refreshAt, this works out the day
+// (sales per channel incl. the RsPOS tills, money by method, cash expected
+// against handovers, stock problems) into `report`. Every night at 23:50 the
+// day is worked out once more. A closed day (closedAt) is not changed.
+// ═══════════════════════════════════════════════════════════════
+const DC = require('./daily-close');
+const DC_REF = (d) => db().doc(`${erp.erpCol('daily_close')}/${d}`);
+const _dcDay = (ms) => (ms ? LOC.dayStr(new Date(ms)) : '');
+// A window wide enough to hold the local day in any time zone; each record
+// is then kept only if its local day is the date.
+const _dcWindow = (date) => { const b = Date.parse(date + 'T00:00:00Z'); return { from: b - 15 * 3600e3, to: b + 39 * 3600e3 }; };
+
+async function _posForDay(date) {
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return DC.posDay({ linked: false, date, dayOf: _dcDay });
+  try {
+    const rdb = _rsposDb(cfg.projectId);
+    const col = rdb.collection(`companies/${cfg.companyId}/sales`);
+    const w = _dcWindow(date);
+    const T = admin.firestore.Timestamp.fromMillis;
+    const range = (f) => col.where(f, '>=', T(w.from)).where(f, '<', T(w.to)).get();
+    const [s, r, old] = await Promise.all([range('createdAt'), range('lastRefundAt'), range('refundedAt')]);
+    const rows = (q) => q.docs.map((d) => ({ id: d.id, ...d.data() }));
+    return DC.posDay({ sales: rows(s), refundSales: [...rows(r), ...rows(old)], date, dayOf: _dcDay });
+  } catch (e) {
+    console.error('[daily close] RsPOS', e.message);
+    return DC.posDay({ sales: [], date, dayOf: _dcDay, error: e.message });
+  }
+}
+
+async function _buildDailyClose(date, reason) {
+  const w = _dcWindow(date);
+  const iso = (t) => new Date(t).toISOString();
+  const [byDate, byDelivered, byFailed, bySyncErr, cols, hands, inv, posted, cashbook, pos] = await Promise.all([
+    db().collection('orders').where('date', '==', date).get(),
+    db().collection('orders').where('deliveredAt', '>=', iso(w.from)).where('deliveredAt', '<', iso(w.to)).get(),
+    db().collection('orders').where('failedAt', '>=', iso(w.from)).where('failedAt', '<', iso(w.to)).get(),
+    db().collection('orders').where('stockSyncError', '>', '').limit(200).get(),
+    db().collection('collections').where('date', '==', date).get(),
+    db().collection('cashHandovers').where('date', '==', date).get(),
+    db().collection(erp.erpCol('inventory')).get(),
+    db().collection(erp.erpCol('pos_posted')).where('at', '>=', iso(w.from)).where('at', '<', iso(w.to)).get(),
+    db().doc(`${erp.erpCol('day_closes')}/${date}`).get(),
+    _posForDay(date),
+  ]);
+  const orders = new Map();
+  for (const q of [byDate, byDelivered, byFailed, bySyncErr]) q.docs.forEach((d) => orders.set(d.id, { _docId: d.id, ...d.data() }));
+  const report = DC.build({
+    date, dayOf: _dcDay, pos,
+    orders: [...orders.values()],
+    collections: cols.docs.map((d) => ({ id: d.id, ...d.data() })),
+    handovers: hands.docs.map((d) => ({ id: d.id, ...d.data() })),
+    inventory: inv.docs.map((d) => ({ id: d.id, ...d.data() })),
+    posSkipped: posted.docs.map((d) => d.data()).filter((m) => m.skipped && _dcDay(Date.parse(m.at)) === date),
+    cashbook: cashbook.exists ? cashbook.data() : null,
+  });
+  await DC_REF(date).set({ date, report, computedAt: new Date().toISOString(), reason, error: FieldValue.delete() }, { merge: true });
+  return report;
+}
+
+exports.dailyCloseRefresh = functions.runWith({ timeoutSeconds: 120, memory: '512MB' })
+  .firestore.document(`${erp.erpCol('daily_close')}/{date}`).onWrite(async (change, ctx) => {
+    if (!change.after.exists) return null;
+    const a = change.after.data() || {}, b = change.before.exists ? change.before.data() : {};
+    if (!a.refreshAt || a.refreshAt === b.refreshAt || a.closedAt) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ctx.params.date)) return null;
+    try { await _buildDailyClose(ctx.params.date, 'manual'); }
+    catch (e) {
+      console.error('[daily close]', ctx.params.date, e.message);
+      await change.after.ref.set({ error: String(e.message || e).slice(0, 300), computedAt: new Date().toISOString() }, { merge: true });
+    }
+    return null;
+  });
+
+exports.dailyCloseNightly = functions.runWith({ timeoutSeconds: 120, memory: '512MB' })
+  .pubsub.schedule('50 23 * * *').timeZone(LOC.timeZone).onRun(async () => {
+    const date = LOC.dayStr(new Date());
+    const cur = await DC_REF(date).get();
+    if (cur.exists && cur.data().closedAt) return null;
+    try { await _buildDailyClose(date, 'schedule'); }
+    catch (e) { console.error('[daily close] nightly', e.message); await DC_REF(date).set({ date, error: String(e.message || e).slice(0, 300) }, { merge: true }); }
+    return null;
+  });
+
 exports.rsposSyncHourly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
   .pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
     const cfg = await _rsposCfg();

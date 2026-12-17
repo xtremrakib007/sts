@@ -537,6 +537,24 @@ describe('accounting', () => {
     await assertFails(updateDoc(doc(as('owner'), 'stsb_day_closes/2026-11-24'), { countedCash: 99 }));
     await assertFails(setDoc(doc(as('cashier'), 'stsb_expenses/x2'), { amount: 1 }));
   });
+  test('daily close: finance asks for a refresh, the server writes the report, the day is closed once', async () => {
+    const ref = (who, d = '2026-12-17') => doc(as(who), `stsb_daily_close/${d}`);
+    await assertSucceeds(setDoc(ref('finance'), { date: '2026-12-17', refreshAt: 't1', refreshBy: 'finance' }, { merge: true }));
+    await assertFails(setDoc(ref('cashier', '2026-12-18'), { date: '2026-12-18', refreshAt: 't1', refreshBy: 'cashier' }), 'not finance');
+    await assertFails(setDoc(ref('finance', 'x'), { date: 'x', refreshAt: 't1', refreshBy: 'finance' }), 'a date only');
+    await assertFails(setDoc(ref('finance', '2026-12-19'), { date: '2026-12-19', refreshAt: 't', refreshBy: 'finance', report: { total: 1 } }), 'nobody writes the report');
+    await assertFails(updateDoc(ref('finance'), { closedAt: 'now', closedBy: 'finance', closedByName: 'F' }), 'no report yet: nothing to close');
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'stsb_daily_close/2026-12-17'), { report: { total: 1 }, computedAt: 't2' }, { merge: true }));
+    await assertFails(updateDoc(ref('finance'), { report: { total: 999 } }), 'the figures are the server\'s');
+    await assertSucceeds(setDoc(ref('owner'), { date: '2026-12-17', refreshAt: 't3', refreshBy: 'owner' }, { merge: true }));
+    await assertFails(updateDoc(ref('finance'), { closedAt: 'now', closedBy: 'owner', closedByName: 'F' }), 'closed by themselves only');
+    await assertSucceeds(updateDoc(ref('finance'), { closedAt: 'now', closedBy: 'finance', closedByName: 'F', note: 'ok' }));
+    await assertSucceeds(getDoc(ref('finance')));
+    await assertFails(getDoc(ref('rep')));
+    await assertFails(updateDoc(ref('owner'), { refreshAt: 't4', refreshBy: 'owner' }), 'a closed day stays closed');
+    await assertFails(updateDoc(ref('owner'), { closedAt: '' }), 'not even reopened');
+    await assertFails(deleteDoc(ref('owner')));
+  });
 });
 
 describe('WhatsApp inbox, consent, requests, campaigns', () => {

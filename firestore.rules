@@ -1951,6 +1951,24 @@ service cloud.firestore {
       allow read, create: if isStsbFinanceAdmin();
       allow update, delete: if false;
     }
+    // Daily close by channel (functions daily-close.js): the server writes the
+    // report; finance asks for a fresh one (refreshAt) and closes the day,
+    // once the report is there. A closed day stays closed.
+    match /stsb_daily_close/{date} {
+      allow read: if isStsbFinanceAdmin();
+      allow create: if isStsbFinanceAdmin() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['date', 'refreshAt', 'refreshBy'])
+        && request.resource.data.date == date && request.resource.data.refreshBy == request.auth.uid;
+      allow update: if isStsbFinanceAdmin() && resource.data.get('closedAt', '') == '' && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refreshAt', 'refreshBy'])
+            && request.resource.data.refreshBy == request.auth.uid)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closedAt', 'closedBy', 'closedByName', 'note'])
+            && request.resource.data.closedBy == request.auth.uid
+            && request.resource.data.closedAt is string && request.resource.data.closedAt.size() > 0
+            && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 300
+            && 'report' in resource.data));
+      allow delete: if false;
+    }
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
       allow read, create, delete: if isStsbFinanceAdmin();

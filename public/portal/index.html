@@ -1003,7 +1003,7 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'journal', 'finReports', 'staffChat'],
+  finance: ['businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'journal', 'finReports', 'staffChat'],
   hr: ['hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
@@ -1354,6 +1354,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Accounting</div>
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
+      <div class="sb-item" data-page="dailyClose" onclick="goPage('dailyClose')"><span class="ico">📊</span> Daily Close</div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-section">Admin</div>
@@ -1395,6 +1396,7 @@ const pageConfig = {
   stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
   expenses:       {title:'Expenses',        icon:'🧾'},
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
+  dailyClose:     {title:'Daily Close', icon:'📊'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
@@ -1542,7 +1544,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -5033,6 +5035,145 @@ window.dayClose = async function() {
       closeModal('mDayClose'); showToast(`Day ${d} closed ✓`, 'success'); setTimeout(cashbook, 1500);
     } catch (e) { showToast('Error: ' + e.message, 'error'); }
   };
+};
+
+// ── Daily close by channel (functions/daily-close.js) ──
+// stsb_daily_close/{date}: 🔄 Refresh asks the server to work the day out
+// (sales per channel incl. RsPOS, money by method, cash expected against
+// handovers, stock problems); 🔒 Close the day signs it off for good.
+const _dcRef = (d) => doc(_db, C('daily_close'), d);
+const DC_POS = { cash: 'Cash', card: 'Card', ewallet: 'e-Wallet', duitnow: 'DuitNow QR', credit: 'Store credit', other: 'Other' };
+window.dailyClosePage = async function(opts = {}) {
+  const mc = document.getElementById('mainContent');
+  const st = window.__dcState = window.__dcState || { date: _localDate() };
+  if (!opts.quiet) mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  let d = null;
+  try { const s = await getDoc(_dcRef(st.date)); d = s.exists() ? s.data() : null; }
+  catch (e) { mc.innerHTML = _errBox(e); return; }
+  if (window.__dcState.date !== st.date) return;
+  const r = d && d.report;
+  const waiting = d && d.refreshAt && (!d.computedAt || d.refreshAt > d.computedAt);
+  const closed = d && d.closedAt;
+  const head = `<div class="pbar"><div><div class="page-title">📊 Daily Close</div><div class="page-sub">Sales by channel, money in, cash and stock for one day</div></div>
+    <div class="srch-bar"><input type="date" class="finp" style="width:auto" value="${_esc(st.date)}" max="${_localDate()}" onchange="__dcState.date=this.value;dailyClosePage()">
+      ${closed ? '' : `<button class="btn btn-ghost" onclick="dailyCloseRefresh()" ${waiting ? 'disabled' : ''}>${waiting ? '⏳ Working it out…' : '🔄 Refresh'}</button>`}
+      ${r ? `<button class="btn btn-ghost" onclick="dailyCloseShare()">📤 Share</button>` : ''}
+      ${r && !closed ? `<button class="btn btn-primary" onclick="dailyCloseSign()">🔒 Close the day</button>` : ''}</div></div>`;
+  const status = closed
+    ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:3px solid var(--grn)">🔒 Closed by <strong>${_esc(d.closedByName || '')}</strong> · ${_esc(new Date(d.closedAt).toLocaleString())}${d.note ? ` · “${_esc(d.note)}”` : ''}</div>`
+    : d && d.error ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;color:var(--red)">Could not work the day out: ${_esc(d.error)}</div>`
+    : r ? `<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">Worked out ${_esc(new Date(d.computedAt).toLocaleString())} (${d.reason === 'schedule' ? 'nightly' : 'refresh'}). Not closed yet.</div>` : '';
+  if (!r) {
+    mc.innerHTML = head + status + `<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">${waiting ? '⏳ Working out the day… this takes a few seconds.' : `Nothing worked out for ${_esc(st.date)} yet. Press <strong>🔄 Refresh</strong>.`}</div>`;
+    if (waiting) _dcPoll(st.date);
+    return;
+  }
+  const n = (v) => Number(v) || 0;
+  const row = (c) => `<tr><td>${_esc(c.label)}${c.key === 'pos' && c.linked === false ? ' <span style="font-size:10px;color:var(--tx3)">(not linked)</span>' : ''}</td>
+    <td style="text-align:right">${c.orders}</td><td style="text-align:right;font-weight:700">${fmt(c.value)}</td>
+    <td style="text-align:right">${c.key === 'pos' ? '—' : fmt(c.cod)}</td><td style="text-align:right">${fmt(c.credit)}</td>
+    <td style="text-align:right">${c.delivered ? `${c.delivered} · ${fmt(c.deliveredValue)}` : '—'}</td>
+    <td style="text-align:right;color:${c.cancelled ? 'var(--red)' : 'var(--tx3)'}">${c.cancelled ? `${c.cancelled} · ${fmt(c.cancelledValue)}` : '—'}</td><td style="text-align:right">${c.failed || '—'}</td></tr>`;
+  const M = r.money, C = r.cash, S = r.stock;
+  const mode = (k, l) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${l} <span style="color:var(--tx3);font-size:11px">(${M.byMode[k].n})</span></span><span style="font-family:'DM Mono',monospace">${fmt(M.byMode[k].amount)}</span></div>`;
+  const posM = Object.entries(M.posByMethod || {}).filter(([, v]) => Math.abs(n(v)) > 0.004);
+  const line = (l, v, col) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${l}</span><span style="font-family:'DM Mono',monospace;${col ? 'color:' + col : ''}">${v}</span></div>`;
+  const list = (title, rows, more) => rows.length ? `<div style="margin-top:8px"><div style="font-weight:600;font-size:12px">${title}${more > rows.length ? ` <span style="color:var(--tx3)">(first ${rows.length} of ${more})</span>` : ''}</div>${rows.map(x => `<div style="font-size:12px;padding:2px 0">${x}</div>`).join('')}</div>` : '';
+  mc.innerHTML = head + status + `
+    ${(r.checks || []).length ? `<div class="card" style="padding:10px 14px;margin-bottom:12px">${r.checks.map(c => `<div style="font-size:13px;padding:2px 0;color:${c.level === 'bad' ? 'var(--red)' : 'var(--ylw)'}">${c.level === 'bad' ? '⛔' : '⚠️'} ${_esc(c.text)}</div>`).join('')}</div>`
+      : `<div class="card" style="padding:10px 14px;margin-bottom:12px;color:var(--grn)">✅ Nothing to check: cash handed over and counted, no stock problems.</div>`}
+    <div class="card" style="margin-bottom:12px"><div style="padding:12px 14px 0;font-weight:700">Sales by channel</div><div class="twrap"><table><thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Value</th><th style="text-align:right">COD</th><th style="text-align:right">Credit</th><th style="text-align:right">Delivered today</th><th style="text-align:right">Cancelled / refunded</th><th style="text-align:right">Failed</th></tr></thead><tbody>
+      ${r.channels.map(row).join('')}
+      <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>Total</td><td style="text-align:right">${r.total.orders}</td><td style="text-align:right">${fmt(r.total.value)}</td><td></td><td></td><td style="text-align:right">${r.total.delivered} · ${fmt(r.total.deliveredValue)}</td><td></td><td></td></tr>
+    </tbody></table></div>
+    <div style="font-size:11px;color:var(--tx3);padding:6px 14px 10px">Orders count on their order date; deliveries and failures on the day they happened. POS is the till sales of the day less refunds given that day.</div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px">
+      <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">Payments received</div>
+        ${mode('cash', '💵 Cash')}${mode('cheque', '🧾 Cheque')}${mode('online', '🏦 Online transfer')}${mode('other', 'Other')}
+        ${posM.length ? `<div style="font-weight:600;font-size:12px;margin:10px 0 4px">🧾 POS tills (net)</div>${posM.map(([k, v]) => line(_esc(DC_POS[k] || k), fmt(v))).join('')}` : ''}
+        ${r.pos && r.pos.error ? `<div style="font-size:11px;color:var(--red);margin-top:6px">RsPOS: ${_esc(r.pos.error)}</div>` : ''}</div>
+      <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">Cash: expected and received</div>
+        ${line('Collected by drivers &amp; reps', fmt(C.field.collected))}
+        ${line('Handed over (less road expenses)', fmt(C.field.expected))}
+        ${C.field.notHanded ? line('Not handed over yet', fmt(C.field.notHanded), 'var(--ylw)') : ''}
+        ${line('Taken at the office', fmt(C.office))}
+        ${line('<strong>Expected</strong>', `<strong>${fmt(C.expected)}</strong>`)}
+        ${line('<strong>Received by the cashier</strong>', `<strong>${fmt(C.received)}</strong>`)}
+        ${C.field.waiting ? line('Waiting to be counted', fmt(C.field.waiting), 'var(--ylw)') : ''}
+        ${C.field.short ? line('Short', fmt(C.field.short), 'var(--red)') : ''}${C.field.over ? line('Over', fmt(C.field.over), 'var(--blu)') : ''}
+        ${r.pos && r.pos.linked ? line('🧾 Cash at the POS tills', fmt(C.pos)) : ''}
+        <div style="font-size:12px;margin-top:8px">${C.cashbook ? `Cashbook count: books ${fmt(C.cashbook.book)}, counted ${fmt(C.cashbook.counted)}, <span style="color:${Math.abs(n(C.cashbook.difference)) > 0.005 ? 'var(--red)' : 'var(--grn)'}">${Math.abs(n(C.cashbook.difference)) > 0.005 ? (n(C.cashbook.difference) > 0 ? 'over ' : 'short ') + fmt(Math.abs(n(C.cashbook.difference))) : 'matches'}</span>` : `Cashbook count not done — <a href="#" onclick="goPage('cashbook');return false">🏦 Cashbook → 🔒 Close the day</a>`}</div></div>
+    </div>
+    ${M.people.length ? `<div class="card" style="margin-bottom:12px"><div style="padding:12px 14px 0;font-weight:700">Cash by person</div><div class="twrap"><table><thead><tr><th>Who</th><th style="text-align:right">Cash collected</th><th style="text-align:right">Handed over</th><th style="text-align:right">Not handed over</th><th style="text-align:right">Should hold</th><th style="text-align:right">Received</th><th>Result</th></tr></thead><tbody>
+      ${M.people.map(p => `<tr><td>${_esc(p.name)}</td><td style="text-align:right">${fmt(p.collected)}</td><td style="text-align:right">${fmt(p.handed)}</td>
+        <td style="text-align:right;color:${p.notHanded ? 'var(--ylw)' : 'var(--tx3)'}">${p.notHanded ? fmt(p.notHanded) : '—'}</td><td style="text-align:right">${fmt(p.expected)}</td><td style="text-align:right">${fmt(p.received)}</td>
+        <td style="font-size:12px">${p.short ? `<span style="color:var(--red)">⚠️ short ${fmt(p.short)}</span>` : p.waiting ? '<span style="color:var(--ylw)">⏳ waiting for the cashier</span>' : p.over ? `<span style="color:var(--blu)">➕ over ${fmt(p.over)}</span>` : p.handovers ? '<span style="color:var(--grn)">✅ received</span>' : '<span style="color:var(--tx3)">no handover</span>'}</td></tr>`).join('')}
+    </tbody></table></div></div>` : ''}
+    <div class="card" style="padding:14px"><div style="font-weight:700">📦 Stock problems ${S.count ? `<span style="color:var(--ylw)">(${S.count})</span>` : '<span style="color:var(--grn)">— none</span>'}</div>
+      ${list('Products on orders that are not in stock records', S.unmatched.map(x => `<strong>${_esc(x.id)}</strong> ${_esc(x.outlet)}: ${x.items.map(_esc).join(', ')}`), S.unmatched.length)}
+      ${list('Orders whose stock could not be updated', S.syncErrors.map(x => `<strong>${_esc(x.id)}</strong> ${_esc(x.outlet)} (${_esc(x.date)}): ${_esc(x.error)}`), S.syncErrors.length)}
+      ${list('Stock below zero', S.negative.map(x => `${_esc(x.name)} ${x.sku ? `<span style="color:var(--tx3)">${_esc(x.sku)}</span>` : ''}: <strong style="color:var(--red)">${x.qty}</strong>`), S.negativeCount)}
+      ${list('More reserved than on hand', S.overReserved.map(x => `${_esc(x.name)}: on hand ${x.qty}, reserved ${x.reserved}`), S.overReservedCount)}
+      ${list('POS sales not taken off ERP stock', S.posSkipped.map(x => `${_esc(x.product)} (${_esc(x.type)}): ${_esc(x.reason)}`), S.posSkippedCount)}</div>`;
+  if (waiting) _dcPoll(st.date);
+};
+let _dcTimer = null;
+function _dcPoll(date) {
+  clearTimeout(_dcTimer);
+  let tries = 0;
+  const tick = async () => {
+    if (!window.__dcState || window.__dcState.date !== date || !document.querySelector('.sb-item.active[data-page="dailyClose"]') && document.querySelector('.sb-item.active')) return;
+    try {
+      const s = await getDoc(_dcRef(date));
+      const d = s.exists() ? s.data() : {};
+      if ((d.computedAt && d.computedAt >= d.refreshAt) || d.error || ++tries > 20) return window.dailyClosePage({ quiet: true });
+    } catch (e) { return; }
+    _dcTimer = setTimeout(tick, 3000);
+  };
+  _dcTimer = setTimeout(tick, 3000);
+}
+window.dailyCloseRefresh = async function() {
+  const date = (window.__dcState || {}).date || _localDate();
+  try {
+    await setDoc(_dcRef(date), { date, refreshAt: new Date().toISOString(), refreshBy: uid() }, { merge: true });
+    window.dailyClosePage({ quiet: true });
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.dailyCloseShare = async function() {
+  const date = (window.__dcState || {}).date || _localDate();
+  try {
+    const s = await getDoc(_dcRef(date)); const r = s.exists() && s.data().report;
+    if (!r) return;
+    const t = _dcText(r);
+    if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// Same text as functions/daily-close.js text().
+function _dcText(rep) {
+  const L = [`📊 Daily close ${rep.date}`];
+  for (const r of rep.channels) { if (r.key === 'pos' && r.linked === false) continue; L.push(`${r.label}: ${r.orders} · ${fmt(r.value)}`); }
+  L.push(`Total: ${rep.total.orders} · ${fmt(rep.total.value)}`);
+  L.push(`Delivered: ${rep.total.delivered} · ${fmt(rep.total.deliveredValue)}`);
+  const c = rep.cash;
+  L.push(`💵 Cash expected ${fmt(c.expected)} · received ${fmt(c.received)}${c.field.waiting ? ` · waiting ${fmt(c.field.waiting)}` : ''}${c.field.short ? ` · short ${fmt(c.field.short)}` : ''}`);
+  if (rep.pos.linked && c.pos) L.push(`🧾 Cash at the tills ${fmt(c.pos)}`);
+  if (rep.stock.count) L.push(`📦 Stock problems: ${rep.stock.count}`);
+  return L.join('\n');
+}
+window.dailyCloseSign = async function() {
+  const date = (window.__dcState || {}).date || _localDate();
+  let d;
+  try { const s = await getDoc(_dcRef(date)); d = s.exists() ? s.data() : null; } catch (e) { return showToast('Error: ' + e.message, 'error'); }
+  if (!d || !d.report) return showToast('Refresh the day first', 'warn');
+  const open = (d.report.checks || []).map(c => '• ' + c.text).join('\n');
+  const note = prompt(`Close ${date}? A closed day cannot be changed.${open ? `\n\nStill open:\n${open}\n\nNote (why close anyway):` : '\n\nNote (optional):'}`, '');
+  if (note === null) return;
+  if (open && !note.trim()) return showToast('Add a note about the open points', 'warn');
+  try {
+    await updateDoc(_dcRef(date), { closedAt: new Date().toISOString(), closedBy: uid(), closedByName: _user?.name || _user?.email || '', note: note.trim().slice(0, 300) });
+    showToast(`${date} closed ✓`, 'success'); window.dailyClosePage({ quiet: true });
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 // ── Journal: every entry; manual entries; rebuild from records ──
