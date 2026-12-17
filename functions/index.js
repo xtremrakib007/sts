@@ -1625,12 +1625,13 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       const seen = new Set();
       return { docs: lists.flatMap((l) => l.docs).filter((d) => !seen.has(d.id) && seen.add(d.id)) };
     };
-    const [ords, cols, co, erpCo, rep] = await Promise.all([
+    const [ords, cols, co, erpCo, rep, shopCfg] = await Promise.all([
       both('orders'),
       both('collections'),
       db().doc('config/company').get().catch(() => null),
       db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
       repId ? db().doc(`users/${repId}`).get().catch(() => null) : null,
+      _shopCfg().catch(() => null),
     ]);
     // The ERP's company profile (name, phone, logo) wins over the app's.
     const company = { ...(co && co.exists ? co.data() : {}), ...(erpCo && erpCo.exists ? erpCo.data() : {}) };
@@ -1641,6 +1642,8 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       collections: cols.docs.map((d) => d.data()),
       company,
       salesman: r && ['sales_rep', 'admin', 'sub_admin', 'super_admin'].includes(r.role) && r.active !== false ? { name: r.name, phone: r.phone } : null,
+      // "Order again" opens the website (only when it takes orders).
+      shopUrl: shopCfg && shopCfg.enabled && shopCfg.ordersEnabled !== false ? (shopCfg.shopUrl || (shopCfg.projectId === 'stfreshperak' ? shop.SHOP_URL : '')) : '',
     }));
   } catch (e) {
     console.error('[customerPortal]', e);

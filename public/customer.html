@@ -104,6 +104,7 @@
   /* Invoice / statement buttons, the delivery photo, and the printable page */
   .docs{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
   .doc{border:1px solid var(--bdr);background:var(--card);border-radius:10px;padding:7px 12px;font-size:12.5px;font-weight:700;color:var(--tx2);cursor:pointer}
+  .doc.again{text-decoration:none;color:var(--brand);border-color:var(--brand)}
   .shade{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
   .shade .box{background:var(--card);border-radius:16px;padding:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto}
   .shade img{width:100%;border-radius:10px;display:block}
@@ -147,7 +148,7 @@
       payment: 'Payment', updated: 'Updated', refresh: 'Refresh', private: 'This link is private to your shop — please don’t share it.',
       bad: 'This link is not complete. Ask your salesman to send it again.', offline: 'No connection. Check your internet and try again.',
       tryAgain: 'Try again', items: (n) => n + (n === 1 ? ' item' : ' items'), salesmanIs: 'Your salesman',
-      invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', close: 'Close', receivedBy: 'Received by',
+      invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', orderAgain: 'Order again', close: 'Close', receivedBy: 'Received by',
       printHint: 'Print, or choose “Save as PDF”.', billTo: 'Bill to', date: 'Date', item: 'Item', qty: 'Qty', amount: 'Amount',
       total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at',
       noPod: 'No delivery photo for this order.',
@@ -165,7 +166,7 @@
       payment: 'Bayaran', updated: 'Dikemas kini', refresh: 'Muat semula', private: 'Pautan ini khas untuk kedai anda — jangan kongsi.',
       bad: 'Pautan ini tidak lengkap. Minta jurujual hantar semula.', offline: 'Tiada sambungan. Semak internet dan cuba lagi.',
       tryAgain: 'Cuba lagi', items: (n) => n + ' barang', salesmanIs: 'Jurujual anda',
-      invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', close: 'Tutup', receivedBy: 'Diterima oleh',
+      invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', orderAgain: 'Pesan lagi', close: 'Tutup', receivedBy: 'Diterima oleh',
       printHint: 'Cetak, atau pilih “Simpan sebagai PDF”.', billTo: 'Kepada', date: 'Tarikh', item: 'Barang', qty: 'Kuantiti', amount: 'Jumlah',
       total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada',
       noPod: 'Tiada foto penghantaran untuk pesanan ini.',
@@ -238,7 +239,13 @@
     const isOpen = open.has(o.number + i);
     const items = o.items.length ? `<button class="more" data-o="${esc(o.number + i)}"><span>${l.items(o.items.length)}</span><span>${isOpen ? l.hideItems + ' ▴' : l.showItems + ' ▾'}</span></button>
       ${isOpen ? `<div class="items">${o.items.map((it) => `<div class="item"><div>${esc(it.name)}<div class="q">× ${esc(it.display || it.qty)}</div></div>${it.amount ? `<div>${rm(it.amount)}</div>` : ''}</div>`).join('')}</div>` : ''}` : '';
-    const docs = o.cancelled ? '' : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}</div>`;
+    // Order again: the website's quick order page with this order's lines in
+    // it, to check and add to the cart (target _top: the portal may be inside
+    // the website's account page).
+    const again = data && data.shopUrl && o.reorder
+      ? `<a class="doc again" href="${esc(data.shopUrl + '/quick-order?lines=' + encodeURIComponent(o.reorder) + '&from=' + encodeURIComponent(o.number))}" target="_top" rel="noopener">🔁 ${l.orderAgain}</a>` : '';
+    const docs = o.cancelled ? (again ? `<div class="docs">${again}</div>` : '')
+      : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}${again}</div>`;
     return `<div class="card"><div class="row1"><div><div class="num">${esc(o.number)}</div><div class="date">${fmtDate(o.date)}</div></div>
       <div><div class="amt">${o.cancelled ? '<s>' + rm(o.total) + '</s>' : rm(o.total)}</div><div style="text-align:right">${chip}</div></div></div>
       ${progress}${items}${docs}</div>`;

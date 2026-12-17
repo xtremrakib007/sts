@@ -59,7 +59,30 @@ const STATUS_TEXT = {
  * @param {object} [p.salesman] The outlet's salesman ({name, phone}).
  * @return {object}
  */
-function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null}) {
+// "Order again" (customer.html): the website's quick order page with an
+// order's lines filled in (?lines=). One line per product and unit:
+// "CODE<tab>qty<tab>c" (cartons) or "…<tab>p" (pieces). The website reads this
+// exact form (stfreshmart src/lib/quick-order.ts readReorder) and checks the
+// products, prices and stock as usual. The code is the website's product id
+// (shop-sync.js shopSku), else the product name.
+function reorderLines(items) {
+  const out = [];
+  for (const it of items || []) {
+    const code = it.sku || it.pid ? require('./shop-sync').shopSku({sku: it.sku, id: it.pid}) : String(it.name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!code) continue;
+    const hasSplit = it.ctnQty != null || it.pcsQty != null;
+    const ctn = hasSplit ? Math.max(0, Math.floor(n(it.ctnQty))) : 0;
+    const pcs = hasSplit ? Math.max(0, Math.floor(n(it.pcsQty))) : Math.max(0, Math.floor(n(it.qty)));
+    if (ctn) out.push(`${code}\t${ctn}\tc`);
+    if (pcs) out.push(`${code}\t${pcs}\tp`);
+  }
+  return out.slice(0, 80).join('\n');
+}
+
+/** The website's address for "Order again" links: https only, no trailing slash. */
+const cleanShopUrl = (u) => (/^https:\/\/[A-Za-z0-9.-]+(\/[^\s"'<>]*)?$/.test(String(u || '')) ? String(u).replace(/\/+$/, '') : '');
+
+function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null, shopUrl = ''}) {
   const live = orders.filter((o) => o.status !== 'Cancelled' && !o.appDeleted)
     .sort((a, b) => String(dayOf(a)).localeCompare(String(dayOf(b))));
   const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
@@ -91,6 +114,7 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
     salesman: salesman && (salesman.name || salesman.phone) ?
       {name: String(salesman.name || '').split(' ')[0], phone: String(salesman.phone || '')} : null,
     updatedAt: new Date().toISOString(),
+    shopUrl: cleanShopUrl(shopUrl),
     balance: r2(Math.max(0, sales + opening - paid)),
     credit: r2(free),
     opening: r2(opening),
@@ -106,6 +130,7 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           // The driver's delivery photo, fetched on its own (?pod=).
           pod: o.hasProof === true && !!o._docId ? String(o._docId) : '',
           due: ln ? r2(ln.amount - ln.paid) : 0,
+          reorder: reorderLines(o.items || o.deliveredItems || []),
           items: (o.deliveredItems || o.items || []).slice(0, 40).map((it) => ({
             name: it.name || '', qty: n(it.qty), display: it.qtyDisplay || '',
             amount: r2(it._lineTotal != null ? n(it._lineTotal) : n(it.qty) * n(it.price)),
@@ -118,4 +143,4 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
   };
 }
 
-module.exports = {isValidToken, buildCustomerPortal, orderValue, cleanAddress, STATUS_TEXT, STATUS_STEP};
+module.exports = {isValidToken, buildCustomerPortal, reorderLines, cleanShopUrl, orderValue, cleanAddress, STATUS_TEXT, STATUS_STEP};

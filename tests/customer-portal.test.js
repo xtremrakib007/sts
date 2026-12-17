@@ -76,3 +76,28 @@ test('orders with a delivery photo say so; the photo is fetched on its own', () 
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'functions', 'index.js'), 'utf8');
   assert.match(src, /ord\.outletId !== od\.id \|\| !proof\.exists/, 'only the outlet\'s own order');
 });
+
+test('order again: each order carries its lines for the website quick order page', () => {
+  const P = require('../functions/customer-portal');
+  assert.equal(P.reorderLines([
+    {sku: 'mi lo 1', pid: 'x', ctnQty: 2, pcsQty: 3, name: 'Milo'},
+    {pid: 'abc', qty: 4},
+    {name: 'Teh  Tarik', qty: 1},
+    {sku: 'Z9', ctnQty: 0, pcsQty: 0},
+  ]), 'MI-LO-1\t2\tc\nMI-LO-1\t3\tp\nERP-ABC\t4\tp\nTeh Tarik\t1\tp', 'website product ids (shopSku), cartons and pieces apart, nothing for 0');
+  assert.equal(P.cleanShopUrl('https://sairahtrading.my/'), 'https://sairahtrading.my');
+  assert.equal(P.cleanShopUrl('javascript:alert(1)'), '');
+  assert.equal(P.cleanShopUrl('http://x.my'), '', 'https only');
+  const d = P.buildCustomerPortal({outlet: {name: 'Kedai'}, orders: [{id: 'O1', status: 'Delivered', date: '2026-12-01', total: 10, items: [{sku: 'A1', ctnQty: 1, pcsQty: 0, name: 'A'}]}],
+    collections: [], shopUrl: 'https://sairahtrading.my'});
+  assert.equal(d.shopUrl, 'https://sairahtrading.my');
+  assert.equal(d.orders[0].reorder, 'A1\t1\tc');
+  assert.equal(P.buildCustomerPortal({outlet: {}, orders: [], collections: []}).shopUrl, '', 'no website, no button');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public/customer.html'), 'utf8');
+  assert.match(html, /data\.shopUrl \+ '\/quick-order\?lines=' \+ encodeURIComponent\(o\.reorder\)/);
+  assert.match(html, /target="_top"/, 'leaves the account page frame');
+  assert.match(html, /orderAgain: 'Order again'/);
+  assert.match(html, /orderAgain: 'Pesan lagi'/);
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'functions/index.js'), 'utf8');
+  assert.match(idx, /shopUrl: shopCfg && shopCfg\.enabled && shopCfg\.ordersEnabled !== false/);
+});
