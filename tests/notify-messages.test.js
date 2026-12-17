@@ -69,3 +69,19 @@ test('credit hold for overdue bills says so', () => {
   const rej = nm.orderUpdated({creditHold: h}, {id: 'ORD-1', creditHold: {...h, status: 'rejected'}}, 'd1');
   assert.match(rej[0].body, /rejected: bills overdue/);
 });
+
+test('route requests: admins hear of it, the rep hears the answer', () => {
+  const nmr = require('../functions/notify-messages');
+  const q = { repName: 'Ali', date: '2026-12-17', routeName: 'West', outletIds: [], reason: 'Covering for Bob', status: 'pending' };
+  const a = nmr.routeRequested(q, 'r1');
+  assert.equal(a.to, 'admins');
+  assert.match(a.body, /Ali asks to open West for 2026-12-17: Covering for Bob/);
+  assert.equal(a.data.screen, 'routes');
+  assert.equal(nmr.routeRequested({ ...q, status: 'approved' }, 'r1'), null);
+  const ok = nmr.routeDecided(q, { ...q, status: 'approved', outletIds: ['o1', 'o2'] }, 'r1');
+  assert.equal(ok.to, 'rep');
+  assert.match(ok.body, /2 outlets on West is open for you on 2026-12-17/);
+  const no = nmr.routeDecided(q, { ...q, status: 'rejected', decidedByName: 'Boss', note: 'Not today', outletIds: ['o1'], outletNames: ['Kedai A'] }, 'r1');
+  assert.match(no.body, /Kedai A: Boss declined \(Not today\)/);
+  assert.equal(nmr.routeDecided({ ...q, status: 'approved' }, { ...q, status: 'approved' }, 'r1'), null, 'only once');
+});

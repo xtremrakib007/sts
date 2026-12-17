@@ -1293,3 +1293,32 @@ describe('stock take (js/stock-take.js)', () => {
       reason: 'Stock take ST-20261216-AB12: counted 27, book 30', stockTakeId: 't1', status: 'requested', requestedBy: 'wm' }));
   });
 });
+
+describe('route requests (js/orders.js, js/route-access.js)', () => {
+  const rq = (u, extra = {}) => ({ repId: u, repName: u, zoneId: 'z1', date: '2026-12-17', routeId: 'west', routeName: 'West',
+    outletIds: [], outletNames: [], reason: 'Covering for Bob', status: 'pending', at: 'x', ...extra });
+  const decide = (u, extra = {}) => ({ status: 'approved', decidedBy: u, decidedByName: u, decidedAt: 'y', ...extra });
+  test('a rep asks for themselves only, pending', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'routeRequests/r1'), rq('rep')));
+    await assertSucceeds(setDoc(doc(as('rep'), 'routeRequests/r2'), rq('rep', { routeId: '', outletIds: ['o1', 'o2'], outletNames: ['A', 'B'] })));
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r3'), rq('rep2')), 'not for someone else');
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r4'), rq('rep', { status: 'approved' })), 'not already approved');
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r5'), rq('rep', { routeId: '', outletIds: [] })), 'a route or outlets');
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r6'), rq('rep', { reason: '' })), 'a reason');
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r7'), rq('rep', { decidedBy: 'rep' })), 'not the admin\'s fields');
+    await assertFails(setDoc(doc(as('rep'), 'routeRequests/r8'), rq('rep', { outletIds: Array(31).fill('o') })));
+    await assertFails(setDoc(doc(as('driver'), 'routeRequests/r9'), rq('driver')), 'sales reps only');
+    await assertSucceeds(getDoc(doc(as('rep'), 'routeRequests/r1')));
+    await assertFails(getDoc(doc(as('rep2'), 'routeRequests/r1')));
+    await assertSucceeds(getDocs(query(collection(as('rep'), 'routeRequests'), where('repId', '==', 'rep'), where('date', '==', '2026-12-17'))));
+  });
+  test('admins and managers approve or decline, once', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'routeRequests/r1'), rq('rep')); });
+    await assertFails(updateDoc(doc(as('rep'), 'routeRequests/r1'), decide('rep')), 'not the rep');
+    await assertFails(updateDoc(doc(as('sub'), 'routeRequests/r1'), decide('admin')), 'in their own name');
+    await assertFails(updateDoc(doc(as('sub'), 'routeRequests/r1'), decide('sub', { routeId: 'east' })), 'not what was asked');
+    await assertSucceeds(getDocs(query(collection(as('sub'), 'routeRequests'), where('status', '==', 'pending'))));
+    await assertSucceeds(updateDoc(doc(as('sub'), 'routeRequests/r1'), decide('sub')));
+    await assertFails(updateDoc(doc(as('admin'), 'routeRequests/r1'), decide('admin', { status: 'rejected', note: 'no' })), 'only once');
+  });
+});

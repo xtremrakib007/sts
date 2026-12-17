@@ -71,6 +71,7 @@ const JS_FILES = [
   'js/product-storage.js',                 // Frozen / fresh / others (tests/product-storage.test.js)
   'js/products.js',
   'js/collections.js',
+  'js/route-access.js',                    // New Order: route cards, route requests, visits this week (tests/route-access.test.js)
   'js/route-plan.js',
   'js/routes.js',
   'js/deliveries.js',

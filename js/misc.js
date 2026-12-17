@@ -233,18 +233,31 @@ function _visitRulesCard(){
   if(typeof OrderGate==='undefined'||!CU||!CU.isOwner)return '';
   return `<div class="card" style="margin-top:14px"><div class="card-hdr"><div class="card-ttl">📦 Orders need a check-in at the outlet</div></div>
     <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Reps who are not checked in are asked to check in first, or to mark the order a 📞 phone order with a reason. Rep Monitoring → Orders shows 📞 Phone and No check-in.</div>
-    <select class="finp" id="visitRuleSel" style="max-width:340px" onchange="saveVisitRules(this.value)">${Object.entries(OrderGate.MODES).map(([k,l])=>`<option value="${k}">${escH(l)}</option>`).join('')}</select></div>`;
+    <select class="finp" id="visitRuleSel" style="max-width:340px" onchange="saveVisitRules(this.value)">${Object.entries(OrderGate.MODES).map(([k,l])=>`<option value="${k}">${escH(l)}</option>`).join('')}</select>
+    ${typeof RouteAccess==='undefined'?'':`<div style="font-weight:700;margin:14px 0 4px">🗺️ Routes a sales rep sees on New Order</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">"Only today's routes" uses the routes' visit days. Reps can still order at outlets they visited in the last ${RouteAccess.RECENT_DAYS} days, and can ask you to open another route or outlet for the day (Routes page → 🙋 Route requests). Admins, managers and the office see every route.</div>
+    <select class="finp" id="routeAccessSel" style="max-width:340px" onchange="saveRouteAccess(this.value)">${Object.entries(RouteAccess.MODES).map(([k,l])=>`<option value="${k}">${escH(l)}</option>`).join('')}</select>`}</div>`;
 }
 async function _visitRulesLoad(){
   const sel=document.getElementById('visitRuleSel');if(!sel)return;
-  try{const SF=window.__SF;const c=await SF.getDoc(SF.doc(SF.db,'config','visitRules'));sel.value=OrderGate.modeOf(c.exists()?c.data():null);}catch(e){sel.value='remind';}
+  const ra=document.getElementById('routeAccessSel');
+  try{const SF=window.__SF;const c=await SF.getDoc(SF.doc(SF.db,'config','visitRules'));const d=c.exists()?c.data():null;sel.value=OrderGate.modeOf(d);if(ra)ra.value=RouteAccess.modeOf(d);}catch(e){sel.value='remind';if(ra)ra.value='mine';}
+}
+async function saveRouteAccess(mode){
+  if(!CU||!CU.isOwner){showToast('Only the owner can change this','error');return;}
+  try{
+    const SF=window.__SF;
+    await SF.setDoc(SF.doc(SF.db,'config','visitRules'),{routeAccess:mode,updatedBy:CU.uid,updatedAt:new Date().toISOString()},{merge:true});
+    if(typeof _visitRules!=='undefined')_visitRules={...(_visitRules||{}),routeAccess:mode};
+    showToast(`Saved: ${RouteAccess.MODES[mode]}`,'success');
+  }catch(e){showToast('Could not save: '+e.message,'error');}
 }
 async function saveVisitRules(mode){
   if(!CU||!CU.isOwner){showToast('Only the owner can change this','error');return;}
   try{
     const SF=window.__SF;
     await SF.setDoc(SF.doc(SF.db,'config','visitRules'),{orderCheckIn:mode,updatedBy:CU.uid,updatedAt:new Date().toISOString()},{merge:true});
-    if(typeof _visitRules!=='undefined')_visitRules={orderCheckIn:mode};
+    if(typeof _visitRules!=='undefined')_visitRules={...(_visitRules||{}),orderCheckIn:mode};
     showToast(`Saved: ${OrderGate.MODES[mode]}`,'success');
   }catch(e){showToast('Could not save: '+e.message,'error');}
 }

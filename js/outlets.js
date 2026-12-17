@@ -8,6 +8,12 @@ let _outletNearLimit=60, _outletLocAt=0, _outletLocBusy=false, _outletLocErr=fal
 
 // Owner viewing all zones: pick one zone's outlets in the list ('' = all).
 let _outletZone='';
+// Managers: visits this week on the card (RouteAccess.weekCounts(), loaded by loadWeekVisits in js/orders.js)
+function _outletWeekBadge(id){
+  if(!isAdmin()||typeof _weekVisits==='undefined'||!_weekVisits)return'';
+  const c=_weekVisits.counts[id], n=c?c.visits:0;
+  return`<span class="bdg ${n?'bdg-gry':'bdg-ylw'}" style="font-size:10px" title="${n?`Check-ins since Monday (one per rep per day)${c.reps>1?` by ${c.reps} reps`:''}, last ${c.last}`:'No check-in since Monday'}">👣 ${n}× this week</span>`;
+}
 function setOutletZone(z){ _outletZone=z; _outletNearLimit=60; loadOutlets(); }
 const _outletZoneOf=o=>o._zoneId||o.zoneId||'';
 function _outletZoneBar(){
@@ -69,7 +75,9 @@ async function loadOutlets() {
   }
 
   // Load order/collection stats lazily
-  const [ordDocs2,colDocs2]=await Promise.all([sfGet('orders'),sfGet('collections')]);
+  const [ordDocs2,colDocs2]=await Promise.all([sfGet('orders'),sfGet('collections'),
+    // Managers: how often each outlet was visited this week (js/route-access.js)
+    isAdmin()&&typeof loadWeekVisits==='function'?loadWeekVisits().catch(e=>console.warn('[week visits]',e.message)):null]);
   const orders=ordDocs2.map(d=>d.data());
   const cols=colDocs2.map(d=>d.data());
 
@@ -108,7 +116,7 @@ async function loadOutlets() {
         <div class="olx-thumb" ${thumbSrc?`onclick="event.stopPropagation();openOutletPhoto('${o.id}','${sign?'sign':'cover'}')" role="button" aria-label="View photo"`:''}>${thumb}</div>
         <div class="olx-title">
           <div class="ol-name">${escH(o.name)}</div>
-          <div class="olx-meta"><span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>${isOwner()&&!_ownerZoneFilter&&_outletZoneOf(o)?`<span class="ol-zlbl">${escH(zoneName(_outletZoneOf(o)))}</span>`:''}
+          <div class="olx-meta"><span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>${_outletWeekBadge(o.id)}${isOwner()&&!_ownerZoneFilter&&_outletZoneOf(o)?`<span class="ol-zlbl">${escH(zoneName(_outletZoneOf(o)))}</span>`:''}
             ${km!==Infinity?`<span class="ol-dist">📍 ${fmtDist(km)}</span>`:`<span class="olx-nopin">No location</span>`}</div>
         </div>
       </div>

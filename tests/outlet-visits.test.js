@@ -136,3 +136,9 @@ test('check-out asks why there was no order, unless an order was taken or a reas
   assert.match(read('js/outlets.js'), /isDeliveryMan\(\)\|\|OutletVisits\.canUse\(\)\?'':`<button class="olx-btn np"/);
   assert.match(read('js/routes.js'), /OutletVisits\.canUse\(\)\?'':`<button class="btn btn-ghost btn-xs" onclick="openNPVisit/);
 });
+
+test('the few days before today, by the calendar', () => {
+  const OV = require('../js/outlet-visits.js');
+  assert.deepEqual(OV.recentDays('2026-03-01', 3), ['2026-02-28', '2026-02-27', '2026-02-26']);
+  assert.deepEqual(OV.recentDays('2027-01-01', 2), ['2026-12-31', '2026-12-30']);
+});

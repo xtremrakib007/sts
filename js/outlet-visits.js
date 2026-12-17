@@ -58,6 +58,14 @@
   }
 
   /** Was this open visit started before `today` ('YYYY-MM-DD')? */
+  /** The RECENT_DAYS days before today ('YYYY-MM-DD', calendar steps only). */
+  function recentDays(today, n) {
+    const k = n || (root.RouteAccess && root.RouteAccess.RECENT_DAYS) || 3;
+    return Array.from({ length: k }, (_, i) => {
+      const d = new Date(String(today) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (i + 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    });
+  }
   const isStale = (visit, today) => !!(visit && visit.status === 'open' && visit.date && visit.date < today);
 
   /** The check-out as a record VisitProof.verdict understands (null: none yet). */
@@ -119,8 +127,25 @@
   }
   /** The visit id when this person checked in at the outlet today (open or closed), else ''. */
   function visitedToday(outletId) { return (outletId && _dayMap()[outletId]) || ''; }
-  /** Order buttons for this outlet: reps after checking in there today; everyone else always. */
-  function orderOk(outletId) { return !canUse() || isCheckedInAt(outletId) || !!visitedToday(outletId); }
+  // Outlets this person visited on the few days before today
+  // (RouteAccess.RECENT_DAYS): { date: today, map: { outletId: 'YYYY-MM-DD' } }.
+  // They stay open for a follow-up order without a new check-in.
+  const RECENT_KEY = () => { try { return 'stsb_recentVisits_' + CU.uid; } catch (e) { return 'stsb_recentVisits_'; } }; // eslint-disable-line no-undef
+  let _rec = { date: '', map: {} };
+  function _recentMap() {
+    const t = _today();
+    if (_rec.date !== t) {
+      _rec = { date: t, map: {} };
+      try { const s = JSON.parse(localStorage.getItem(RECENT_KEY()) || 'null'); if (s && s.date === t && s.map) _rec = s; } catch (e) { /* private mode */ }
+    }
+    return _rec.map;
+  }
+  /** The day this person last visited the outlet in the days before today, else ''. */
+  function visitedRecently(outletId) { return (outletId && !visitedToday(outletId) && _recentMap()[outletId]) || ''; }
+  /** { outletId: date } visited before today (for New Order's "Visited lately"). */
+  function recentMap() { return { ..._recentMap() }; }
+  /** Order buttons for this outlet: reps after checking in there today (or lately); everyone else always. */
+  function orderOk(outletId) { return !canUse() || isCheckedInAt(outletId) || !!visitedToday(outletId) || !!visitedRecently(outletId); }
 
   /** Sales reps and regional managers check in at outlets. */
   function canUse() {
@@ -193,11 +218,25 @@
           await sfUpdate('outletVisits', v.id, autoCloseFields()).catch((e) => console.warn('[OutletVisits] auto-close failed:', e.message)); // eslint-disable-line no-undef
         }
       }
-      // Today's visits, open or closed: ordering there again needs no new check-in.
+      // Today's visits, open or closed: ordering there again needs no new
+      // check-in; nor at outlets visited on the few days before.
+      const before = recentDays(today);
       try {
-        const td = await sfGet('outletVisits', [where('createdBy', '==', CU.uid), where('date', '==', today)]); // eslint-disable-line no-undef
-        td.forEach((d) => { const x = d.data() || {}; _visited(x.outletId, d.id); });
-      } catch (e) { /* the phone's own list still works */ }
+        const td = await sfGet('outletVisits', [where('createdBy', '==', CU.uid), where('date', 'in', [today, ...before])]); // eslint-disable-line no-undef
+        const rec = {};
+        td.forEach((d) => {
+          const x = d.data() || {};
+          if (x.date === today) _visited(x.outletId, d.id);
+          else if (x.outletId && before.includes(x.date) && !(rec[x.outletId] > x.date)) rec[x.outletId] = x.date;
+        });
+        _rec = { date: today, map: rec };
+        try { localStorage.setItem(RECENT_KEY(), JSON.stringify(_rec)); } catch (e) { /* private mode */ }
+      } catch (e) {
+        try {
+          const td = await sfGet('outletVisits', [where('createdBy', '==', CU.uid), where('date', '==', today)]); // eslint-disable-line no-undef
+          td.forEach((d) => { const x = d.data() || {}; _visited(x.outletId, d.id); });
+        } catch (e2) { /* the phone's own list still works */ }
+      }
       const live = open.find((v) => !isStale(v, today));
       const keep = live && _open && _open.id === live.id ? _open : {};
       _remember(live ? { id: live.id, outletId: live.outletId, outletName: live.outletName, checkInAt: live.checkInAt, date: live.date,
@@ -398,7 +437,7 @@
 
   const api = {
     OUT_FIELDS, LONG_MIN, durationMin, fmtDuration, closeFields, autoCloseFields, isStale, outProofRec, summary, hhmm,
-    canUse, current, isCheckedInAt, visitedToday, orderOk, linkFor, restore, checkIn, checkOut, markShelfDone, markOrdered, markNoOrder, needsNoOrderReason, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
+    canUse, current, isCheckedInAt, visitedToday, visitedRecently, recentMap, recentDays, orderOk, linkFor, restore, checkIn, checkOut, markShelfDone, markOrdered, markNoOrder, needsNoOrderReason, buttonHtml, renderBanner, rowsHtml, actionsHtml, shelfCheck,
   };
   root.OutletVisits = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

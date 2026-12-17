@@ -1186,6 +1186,16 @@ exports.cashHandoverUpdated = functions.firestore.document('cashHandovers/{id}')
   return null;
 });
 
+// A rep asks to open another route for the day (routeRequests): tell the
+// admins; tell the rep when it is approved or declined.
+exports.routeRequestCreated = functions.firestore.document('routeRequests/{id}').onCreate((snap) =>
+  _deliver(nm.routeRequested(snap.data() || {}, snap.id), (snap.data() || {}).zoneId || null).catch((e) => console.warn('[routeRequest]', e.message)));
+exports.routeRequestUpdated = functions.firestore.document('routeRequests/{id}').onUpdate((change) => {
+  const after = change.after.data() || {};
+  return _deliver(nm.routeDecided(change.before.data() || {}, after, change.after.id), after.zoneId || null, after.repId)
+    .catch((e) => console.warn('[routeRequest]', e.message));
+});
+
 exports.fieldReturn = functions.firestore
   .document('field_returns/{id}')
   .onCreate(async (snap, ctx) => {

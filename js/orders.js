@@ -203,7 +203,7 @@ function _ordGateModal(){
 
 function _ordGateAsk(d){
   _ordGateModal();
-  const visible=(isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid)).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  const visible=(_ocAccess?allOutlets.filter(o=>_ocAccess.ids.has(o.id)):isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid)).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
   const name=id=>escH((allOutlets.find(o=>o.id===id)||{}).name||'');
   const pick=d.outletId?`<div style="font-size:14px;font-weight:700;margin-bottom:4px">🏪 ${name(d.outletId)}</div><input type="hidden" id="ogOutlet" value="${escH(d.outletId)}">`
     :`<div class="fgrp"><label class="flbl">Outlet *</label><select class="finp" id="ogOutlet"><option value="">— choose —</option>${visible.map(o=>`<option value="${escH(o.id)}">${escH(o.name||o.id)}</option>`).join('')}</select></div>`;
@@ -245,6 +245,293 @@ function _ordGateSkip(){
   closeM('mOrderGate');
   openNewOrder(id,{gated:true});
 }
+// ═══════════════ NEW ORDER: ROUTE → OUTLET ═══════════════
+// New Order opens on route cards; a route opens its outlets as cards. Which
+// routes a sales rep sees is the owner's setting (config/visitRules.routeAccess:
+// their own / all / only today's), plus what an admin opened for them today
+// (routeRequests) and outlets they visited on the last few days. Logic:
+// js/route-access.js. Admins, managers and the office see every route.
+let _ocPick={route:null,q:''};
+let _ocAccess=null;      // RouteAccess.view(...) for this order
+let _ocMyRequests=[];    // this rep's route requests for today
+const _ocRestricted=()=>!!CU&&CU.role==='sales_rep';
+
+async function _ocLoadAccess(){
+  const cfg=await _loadVisitRules();
+  const today=todayStr();
+  _ocMyRequests=[];
+  if(_ocRestricted()){
+    try{
+      const SF=window.__SF;
+      const q=await SF.getDocs(SF.query(SF.collection(SF.db,'routeRequests'),SF.where('repId','==',CU.uid),SF.where('date','==',today)));
+      _ocMyRequests=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+    }catch(e){console.warn('[route requests]',e.message);}
+  }
+  const recent=window.OutletVisits&&OutletVisits.recentMap?OutletVisits.recentMap():{};
+  // Checked in today counts as visited too ("Visited lately" shows both)
+  allOutlets.forEach(o=>{if(window.OutletVisits&&OutletVisits.visitedToday(o.id))recent[o.id]=today;});
+  _ocAccess=RouteAccess.view({mode:RouteAccess.modeOf(cfg),restricted:_ocRestricted(),routes:allRoutes,outlets:allOutlets,date:today,repId:CU.uid,
+    grants:RouteAccess.grantsFor(_ocMyRequests,CU.uid,today),recent});
+  return _ocAccess;
+}
+
+// The picker (route cards / outlet cards) or the order form under the chosen outlet.
+function _ocShowPick(on){
+  const pick=document.getElementById('ocPick'),form=document.getElementById('ocForm'),foot=document.getElementById('ocStep1Foot');
+  if(!pick||!form)return;
+  pick.style.display=on?'':'none';
+  form.style.display=on?'none':'';
+  if(foot)foot.style.display=on?'none':'';
+  ['ordRouteWrap','ordOutletWrap'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
+  if(on)_ocRenderPick();
+}
+
+function _ocState(o){
+  const ov=window.OutletVisits;
+  if(!ov)return'';
+  if(ov.isCheckedInAt(o.id))return'<span class="bdg bdg-grn" style="font-size:10px">🏪 Checked in</span>';
+  if(ov.visitedToday(o.id))return'<span class="bdg bdg-grn" style="font-size:10px">✅ Visited today</span>';
+  const r=ov.visitedRecently?ov.visitedRecently(o.id):'';
+  if(r)return`<span class="bdg bdg-blu" style="font-size:10px">🔁 Visited ${escH(_ocDayName(r))}</span>`;
+  return'';
+}
+function _ocDayName(d){
+  const t=todayStr();
+  if(d===RouteAccess.addDays(t,-1))return'yesterday';
+  return RoutePlan.DAY_NAMES[RoutePlan.weekday(d)-1]+' '+d.slice(8)+'/'+d.slice(5,7);
+}
+
+function _ocOutletCard(o){
+  const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
+  const photo=o.signboardPhoto||o.coverPhoto||'';
+  const wk=isAdmin()&&_weekVisits?_weekVisits.counts[o.id]:null;
+  const sub=[o.category||o.type||'',o.area||'',km!=null?(km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'):''].filter(Boolean).map(escH).join(' · ');
+  return`<div class="ocp-card" onclick="ocPickOutlet('${escH(o.id)}')">
+    <div class="ocp-thumb">${photo?`<img src="${escH(photo)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
+    <div class="ocp-info"><div class="ocp-name">${escH(o.name||'')}</div>
+      <div class="ocp-sub">${sub||'&nbsp;'}</div>
+      <div class="ocp-sub">${_ocState(o)}${isAdmin()&&_weekVisits?` <span class="bdg ${wk&&wk.visits?'bdg-gry':'bdg-ylw'}" style="font-size:10px" title="Check-ins this week (one per rep per day)">👣 ${escH(RouteAccess.countLabel(wk?wk.visits:0))}</span>`:''}</div></div>
+    <div class="ocp-act" onclick="event.stopPropagation()">
+      ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="openDirections('${escH(o.id)}')" title="Directions">🧭</button>`:''}
+      <button class="btn btn-primary btn-xs" onclick="ocPickOutlet('${escH(o.id)}')">📦 Order</button></div>
+  </div>`;
+}
+
+function _ocPickCss(){
+  if(document.getElementById('ocpCss'))return;
+  const st=document.createElement('style');st.id='ocpCss';
+  st.textContent=`.ocp-routes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ocp-route{background:var(--s1);border:1px solid var(--bdr);border-radius:14px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.ocp-route.today{border-color:var(--acc)}
+.ocp-route .ocp-rn{font-weight:700;font-size:14px}
+.ocp-route .ocp-rs{font-size:11px;color:var(--tx3)}
+.ocp-bar{height:5px;border-radius:3px;background:var(--s2);overflow:hidden;margin-top:4px}.ocp-bar>div{height:100%;background:var(--acc)}
+.ocp-card{display:flex;align-items:center;gap:10px;background:var(--s1);border:1px solid var(--bdr);border-radius:14px;padding:10px;margin-bottom:8px;cursor:pointer}
+.ocp-thumb{width:44px;height:44px;border-radius:10px;overflow:hidden;background:var(--s2);display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
+.ocp-thumb img{width:100%;height:100%;object-fit:cover}
+.ocp-info{flex:1;min-width:0}.ocp-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ocp-sub{font-size:11px;color:var(--tx3);margin-top:2px}
+.ocp-act{display:flex;gap:6px;flex-shrink:0}
+.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}`;
+  document.head.appendChild(st);
+}
+
+function _ocRenderPick(){
+  const box=document.getElementById('ocPick');
+  if(!box||!_ocAccess)return;
+  _ocPickCss();
+  const v=_ocAccess, q=(_ocPick.q||'').trim().toLowerCase();
+  const ok=o=>o.balanceStatus!=='pending'||!o.openingBalance;
+  const search=`<input class="finp" id="ocPickQ" placeholder="🔍 Search outlets…" value="${escH(_ocPick.q)}" oninput="_ocPick.q=this.value;_ocRenderPick();setTimeout(()=>{const i=document.getElementById('ocPickQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},0)" style="font-size:15px;padding:12px 14px;margin-bottom:10px">`;
+  let html='';
+  if(q){
+    const hits=allOutlets.filter(o=>v.ids.has(o.id)&&ok(o)&&[o.name,o.area,o.phone,o.route].some(x=>String(x||'').toLowerCase().includes(q)));
+    html=hits.length?hits.slice(0,60).map(_ocOutletCard).join(''):'<div style="padding:24px;text-align:center;color:var(--tx3);font-size:13px">No outlet found on your routes.</div>';
+  }else if(_ocPick.route){
+    const card=_ocPick.route==='_none'?{route:{name:'No route'},outlets:v.loose}:v.routes.find(c=>c.route.id===_ocPick.route);
+    const outs=(card?card.outlets:[]).filter(ok);
+    const done=o=>window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id));
+    const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):1e9;
+    outs.sort((a,b)=>(done(a)?1:0)-(done(b)?1:0)||dist(a)-dist(b)||String(a.name||'').localeCompare(String(b.name||'')));
+    html=`<button class="btn btn-ghost btn-sm" style="margin-bottom:10px" onclick="_ocPick.route=null;_ocRenderPick()">← All routes</button>
+      <div style="font-weight:700;font-size:16px;margin-bottom:8px">🗺️ ${escH(card?card.route.name:'')}</div>
+      ${outs.map(_ocOutletCard).join('')||'<div style="padding:16px;color:var(--tx3);font-size:13px">No outlets on this route.</div>'}`;
+  }else{
+    const today=todayStr();
+    const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(today)-1];
+    const visited=o=>window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id));
+    const routeCard=c=>{
+      const n=c.outlets.length, d=c.outlets.filter(visited).length;
+      return`<div class="ocp-route${c.planned?' today':''}" onclick="_ocPick.route='${escH(c.route.id)}';_ocRenderPick()">
+        <div class="ocp-rn">🗺️ ${escH(c.route.name||'')}</div>
+        <div class="ocp-rs">${n} outlet${n===1?'':'s'}${c.planned?` · <span style="color:var(--acc);font-weight:700">📅 Today</span>`:''}${c.opened?' · <span style="color:var(--blu);font-weight:700">🔓 Opened today</span>':''}</div>
+        ${c.planned||d?`<div class="ocp-rs">${d}/${n} visited</div><div class="ocp-bar"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>`:''}
+      </div>`;
+    };
+    const parts=[];
+    if(_ocRestricted()&&v.mode==='today'&&!v.plannedToday)parts.push(`<div class="card" style="padding:12px;font-size:12px;color:var(--tx2);margin-bottom:10px">📅 No route planned for you today (${escH(day)}). Ask to open a route below, or order at an outlet you visited lately.</div>`);
+    const recent=v.recent.filter(ok);
+    if(recent.length)parts.push(`<div class="ocp-h">🔁 Visited lately — open for orders</div>${recent.map(_ocOutletCard).join('')}`);
+    const opened=v.opened.filter(ok);
+    if(opened.length)parts.push(`<div class="ocp-h">🔓 Opened for you today</div>${opened.map(_ocOutletCard).join('')}`);
+    const cards=v.routes.map(routeCard);
+    if(v.loose.filter(ok).length)cards.push(routeCard({route:{id:'_none',name:'No route'},outlets:v.loose.filter(ok)}));
+    parts.push(`<div class="ocp-h">${_ocRestricted()&&v.mode==='today'?`Today's routes · ${escH(day)}`:'Routes'}</div>`+
+      (cards.length?`<div class="ocp-routes">${cards.join('')}</div>`:'<div style="padding:16px;color:var(--tx3);font-size:13px">No routes to show.</div>'));
+    if(_ocRestricted()){
+      const mine=_ocMyRequests.map(r=>`<div style="font-size:12px;padding:6px 0;border-top:1px solid var(--bdr)">${r.status==='approved'?'✅':r.status==='rejected'?'❌':'⏳'} ${escH(RouteAccess.requestLabel(r))} <span style="color:var(--tx3)">· ${r.status==='approved'?'opened':r.status==='rejected'?'declined'+(r.note?': '+escH(r.note):''):'waiting for approval'}</span></div>`).join('');
+      parts.push(`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRouteRequest()">🙋 Ask to open another route or outlet for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`);
+    }
+    html=parts.join('');
+  }
+  box.innerHTML=search+html;
+}
+
+// Tap an outlet: the check-in rule first (js/order-gate.js), then the order form.
+async function ocPickOutlet(id){
+  if(!_ocAccess||!_ocAccess.ids.has(id)){_ocNotOpen(id);return;}
+  if(!_ordGateExempt()){
+    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:id,
+      visited:!!OutletVisits.visitedToday(id),recent:OutletVisits.visitedRecently(id)});
+    if(d.ask){_ordGateAsk(d);return;}
+  }
+  const sel=document.getElementById('ordOutlet');
+  if(sel&&![...sel.options].some(op=>op.value===id)){const o=allOutlets.find(x=>x.id===id)||{};sel.insertAdjacentHTML('beforeend',`<option value="${escH(id)}">${escH(o.name||id)}</option>`);}
+  if(sel)sel.value=id;
+  _ocChosenHtml();
+  _ocShowPick(false);
+  ocOutletChanged();
+}
+function _ocChosenHtml(){
+  const el=document.getElementById('ocChosen');if(!el)return;
+  const id=document.getElementById('ordOutlet')?.value||'';
+  const o=allOutlets.find(x=>x.id===id);
+  el.innerHTML=o?`<div style="display:flex;align-items:center;gap:10px;background:var(--s1);border:1px solid var(--bdr);border-radius:12px;padding:10px 12px;margin-bottom:12px">
+    <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">🏪 ${escH(o.name||'')}</div><div style="font-size:11px;color:var(--tx3)">${escH(o.route||'')}</div></div>
+    <button class="btn btn-ghost btn-sm" onclick="ocChangeOutlet()">Change</button></div>`:'';
+}
+function ocChangeOutlet(){
+  const sel=document.getElementById('ordOutlet');if(sel)sel.value='';
+  ocOutletChanged();
+  const el=document.getElementById('ocChosen');if(el)el.innerHTML='';
+  _ocShowPick(true);
+}
+
+// An outlet that is not open for this rep today.
+function _ocNotOpen(id){
+  const o=allOutlets.find(x=>x.id===id)||{};
+  const mode=RouteAccess.modeOf(_visitRules);
+  if(confirm(`${o.name||'This outlet'} is not on your ${mode==='today'?"routes for today":'routes'}.\n\nAsk an admin to open it for you today?`))openRouteRequest(id);
+}
+
+// ── Ask an admin to open a route or some outlets, for today ──────────────
+function _rrModal(){
+  let el=document.getElementById('mRouteReq');
+  if(el)return el;
+  el=document.createElement('div');
+  el.className='moverlay';el.id='mRouteReq';el.style.display='none';
+  el.innerHTML=`<div class="modal" style="max-width:460px"><div class="mhdr"><div class="mttl">🙋 Open a route for today</div>
+    <button class="mcls" onclick='closeM("mRouteReq")'>✕</button></div><div class="mbody" id="rrBody"></div></div>`;
+  document.body.appendChild(el);
+  return el;
+}
+function openRouteRequest(outletId){
+  _rrModal();
+  const o=outletId?allOutlets.find(x=>x.id===outletId):null;
+  const routes=allRoutes.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  document.getElementById('rrBody').innerHTML=`
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">An admin opens it for you for today only. You get a notification when they answer.</div>
+    <div class="fgrp"><label class="flbl">Route *</label><select class="finp" id="rrRoute" onchange="_rrOutlets()"><option value="">— choose —</option>${routes.map(r=>`<option value="${escH(r.id)}"${o&&o.routeId===r.id?' selected':''}>${escH(r.name||r.id)}</option>`).join('')}</select></div>
+    <div class="fgrp"><label class="flbl">What to open</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px"><input type="radio" name="rrWhat" value="route"${o?'':' checked'} onchange="_rrOutlets()"> The whole route</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="radio" name="rrWhat" value="outlets"${o?' checked':''} onchange="_rrOutlets()"> Only some outlets</label></div>
+    <div id="rrOutlets" style="max-height:220px;overflow:auto;margin-bottom:10px"></div>
+    <div class="fgrp"><label class="flbl">Why? *</label><input class="finp" id="rrReason" maxlength="200" placeholder="e.g. covering for Bob, shop called for stock"></div>
+    <button class="btn btn-primary" style="width:100%" id="rrSend" onclick="sendRouteRequest()">Send request</button>`;
+  _rrOutlets(o?[o.id]:[]);
+  if(o&&!o.routeId){const r=document.querySelector('input[name=rrWhat][value=outlets]');if(r)r.checked=true;}
+  openM('mRouteReq');
+}
+function _rrOutlets(checked){
+  const box=document.getElementById('rrOutlets');if(!box)return;
+  const routeId=document.getElementById('rrRoute')?.value||'';
+  const what=(document.querySelector('input[name=rrWhat]:checked')||{}).value;
+  if(what!=='outlets'){box.innerHTML='';return;}
+  const keep=new Set(Array.isArray(checked)?checked:[...box.querySelectorAll('input:checked')].map(i=>i.value));
+  const outs=allOutlets.filter(o=>o.status!=='inactive'&&!o.deleted&&(routeId?o.routeId===routeId:keep.has(o.id)))
+    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  box.innerHTML=outs.length?outs.map(o=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;border-top:1px solid var(--bdr)"><input type="checkbox" value="${escH(o.id)}"${keep.has(o.id)?' checked':''}> ${escH(o.name||o.id)}</label>`).join('')
+    :'<div style="font-size:12px;color:var(--tx3)">Choose the route to see its outlets.</div>';
+}
+async function sendRouteRequest(){
+  const routeId=document.getElementById('rrRoute')?.value||'';
+  const what=(document.querySelector('input[name=rrWhat]:checked')||{}).value;
+  const outletIds=what==='outlets'?[...document.querySelectorAll('#rrOutlets input:checked')].map(i=>i.value):[];
+  const r=allRoutes.find(x=>x.id===routeId);
+  const rec={repId:CU.uid,repName:CU.name||'',zoneId:CU.zoneId||null,date:todayStr(),routeId:what==='outlets'?'':routeId, // only the ticked outlets, or the whole route
+    routeName:r?r.name||'':'',
+    outletIds,outletNames:outletIds.map(id=>(allOutlets.find(o=>o.id===id)||{}).name||'').slice(0,30),reason:(document.getElementById('rrReason')?.value||'').trim()};
+  if(what==='outlets'&&!outletIds.length){showToast('Tick the outlets to open','warn');return;}
+  if(what!=='outlets'&&!routeId){showToast('Choose the route','warn');return;}
+  const err=RouteAccess.requestError({...rec,routeId:rec.routeId||null});if(err){showToast(err,'error');return;}
+  const btn=document.getElementById('rrSend');if(btn){btn.disabled=true;btn.textContent='Sending…';}
+  try{
+    const SF=window.__SF;
+    await SF.addDoc(SF.collection(SF.db,'routeRequests'),{...rec,status:'pending',at:new Date().toISOString()});
+    closeM('mRouteReq');
+    showToast('Request sent. You will get a notification when an admin answers.','success');
+    if(document.getElementById('orderCatalog')?.style.display==='flex'){await _ocLoadAccess();_ocRenderPick();}
+  }catch(e){showToast('Could not send: '+e.message,'error');}
+  finally{if(btn){btn.disabled=false;btn.textContent='Send request';}}
+}
+
+// ── Admins: route requests waiting (Routes page) ─────────────────────────
+async function _loadRouteRequests(){
+  const SF=window.__SF;
+  const q=await SF.getDocs(SF.query(SF.collection(SF.db,'routeRequests'),SF.where('status','==','pending')));
+  const today=todayStr();
+  return q.docs.map(d=>({id:d.id,...d.data()}))
+    .filter(r=>r.date>=today&&(isOwner()||!CU.zoneId||r.zoneId===CU.zoneId))
+    .sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+}
+async function renderRouteRequests(boxId){
+  const box=document.getElementById(boxId||'routeRequests');
+  if(!box)return;
+  if(!isAdmin()){box.innerHTML='';return;}
+  let list=[];
+  try{list=await _loadRouteRequests();}catch(e){box.innerHTML='';console.warn('[route requests]',e.message);return;}
+  box.innerHTML=list.length?`<div class="card" style="padding:12px;margin-bottom:12px;border-color:var(--ylw)">
+    <div style="font-weight:700;margin-bottom:6px">🙋 Route requests (${list.length})</div>
+    ${list.map(r=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);flex-wrap:wrap">
+      <div style="flex:1;min-width:180px"><div style="font-size:13px;font-weight:600">${escH(r.repName||'A rep')} · ${escH(RouteAccess.requestLabel(r))}</div>
+        <div style="font-size:11px;color:var(--tx3)">${escH(r.date)}${r.outletNames&&r.outletNames.length>1?' · '+r.outletNames.map(escH).join(', '):''} · “${escH(r.reason||'')}”</div></div>
+      <button class="btn btn-grn btn-xs" onclick="decideRouteRequest('${escH(r.id)}',true)">✓ Open for today</button>
+      <button class="btn btn-red btn-xs" onclick="decideRouteRequest('${escH(r.id)}',false)">✕ Decline</button></div>`).join('')}
+  </div>`:'';
+}
+async function decideRouteRequest(id,ok){
+  if(!isAdmin())return;
+  let note='';
+  if(!ok){const n=prompt('Why? (optional, the rep sees it)');if(n===null)return;note=n.trim();}
+  try{
+    const SF=window.__SF;
+    await SF.updateDoc(SF.doc(SF.db,'routeRequests',id),{status:ok?'approved':'rejected',decidedBy:CU.uid,decidedByName:CU.name||'',decidedAt:new Date().toISOString(),...(note?{note:note.slice(0,200)}:{})});
+    showToast(ok?'Opened for today':'Declined','success');
+    renderRouteRequests();
+  }catch(e){showToast('Could not save: '+e.message,'error');}
+}
+
+// ── Admins and managers: visits per outlet this week ─────────────────────
+let _weekVisits=null; // { ws, at, counts }
+async function loadWeekVisits(force){
+  if(!isAdmin())return null;
+  const today=todayStr(), ws=RouteAccess.weekStart(today);
+  if(!force&&_weekVisits&&_weekVisits.ws===ws&&Date.now()-_weekVisits.at<5*60*1000)return _weekVisits;
+  const {where}=window.__SF;
+  const docs=await sfGet('outletVisits',[where('date','>=',ws)]);
+  _weekVisits={ws,at:Date.now(),counts:RouteAccess.weekCounts(docs.map(d=>d.data()),ws,today)};
+  return _weekVisits;
+}
 
 async function openNewOrder(preselectedOutletId=null,opts={}) {
   if(!isAdmin()) {
@@ -259,12 +546,16 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   }
   if(!allProducts.length || !allOutlets.length) await loadCachedData();
   if(!allProducts.length){showToast('No products yet. Add products first.','warn');return;}
+  // Which routes and outlets this person may order for (js/route-access.js)
+  const access=await _ocLoadAccess();
+  if(preselectedOutletId&&!access.ids.has(preselectedOutletId)&&allOutlets.some(o=>o.id===preselectedOutletId)){_ocNotOpen(preselectedOutletId);return;}
   // Checked in at the outlet? (js/order-gate.js)
   _ordGate={phone:opts.phone||null};
   if(!opts.gated&&!_ordGateExempt()){
-    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:preselectedOutletId||'',visited:!!(preselectedOutletId&&OutletVisits.visitedToday(preselectedOutletId))});
-    if(d.ask){_ordGateAsk(d);return;}
-    if(d.outletId)preselectedOutletId=d.outletId;
+    const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:preselectedOutletId||'',visited:!!(preselectedOutletId&&OutletVisits.visitedToday(preselectedOutletId)),recent:preselectedOutletId?OutletVisits.visitedRecently(preselectedOutletId):''});
+    // No outlet chosen yet: the route cards come first and ask per outlet.
+    if(d.ask&&preselectedOutletId){_ordGateAsk(d);return;}
+    if(d.go&&d.outletId&&access.ids.has(d.outletId))preselectedOutletId=d.outletId;
   }
 
   // Load stock from ERP inventory
@@ -283,8 +574,8 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
       allRoutes.map(r=>`<option value="${r.id}">${r.name}</option>`).join('');
   }
 
-  const visibleOutlets=isAdmin()?allOutlets:allOutlets.filter(o=>o.createdBy===CU.uid||o.assignedRepId===CU.uid);
-  window._ocAllOutlets=visibleOutlets.filter(o=>o.balanceStatus!=='pending'||!o.openingBalance);
+  // The outlets this person may order for (route cards: _ocRenderPick)
+  window._ocAllOutlets=allOutlets.filter(o=>access.ids.has(o.id)&&(o.balanceStatus!=='pending'||!o.openingBalance));
   _ocPopulateOutlets('');
   _ocAcct=null;
   const _oi=document.getElementById('ocOutletInfo');if(_oi)_oi.innerHTML='';
@@ -316,6 +607,9 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   document.getElementById('ocStep1').style.display='flex';
   document.getElementById('ocStep2').style.display='none';
   document.getElementById('ocStep3').style.display='none';
+  _ocPick={route:null,q:''};
+  _ocShowPick(true);
+  if(isAdmin())loadWeekVisits().then(()=>{if(document.getElementById('ocPick')?.style.display!=='none')_ocRenderPick();}).catch(e=>console.warn('[week visits]',e.message));
 }
 
 // ── Outlet account on the New Order screen: dues and last order ─────────────
@@ -487,6 +781,10 @@ function ocGoProducts(){
 function ocBack(){
   document.getElementById('ocStep2').style.display='none';
   document.getElementById('ocStep1').style.display='flex';
+  // Back to the order form under the chosen outlet (or the route cards)
+  const chosen=!!document.getElementById('ordOutlet')?.value;
+  if(chosen)_ocChosenHtml();
+  _ocShowPick(!chosen);
 }
 
 function ocGoCart(){
@@ -1391,7 +1689,7 @@ async function saveOrder() {
   if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
   // How the order was taken: at the outlet, by phone, or without check-in (js/order-gate.js).
   const exempt=_ordGateExempt();
-  const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt,visited:!!(window.OutletVisits&&OutletVisits.visitedToday(outletId))});
+  const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt,visited:!!(window.OutletVisits&&OutletVisits.visitedToday(outletId)),recent:window.OutletVisits&&OutletVisits.visitedRecently?OutletVisits.visitedRecently(outletId):''});
   const gateErr=exempt?'':OrderGate.saveError({mode:OrderGate.modeOf(_visitRules),exempt,fields:channel});
   if(gateErr){showToast(gateErr,'error');return;}
 
