@@ -491,3 +491,33 @@ wait for approval and enter its name and language in **Cloud API template for
 reminders**. If empty, the general Cloud template is used. With the default
 WhatsApp Web sender (wa-sender) no template is needed.
 Logic: `functions/payment-reminder.js`.
+
+## 29. Daily close by channel
+
+ERP → Accounting → **📊 Daily Close** (super admin, owner and Finance) shows
+one day on one page. Pick the date and press **🔄 Refresh**; the server works
+the day out in a few seconds (`stsb_daily_close/{date}`, functions
+`dailyCloseRefresh`). Every night at 23:50 the day is worked out once more
+(`dailyCloseNightly`).
+
+- **Sales by channel:** Sales App (reps), Website, WhatsApp, Office (orders
+  entered in the ERP) and **POS (RsPOS)** when the RsPOS link is on. Orders
+  count on their order date (COD / credit split, cancelled apart); deliveries
+  and failed deliveries on the day they happened. POS is the till sales of
+  the day less the refunds given that day, read straight from RsPOS.
+- **Payments received** that day by method (cash, cheque, online, other)
+  and the POS tills by method.
+- **Cash expected and received:** cash collected by drivers and reps, what
+  they handed over (less road expenses), what is not handed over yet, cash
+  taken at the office; against what the cashier received (💵 Cash Handover).
+  **Cash by person** shows who is short, waiting or has not handed over.
+  Till cash stays with RsPOS (its own cash-up) and shows separately. The
+  Cashbook cash count (🏦 Cashbook → 🔒 Close the day) shows if done.
+- **Stock problems:** products on the day's orders that are not in stock
+  records, orders whose stock could not be updated, stock below zero, more
+  reserved than on hand, POS sales not taken off ERP stock.
+
+The list at the top says what is still open. **🔒 Close the day** signs it
+off with your name; with open points a note is required. A closed day cannot
+be refreshed or reopened. **📤 Share** sends the summary as text (WhatsApp).
+Logic: `functions/daily-close.js`.
