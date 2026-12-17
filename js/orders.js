@@ -1680,7 +1680,7 @@ async function _creditLimitCheck(outletId, orderTotal) {
     ]);
     const orders=ordD.map(d=>d.data()), cols=colD.map(d=>d.data());
     const ordered=orders.filter(x=>x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
-    const paid=cols.reduce((s,x)=>s+(Number(x.amount)||0),0);
+    const paid=cols.filter(payCounts).reduce((s,x)=>s+(Number(x.amount)||0),0);
     const opening=outlet.balanceStatus==='approved'?(Number(outlet.openingBalance)||0):0;
     const outstanding=Math.max(0,ordered-paid+opening);
     const after=outstanding+(Number(orderTotal)||0);

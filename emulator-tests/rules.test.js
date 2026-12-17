@@ -616,7 +616,9 @@ describe('PRD roles: Finance, HR Manager, Warehouse Manager, Support', () => {
   test('Finance: money pages, not HR; cancellation only as a request', async () => {
     await assertSucceeds(getDoc(doc(as('finance'), 'stsb_invoices/f1')));
     await assertSucceeds(getDoc(doc(as('finance'), 'stsb_journal/j1')));
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_collections/fp1'), { invoiceId: 'f1', amount: 10, status: 'accepted', submittedBy: 'finance' }));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/fp0'), { invoiceId: 'f1', amount: 10, status: 'accepted', submittedBy: 'finance' }), 'recorded waiting, then accepted');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_collections/fp1'), { invoiceId: 'f1', amount: 10, status: 'pending_erp', submittedBy: 'finance' }));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_collections/fp1'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'finance' }));
     await assertSucceeds(setDoc(doc(as('finance'), 'stsb_expenses/x1'), { amount: 5, account: 6200, status: 'posted' }));
     await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { cancelRequest: { status: 'pending', reason: 'x', by: 'finance' }, updatedAt: 'now' }));
     await assertFails(updateDoc(doc(as('finance'), 'stsb_invoices/f1'), { status: 'void' }), 'approving stays with ERP admins');
@@ -1345,5 +1347,57 @@ describe('route requests (js/orders.js, js/route-access.js)', () => {
     await assertSucceeds(getDocs(query(collection(as('sub'), 'routeRequests'), where('status', '==', 'pending'))));
     await assertSucceeds(updateDoc(doc(as('sub'), 'routeRequests/r1'), decide('sub')));
     await assertFails(updateDoc(doc(as('admin'), 'routeRequests/r1'), decide('admin', { status: 'rejected', note: 'no' })), 'only once');
+  });
+});
+
+describe('collections audit: no double posting, no silent edits, voids with reason and approval', () => {
+  const pay = (extra = {}) => ({ id: 'COL-1', outletId: 'out1', amount: 50, mode: 'Cash', date: '2026-12-17', createdBy: 'rep', zoneId: 'z1', ...extra });
+  const vr = (by, extra = {}) => ({ status: 'pending', reason: 'Entered twice', by, byName: by, at: '2026-12-17T10:00:00Z', ...extra });
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'collections/k1'), pay());
+      await setDoc(doc(d, 'zones/z1/collections/k1'), pay());
+      await setDoc(doc(d, 'stsb_collections/w1'), { status: 'pending_erp', amount: 50, outletId: 'out1', submittedBy: 'rep' });
+      await setDoc(doc(d, 'stsb_collections/d1'), { status: 'pending_erp', amount: 50, outletId: 'out1', submittedBy: 'rep', dupOf: ['w1'], dupWhy: ['same amount, method and day'] });
+      await setDoc(doc(d, 'stsb_collections/a1'), { status: 'accepted', amount: 80, outletId: 'out1', submittedBy: 'rep', acceptedBy: 'cashier' });
+    });
+  });
+  test('Sales App: recorded once, money never edited, never deleted; the ERP decision is the server\'s', async () => {
+    await assertFails(setDoc(doc(as('rep'), 'collections/k2'), pay({ erpStatus: 'accepted' })), 'cannot arrive accepted');
+    await assertSucceeds(setDoc(doc(as('rep'), 'collections/k2'), pay()));
+    await assertFails(updateDoc(doc(as('owner'), 'collections/k1'), { amount: 5 }), 'no one edits the amount');
+    await assertFails(updateDoc(doc(as('admin'), 'zones/z1/collections/k1'), { date: '2026-12-01' }), 'or the date');
+    await assertFails(updateDoc(doc(as('owner'), 'collections/k1'), { erpStatus: 'void' }), 'the ERP decision is the server\'s');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'collections/k1'), { notes: 'called the shop' }), 'notes are fine');
+    await assertFails(deleteDoc(doc(as('owner'), 'collections/k1')), 'never deleted');
+    await assertFails(deleteDoc(doc(as('admin'), 'zones/z1/collections/k1')));
+  });
+  test('Sales App: the person who recorded it, or an admin, asks to void it with a reason', async () => {
+    await assertFails(updateDoc(doc(as('rep'), 'collections/k1'), { voidRequest: vr('rep', { reason: '' }) }), 'a reason');
+    await assertFails(updateDoc(doc(as('rep'), 'collections/k1'), { voidRequest: vr('admin') }), 'in their own name');
+    await assertFails(updateDoc(doc(as('rep2'), 'collections/k1'), { voidRequest: vr('rep2') }), 'not someone else\'s payment');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'collections/k1'), { voidRequest: vr('rep') }));
+    await assertSucceeds(updateDoc(doc(as('rep'), 'zones/z1/collections/k1'), { voidRequest: vr('rep') }));
+    await assertFails(updateDoc(doc(as('admin'), 'collections/k1'), { voidRequest: vr('admin') }), 'one request at a time');
+  });
+  test('ERP: recorded waiting; rejected only with a reason; a possible duplicate is accepted only when cleared', async () => {
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_collections/w1'), { status: 'rejected', rejectedAt: 'now', rejectedBy: 'cashier' }), 'a reason');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_collections/w1'), { status: 'rejected', rejectedAt: 'now', rejectedBy: 'cashier', rejectReason: 'Not received' }));
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_collections/d1'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'cashier' }), 'flagged as a duplicate');
+    await assertSucceeds(updateDoc(doc(as('cashier'), 'stsb_collections/d1'), { status: 'accepted', acceptedAt: 'now', acceptedBy: 'cashier', dupClearedBy: 'cashier', dupClearedAt: 'now' }));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/n1'), { status: 'pending_erp', amount: 1, submittedBy: 'finance', dupCheckedAt: 'x' }), 'the server checks for duplicates');
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_collections/w1')), 'nothing is deleted');
+  });
+  test('ERP: accepted money is locked; Finance asks to void, an ERP admin decides', async () => {
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { amount: 8 }), 'no edits after acceptance, not even the owner');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_collections/a1'), { status: 'void' }), 'not straight to void');
+    await assertFails(updateDoc(doc(as('cashier'), 'stsb_collections/a1'), { voidRequest: vr('cashier'), updatedAt: 'now' }), 'cashiers do not ask');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_collections/a1'), { voidRequest: vr('finance'), updatedAt: 'now' }));
+    const decided = (status) => ({ ...vr('finance'), status, decidedBy: 'owner', decidedByName: 'owner', decidedAt: 'now' });
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_collections/a1'), { status: 'void', voidRequest: { ...decided('approved'), decidedBy: 'finance' }, voidReason: 'Entered twice', voidedAt: 'now', voidedBy: 'finance' }), 'Finance cannot approve');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'void', voidRequest: decided('approved'), voidReason: 'other reason', voidedAt: 'now', voidedBy: 'owner' }), 'the reason asked for');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'void', voidRequest: decided('approved'), voidReason: 'Entered twice', voidedAt: 'now', voidedBy: 'owner' }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_collections/a1'), { status: 'accepted' }), 'a void stays void');
   });
 });

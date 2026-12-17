@@ -99,7 +99,7 @@ async function loadOutlets() {
   // four field actions (Order, Direction, WhatsApp, NP Visit) and a ⋮ menu.
   function buildOutletCard(o,i){
     const oOrders=orders.filter(x=>x.outletId===o.id&&x.status!=='Cancelled').reduce((s,x)=>s+(Number(x.total)||0),0);
-    const oCol=cols.filter(x=>x.outletId===o.id).reduce((s,x)=>s+(Number(x.amount)||0),0);
+    const oCol=cols.filter(x=>x.outletId===o.id&&payCounts(x)).reduce((s,x)=>s+(Number(x.amount)||0),0);
     const due=Math.max(0,oOrders-oCol+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0));
     const km=distKm(o);
     const sign=o.signboardPhoto||'';
@@ -1296,6 +1296,8 @@ function outletLedger(orders, cols, opening) {
   const due=o=>Math.max(0,(o.deliveredTotal!=null?Number(o.deliveredTotal):Number(o.total)||0)-(Number(o.returnedTotal)||0));
   const day=o=>o.date||(typeof o.createdAt==='string'?o.createdAt.slice(0,10):'');
   const live=orders.filter(o=>o.status!=='Cancelled'&&!o.appDeleted).sort((a,b)=>String(day(a)).localeCompare(String(day(b))));
+  // Payments the ERP rejected or voided do not count (js/payment-controls.js).
+  cols=(cols||[]).filter(c=>!['rejected','void'].includes(String(c.erpStatus||c.status||'')));
   const lines=live.map(o=>({o,amount:r2(due(o)),paid:0}));
   if(opening>0) lines.unshift({opening:true,amount:r2(opening),paid:0});
   let free=0;

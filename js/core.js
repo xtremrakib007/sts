@@ -313,6 +313,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 
 // addDoc with mirror: returns the zone doc ref (primary). The zone copy and
 // the root mirror are both started before waiting, so offline both are queued.
+// A payment the ERP rejected or voided no longer counts in any total
+// (js/payment-controls.js; the server copies erpStatus onto the payment).
+function payCounts(c) { return !!c && !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')); }
+
 async function sfAdd(colName, data) {
   const SF = window.__SF;
   const oz = _ownerWriteZone(colName);

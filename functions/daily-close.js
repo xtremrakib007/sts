@@ -148,7 +148,7 @@ function money({ collections, handovers, date }) {
   let officeCash = 0;
   const person = (id, name) => (people[id] = people[id] || { id, name: name || id, collected: 0, handed: 0, expected: 0, received: 0, waiting: 0, short: 0, over: 0, handovers: 0 });
   for (const c of collections || []) {
-    if (!c || c.date !== date || c.status === 'rejected' || !(num(c.amount) > 0)) continue;
+    if (!c || c.date !== date || ['rejected', 'void'].includes(str(c.erpStatus || c.status)) || !(num(c.amount) > 0)) continue;
     const m = modeOf(c), amt = r2(c.amount);
     byMode[m].n++; byMode[m].amount = r2(byMode[m].amount + amt);
     if (m !== 'cash') continue;

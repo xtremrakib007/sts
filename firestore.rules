@@ -97,6 +97,30 @@ service cloud.firestore {
     function _inZone(u, zoneId)      { return _isOwner(u) || (u.get('zoneId','') != '' && zoneId != '' && u.get('zoneId','') == zoneId); }
     function _isZoneAdmin(u, zoneId) { return _isOwner(u) || (_isAdminOrSub(u) && u.get('zoneId','') != '' && zoneId != '' && u.get('zoneId','') == zoneId); }
 
+    // ── Collections audit (js/payment-controls.js) ──
+    // A payment's money never changes after it is recorded and it is never
+    // deleted: a wrong one is rejected or voided in the ERP. Staff may only
+    // ask for a void, with a reason; the ERP's decision (erpStatus …) is
+    // written by the server alone.
+    function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo']; }
+    function _payServerKeys() { return ['erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus']; }
+    function _payCreateClean() { return !request.resource.data.keys().hasAny(_payServerKeys().concat(['voidRequest'])); }
+    function _payVoidRequestOk() {
+      let vr = request.resource.data.voidRequest;
+      return vr is map && vr.keys().hasOnly(['status', 'reason', 'by', 'byName', 'at'])
+        && vr.status == 'pending' && vr.by == request.auth.uid
+        && vr.reason is string && vr.reason.size() > 0 && vr.reason.size() <= 200
+        && resource.data.get('voidRequest', {}).get('status', '') != 'pending';
+    }
+    function _payAdminUpdateOk() {
+      let k = request.resource.data.diff(resource.data).affectedKeys();
+      return !k.hasAny(_payMoneyKeys().concat(_payServerKeys())) && (!k.hasAny(['voidRequest']) || _payVoidRequestOk());
+    }
+    function _payOwnVoidRequest() {
+      return resource.data.get('createdBy', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidRequest', 'updatedAt']) && _payVoidRequestOk();
+    }
+
     // Portal user check — is this auth uid a registered portal user?
     function isPortalUser() {
       return isSignedIn() && exists(/databases/$(database)/documents/portalUsers/$(request.auth.uid));
@@ -304,9 +328,13 @@ service cloud.firestore {
             // payment taken when completing a delivery (js/deliveries.js)
             || (_isDeliveryMan(ud()) && request.resource.data.createdBy == request.auth.uid
                 && request.resource.data.get('source', '') == 'delivery')
+          )
+          && _payCreateClean();
+        allow update: if isSignedIn() && (
+            (_isZoneAdmin(ud(), zoneId) && _payAdminUpdateOk())
+            || (_inZone(ud(), zoneId) && _payOwnVoidRequest())
           );
-        allow update: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
-        allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+        allow delete: if false; // voided in the ERP, never deleted
       }
 
       match /products/{productId} {
@@ -428,8 +456,9 @@ service cloud.firestore {
         // outlets have their own read rule above (no storemen); outlet
         // check-ins too (a rep reads only their own).
         allow read:  if isSignedIn() && _inZone(ud(), zoneId) && !(subCol in ['outlets', 'outletVisits']);
-        // Zone prices have their own rule (the writer must sign the change).
-        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && subCol != 'productOverrides';
+        // Zone prices have their own rule (the writer must sign the change);
+        // payments too (collections audit: never edited or deleted).
+        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && !(subCol in ['productOverrides', 'collections']);
       }
     }
 
@@ -551,9 +580,10 @@ service cloud.firestore {
               && request.resource.data.get('source', '') == 'delivery')
           // Portal: create their own payment records
           || (isPortalUser() && request.resource.data.createdBy == request.auth.uid)
-        );
+        ) && _payCreateClean();
       allow update: if isSignedIn() && (
-          _isAdminOrSub(ud())
+          (_isAdminOrSub(ud()) && _payAdminUpdateOk())
+          || _payOwnVoidRequest()
           // Portal: update only their own collection, limited fields
           || (
             isPortalUser()
@@ -562,7 +592,7 @@ service cloud.firestore {
                  .hasOnly(['notes','updatedAt','proofImage'])
           )
         );
-      allow delete: if isSignedIn() && _isAdmin(ud());
+      allow delete: if false; // voided in the ERP, never deleted
     }
 
     match /products/{productId} {
@@ -1999,19 +2029,49 @@ service cloud.firestore {
       allow update, delete: if isStsbERPAdmin();
     }
 
+    // Collections audit (js/payment-controls.js): a payment is recorded
+    // waiting, then accepted or rejected (with a reason); a possible
+    // duplicate (dupOf, set by the server) is accepted only by someone who
+    // says it is not one. Accepted money never changes: a wrong payment is
+    // voided — Finance asks with a reason, an ERP admin approves. Nothing is
+    // deleted; the server writes dupOf, allocations and the sync fields.
     match /stsb_collections/{collectionId} {
       allow read: if isStsbFinanceAdmin() || isStsbCashier() || isStsbDic();
-      allow delete: if isStsbERPAdmin();
-      // Cashier records money received at the office; it waits for acceptance like any other.
-      allow create: if isStsbFinanceAdmin()
-        || (isStsbCashier() && request.resource.data.status == 'pending_erp' && request.resource.data.submittedBy == request.auth.uid);
-      // Cashier accepts or rejects a waiting collection.
-      allow update: if isStsbFinanceAdmin()
-        || (isStsbCashier()
-            && resource.data.status == 'pending_erp'
-            && request.resource.data.status in ['accepted', 'rejected']
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy']));
+      allow delete: if false;
+      allow create: if (isStsbFinanceAdmin() || isStsbCashier())
+        && request.resource.data.status == 'pending_erp'
+        && request.resource.data.submittedBy == request.auth.uid
+        && !request.resource.data.keys().hasAny(['dupOf', 'dupWhy', 'dupCheckedAt', 'dupClearedBy', 'voidRequest', 'voidReason', 'voidedBy', 'acceptedBy', 'allocInvoiceIds', 'allocatedAt']);
+      allow update: if (isStsbFinanceAdmin() || isStsbCashier()) && resource.data.status == 'pending_erp' && (
+          (request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'dupClearedBy', 'dupClearedAt'])
+            && request.resource.data.acceptedBy == request.auth.uid
+            && (resource.data.get('dupOf', []).size() == 0 || request.resource.data.get('dupClearedBy', '') == request.auth.uid))
+          || (request.resource.data.status == 'rejected'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rejectedAt', 'rejectedBy', 'rejectReason'])
+            && request.resource.data.rejectedBy == request.auth.uid
+            && request.resource.data.rejectReason is string
+            && request.resource.data.rejectReason.size() > 0 && request.resource.data.rejectReason.size() <= 200)
+        )
+        // Finance asks to void an accepted payment
+        || (isStsbFinanceAdmin() && resource.data.status == 'accepted'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidRequest', 'updatedAt'])
+            && _payVoidRequestOk())
+        // An ERP admin decides: void it, or turn the request down
+        || (isStsbERPAdmin() && resource.data.status == 'accepted'
+            && resource.data.get('voidRequest', {}).get('status', '') == 'pending'
+            && request.resource.data.voidRequest.decidedBy == request.auth.uid
+            && request.resource.data.voidRequest.reason == resource.data.voidRequest.reason
+            && request.resource.data.voidRequest.by == resource.data.voidRequest.by
+            && (
+              (request.resource.data.status == 'void' && request.resource.data.voidRequest.status == 'approved'
+                && request.resource.data.voidedBy == request.auth.uid
+                && request.resource.data.voidReason == resource.data.voidRequest.reason
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidRequest', 'voidReason', 'voidedAt', 'voidedBy', 'updatedAt']))
+              || (request.resource.data.status == 'accepted' && request.resource.data.voidRequest.status == 'rejected'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidRequest', 'updatedAt']))
+            ));
     }
 
     // Customer price lists (js/price-lists.js): their own prices for chosen

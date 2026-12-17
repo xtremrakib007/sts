@@ -22,7 +22,8 @@
     const mine = (x) => x && x.date === date && (!x.createdBy || x.createdBy === uid);
     const orders = (p.orders || []).filter(mine);
     const live = orders.filter((o) => !cancelled(o));
-    const cols = (p.collections || []).filter(mine);
+    // A payment the ERP rejected or voided does not count (js/payment-controls.js).
+    const cols = (p.collections || []).filter(mine).filter((c) => !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')));
     const np = (p.visits || []).filter(mine);
     const ci = (p.checkins || []).filter(mine);
     const names = Object.fromEntries((p.outlets || []).map((o) => [o.id, o.name || '']));

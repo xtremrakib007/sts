@@ -428,7 +428,7 @@ async function loadMonitoring() {
 
     const overviewHtml=reps.map(rep=>{
       const myOrders=orders.filter(o=>o.createdBy===rep.uid);
-      const myCol=cols.filter(c=>c.createdBy===rep.uid).reduce((s,c)=>s+(c.amount||0),0);
+      const myCol=cols.filter(c=>c.createdBy===rep.uid&&payCounts(c)).reduce((s,c)=>s+(c.amount||0),0);
       const myAtt=att.filter(a=>a.userId===rep.uid).length;
       const myNP=visits.filter(v=>v.createdBy===rep.uid).length;
       const myOutlets=allOutlets.filter(o=>o.createdBy===rep.uid||o.assignedRepId===rep.uid).length;

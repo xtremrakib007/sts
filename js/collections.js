@@ -5,15 +5,17 @@ async function loadCollections() {
   const to=document.getElementById('colTo')?.value;
   const {where:wh3}=window.__SF;
   const colDocs=seesZone()?await sfGet('collections'):await sfGet('collections',[wh3('createdBy','==',CU.uid)]);
-  let cols=colDocs.map(d=>({id:d.id,...d.data()}));
+  let cols=colDocs.map(d=>({id:d.id,...d.data(),_docId:d.id}));
+  window.__colRows=Object.fromEntries(cols.map(c=>[c._docId,c]));
   cols.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
   if(srch)cols=cols.filter(c=>outletName(c.outletId).toLowerCase().includes(srch)||c.id.toLowerCase().includes(srch));
   if(from)cols=cols.filter(c=>c.date>=from);
   if(to)cols=cols.filter(c=>c.date<=to);
-  const total=cols.reduce((s,c)=>s+c.amount,0);
+  const live=cols.filter(payCounts); // rejected / voided payments stay listed but do not count
+  const total=live.reduce((s,c)=>s+c.amount,0);
   const today=todayStr();
-  const todayT=cols.filter(c=>c.date===today).reduce((s,c)=>s+c.amount,0);
-  const cash=cols.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
+  const todayT=live.filter(c=>c.date===today).reduce((s,c)=>s+c.amount,0);
+  const cash=live.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
   loadOutletDues();
   document.getElementById('colSummary').innerHTML=`
     <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${fmt(total)}</div><div class="cs-l">Total Collected</div></div>
@@ -24,11 +26,11 @@ async function loadCollections() {
     <td style="font-family:'Syne',sans-serif;font-size:12px;font-weight:700">${c.id}</td>
     <td style="font-size:12px">${outletName(c.outletId)}</td>
     <td style="font-size:12px;color:var(--tx2)">${userName(c.createdBy)}${isAdmin()?VisitProof.badgeFor(c):''}</td>
-    <td><span style="font-family:'Syne',sans-serif;font-weight:800;color:var(--grn)">${fmt(c.amount)}</span></td>
+    <td><span style="font-family:'Syne',sans-serif;font-weight:800;color:${payCounts(c)?'var(--grn)':'var(--tx3)'};${payCounts(c)?'':'text-decoration:line-through'}">${fmt(c.amount)}</span>${_colStatusBadge(c)}</td>
     <td><span class="bdg ${mC[c.mode]||'bdg-gry'}">${c.mode}</span></td>
     <td style="font-size:12px;color:var(--tx2)">${c.date}</td>
     <td style="font-size:11px;color:var(--tx2);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.notes||'—'}</td>
-    <td>${isAdmin()?`<button class="btn btn-red btn-xs" onclick="delCollection('${c.id}')">🗑</button>`:'—'}</td>
+    <td>${_canAskVoid(c)?`<button class="btn btn-ghost btn-xs" title="Ask the office to void this payment" onclick="requestCollectionVoid('${c._docId}')">🚫 Void</button>`:'—'}</td>
   </tr>`).join('')||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--tx3)">No collections found</td></tr>';
 }
 
@@ -68,7 +70,7 @@ async function loadOutletDues() {
   ordD.forEach(d => { const o = d.data(); if (!o.outletId || o.status === 'Cancelled') return;
     owed[o.outletId] = (owed[o.outletId] || 0) + _orderAmountDue(o);
     if (o.date && (!oldest[o.outletId] || o.date < oldest[o.outletId])) oldest[o.outletId] = o.date; });
-  colD.forEach(d => { const c = d.data(); if (c.outletId) paid[c.outletId] = (paid[c.outletId] || 0) + (Number(c.amount) || 0); });
+  colD.forEach(d => { const c = d.data(); if (c.outletId && payCounts(c)) paid[c.outletId] = (paid[c.outletId] || 0) + (Number(c.amount) || 0); });
   const mine = isAdmin() ? allOutlets : allOutlets.filter(o => o.createdBy === CU.uid || o.assignedRepId === CU.uid);
   const rows = mine.map(o => ({ o, due: Math.round(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + (o.balanceStatus === 'approved' ? Number(o.openingBalance) || 0 : 0)) * 100) / 100 }))
     .filter(r => r.due > 0).sort((a, b) => b.due - a.due);
@@ -97,7 +99,7 @@ async function loadOutletPendingBalance(outletId) {
   const [ordD,colD]=await Promise.all([sfGet('orders'),sfGet('collections')]);
   const outlet=allOutlets.find(o=>o.id===outletId)||{};
   const oOrders=ordD.map(d=>d.data()).filter(x=>x.outletId===outletId&&x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
-  const oCols=colD.map(d=>d.data()).filter(x=>x.outletId===outletId).reduce((s,x)=>s+x.amount,0);
+  const oCols=colD.map(d=>d.data()).filter(x=>x.outletId===outletId&&payCounts(x)).reduce((s,x)=>s+x.amount,0);
   const approvedBal=outlet.balanceStatus==='approved'?outlet.openingBalance:0;
   const outstanding=Math.max(0,oOrders-oCols+approvedBal);
   _pendingAmt=outstanding;
@@ -144,22 +146,36 @@ async function saveCollection() {
   } finally { _colSaving=false; }
 }
 
-async function delCollection(id) {
-  if(!isAdmin()){showToast('Only admin can delete records','error');return;}
-  if(isStrictAdmin()){
-    if(!confirm('Delete this collection record?'))return;
-    const cDocs=await sfGet('collections');
-    const _cTarget=cDocs.find(d=>d.data().id===id);
-    if(!_cTarget){showToast('Record not found','error');return;}
-    const _cDocId=_cTarget.id;
-    const _cZone=_cTarget.data().zoneId||_ownerZoneFilter||((!isOwner()&&CU.zoneId)?CU.zoneId:null);
-    await Promise.all([
-      window.__SF.deleteDoc(window.__SF.doc(window.__SF.db,'collections',_cDocId)).catch(()=>{}),
-      _cZone?window.__SF.deleteDoc(window.__SF.doc(window.__SF.db,'zones',_cZone,'collections',_cDocId)).catch(()=>{}):Promise.resolve()
-    ]);
-    showToast('Collection deleted','warn');loadCollections();
-  } else {
-    await requestDeleteApproval('collection',id,`Collection ${id}`);
-  }
+// ── Collections audit (js/payment-controls.js) ──
+// A payment is never deleted or edited. A wrong one is voided in the ERP:
+// the person who recorded it, or an admin, asks here with a reason; the
+// office rejects it (still waiting) or an ERP admin approves the void.
+// Once rejected or voided it stays listed, struck through, and no longer
+// counts in balances, reminders or the day's cash.
+const _COL_STATUS={pending_erp:['⏳','Waiting for the office','var(--ylw)'],accepted:['✅','Accepted','var(--grn)'],rejected:['✕','Rejected','var(--red)'],void:['🚫','Void','var(--red)']};
+function _colStatusBadge(c){
+  const st=_COL_STATUS[c.erpStatus];
+  const parts=[];
+  if(st)parts.push(`<span style="color:${st[2]}">${st[0]} ${st[1]}${c.erpReason?': '+escH(c.erpReason):''}</span>`);
+  if(c.voidRequestStatus==='pending'||(c.voidRequest&&c.voidRequest.status==='pending'&&!['rejected','void'].includes(c.erpStatus)))parts.push('<span style="color:var(--ylw)">🚫 Void asked</span>');
+  if(c.voidRequestStatus==='rejected')parts.push('<span style="color:var(--tx3)">Void turned down</span>');
+  return parts.length?`<div style="font-size:10px;margin-top:2px">${parts.join(' · ')}</div>`:'';
+}
+function _canAskVoid(c){
+  if(!c||['rejected','void'].includes(c.erpStatus))return false;
+  if(c.voidRequestStatus==='pending'||(c.voidRequest&&c.voidRequest.status==='pending'))return false;
+  return isAdmin()||c.createdBy===CU.uid;
+}
+async function requestCollectionVoid(docId) {
+  const c=(window.__colRows||{})[docId];
+  if(!_canAskVoid(c)){showToast('This payment cannot be voided from here','warn');return;}
+  const why=prompt(`Ask the office to void the payment of ${fmt(c.amount)} from ${outletName(c.outletId)}?\n\nPayments are never deleted. Reason (required):`);
+  if(why===null)return;
+  if(!why.trim()){showToast('A reason is needed','warn');return;}
+  try {
+    await sfUpdate('collections',docId,{voidRequest:{status:'pending',reason:why.trim().slice(0,200),by:CU.uid,byName:CU.name||'',at:new Date().toISOString()}});
+    showToast('Void asked — the office decides in the ERP','success');
+    loadCollections();
+  } catch(e){showToast('Could not ask: '+e.message,'error');}
 }
 

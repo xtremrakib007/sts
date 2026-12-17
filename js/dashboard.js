@@ -28,7 +28,7 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
   const totalSales=myOrders.filter(o=>o.status!=='Cancelled').reduce((s,o)=>s+(o.total||0),0);
   const todaySales=myOrders.filter(o=>o.date===t&&o.status!=='Cancelled').reduce((s,o)=>s+(o.total||0),0);
   const pendingCount=myOrders.filter(o=>o.status==='Pending').length;
-  const totalCollected=myCols.reduce((s,c)=>s+(c.amount||0),0);
+  const totalCollected=myCols.filter(payCounts).reduce((s,c)=>s+(c.amount||0),0);
 
   const myAttDocs=isAdmin()?attDocs:attDocs.filter(d=>d.data().userId===CU.uid);
   const todayAtt=myAttDocs.map(d=>d.data()).find(a=>a.date===t&&a.userId===CU.uid);
@@ -191,7 +191,7 @@ function _renderDeliveryDashboard(ordDocs, attDocs, colDocs = []) {
   // Outlets he delivered to that still owe money (stay here after his day is closed)
   const owed={}, paidBy={};
   ordDocs.forEach(d=>{const o=d.data(); if(!o.outletId||o.status==='Cancelled')return; owed[o.outletId]=(owed[o.outletId]||0)+_orderAmountDue(o);});
-  colDocs.forEach(d=>{const c=d.data(); if(c.outletId) paidBy[c.outletId]=(paidBy[c.outletId]||0)+(Number(c.amount)||0);});
+  colDocs.forEach(d=>{const c=d.data(); if(c.outletId&&payCounts(c)) paidBy[c.outletId]=(paidBy[c.outletId]||0)+(Number(c.amount)||0);});
   const dues=allOutlets.map(o=>({o,due:Math.round(Math.max(0,(owed[o.id]||0)-(paidBy[o.id]||0)+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0))*100)/100}))
     .filter(r=>r.due>0.009).sort((a,b)=>b.due-a.due);
   const duesCard=`<div class="card" style="margin-bottom:12px"><div class="card-hdr"><div><div class="card-ttl">🧾 Dues to collect</div><div class="card-sub">${dues.length?`${dues.length} outlet${dues.length>1?'s':''} · ${fmt(dues.reduce((s,r)=>s+r.due,0))}`:'Nothing owed'}</div></div></div>
@@ -244,7 +244,7 @@ async function _renderOwnerZoneSummary() {
       const orders=ordSnap.docs.map(d=>d.data());
       const cols=colSnap.docs.map(d=>d.data());
       const sales=orders.filter(o=>o.status!=='Cancelled').reduce((s,o)=>s+(o.total||0),0);
-      const collected=cols.reduce((s,c)=>s+(c.amount||0),0);
+      const collected=cols.filter(payCounts).reduce((s,c)=>s+(c.amount||0),0);
       const pending=orders.filter(o=>o.status==='Pending').length;
       const outlets=ouSnap.docs.length;
       return {z,sales,collected,pending,outlets};

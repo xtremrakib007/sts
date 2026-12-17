@@ -780,7 +780,7 @@ function _updateSidebarStats(ordDocs, colDocs) {
   const m=todayStr().slice(0,7);
   const myColTotal=colDocs.map(d=>d.data())
     .filter(c=>isAdmin()||c.createdBy===CU.uid)
-    .filter(c=>c.date&&c.date.startsWith(m))
+    .filter(c=>c.date&&c.date.startsWith(m)&&payCounts(c))
     .reduce((s,c)=>s+(c.amount||0),0);
 
   const elO=document.getElementById('sbStatOutlets');
