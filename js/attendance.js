@@ -69,6 +69,11 @@ function startCheckOut() {
   if(dayStr() !== todayStr()) {
     showToast('Check-out is only allowed on the current date','error');return;
   }
+  // Sales reps see their day first (js/day-summary.js), then the selfie.
+  if(_daySumRep()&&typeof DaySummary!=='undefined'){_daySummaryFirst();return;}
+  _startCheckOutSelfie();
+}
+function _startCheckOutSelfie(){
   selfieMode='checkout'; openSelfieModal('Check Out Selfie','Look at the camera clearly');
 }
 
@@ -531,3 +536,84 @@ function printPayslip() {
   setTimeout(done, 1500);
 }
 
+
+// ═══════════════ 📋 MY DAY: the rep's end-of-day summary ═══════════════
+// Logic: js/day-summary.js. Shown before a sales rep checks out, and on the
+// "My day" home tile (any time of day, any earlier day).
+let _myDayDate=null, _myDaySum=null;
+const _daySumRep=()=>!!CU&&CU.role==='sales_rep';
+
+async function _loadDaySummary(date){
+  const {where}=window.__SF;
+  const q=c=>sfGet(c,[where('createdBy','==',CU.uid),where('date','==',date)]).then(ds=>ds.map(d=>d.data()));
+  const [orders,collections,visits,checkins]=await Promise.all([q('orders'),q('collections'),q('visits'),q('outletVisits')]);
+  return DaySummary.summarize({date,uid:CU.uid,orders,collections,visits,checkins,routes:allRoutes,outlets:allOutlets,
+    queued:typeof _queuedWrites==='number'?_queuedWrites:0});
+}
+
+function _daySummaryHtml(s){
+  const tile=(ico,lbl,val,sub='')=>`<div style="background:var(--s2);border-radius:12px;padding:10px 12px"><div style="font-size:11px;color:var(--tx3)">${ico} ${lbl}</div>
+    <div style="font-family:Syne,sans-serif;font-size:18px;font-weight:700;margin-top:2px">${val}</div>${sub?`<div style="font-size:11px;color:var(--tx3);margin-top:2px">${sub}</div>`:''}</div>`;
+  const ico={open_visit:'🏪',queued:'⏳',missed:'⭕',held:'🕒',cash:'💵'};
+  const sec=(t,body)=>`<div style="font-weight:700;font-size:13px;margin:14px 0 6px">${t}</div>${body}`;
+  const row=(a,b)=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:5px 0;border-top:1px solid var(--bdr)"><span>${a}</span><span style="font-weight:600;white-space:nowrap">${b}</span></div>`;
+  return `${s.todo.length?`<div style="border:1px solid var(--ylw);border-radius:12px;padding:8px 12px;margin-bottom:10px">${s.todo.map(t=>`<div style="font-size:12px;padding:3px 0">${ico[t.kind]||'•'} ${escH(t.text)}${t.kind==='cash'?`: <strong>${fmt(s.collections.cash)}</strong>`:''}</div>`).join('')}</div>`:'<div style="font-size:12px;color:var(--grn);margin-bottom:10px">✅ Nothing left open.</div>'}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      ${tile('📦','Orders',s.orders.count,fmt(s.orders.value)+(s.orders.count?` · avg ${fmt(s.orders.avg)}`:''))}
+      ${tile('💰','Collected',fmt(s.collections.total),s.collections.cash?`Cash ${fmt(s.collections.cash)}`:'No cash')}
+      ${tile('🏪','Outlets visited',s.outlets.visited,`${s.outlets.ordered} ordered${s.outlets.strikeRate!=null?` · ${s.outlets.strikeRate}%`:''}`)}
+      ${tile('📍','Check-ins',s.checkins.count,s.checkins.avgMin!=null?`avg ${s.checkins.avgMin} min · ${Math.floor(s.checkins.minutes/60)}h ${s.checkins.minutes%60}m in all`:'')}
+    </div>
+    ${s.plan?sec(`🗺️ Today's plan · ${escH(s.plan.routes.join(', '))}`,`<div style="font-size:12px">${s.plan.visited}/${s.plan.planned} visited (${s.plan.pct}%)</div>
+      <div style="height:6px;border-radius:3px;background:var(--s2);margin:6px 0;overflow:hidden"><div style="height:100%;width:${s.plan.pct}%;background:var(--acc)"></div></div>
+      ${s.plan.missed.length?`<div style="font-size:12px;color:var(--tx3)">⭕ Not visited: ${s.plan.missed.map(escH).join(', ')}</div>`:''}`):''}
+    ${s.orders.list.length?sec('📦 Orders',s.orders.list.map(o=>row(`${escH(o.outlet||'—')}${o.van?' 🚚':''}${o.status==='Pending'?' <span class="bdg bdg-ylw" style="font-size:9px">Waiting approval</span>':''}`,fmt(o.total))).join('')):''}
+    ${s.collections.count?sec('💰 Collections by method',Object.entries(s.collections.byMode).map(([k,v])=>row(escH(k),fmt(v))).join('')):''}
+    ${s.noOrder.count?sec(`📝 No order (${s.noOrder.count})`,s.noOrder.reasons.map(([r,n])=>row(escH(r),n)).join('')):''}`;
+}
+
+// Home tile: any day, with a date picker and Share.
+async function loadMyDay(){
+  const box=document.getElementById('myDayBody');if(!box)return;
+  const date=_myDayDate||todayStr();
+  box.innerHTML=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <input type="date" class="finp" value="${escH(date)}" max="${todayStr()}" style="width:160px" onchange="_myDayDate=this.value||null;loadMyDay()">
+      <button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="shareMyDay()">📤 Share</button></div>
+    <div id="myDayInner" style="padding:20px;text-align:center;color:var(--tx3)">Loading…</div>`;
+  try{
+    await loadCachedData();
+    _myDaySum=await _loadDaySummary(date);
+    const el=document.getElementById('myDayInner');if(el){el.style.cssText='';el.innerHTML=_daySummaryHtml(_myDaySum);}
+  }catch(e){const el=document.getElementById('myDayInner');if(el)el.innerHTML=`<div style="color:var(--red)">${escH(e.message)}</div>`;}
+}
+async function shareMyDay(){
+  if(!_myDaySum)return;
+  const text=DaySummary.text(_myDaySum,CU.name||'',fmt);
+  try{ if(navigator.share){await navigator.share({title:'My day',text});return;} }catch(e){if(e&&e.name==='AbortError')return;}
+  window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank');
+}
+
+// Before a sales rep checks out: their day, and what is still open.
+function _myDayModal(){
+  let el=document.getElementById('mMyDay');
+  if(el)return el;
+  el=document.createElement('div');el.className='moverlay';el.id='mMyDay';el.style.display='none';
+  el.innerHTML=`<div class="modal" style="max-width:480px"><div class="mhdr"><div class="mttl">📋 Your day</div>
+    <button class="mcls" onclick='closeM("mMyDay")'>✕</button></div><div class="mbody" id="myDayModalBody"></div></div>`;
+  document.body.appendChild(el);
+  return el;
+}
+async function _daySummaryFirst(){
+  _myDayModal();
+  const body=document.getElementById('myDayModalBody');
+  body.innerHTML='<div style="padding:20px;text-align:center;color:var(--tx3)">Adding up your day…</div>';
+  openM('mMyDay');
+  let s=null;
+  try{await loadCachedData();s=await _loadDaySummary(todayStr());_myDaySum=s;}catch(e){console.warn('[my day]',e.message);}
+  const openVisit=s&&s.todo.some(t=>t.kind==='open_visit');
+  body.innerHTML=`${s?_daySummaryHtml(s):'<div style="font-size:12px;color:var(--tx3)">Could not add up your day (offline?). You can still check out.</div>'}
+    <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+      ${s?'<button class="btn btn-ghost" onclick="shareMyDay()">📤 Share</button>':''}
+      ${openVisit&&window.OutletVisits?'<button class="btn btn-ghost" onclick="closeM(\'mMyDay\');OutletVisits.checkOut()">🏪 Check out of the outlet</button>':''}
+      <button class="btn btn-red" style="flex:1" onclick="closeM('mMyDay');_startCheckOutSelfie()">📷 Check out for the day</button></div>`;
+}
