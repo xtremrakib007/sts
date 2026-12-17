@@ -598,3 +598,28 @@ yourself says so: another admin decides it.
 
 New void and write-off requests also send a push to the owner and super
 admins. Logic: `js/approvals.js`.
+
+## 33. SST Report
+
+ERP → Accounting → 🧾 **SST Report** (Finance, owner and super admins) is a
+working paper for the SST-02 return. Pick the first and last month of the
+taxable period (it starts on the last finished two-month block) and press
+**Work it out**; the server adds it up in a few seconds
+(`stsb_tax_reports/{YYYY-MM_YYYY-MM}`, function `taxReportRefresh`).
+
+- **Tills (RsPOS)**: every sale line keeps its tax, rate and value. The report
+  groups them (Sales Tax 10%, Service Tax 8%, exempt…). Refunds made in the
+  period take back their share of the value and tax, line by line, even for
+  sales made before the period.
+- **ERP invoices** dated in the period (not void): any SST on them, less credit
+  notes on invoiced orders.
+- **Orders without an invoice** (Sales App, website, WhatsApp, office),
+  delivered in the period, net of returns: shown as sales with no SST.
+
+The **Check before filing** box warns when RsPOS is not linked or could not be
+read, when there is no SST number in Settings → Company, and when the tills
+charged SST but wholesale did not.
+
+Nothing is posted to the books (account 2500 SST payable is not used). Check
+the figures before filing. Export to Excel or print. Logic:
+`functions/tax-report.js`.

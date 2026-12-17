@@ -1006,7 +1006,7 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'writeOffs', 'journal', 'finReports', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'writeOffs', 'journal', 'finReports', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'stockValue', 'staffChat'],
@@ -1360,6 +1360,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="expenses" onclick="goPage('expenses')"><span class="ico">🧾</span> Expenses</div>
       <div class="sb-item" data-page="cashbook" onclick="goPage('cashbook')"><span class="ico">🏦</span> Cashbook &amp; Bank</div>
       <div class="sb-item" data-page="dailyClose" onclick="goPage('dailyClose')"><span class="ico">📊</span> Daily Close</div>
+      <div class="sb-item" data-page="taxReport" onclick="goPage('taxReport')"><span class="ico">🧾</span> SST Report</div>
       <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
@@ -1405,6 +1406,7 @@ const pageConfig = {
   dailyClose:     {title:'Daily Close', icon:'📊'},
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
+  taxReport:      {title:'SST Report', icon:'🧾'},
   journal:        {title:'Journal',         icon:'📒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
@@ -1552,7 +1554,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -5983,6 +5985,85 @@ window.plDelete = async function() {
   if (!e.id || !confirm(`Delete the price list "${e.name}"? Its customers go back to normal prices.`)) return;
   try { await deleteDoc(doc(_db, C('price_lists'), e.id)); showToast('Price list deleted'); window.priceLists(); }
   catch (err) { showToast('Could not delete: ' + err.message, 'error'); }
+};
+
+// ── SST tax report (functions/tax-report.js) ──
+// A working paper for the SST-02 return: pick the taxable period (two
+// months by default), the server adds up the tills (per tax and rate),
+// ERP invoices and orders without an invoice. Nothing is posted.
+const _TX_CH = { app: '📱 Sales App', website: '🛒 Website', whatsapp: '💬 WhatsApp', office: '🏢 Office (ERP)' };
+function _txLastPeriod() {
+  const [y, mo] = _localDate().split('-').map(Number);
+  let fy = y, fm = Math.floor((mo - 1) / 2) * 2 + 1 - 2;
+  if (fm < 1) { fm += 12; fy--; }
+  const p = (n) => String(n).padStart(2, '0');
+  return { from: `${fy}-${p(fm)}`, to: `${fy}-${p(fm + 1)}` };
+}
+window.taxReportPage = async function(opts = {}) {
+  const mc = document.getElementById('mainContent');
+  const st = window.__txState = window.__txState || _txLastPeriod();
+  const id = `${st.from}_${st.to}`;
+  if (!opts.quiet) mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDoc(doc(_db, C('tax_reports'), id));
+    const d = snap.exists() ? snap.data() : {};
+    const R = d.report, waiting = !!d.refreshAt && !(d.computedAt && d.computedAt >= d.refreshAt) && !d.error;
+    const num = (v) => v == null ? '—' : fmt(v);
+    const kpi = (label, val, color) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val">${val}</div><div class="kpi-lbl">${label}</div></div>`;
+    let body = '';
+    if (R) {
+      const T = R.totals;
+      const lines = R.lines.map(l => `<tr><td>${_esc(l.source)}</td><td><strong>${_esc(l.label)}</strong></td><td style="text-align:right">${num(l.gross)}</td><td style="text-align:right">${l.refunds ? '−' + fmt(l.refunds) : '—'}</td><td style="text-align:right">${num(l.value)}</td><td style="text-align:right;font-weight:700">${fmt(l.tax)}</td></tr>`).join('');
+      const noSst = [
+        R.noSst.posExempt ? ['POS — exempt / no tax', R.noSst.posExempt] : null,
+        ['ERP invoices with no SST (less credit notes)', R.noSst.invoices],
+        ...Object.entries(R.noSst.orders || {}).map(([ch, x]) => [`Orders without an invoice — ${_TX_CH[ch] || ch} (${x.count})`, x.value]),
+      ].filter(Boolean).map(([k, v]) => `<tr><td>${_esc(k)}</td><td style="text-align:right">${fmt(v)}</td></tr>`).join('');
+      body = `
+        <div class="kpi-grid" style="margin-bottom:14px">${kpi('Sales Tax payable', fmt(T.salesTax), 'var(--red)')}${kpi('Service Tax payable', fmt(T.serviceTax), 'var(--red)')}${kpi('Total SST payable', fmt(T.tax), 'var(--acc)')}${kpi('Taxable sales', fmt(T.taxableValue), 'var(--blu)')}${kpi('Sales with no SST', fmt(T.exemptValue), 'var(--tx3)')}</div>
+        ${R.checks.length ? `<div class="card" style="padding:12px 14px;margin-bottom:14px;border-left:3px solid var(--ylw)"><div style="font-weight:700;margin-bottom:6px">⚠️ Check before filing</div>${R.checks.map(c => `<div style="font-size:12px;margin:3px 0">• ${_esc(c)}</div>`).join('')}</div>` : ''}
+        <div class="card" style="margin-bottom:14px"><div style="padding:12px 14px 0;font-weight:700">Tax charged, by tax and rate</div><div class="twrap"><table><thead><tr><th>Source</th><th>Tax and rate</th><th style="text-align:right">Sales</th><th style="text-align:right">Refunds</th><th style="text-align:right">Net sales</th><th style="text-align:right">Tax</th></tr></thead>
+          <tbody>${lines || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:20px">No taxed sales in this period</td></tr>'}</tbody></table></div></div>
+        <div class="card" style="margin-bottom:14px"><div style="padding:12px 14px 0;font-weight:700">Sales with no SST charged</div><div class="twrap"><table><tbody>${noSst}</tbody></table></div></div>
+        <div style="font-size:11px;color:var(--tx3)">Tills: ${R.pos.linked ? `${R.pos.sales} sale(s), ${R.pos.refunds} refund(s)` : 'not linked'} · Invoices: ${R.invoices.count} (${R.invoices.withSst} with SST) · Credit notes: ${R.creditNotes.count}. Sales count on the sale / invoice / delivery date; refunds in the period take back their share of the tax.
+          A working paper for the SST-02 return: check it before filing. Nothing is posted to the books. Worked out ${_esc(fmtDate(d.computedAt))}.</div>`;
+    }
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">SST Report</div><div class="page-sub">${_esc(R ? `${R.company.name || ''}${R.company.sstNo ? ' · SST No. ' + R.company.sstNo : ''} · ` : '')}${_esc(st.from)} to ${_esc(st.to)}</div></div>
+        <div class="srch-bar">
+          <label style="font-size:12px">From <input type="month" class="finp" style="width:auto" value="${_esc(st.from)}" onchange="__txState.from=this.value;taxReportPage()"></label>
+          <label style="font-size:12px">to <input type="month" class="finp" style="width:auto" value="${_esc(st.to)}" onchange="__txState.to=this.value;taxReportPage()"></label>
+          <button class="btn btn-primary" onclick="taxReportRefresh()" ${waiting ? 'disabled' : ''}>${waiting ? '⏳ Working it out…' : R ? '🔄 Work it out again' : '🧮 Work it out'}</button>
+          ${R ? '<button class="btn btn-ghost" onclick="taxReportExport()">⬇️ Excel</button><button class="btn btn-ghost" onclick="window.print()">🖨️ Print</button>' : ''}</div></div>
+      ${d.error ? `<div class="card" style="padding:12px;margin-bottom:12px;color:var(--red)">Could not work it out: ${_esc(d.error)}</div>` : ''}
+      ${body || (waiting ? '' : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">Pick the taxable period and press <strong>Work it out</strong>. It takes a few seconds.</div>')}`;
+    window.__txReport = R || null;
+    if (waiting) {
+      window.__txTries = opts.quiet ? (window.__txTries || 0) + 1 : 0;
+      if (window.__txTries < 40) setTimeout(() => { if (window.__curPage === 'taxReport' && window.__txState && `${window.__txState.from}_${window.__txState.to}` === id) window.taxReportPage({ quiet: true }); }, 3000);
+    }
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.taxReportRefresh = async function() {
+  const st = window.__txState || _txLastPeriod();
+  if (!/^\d{4}-\d{2}$/.test(st.from) || !/^\d{4}-\d{2}$/.test(st.to) || st.to < st.from) return showToast('Pick the first and last month', 'warn');
+  const id = `${st.from}_${st.to}`;
+  try {
+    await setDoc(doc(_db, C('tax_reports'), id), { period: id, refreshAt: new Date().toISOString(), refreshBy: uid() }, { merge: true });
+    window.taxReportPage({ quiet: true });
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.taxReportExport = async function() {
+  const R = window.__txReport; if (!R) return;
+  const header = ['Source', 'Tax and rate', 'Sales', 'Refunds', 'Net sales', 'Tax'];
+  const rows = R.lines.map(l => [l.source, l.label, l.gross, l.refunds, l.value, l.tax]);
+  rows.push(['Invoices', 'No SST charged', null, null, R.noSst.invoices, 0]);
+  if (R.noSst.posExempt) rows.push(['POS', 'Exempt / no tax', null, null, R.noSst.posExempt, 0]);
+  Object.entries(R.noSst.orders || {}).forEach(([ch, x]) => rows.push(['Orders without invoice', `${_TX_CH[ch] || ch} — no SST`, null, null, x.value, 0]));
+  rows.push(['', 'Sales Tax payable', null, null, null, R.totals.salesTax], ['', 'Service Tax payable', null, null, null, R.totals.serviceTax], ['', 'Total SST payable', null, null, null, R.totals.tax]);
+  const name = `sst-${R.period.id}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
 };
 
 // ── Approvals inbox (js/approvals.js) ──

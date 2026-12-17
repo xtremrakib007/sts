@@ -104,5 +104,5 @@ test('wired in: server copy, trigger, books, audit, rules, ERP screens', () => {
   assert.match(erp, /<script defer src="\/vendor\/write-offs\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(erp, /writeOffs: \(\) => window\.writeOffsPage\(\)/);
   assert.match(read('build.js'), /'js\/write-offs\.js': 'vendor\/write-offs\.js'/);
-  assert.match(read('js/roles.js'), /'dailyClose', 'writeOffs', 'journal'/);
+  assert.match(read('js/roles.js'), /'dailyClose', (?:'taxReport', )?'writeOffs', 'journal'/);
 });

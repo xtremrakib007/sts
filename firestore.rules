@@ -2007,6 +2007,19 @@ service cloud.firestore {
             && 'report' in resource.data));
       allow delete: if false;
     }
+    // SST tax report (functions/tax-report.js): Finance asks for a period
+    // (YYYY-MM_YYYY-MM) to be worked out; the server writes the report.
+    match /stsb_tax_reports/{periodId} {
+      allow read: if isStsbFinanceAdmin();
+      allow create, update: if isStsbFinanceAdmin()
+        && periodId.matches('^[0-9]{4}-[0-9]{2}_[0-9]{4}-[0-9]{2}$')
+        && (resource == null
+              ? request.resource.data.keys().hasOnly(['period', 'refreshAt', 'refreshBy'])
+              : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refreshAt', 'refreshBy']))
+        && request.resource.data.refreshBy == request.auth.uid
+        && request.resource.data.refreshAt is string;
+      allow delete: if false;
+    }
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
       allow read, create, delete: if isStsbFinanceAdmin();

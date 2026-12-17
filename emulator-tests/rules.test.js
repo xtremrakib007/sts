@@ -1461,3 +1461,18 @@ describe('bad-debt write-offs: a reason, asked by Finance, approved by an ERP ad
     await assertSucceeds(deleteDoc(doc(as('admin'), 'zones/z1/outlets/out1')), 'zone admins still delete zone outlets');
   });
 });
+
+describe('SST report: Finance asks, the server works it out', () => {
+  const ask = (by) => ({ period: '2026-01_2026-02', refreshAt: '2026-12-17T10:00:00Z', refreshBy: by });
+  test('Finance can ask and read; nobody writes the report or deletes it', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_tax_reports/2026-01_2026-02'), ask('finance')));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_tax_reports/2026-01_2026-02')));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_tax_reports/2026-01_2026-02'), { refreshAt: 'later', refreshBy: 'owner' }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_tax_reports/2026-01_2026-02'), { refreshAt: 'x', refreshBy: 'finance', report: { totals: { tax: 0 } } }), 'the report is the server\'s');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_tax_reports/2026-03_2026-04'), ask('owner')), 'in their own name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_tax_reports/bad'), ask('finance')), 'a period id');
+    await assertFails(setDoc(doc(as('cashier'), 'stsb_tax_reports/2026-05_2026-06'), ask('cashier')), 'not cashiers');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_tax_reports/2026-01_2026-02')), 'not the field');
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_tax_reports/2026-01_2026-02')), 'never deleted');
+  });
+});

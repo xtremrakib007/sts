@@ -3095,6 +3095,61 @@ exports.dailyCloseNightly = functions.runWith({ timeoutSeconds: 120, memory: '51
     return null;
   });
 
+// ═══════════════════════════════════════════════════════════════
+// SST TAX REPORT (functions/tax-report.js) — a working paper for the SST-02
+// return. ERP → Accounting → 🧾 SST Report writes refreshAt on
+// stsb_tax_reports/{YYYY-MM_YYYY-MM}; this works the period out: RsPOS till
+// sales per tax and rate (through the link), ERP invoices and credit notes,
+// and orders delivered without an invoice. Nothing is posted to the books.
+// ═══════════════════════════════════════════════════════════════
+const TAXR = require('./tax-report');
+async function _posForPeriod(p) {
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return TAXR.posTax({ linked: false, period: p, dayOf: _dcDay });
+  try {
+    const col = _rsposDb(cfg.projectId).collection(`companies/${cfg.companyId}/sales`);
+    const from = Date.parse(p.firstDay + 'T00:00:00Z') - 15 * 3600e3, to = Date.parse(p.lastDay + 'T00:00:00Z') + 39 * 3600e3;
+    const T = admin.firestore.Timestamp.fromMillis;
+    const range = (f) => col.where(f, '>=', T(from)).where(f, '<', T(to)).get();
+    const [s, r, old] = await Promise.all([range('createdAt'), range('lastRefundAt'), range('refundedAt')]);
+    const rows = (q) => q.docs.map((d) => ({ id: d.id, ...d.data() }));
+    return TAXR.posTax({ sales: rows(s), refundSales: [...rows(r), ...rows(old)], period: p, dayOf: _dcDay });
+  } catch (e) {
+    console.error('[tax report] RsPOS', e.message);
+    return TAXR.posTax({ sales: [], period: p, dayOf: _dcDay, error: e.message });
+  }
+}
+async function _buildTaxReport(p) {
+  const iso = (t) => new Date(t).toISOString();
+  const from = Date.parse(p.firstDay + 'T00:00:00Z') - 15 * 3600e3, to = Date.parse(p.lastDay + 'T00:00:00Z') + 39 * 3600e3;
+  const [invs, cns, ords, company, pos] = await Promise.all([
+    db().collection(erp.erpCol('invoices')).select('orderId', 'status', 'date', 'total', 'sst').get(),
+    db().collection(erp.erpCol('credit_notes')).get(),
+    db().collection('orders').where('deliveredAt', '>=', iso(from)).where('deliveredAt', '<', iso(to)).get(),
+    db().doc(`${erp.erpCol('config')}/company`).get(),
+    _posForPeriod(p),
+  ]);
+  const rows = (q) => q.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const erpSide = TAXR.erpSales({ invoices: rows(invs), creditNotes: rows(cns), orders: rows(ords), period: p, dayOf: _dcDay, channelOf: DC.channelOf });
+  const report = TAXR.build({ period: p, pos, erp: erpSide, company: company.exists ? company.data() : {} });
+  await db().doc(`${erp.erpCol('tax_reports')}/${p.id}`).set({ period: p.id, report, computedAt: new Date().toISOString(), error: admin.firestore.FieldValue.delete() }, { merge: true });
+  return report;
+}
+exports.taxReportRefresh = functions.runWith({ timeoutSeconds: 300, memory: '1GB' })
+  .firestore.document(`${erp.erpCol('tax_reports')}/{id}`).onWrite(async (change, ctx) => {
+    if (!change.after.exists) return null;
+    const a = change.after.data() || {}, b = change.before.exists ? change.before.data() : {};
+    if (!a.refreshAt || a.refreshAt === b.refreshAt) return null;
+    const p = TAXR.period(ctx.params.id);
+    if (!p) return change.after.ref.set({ error: 'Not a period (YYYY-MM_YYYY-MM, at most 12 months).', computedAt: new Date().toISOString() }, { merge: true });
+    try { await _buildTaxReport(p); }
+    catch (e) {
+      console.error('[tax report]', ctx.params.id, e.message);
+      await change.after.ref.set({ error: String(e.message || e).slice(0, 300), computedAt: new Date().toISOString() }, { merge: true });
+    }
+    return null;
+  });
+
 exports.rsposSyncHourly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
   .pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
     const cfg = await _rsposCfg();
