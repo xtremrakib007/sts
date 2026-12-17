@@ -1144,6 +1144,30 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // A sales rep asks to open another route, or some outlets, for one day
+    // (js/orders.js, js/route-access.js). The rep sends only their own
+    // pending request; admins and regional managers approve or decline it.
+    match /routeRequests/{id} {
+      allow read: if isSignedIn() && (resource.data.repId == request.auth.uid || _isAdminOrSub(ud()));
+      allow create: if isSignedIn()
+        && _isSalesRep(ud())
+        && request.resource.data.repId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['repId', 'repName', 'zoneId', 'date', 'routeId', 'routeName',
+             'outletIds', 'outletNames', 'reason', 'status', 'at'])
+        && request.resource.data.date is string && request.resource.data.date.size() == 10
+        && request.resource.data.routeId is string && request.resource.data.routeId.size() <= 200
+        && request.resource.data.outletIds is list && request.resource.data.outletIds.size() <= 30
+        && (request.resource.data.routeId.size() > 0 || request.resource.data.outletIds.size() > 0)
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 3 && request.resource.data.reason.size() <= 200;
+      allow update: if isSignedIn() && _isAdminOrSub(ud())
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'note']);
+      allow delete: if isSignedIn() && (_isAdmin(ud()) || (resource.data.repId == request.auth.uid && resource.data.status == 'pending'));
+    }
+
     // Driver cash handover (js/cash-handover.js). The delivery man records
     // what they hand over; the server checks the cash against the
     // collections (cashHandoverCreated); a cashier, not the driver, confirms

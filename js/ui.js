@@ -71,6 +71,7 @@ const PAGE_META={
   attendance:{title:'Attendance',sub:'Daily check-in / check-out with selfie'},
   orders:{title:'Orders',sub:'Manage customer orders'},
   outlets:{title:'Outlets',sub:'Manage customer outlets'},
+  routeAccess:{title:'Route permission',sub:'Open more routes or outlets for today'},
   routes:{title:'Routes',sub:'Manage delivery routes — outlets must belong to a route'},
   collection:{title:'Collection',sub:'Track payment collections'},
   reports:{title:'Reports',sub:'Analytics & business insights'},
@@ -121,6 +122,7 @@ function goPage(pg) {
   if(pg==='orders')loadOrders();
   if(pg==='outlets')loadOutlets();
   if(pg==='routes'){if(typeof _routeTab!=='undefined'&&_routeTab!=='list')_renderRouteStats().catch(()=>{});else loadRoutes();}
+  if(pg==='routeAccess')loadRoutePermission();
   if(pg==='collection')loadCollections();
   if(pg==='reports')renderReports();
   if(pg==='users')loadUsers();

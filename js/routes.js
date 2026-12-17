@@ -4,6 +4,8 @@ const _routeOpen={rep:null, route:null};
 async function loadRoutes() {
   await loadCachedData();
   _renderRoutePlan().catch(e=>console.warn('[route plan]',e.message));
+  // Reps asking to open another route for today (js/orders.js)
+  if(typeof renderRouteRequests==='function')renderRouteRequests().catch(e=>console.warn('[route requests]',e.message));
   const srch=(document.getElementById('routeSrch')?.value||'').toLowerCase();
   const tree=document.getElementById('routeTree');
   if(!tree)return;

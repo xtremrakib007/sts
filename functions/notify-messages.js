@@ -115,4 +115,26 @@ function advanceRequested(d, id) {
     data: {screen: 'dashboard', type: 'staff_advance', notifId: `adv_${id}`}};
 }
 
-module.exports = {orderCreated, orderUpdated, outletCreated, attendance, checkedOut, advanceRequested};
+// A rep asks to open another route or outlets for the day (js/orders.js).
+const routeWhat = (q) => {
+  const n = Array.isArray(q.outletIds) ? q.outletIds.length : 0;
+  if (!n) return q.routeName || 'another route';
+  if (n === 1 && q.outletNames && q.outletNames[0]) return q.outletNames[0];
+  return `${n} outlets${q.routeName ? ' on ' + q.routeName : ''}`;
+};
+function routeRequested(q, id) {
+  if (!q || q.status !== 'pending') return null;
+  return {to: 'admins', title: '🙋 Route Request',
+    body: `${q.repName || 'A rep'} asks to open ${routeWhat(q)} for ${q.date || 'today'}${q.reason ? ': ' + String(q.reason).slice(0, 120) : ''}`,
+    data: {screen: 'routeAccess', type: 'route_request', notifId: `routereq_${id}`}};
+}
+function routeDecided(before, after, id) {
+  if (!before || !after || before.status !== 'pending' || !['approved', 'rejected'].includes(after.status)) return null;
+  const ok = after.status === 'approved';
+  return {to: 'rep', title: ok ? '🔓 Route opened' : '❌ Route request declined',
+    body: ok ? `${routeWhat(after)} is open for you on ${after.date}. You can take orders there.`
+      : `${routeWhat(after)}: ${after.decidedByName || 'the admin'} declined${after.note ? ' (' + String(after.note).slice(0, 120) + ')' : ''}.`,
+    data: {screen: 'routeAccess', type: 'route_request', notifId: `routereq_${id}`}};
+}
+
+module.exports = {orderCreated, orderUpdated, outletCreated, attendance, checkedOut, advanceRequested, routeRequested, routeDecided};

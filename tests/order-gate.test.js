@@ -43,7 +43,17 @@ test('reports: badges and share taken at the outlet', () => {
   assert.doesNotMatch(G.badge({ orderChannel: 'phone', phoneReason: '<b>x</b>' }), /<b>/);
   assert.match(G.badge({ orderChannel: 'no_checkin' }), /No check-in/);
   assert.deepEqual(G.summary([{ orderChannel: 'visit' }, { orderChannel: 'visit' }, { orderChannel: 'phone' }, { orderChannel: 'no_checkin' }, {}]),
-    { visit: 2, phone: 1, no_checkin: 1, other: 1, atOutletPct: 50 });
+    { visit: 2, follow_up: 0, phone: 1, no_checkin: 1, other: 1, atOutletPct: 50 });
+  assert.equal(G.summary([{ orderChannel: 'follow_up' }, { orderChannel: 'no_checkin' }]).atOutletPct, 50);
+  assert.match(G.badge({ orderChannel: 'follow_up', followUpOf: '2026-11-07' }), /🔁 Follow-up/);
+});
+
+test('an outlet visited on the last few days takes a follow-up order without a new check-in', () => {
+  assert.deepEqual(G.decide({ mode: 'required', exempt: false, open: null, outletId: 'o1', visited: false, recent: '2026-11-07' }), { go: true, outletId: 'o1' });
+  assert.deepEqual(G.channelFields({ open: null, outletId: 'o1', recent: '2026-11-07' }), { orderChannel: 'follow_up', followUpOf: '2026-11-07' });
+  assert.equal(G.saveError({ mode: 'required', exempt: false, fields: { orderChannel: 'follow_up' } }), '');
+  // Checked in today wins over a follow-up
+  assert.deepEqual(G.channelFields({ open: { outletId: 'o1' }, outletId: 'o1', recent: '2026-11-07' }), { orderChannel: 'visit' });
 });
 
 test('the app: gate before the order, channel saved, visit bar, owner setting', () => {
@@ -78,10 +88,11 @@ test('reps see order buttons only after checking in at the outlet today', () => 
   const fs = require('node:fs'), path = require('node:path');
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const ov = read('js/outlet-visits.js');
-  assert.match(ov, /function orderOk\(outletId\) \{ return !canUse\(\) \|\| isCheckedInAt\(outletId\) \|\| !!visitedToday\(outletId\); \}/);
-  assert.match(ov, /where\('createdBy', '==', CU\.uid\), where\('date', '==', today\)/, "today's visits from the server");
+  assert.match(ov, /function orderOk\(outletId\) \{ return !canUse\(\) \|\| isCheckedInAt\(outletId\) \|\| !!visitedToday\(outletId\) \|\| !!visitedRecently\(outletId\); \}/);
+  assert.match(ov, /where\('createdBy', '==', CU\.uid\), where\('date', 'in', \[today, \.\.\.before\]\)/, "today's and the last few days' visits from the server");
+  assert.match(ov, /where\('createdBy', '==', CU\.uid\), where\('date', '==', today\)/, "today's visits if that fails");
   assert.match(ov, /_visited\(outletId, ref\.id\);/);
-  assert.match(read('js/orders.js'), /visited:!!\(preselectedOutletId&&OutletVisits\.visitedToday\(preselectedOutletId\)\)/);
+  assert.match(read('js/orders.js'), /visited:!!\(preselectedOutletId&&OutletVisits\.visitedToday\(preselectedOutletId\)\),recent:/);
   assert.match(read('js/orders.js'), /visited:!!\(window\.OutletVisits&&OutletVisits\.visitedToday\(outletId\)\)/);
   const outlets = read('js/outlets.js'), routes = read('js/routes.js');
   assert.match(outlets, /isDeliveryMan\(\)\|\|!OutletVisits\.orderOk\(o\.id\)\?'':`<button class="olx-btn ord"/);

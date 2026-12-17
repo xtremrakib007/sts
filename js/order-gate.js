@@ -5,7 +5,8 @@
 //   'required' — check in first, or mark it a phone order with a reason
 //   'off'      — no check
 // Every order records how it was taken (orderChannel): 'visit' (checked in
-// at that outlet), 'phone' (with phoneReason) or 'no_checkin', shown in Rep
+// at that outlet), 'follow_up' (visited on one of the last few days,
+// followUpOf: that day), 'phone' (with phoneReason) or 'no_checkin', shown in Rep
 // Monitoring. Admins and the office are not asked.
 // Tested in tests/order-gate.test.js.
 (function (root) {
@@ -27,12 +28,13 @@
    * What to do when a rep starts an order.
    * open: the open visit ({id, outletId, outletName}) or null.
    * visited: checked in at outletId earlier today (then checked out): no new check-in.
+   * recent: the day the rep visited outletId lately (before today), else '': no new check-in either.
    * @return {{go: true, outletId?: string} | {ask: 'checkin'|'switch', outletId: string, from?: string, canSkip: boolean}}
    */
-  function decide({ mode, exempt, open, outletId, visited }) {
+  function decide({ mode, exempt, open, outletId, visited, recent }) {
     if (exempt || mode === 'off') return { go: true };
     if (open && (!outletId || open.outletId === outletId)) return { go: true, outletId: open.outletId };
-    if (outletId && visited) return { go: true, outletId };
+    if (outletId && (visited || recent)) return { go: true, outletId };
     const canSkip = mode !== 'required';
     if (open) return { ask: 'switch', outletId, from: open.outletName || '', canSkip };
     return { ask: 'checkin', outletId: outletId || '', canSkip };
@@ -50,8 +52,9 @@
    * How the order was taken, saved on the order.
    * phone: {reason, note} when the rep chose a phone order.
    */
-  function channelFields({ open, outletId, phone, exempt, visited }) {
+  function channelFields({ open, outletId, phone, exempt, visited, recent }) {
     if ((open && open.outletId === outletId) || (outletId && visited)) return { orderChannel: 'visit' };
+    if (outletId && recent && /^\d{4}-\d{2}-\d{2}$/.test(recent)) return { orderChannel: 'follow_up', followUpOf: recent };
     if (phone && !phoneError(phone)) {
       const note = String(phone.note || '').trim();
       return { orderChannel: 'phone', phoneReason: phone.reason + (note ? ': ' + note : '') };
@@ -70,6 +73,7 @@
   function badge(o) {
     if (!o || !o.orderChannel || o.orderChannel === 'visit') return '';
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    if (o.orderChannel === 'follow_up') return ` <span class="bdg bdg-grn" style="font-size:9px" title="Follow-up of the visit on ${esc(o.followUpOf || '')}">🔁 Follow-up</span>`;
     return o.orderChannel === 'phone'
       ? ` <span class="bdg bdg-blu" style="font-size:9px" title="${esc(o.phoneReason || '')}">📞 Phone</span>`
       : ' <span class="bdg bdg-ylw" style="font-size:9px" title="Ordered without checking in at the outlet">No check-in</span>';
@@ -77,10 +81,11 @@
 
   /** Orders by channel for one rep / period. */
   function summary(orders) {
-    const s = { visit: 0, phone: 0, no_checkin: 0, other: 0 };
+    const s = { visit: 0, follow_up: 0, phone: 0, no_checkin: 0, other: 0 };
     for (const o of orders || []) s[o.orderChannel in s ? o.orderChannel : 'other']++;
-    const known = s.visit + s.phone + s.no_checkin;
-    return { ...s, atOutletPct: known ? Math.round((s.visit / known) * 100) : null };
+    // A follow-up of a visit on the last few days counts as taken at the outlet.
+    const known = s.visit + s.follow_up + s.phone + s.no_checkin;
+    return { ...s, atOutletPct: known ? Math.round(((s.visit + s.follow_up) / known) * 100) : null };
   }
 
   const api = { MODES, PHONE_REASONS, modeOf, decide, phoneError, channelFields, saveError, badge, summary };

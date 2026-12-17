@@ -879,6 +879,16 @@
                     <div id="productsGrid"
                         style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px"></div>
                 </div>
+                <div id="pageRouteAccess" class="page">
+                    <div class="page-hdr">
+                        <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
+                        <div class="page-hdr-info">
+                            <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🔐 Route permission</div>
+                            <div style="font-size:11px;color:var(--tx3)">Open more routes or outlets for today</div>
+                        </div>
+                    </div>
+                    <div id="rpBody"></div>
+                </div>
                 <div id="pageRoutes" class="page">
                     <div class="page-hdr">
                         <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
@@ -894,6 +904,7 @@
                         <div class="rtab" onclick="switchRouteTab('history',this)">🕘 History</div>
                     </div>
                     <div id="routesMain">
+                    <div id="routeRequests"></div>
                     <div id="routePlan"></div>
                     <div class="fbar">
                         <div class="srch"><input class="finp" placeholder="Search routes..." oninput="loadRoutes()"
@@ -1362,12 +1373,15 @@
                     <div style="font-size:11px;color:var(--tx3)">Step 1 of 2 — Select outlet</div>
                 </div>
             </div>
-            <div style="flex:1;overflow-y:auto;padding:18px 16px">
-                <div class="fgrp"><label class="flbl">Route (optional filter)</label> <select id="ordRoute" class="finp"
+            <!-- Route → outlet picker (_ocRenderPick, RouteAccess) -->
+            <div id="ocPick" style="flex:1;overflow-y:auto;padding:14px 16px;display:none"></div>
+            <div id="ocForm" style="flex:1;overflow-y:auto;padding:18px 16px">
+                <div id="ocChosen"></div>
+                <div class="fgrp" id="ordRouteWrap"><label class="flbl">Route (optional filter)</label> <select id="ordRoute" class="finp"
                         style="font-size:15px;padding:13px 14px" onchange="ocFilterOutletsByRoute()">
                         <option value="">All Routes</option>
                     </select></div>
-                <div class="fgrp"><label class="flbl">Outlet *</label> <select id="ordOutlet" class="finp"
+                <div class="fgrp" id="ordOutletWrap"><label class="flbl">Outlet *</label> <select id="ordOutlet" class="finp"
                         style="font-size:15px;padding:13px 14px" onchange="ocOutletChanged()">
                         <option value="">Select outlet...</option>
                     </select></div>
@@ -1382,7 +1396,7 @@
                 <div class="fgrp"><label class="flbl">Notes (optional)</label> <textarea id="ordNotes" class="finp"
                         placeholder="Special instructions..." style="min-height:72px"></textarea></div>
             </div>
-            <div style="padding:14px 16px;background:var(--s1);border-top:1px solid var(--bdr)"><button
+            <div id="ocStep1Foot" style="padding:14px 16px;background:var(--s1);border-top:1px solid var(--bdr)"><button
                     class="btn btn-primary" onclick="ocGoProducts()" style="font-size:15px">Browse Products →</button>
             </div>
         </div>
@@ -2596,8 +2610,10 @@
     <script src="js/product-storage.js"></script>
     <script src="js/products.js"></script>
     <script src="js/collections.js"></script>
+    <script src="js/route-access.js"></script>
     <script src="js/route-plan.js"></script>
     <script src="js/routes.js"></script>
+    <script src="js/route-access-ui.js"></script>
     <script src="js/deliveries.js"></script>
     <script src="js/rep-reports.js"></script>
     <script src="js/reports.js"></script>
@@ -2684,6 +2700,7 @@
         { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN,...R_SALES],  badgeId:'pendBadge'       },
         { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
         { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN,...R_SALES]                 },
+        { page:'routeAccess',   ico:'🔐', lbl:'Route permission', roles:[...R_ADMIN,...R_SALES]                },
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
