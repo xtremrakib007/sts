@@ -639,6 +639,13 @@ service cloud.firestore {
       }
     }
     // Who agreed to offers / asked to stop (STOP / START keywords, or recorded by an admin)
+    // WhatsApp payment reminders sent per outlet (lastDay, oldest bill, count).
+    // Written only by functions/index.js paymentRemindersHourly.
+    match /payReminders/{outletId} {
+      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
+
     match /waContacts/{phone} {
       allow read: if waAgent();
       allow create, update: if isStsbERPAdmin()

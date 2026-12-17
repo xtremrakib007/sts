@@ -729,7 +729,7 @@ import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getMessaging, getToken, onMessage, isSupported as _msgSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
-import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ═══════════════════════════════════════════
 //  MULTI-TENANT CONFIGURATION
@@ -8815,6 +8815,85 @@ window.runDuesReminderNow = async function() {
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 // ═══════════════════════════════════════════
+//  WHATSAPP PAYMENT REMINDERS (customers with overdue bills)
+//  Saved to stsb_config/paymentReminders; the Cloud Function
+//  paymentRemindersHourly WhatsApps credit outlets whose bills are past
+//  their credit term (functions/payment-reminder.js).
+// ═══════════════════════════════════════════
+const _payRemRef = () => doc(_db, C('config'), 'paymentReminders');
+const PAYREM_SKIP = { no_mobile: 'no mobile number', opted_out: 'opted out', small: 'below the minimum', too_soon: 'not overdue long enough',
+  sent_recently: 'reminded recently', max_reached: 'reminder limit reached' };
+window.loadPaymentReminders = async function() {
+  const card = document.getElementById('payRemCard'); if (!card) return;
+  let c = {}, w = {};
+  try {
+    const [d, wd] = await Promise.all([getDoc(_payRemRef()), getDoc(doc(_db, C('config'), 'whatsapp'))]);
+    if (d.exists()) c = d.data();
+    if (wd.exists()) w = wd.data();
+  } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString(LOC.locale, { hour: 'numeric', hour12: true });
+  const tpl = (w.cloudTemplates || {}).payment_reminder || {};
+  const lr = c.lastRun;
+  const skipped = lr && lr.skipped ? Object.entries(lr.skipped).map(([k, n]) => `${n} ${PAYREM_SKIP[k] || k}`).join(' · ') : '';
+  card.innerHTML = `
+    <div style="font-size:14px;font-weight:700;margin-bottom:4px">💳 WhatsApp payment reminders to customers</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:12px">Credit outlets with bills past their credit term get a polite WhatsApp: the overdue amount, the oldest bill, their balance and their account link. Outlets on cash, without a term, without a mobile number or that replied STOP are skipped.</div>
+    ${w.enabled ? '' : '<div style="font-size:12px;color:var(--red);margin-bottom:12px">WhatsApp is off — turn it on in Settings → WhatsApp first.</div>'}
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-bottom:14px"><input type="checkbox" id="prOn" ${c.enabled ? 'checked' : ''}> Send payment reminders automatically</label>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">Send at (${_esc(LOC.name || "local")} time)</label><select class="finp" id="prHour">${hours.map(h => `<option value="${h}" ${n_(c.hour, 10) === h ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">First reminder after (days overdue)</label><input class="finp" id="prAfter" type="number" min="0" step="1" value="${n_(c.afterDays, 1)}"></div>
+      <div class="fgrp"><label class="flbl">Repeat every (days)</label><input class="finp" id="prEvery" type="number" min="1" step="1" value="${n_(c.everyDays, 7)}"></div>
+    </div>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">Only if overdue at least (RM)</label><input class="finp" id="prMin" type="number" min="0" step="1" value="${n_(c.minAmount, 10)}"></div>
+      <div class="fgrp"><label class="flbl">At most reminders per bill</label><input class="finp" id="prMax" type="number" min="1" step="1" value="${n_(c.maxPerBill, 3)}"></div>
+      <div class="fgrp"><label class="flbl">Language</label><select class="finp" id="prLang">${[['en', 'English'], ['ms', 'Bahasa Melayu'], ['both', 'Both']].map(([v, l]) => `<option value="${v}" ${(c.lang || 'en') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    </div>
+    <div class="frow">
+      <div class="fgrp"><label class="flbl">Cloud API template for reminders (optional)</label><input class="finp" id="prTplName" value="${_esc(tpl.name || '')}" placeholder="e.g. payment_reminder — else the general template"></div>
+      <div class="fgrp" style="max-width:110px"><label class="flbl">Language</label><input class="finp" id="prTplLang" value="${_esc(tpl.lang || 'en')}"></div>
+    </div>
+    <div style="font-size:11px;color:var(--tx3);margin-bottom:14px">With the official Cloud API, a customer who hasn't written in 24 hours can only get an approved template (Utility category, one body variable {{1}} for the message).</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="savePaymentReminders()">Save</button>
+      <button class="btn btn-ghost" onclick="runPaymentRemindersNow()">📣 Send now</button>
+    </div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:16px;border-top:1px solid var(--bdr);padding-top:12px" id="prLast">${lr
+      ? (lr.error ? `<span style="color:var(--red)">Last run (${_esc(new Date(lr.at).toLocaleString())}): ${_esc(lr.error)}</span>`
+        : `Last run ${_esc(new Date(lr.at).toLocaleString())} (${lr.reason === 'manual' ? 'Send now' : 'scheduled'}): ${lr.overdue} outlet${lr.overdue === 1 ? '' : 's'} overdue, ${fmt(lr.amount)} · <b>${lr.sent} reminded</b>${lr.already ? ` · ${lr.already} already today` : ''}${skipped ? `<br>Skipped: ${_esc(skipped)}` : ''}
+          ${(lr.list || []).length ? `<div style="margin-top:6px">${lr.list.map(x => `${_esc(x.outletName || x.outletId)} — ${fmt(x.amount)} (reminder ${x.count})`).join('<br>')}</div>` : ''}`)
+      : 'Not sent yet.'}</div>`;
+};
+window.savePaymentReminders = async function() {
+  const num = (id, min, d) => { const v = Number(document.getElementById(id).value); return Number.isFinite(v) ? Math.max(min, Math.round(v)) : d; };
+  const cfg = {
+    enabled: document.getElementById('prOn').checked,
+    hour: Number(document.getElementById('prHour').value),
+    afterDays: num('prAfter', 0, 1), everyDays: num('prEvery', 1, 7),
+    minAmount: Math.max(0, Number(document.getElementById('prMin').value) || 0),
+    maxPerBill: num('prMax', 1, 3), lang: document.getElementById('prLang').value,
+    updatedBy: uid(), updatedAt: new Date().toISOString(),
+  };
+  const tplName = document.getElementById('prTplName').value.trim();
+  const tpl = tplName ? { name: tplName, lang: document.getElementById('prTplLang').value.trim() || 'en' } : deleteField();
+  try {
+    await setDoc(_payRemRef(), cfg, { merge: true });
+    await setDoc(doc(_db, C('config'), 'whatsapp'), { cloudTemplates: { payment_reminder: tpl } }, { merge: true });
+    showToast(cfg.enabled ? 'Saved — payment reminders are on ✓' : 'Saved — payment reminders are off', 'success'); loadPaymentReminders();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.runPaymentRemindersNow = async function() {
+  if (!confirm('WhatsApp every customer with an overdue bill now? (Outlets reminded in the last few days are skipped.)')) return;
+  try {
+    await window.savePaymentReminders();
+    await setDoc(_payRemRef(), { runNowAt: new Date().toISOString() }, { merge: true });
+    showToast('Sending… the result shows below in a few seconds', 'info');
+    setTimeout(() => window.loadPaymentReminders(), 10000);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// ═══════════════════════════════════════════
 //  ONLINE SHOP LINK (stfreshmart.my, project stfreshperak)
 //  Saved to stsb_config/shopSync. Cloud Functions copy products, photos,
 //  price (+ markup) and sellable stock to the shop, and bring shop orders
@@ -8826,7 +8905,7 @@ window.runDuesReminderNow = async function() {
 // reports in waStatus/sender.
 const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
-const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['test', '🧪 Test message']]);
+const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
   no_outlet: 'Skipped: outlet not found', opted_out: 'Skipped: outlet opted out', no_mobile: 'Skipped: outlet has no mobile number', no_text: 'Skipped' };
 const WA_STATE = { online: ['🟢', 'Online — sending'], night: ['🌙', 'Online — night hours, messages wait until morning'], connecting: ['🟡', 'Connecting to WhatsApp'], offline: ['🔴', 'Stopped'], logged_out: ['🔴', 'Logged out by WhatsApp — link it again'] };
@@ -9268,7 +9347,7 @@ async function settings() {
       <div class="rtab active" onclick="switchTab('settCompany','settTabs',this)">🏢 Company Profile</div>
       <div class="rtab" onclick="switchTab('settProducts','settTabs',this)">📦 Products</div>
       <div class="rtab" onclick="switchTab('settSystem','settTabs',this)">⚙️ System</div>
-      <div class="rtab" onclick="switchTab('settDues','settTabs',this);loadDuesReminder()">🔔 Dues reminder</div>
+      <div class="rtab" onclick="switchTab('settDues','settTabs',this);loadDuesReminder();loadPaymentReminders()">🔔 Dues reminder</div>
       ${!window.Plan || window.Plan.has(window.__PLAN, 'shop') ? `<div class="rtab" onclick="switchTab('settShop','settTabs',this);loadShopSync()">🛒 Online shop</div>` : ''}
       <div class="rtab" onclick="switchTab('settRspos','settTabs',this);loadRsposLink()">🧾 RsPOS (outlet till)</div>
       <div class="rtab" onclick="switchTab('settWa','settTabs',this);loadWhatsApp()">💬 WhatsApp</div>
@@ -9340,7 +9419,7 @@ async function settings() {
       <div class="card"><div class="twrap"><table><thead><tr><th>Name</th><th>Category</th><th>SKU</th><th>Price</th><th>Unit</th><th>Max Discount</th><th></th></tr></thead>
       <tbody>${prodRows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No products yet</td></tr>'}</tbody></table></div></div>
     </div>
-    <div id="settDues" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="duesCard">Loading…</div></div>
+    <div id="settDues" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="duesCard">Loading…</div><div class="card" style="padding:22px;margin-top:14px" id="payRemCard">Loading…</div></div>
     <div id="settShop" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="shopCard">Loading…</div></div>
     <div id="settRspos" style="display:none;max-width:620px"><div class="card" style="padding:22px" id="rsposCard">Loading…</div></div>
     <div id="settWa" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waCard">Loading…</div></div>

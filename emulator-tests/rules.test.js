@@ -245,6 +245,13 @@ describe('WhatsApp orders', () => {
     await assertFails(setDoc(doc(as('rep'), 'stsb_wa_keys/cloud'), { token: 'mine' }));
     await assertFails(setDoc(doc(as('owner'), 'stsb_wa_keys/other'), { token: 't' }));
   });
+  test('payment reminder records: written by the server, read by admins only', async () => {
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'payReminders/OUT1'), { lastDay: '2026-12-17', oldest: '2026-11-07', count: 1 }));
+    await assertSucceeds(getDoc(doc(as('owner'), 'payReminders/OUT1')));
+    await assertFails(getDoc(doc(as('rep'), 'payReminders/OUT1')));
+    await assertFails(setDoc(doc(as('owner'), 'payReminders/OUT1'), { count: 0 }), 'nobody resets the count by hand');
+    await assertFails(setDoc(doc(as('rep'), 'payReminders/OUT2'), { count: 0 }));
+  });
 });
 
 describe('HR & payroll', () => {
