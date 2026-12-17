@@ -20,6 +20,10 @@ const key = (v) => String(v || '').trim().toLowerCase();
 // markupPct is the guest price markup; memberMarkupPct is for registered
 // customers and wholesaleMarkupPct for wholesale customers (outlets in the
 // Wholesale category); 0 = the sales rep price.
+// Sairah Trading's website (project stfreshperak). Another company sets
+// shopUrl in its shopSync config.
+const SHOP_URL = 'https://sairahtrading.my';
+
 const DEFAULT_CONFIG = {
   enabled: false, projectId: 'stfreshperak', markupPct: 0, memberMarkupPct: 0, wholesaleMarkupPct: 0,
   // Products with a carton size are sold by the carton only on the website
@@ -569,7 +573,7 @@ module.exports = {
   barcodesOf,
   guestPrice,
   keepShopPrice,
-  DEFAULT_CONFIG, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
+  DEFAULT_CONFIG, SHOP_URL, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
   pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,
