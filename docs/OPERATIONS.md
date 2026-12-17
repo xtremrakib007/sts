@@ -577,3 +577,24 @@ an approval.
 
 Every step is in the Audit Log. Logic: `js/write-offs.js` (copied to
 `functions/`); server trigger `writeOffControls`, books `ledgerFromWriteOffs`.
+
+## 32. Approvals Inbox
+
+**📥 Approvals Inbox** (top of the ERP sidebar; also for Finance, Cashier,
+HR and the Warehouse Manager) lists everything waiting for a decision that
+you may take, oldest first, with what it is, for whom, the amount, who asked,
+why and how long it has waited (red after a day). The number on the sidebar
+counts them and refreshes with the other badges.
+
+What it collects: discounts, stock adjustments, stock counts to post,
+payments to accept, payment voids, bad-debt write-offs, staff advances,
+leave, claims / overtime, free goods, cash handovers to count, cash
+shortages and van counts to receive. Voids and write-offs show only for the
+owner and super admins, who decide them.
+
+**Open →** goes to the page that decides it, with its usual rules and
+buttons (the inbox changes nothing by itself). Something you asked for
+yourself says so: another admin decides it.
+
+New void and write-off requests also send a push to the owner and super
+admins. Logic: `js/approvals.js`.

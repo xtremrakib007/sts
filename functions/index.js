@@ -857,6 +857,12 @@ exports.collectionControls = functions.firestore.document(`${erp.erpCol('collect
   if (!ch.after.exists) return null;
   const c = { id: ctx.params.id, ...ch.after.data() };
   const before = ch.before.exists ? ch.before.data() : null;
+  // A new void request: tell the owner / super admins (ERP → Approvals Inbox).
+  const vr = c.voidRequest || {};
+  if (vr.status === 'pending' && !(before && before.voidRequest && before.voidRequest.status === 'pending' && before.voidRequest.at === vr.at)) {
+    await _approvalAlert(`🚫 Void asked: ${Number(c.amount || 0).toFixed(2)} from ${c.customer || 'a customer'}`,
+      `${vr.byName || 'Someone'}: ${vr.reason || ''}`, `void_${ctx.params.id}_${vr.at || ''}`);
+  }
   if (!c.dupCheckedAt && !c._deleted && ['pending_erp', 'accepted'].includes(c.status)) {
     const col = db().collection(erp.erpCol('collections'));
     const q = c.outletId ? col.where('outletId', '==', c.outletId) : c.customer ? col.where('customer', '==', c.customer) : null;
@@ -1568,6 +1574,12 @@ async function _readAll(name) {
   return rows;
 }
 
+// A decision is waiting in ERP → Approvals Inbox: a push to the owner and
+// super admins (one per request: the notifId folds repeats on the phone).
+async function _approvalAlert(title, body, notifId) {
+  try { await _sendPush(await _ownerTokens(), title, String(body).slice(0, 180), { screen: 'dashboard', type: 'approval', notifId }); }
+  catch (e) { console.warn('[approvals] alert failed:', e.message); }
+}
 async function _ownerTokens() {
   const [a, b] = await Promise.all([
     db().collection('users').where('role', '==', 'super_admin').get(),
@@ -3588,7 +3600,11 @@ exports.writeOffControls = functions.firestore.document(`${erp.erpCol('writeoffs
     const balance = await _writeOffBalance(after, ctx.params.id);
     const problem = WO.requestProblem(after) || WO.amountProblem(after.amount, balance);
     if (problem) return ref.update({ status: 'refused', error: problem, refusedAt: nowIso, [newRequest ? 'balanceAtRequest' : 'balanceAtApproval']: balance });
-    if (newRequest) return ref.update({ checkedAt: nowIso, balanceAtRequest: balance });
+    if (newRequest) {
+      await ref.update({ checkedAt: nowIso, balanceAtRequest: balance });
+      return _approvalAlert(`✂️ Write-off asked: ${Number(after.amount || 0).toFixed(2)} for ${after.customer || 'a customer'}`,
+        `${after.requestedByName || 'Finance'}: ${after.reason || ''}`, `wo_${ctx.params.id}`);
+    }
     await ref.update({ appliedAt: nowIso, date: _todayLocal(), balanceAtApproval: balance });
     return _applyWriteOffs({ ...after, appliedAt: nowIso });
   }

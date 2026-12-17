@@ -68,7 +68,7 @@ test('wiring: app, server, rules, ERP, top sheet', () => {
   assert.match(portal, /<script defer src="\/vendor\/cold-chain\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /data-page="coldChain"/);
   assert.match(portal, /coldChain: \(\) => window\.coldChain\(\)/);
-  assert.match(portal, /warehouse: \['inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain'/);
+  assert.match(portal, /warehouse: \['(?:approvals', ')?inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain'/);
   assert.match(portal, /ColdChain\.latestBy\(/, 'top sheet shows each driver\'s check');
   assert.match(portal, /Temp: NOT CHECKED/);
   assert.match(read('docs/OPERATIONS.md'), /Temperature check at loading/);
