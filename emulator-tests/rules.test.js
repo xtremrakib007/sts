@@ -1477,6 +1477,17 @@ describe('SST report: Finance asks, the server works it out', () => {
   });
 });
 
+describe('POS books: written by the server, read by Finance', () => {
+  test('Finance reads the day; nobody writes it, not the field', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'stsb_pos_books/2026-12-17'), { date: '2026-12-17', lines: [] }); });
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_pos_books/2026-12-17')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_pos_books/2026-12-17')), 'not the field');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_pos_books/2026-12-17'), { lines: [{ account: 1000, debit: 1, credit: 0 }] }), 'the journal is the server\'s');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pos_books/2026-12-18'), { date: '2026-12-18', lines: [] }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_pos_books/2026-12-17')));
+  });
+});
+
 describe('fixed assets: Finance records, the server depreciates, never deleted', () => {
   const asset = (by, extra = {}) => ({ name: 'Van WXX 1', category: 'vehicle', cost: 60000, residual: 6000, purchaseDate: '2026-01-15', lifeMonths: 60, fundedBy: 'bank',
     status: 'active', createdBy: by, createdByName: by, createdAt: 'now', ...extra });

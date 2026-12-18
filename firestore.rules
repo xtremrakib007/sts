@@ -2182,6 +2182,12 @@ service cloud.firestore {
       allow read: if isStsbFinanceAdmin();
       allow write: if false;
     }
+    // POS books (functions/pos-books.js): one journal per day of the RsPOS
+    // tills' money, written by the server only and posted to the ledger.
+    match /stsb_pos_books/{date} {
+      allow read: if isStsbFinance();
+      allow write: if false;
+    }
 
     // Customer price lists (js/price-lists.js): their own prices for chosen
     // outlets, used by the Sales App, WhatsApp orders and the website. Staff

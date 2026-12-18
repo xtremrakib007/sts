@@ -121,6 +121,21 @@ test('deploy: needs the settings; builds and deploys the app and the shop to the
   if (calls.some((c) => c.includes('demo-niaga-shop'))) assert.ok(calls.some((c) => c.includes('NEXT_PUBLIC_FB_PROJECT_ID="demo-niaga-shop"') && c.includes('next build')));
 });
 
+test('deploy: indexes already in the project are kept (no --force, nothing deleted)', () => {
+  const ix = (g, f) => ({ collectionGroup: g, queryScope: 'COLLECTION', fields: f.map((x) => ({ fieldPath: x, order: 'ASCENDING' })) });
+  const file = { indexes: [ix('orders', ['status', 'date'])], fieldOverrides: [] };
+  const live = { indexes: [ix('orders', ['status', 'date']), ix('collections', ['date', 'createdBy'])], fieldOverrides: [{ collectionGroup: 'chat', fieldPath: 'body', indexes: [] }] };
+  const { merged, added } = D.mergeIndexes(file, live);
+  assert.equal(added, 2);
+  assert.equal(merged.indexes.length, 2, 'the one in both is listed once');
+  assert.equal(merged.fieldOverrides.length, 1);
+  assert.equal(D.mergeIndexes(merged, live).added, 0, 'nothing new the second time');
+  assert.equal(D.mergeIndexes(file, null).added, 0, 'the project could not be read: the file as it is');
+  assert.deepEqual(D.liveIndexes('i  something\n{"status":"success","result":' + JSON.stringify(live) + '}').indexes.length, 2);
+  assert.equal(D.liveIndexes('not json'), null);
+  assert.equal(D.liveIndexes(''), null);
+});
+
 // ── Stage 7: Sairah through the same deploy script ──
 test('deploy Sairah: this repository as built, its own project, the same steps as today', () => {
   const run = (calls, fail) => (c, a, o = {}) => { const line = [c, ...a].join(' '); calls.push({ line, o }); return fail && line.includes(fail) ? false : ''; };
@@ -138,7 +153,8 @@ test('deploy Sairah: this repository as built, its own project, the same steps a
     if (i) expected.push(`sleep ${D.BATCH_PAUSE_SECONDS}`);
     expected.push(`npx --yes firebase-tools@13.29.1 deploy --only ${b} --project stfm-sales --non-interactive`);
   });
-  expected.push('npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
+  expected.push('npx --yes firebase-tools@13.29.1 firestore:indexes --project stfm-sales --json',
+    'npx --yes firebase-tools@13.29.1 deploy --only firestore:indexes --project stfm-sales --non-interactive',
     'npx --yes firebase-tools@13.29.1 deploy --only storage --project stfm-sales --non-interactive');
   const n = expected.length;
   assert.deepEqual(backend.slice(0, n).map((x) => x.line.startsWith('sleep') ? x.line : x.line.split('&& ')[1]), expected);

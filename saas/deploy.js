@@ -97,10 +97,50 @@ function appSteps(projectId, parts, root = ROOT) {
     // Indexes on their own and only a warning: an index made in the console but
     // missing from firestore.indexes.json makes firebase-tools ask to delete it
     // (never done here: no --force), which must not hold back the functions.
+    // So the indexes already in the project are added to the file first
+    // (mergeIndexes): nothing is deleted and the new ones still go out.
+    steps.push({ mergeIndexes: projectId });
     steps.push({ args: ['deploy', '--only', 'firestore:indexes', '--project', projectId, '--non-interactive'], warnOnly: 'Firestore indexes not deployed — see the log above. If it says an index exists in the project but not in firestore.indexes.json, add that index to the file (npx firebase-tools firestore:indexes --project ' + projectId + ' prints them all). Functions and Firestore rules were deployed.' });
     steps.push({ args: ['deploy', '--only', 'storage', '--project', projectId, '--non-interactive'], warnOnly: 'Storage rules not deployed — see the log above. Functions and Firestore rules were deployed.' });
   }
   return steps;
+}
+
+const _indexKey = (x) => JSON.stringify([x.collectionGroup, x.queryScope || 'COLLECTION',
+  (x.fields || []).map((f) => [f.fieldPath, f.order || '', f.arrayConfig || '', f.vectorConfig ? 'v' : ''])]);
+const _overrideKey = (x) => JSON.stringify([x.collectionGroup, x.fieldPath]);
+
+/**
+ * firestore.indexes.json plus every index (and field override) already in the
+ * project that the file does not have. The file wins where both have one.
+ * @param {{indexes?: object[], fieldOverrides?: object[]}} file
+ * @param {{indexes?: object[], fieldOverrides?: object[]}|null} live from `firebase firestore:indexes --json`
+ * @return {{merged: object, added: number}}
+ */
+function mergeIndexes(file, live) {
+  const out = { ...(file || {}), indexes: [...((file && file.indexes) || [])], fieldOverrides: [...((file && file.fieldOverrides) || [])] };
+  let added = 0;
+  const haveI = new Set(out.indexes.map(_indexKey));
+  for (const x of (live && live.indexes) || []) {
+    if (!x || !x.collectionGroup || haveI.has(_indexKey(x))) continue;
+    haveI.add(_indexKey(x)); out.indexes.push(x); added++;
+  }
+  const haveO = new Set(out.fieldOverrides.map(_overrideKey));
+  for (const x of (live && live.fieldOverrides) || []) {
+    if (!x || !x.collectionGroup || haveO.has(_overrideKey(x))) continue;
+    haveO.add(_overrideKey(x)); out.fieldOverrides.push(x); added++;
+  }
+  return { merged: out, added };
+}
+
+/** The indexes part of `firebase firestore:indexes --json` output, or null. */
+function liveIndexes(out) {
+  if (!out || typeof out !== 'string') return null;
+  try {
+    const j = JSON.parse(out.slice(out.indexOf('{')));
+    const r = j && j.result ? j.result : j;
+    return r && Array.isArray(r.indexes) ? r : null;
+  } catch (e) { return null; }
 }
 
 /**
@@ -153,6 +193,15 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     const failed = [];
     for (const step of appSteps(pid, parts)) {
       if (step.pause) { run('sleep', [String(step.pause)]); continue; }
+      if (step.mergeIndexes) {
+        const live = liveIndexes(run('bash', ['-c', `cd ${JSON.stringify(dir)} && ${[...FIREBASE, 'firestore:indexes', '--project', step.mergeIndexes, '--json'].join(' ')}`], { allowFail: true }));
+        const file = path.join(dir, 'firestore.indexes.json');
+        if (live && !dryRun && fs.existsSync(file)) {
+          const { merged, added } = mergeIndexes(JSON.parse(fs.readFileSync(file, 'utf8')), live);
+          if (added) { fs.writeFileSync(file, JSON.stringify(merged, null, 2) + '\n'); log(`• Kept ${added} index${added === 1 ? '' : 'es'} already in ${step.mergeIndexes} that firestore.indexes.json does not list (add them to the file to keep them for good).`); }
+        }
+        continue;
+      }
       const ok = fb(step.args, dir, step.warnOnly || step.batch ? { allowFail: true } : {});
       if (ok === false && step.warnOnly) warn(step.warnOnly);
       if (ok === false && step.batch) { failed.push(step.batch); log(`✖ Functions batch ${step.batch} failed — see the log above; carrying on with the rest.`); }
@@ -188,7 +237,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, FUNCTION_BATCH, BATCH_PAUSE_SECONDS };
+module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, mergeIndexes, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

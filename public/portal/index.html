@@ -2802,6 +2802,8 @@ const STOCK_TYPES = {
   sale:{label:'Delivered to customer',sign:-1},
   // Posted by the RsPOS link (outlet till), never requested here.
   pos_sale:{label:'Sold at outlet (POS)',sign:-1,system:true}, pos_refund:{label:'Outlet refund (POS)',sign:1,system:true},
+  pos_layby:{label:'Set aside on layby (POS)',sign:-1,system:true}, pos_layby_cancel:{label:'Layby cancelled (POS)',sign:1,system:true},
+  pos_return:{label:'Returned without a receipt (POS)',sign:1,system:true},
 };
 let _invCache = [];
 
@@ -5107,7 +5109,7 @@ window.dayClose = async function() {
 // (sales per channel incl. RsPOS, money by method, cash expected against
 // handovers, stock problems); 🔒 Close the day signs it off for good.
 const _dcRef = (d) => doc(_db, C('daily_close'), d);
-const DC_POS = { cash: 'Cash', card: 'Card', ewallet: 'e-Wallet', duitnow: 'DuitNow QR', credit: 'Store credit', other: 'Other' };
+const DC_POS = { cash: 'Cash', card: 'Card', ewallet: 'e-Wallet', duitnow: 'DuitNow QR', credit: 'On account', giftcard: 'Gift card / store credit', layby: 'Layby (paid before)', store_credit: 'Given as store credit', other: 'Other' };
 window.dailyClosePage = async function(opts = {}) {
   const mc = document.getElementById('mainContent');
   const st = window.__dcState = window.__dcState || { date: _localDate() };
@@ -5168,6 +5170,15 @@ window.dailyClosePage = async function(opts = {}) {
         ${C.field.short ? line('Short', fmt(C.field.short), 'var(--red)') : ''}${C.field.over ? line('Over', fmt(C.field.over), 'var(--blu)') : ''}
         ${r.pos && r.pos.linked ? line('🧾 Cash at the POS tills', fmt(C.pos)) : ''}
         <div style="font-size:12px;margin-top:8px">${C.cashbook ? `Cashbook count: books ${fmt(C.cashbook.book)}, counted ${fmt(C.cashbook.counted)}, <span style="color:${Math.abs(n(C.cashbook.difference)) > 0.005 ? 'var(--red)' : 'var(--grn)'}">${Math.abs(n(C.cashbook.difference)) > 0.005 ? (n(C.cashbook.difference) > 0 ? 'over ' : 'short ') + fmt(Math.abs(n(C.cashbook.difference))) : 'matches'}</span>` : `Cashbook count not done — <a href="#" onclick="goPage('cashbook');return false">🏦 Cashbook → 🔒 Close the day</a>`}</div></div>
+      ${r.posBooks ? (() => { const B = r.posBooks; const acc = (c) => (window.Accounting && Accounting.nameOf ? Accounting.nameOf(c) : c);
+        return `<div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">🧾 POS takings in the books</div>
+        ${line('Till sales (incl. SST)', fmt(B.salesValue))}${line('SST on them', fmt(B.salesTax))}${line('Refunds', fmt(B.refundValue))}
+        ${B.giftCardsSold ? line('🎁 Gift cards sold / topped up', fmt(B.giftCardsSold)) : ''}${B.giftCardsGoodwill ? line('🎁 Gift cards given (goodwill)', fmt(B.giftCardsGoodwill)) : ''}
+        ${B.laybyTaken ? line('📥 Layby deposits &amp; payments', fmt(B.laybyTaken)) : ''}${B.laybyRefunded ? line('📥 Layby refunded', fmt(B.laybyRefunded)) : ''}
+        ${B.returnsNoReceipt ? line('↩ Returns without a receipt', fmt(B.returnsNoReceipt)) : ''}${B.accountPayments ? line('Payments on POS accounts', fmt(B.accountPayments)) : ''}
+        ${line('<strong>Owed in goods (gift cards, layby): change</strong>', `<strong>${fmt(B.owedChange)}</strong>`)}
+        <details style="margin-top:8px;font-size:12px"><summary>Journal for the day</summary>${(B.lines || []).map((l) => line(`${l.account} ${_esc(String(acc(l.account)))}`, l.debit ? 'Dr ' + fmt(l.debit) : 'Cr ' + fmt(l.credit))).join('')}</details>
+        ${(B.notPosted || []).map((x) => `<div style="font-size:11px;color:var(--ylw);margin-top:4px">Not posted: ${_esc(x.what)} · ${_esc(x.customer)} · ${fmt(x.amount)}${x.reason ? ' · ' + _esc(x.reason) : ''}</div>`).join('')}</div>`; })() : ''}
     </div>
     ${M.people.length ? `<div class="card" style="margin-bottom:12px"><div style="padding:12px 14px 0;font-weight:700">Cash by person</div><div class="twrap"><table><thead><tr><th>Who</th><th style="text-align:right">Cash collected</th><th style="text-align:right">Handed over</th><th style="text-align:right">Not handed over</th><th style="text-align:right">Should hold</th><th style="text-align:right">Received</th><th>Result</th></tr></thead><tbody>
       ${M.people.map(p => `<tr><td>${_esc(p.name)}</td><td style="text-align:right">${fmt(p.collected)}</td><td style="text-align:right">${fmt(p.handed)}</td>

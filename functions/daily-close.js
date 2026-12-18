@@ -23,7 +23,7 @@ const CHANNELS = {
   office: '🏢 Office (ERP)',
   pos: '🧾 POS (RsPOS)',
 };
-const POS_METHODS = { cash: 'Cash', card: 'Card', ewallet: 'e-Wallet', duitnow: 'DuitNow QR', credit: 'Store credit', other: 'Other' };
+const POS_METHODS = { cash: 'Cash', card: 'Card', ewallet: 'e-Wallet', duitnow: 'DuitNow QR', credit: 'On account', giftcard: 'Gift card / store credit', layby: 'Layby (paid before)', store_credit: 'Given as store credit', other: 'Other' };
 const MAX_LIST = 30;
 
 /** Which channel an order came through. */
@@ -239,6 +239,10 @@ function build(p) {
   else if (Math.abs(num(cb.difference)) > 0.005) checks.push({ level: 'bad', text: `Cashbook count ${num(cb.difference) > 0 ? 'over' : 'short'} by ${Math.abs(num(cb.difference)).toFixed(2)}` });
   if (stock.count) checks.push({ level: 'warn', text: `${stock.count} stock problem${stock.count === 1 ? '' : 's'} to check` });
   if (pos.error) checks.push({ level: 'bad', text: `RsPOS could not be read: ${pos.error}` });
+  const pb = p.posBooks || null;
+  if (pb && pb.error) checks.push({ level: 'bad', text: `POS takings not posted to the books: ${pb.error}` });
+  const pbs = pb && pb.summary ? pb.summary : null;
+  if (pbs && pbs.notPosted && pbs.notPosted.length) checks.push({ level: 'warn', text: `${pbs.notPosted.length} POS account adjustment${pbs.notPosted.length === 1 ? '' : 's'} to post by hand (Journal)` });
   return {
     date: p.date,
     channels: rows,
@@ -256,6 +260,8 @@ function build(p) {
       cashbook: cb ? { book: r2(cb.bookCash), counted: r2(cb.countedCash), difference: r2(cb.difference), by: str(cb.byName) } : null,
     },
     stock,
+    // The tills' money as posted to the books (functions/pos-books.js), or null.
+    posBooks: pbs ? { ...pbs, lines: pb.lines || [] } : null,
     checks,
   };
 }
@@ -272,6 +278,8 @@ function text(rep, money = (v) => r2(v).toFixed(2)) {
   const c = rep.cash;
   L.push(`💵 Cash expected ${money(c.expected)} · received ${money(c.received)}${c.field.waiting ? ` · waiting ${money(c.field.waiting)}` : ''}${c.field.short ? ` · short ${money(c.field.short)}` : ''}`);
   if (rep.pos.linked && c.pos) L.push(`🧾 Cash at the tills ${money(c.pos)}`);
+  const pb = rep.posBooks;
+  if (pb && (pb.giftCardsSold || pb.laybyTaken)) L.push(`🎁 Gift cards sold ${money(pb.giftCardsSold)} · layby taken ${money(pb.laybyTaken)}`);
   if (rep.stock.count) L.push(`📦 Stock problems: ${rep.stock.count}`);
   return L.join('\n');
 }

@@ -56,8 +56,14 @@ test('RsPOS → ERP: a till sale takes stock off, a refund puts it back, once ea
   assert.equal(L.posPosting({ movement: { type: 'sale', qtyChange: -5 }, movementId: 'M3', inventory: invById.inv2, cfg, nowIso: now }).inventoryPatch.qty, -2);
   // Goods received, adjustments and stock takes are done in the ERP, not taken from RsPOS
   for (const type of ['purchase', 'adjustment', 'purchase_return', 'stock_take']) {
-    assert.match(L.posPosting({ movement: { type, qtyChange: 5 }, movementId: 'X', inventory: invById.inv1, cfg, nowIso: now }).skip, /not a sale or refund/);
+    assert.match(L.posPosting({ movement: { type, qtyChange: 5 }, movementId: 'X', inventory: invById.inv1, cfg, nowIso: now }).skip, /not a till movement the ERP counts/);
   }
+  // Layby and returns without a receipt move the ERP's stock too
+  const lay = L.posPosting({ movement: { type: 'layby', qtyChange: -2 }, movementId: 'L1', inventory: invById.inv1, cfg, nowIso: now });
+  assert.equal(lay.entry.type, 'pos_layby'); assert.equal(lay.entry.qty, -2);
+  assert.equal(L.posPosting({ movement: { type: 'layby_cancel', qtyChange: 2 }, movementId: 'L2', inventory: invById.inv1, cfg, nowIso: now }).entry.qty, 2);
+  assert.equal(L.posPosting({ movement: { type: 'return_no_receipt', qtyChange: 1 }, movementId: 'R1', inventory: invById.inv1, cfg, nowIso: now }).entry.type, 'pos_return');
+  for (const t of ['pos_layby', 'pos_layby_cancel', 'pos_return']) assert.equal(SL.MOVEMENT_TYPES[t].system, true, t);
   assert.match(L.posPosting({ movement: { type: 'sale', qtyChange: -1 }, movementId: 'X', inventory: null, cfg, nowIso: now }).skip, /no matching/);
   assert.match(L.posPosting({ movement: { type: 'sale', qtyChange: -1, companyId: 'other' }, movementId: 'X', inventory: invById.inv1, cfg, nowIso: now }).skip, /another/);
   assert.equal(L.postedId('acme123', 'M1'), 'acme123_M1');

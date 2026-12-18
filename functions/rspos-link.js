@@ -8,7 +8,9 @@
 //                received, adjusted and counted in the ERP.
 //   RsPOS → ERP  every RsPOS sale and refund (its inventoryMovements of type
 //                'sale' / 'refund') becomes an ERP stock-ledger movement
-//                ('pos_sale' / 'pos_refund'), exactly once.
+//                ('pos_sale' / 'pos_refund'), exactly once; so do goods set
+//                aside on layby, a cancelled layby and a return without a
+//                receipt ('pos_layby' / 'pos_layby_cancel' / 'pos_return').
 //
 // Pure logic, tested in tests/rspos-link.test.js; the functions that read and
 // write both projects are in index.js. Settings: stsb_config/rsposLink
@@ -39,6 +41,11 @@ const DEFAULT_CONFIG = {
 const POS_TYPES = {
   sale: {type: 'pos_sale', sign: -1, label: 'Sold at outlet (POS)'},
   refund: {type: 'pos_refund', sign: 1, label: 'Outlet refund (POS)'},
+  // Goods set aside on layby leave stock when the layby is made (the sale
+  // that collects them later moves no stock), and come back if it is cancelled.
+  layby: {type: 'pos_layby', sign: -1, label: 'Set aside on layby (POS)'},
+  layby_cancel: {type: 'pos_layby_cancel', sign: 1, label: 'Layby cancelled (POS)'},
+  return_no_receipt: {type: 'pos_return', sign: 1, label: 'Returned without a receipt (POS)'},
 };
 
 /** The link settings, with defaults and the obvious mistakes caught. */
@@ -186,7 +193,7 @@ function invForPosProduct(posProd, invIndex, invById) {
  */
 function posPosting({movement: m, movementId, inventory: inv, cfg, nowIso}) {
   const t = POS_TYPES[m && m.type];
-  if (!t) return {skip: `not a sale or refund (${(m && m.type) || 'unknown'})`};
+  if (!t) return {skip: `not a till movement the ERP counts (${(m && m.type) || 'unknown'})`};
   if (m.companyId && cfg.companyId && m.companyId !== cfg.companyId) return {skip: 'another RsPOS company'};
   const units = Math.abs(n(m.qtyChange));
   if (!(units > 0)) return {skip: 'no quantity'};
