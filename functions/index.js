@@ -3041,6 +3041,51 @@ async function _posForDay(date) {
   }
 }
 
+// ── POS books (functions/pos-books.js): the tills' money for a day as one
+// journal, stsb_pos_books/{date}, posted by ledgerFromPosBooks. Worked out
+// with the daily close (today, and again when it is refreshed) and once more
+// the next night for late (offline) tills, until the day is closed.
+const POSB = require('./pos-books');
+const POSB_REF = (d) => db().doc(`${erp.erpCol('pos_books')}/${d}`);
+async function _buildPosBooks(date, reason) {
+  const cfg = await _rsposCfg();
+  if (rspos.linkProblem(cfg)) return null;
+  const rdb = _rsposDb(cfg.projectId);
+  const c = (name) => rdb.collection(`companies/${cfg.companyId}/${name}`);
+  const w = _dcWindow(date);
+  const T = admin.firestore.Timestamp.fromMillis;
+  const range = (col, f) => c(col).where(f, '>=', T(w.from)).where(f, '<', T(w.to)).get();
+  const [s, r, old, moves, lay, rets, credit] = await Promise.all([
+    range('sales', 'createdAt'), range('sales', 'lastRefundAt'), range('sales', 'refundedAt'),
+    range('giftCardMoves', 'createdAt'),
+    // Every layby touched since the day began: its payments carry their own times.
+    c('laybys').where('updatedAt', '>=', T(w.from)).get(),
+    range('noReceiptReturns', 'createdAt'), range('creditTransactions', 'createdAt'),
+  ]);
+  const rows = (q) => q.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const books = POSB.dayBooks({ date, dayOf: _dcDay, sales: rows(s), refundSales: [...rows(r), ...rows(old)],
+    giftMoves: rows(moves), laybys: rows(lay), returns: rows(rets), creditTx: rows(credit) });
+  if (!POSB.balanced(books.lines)) throw new Error(`POS books for ${date} do not balance`);
+  await POSB_REF(date).set({ ...books, computedAt: new Date().toISOString(), reason, error: FieldValue.delete() }, { merge: true });
+  return books;
+}
+async function _posBooksSafe(date, reason) {
+  try { return await _buildPosBooks(date, reason); }
+  catch (e) {
+    console.error('[POS books]', date, e.message);
+    await POSB_REF(date).set({ date, error: String(e.message || e).slice(0, 300), computedAt: new Date().toISOString() }, { merge: true });
+    return { error: e.message };
+  }
+}
+exports.posBooksNightly = functions.runWith({ timeoutSeconds: 120, memory: '512MB' })
+  .pubsub.schedule('20 0 * * *').timeZone(LOC.timeZone).onRun(async () => {
+    const date = LOC.dayStr(new Date(Date.now() - 24 * 3600e3));
+    const closed = await DC_REF(date).get();
+    if (closed.exists && closed.data().closedAt) return null;
+    await _posBooksSafe(date, 'next night');
+    return null;
+  });
+
 async function _buildDailyClose(date, reason) {
   const w = _dcWindow(date);
   const iso = (t) => new Date(t).toISOString();
@@ -3056,6 +3101,7 @@ async function _buildDailyClose(date, reason) {
     db().doc(`${erp.erpCol('day_closes')}/${date}`).get(),
     _posForDay(date),
   ]);
+  const books = await _posBooksSafe(date, reason);
   const orders = new Map();
   for (const q of [byDate, byDelivered, byFailed, bySyncErr]) q.docs.forEach((d) => orders.set(d.id, { _docId: d.id, ...d.data() }));
   const report = DC.build({
@@ -3066,6 +3112,7 @@ async function _buildDailyClose(date, reason) {
     inventory: inv.docs.map((d) => ({ id: d.id, ...d.data() })),
     posSkipped: posted.docs.map((d) => d.data()).filter((m) => m.skipped && _dcDay(Date.parse(m.at)) === date),
     cashbook: cashbook.exists ? cashbook.data() : null,
+    posBooks: books,
   });
   await DC_REF(date).set({ date, report, computedAt: new Date().toISOString(), reason, error: FieldValue.delete() }, { merge: true });
   return report;
@@ -3864,6 +3911,7 @@ exports.ledgerFromAdvances = _ledgerTrigger(`${erp.erpCol('staff_advances')}/{id
 exports.ledgerFromWriteOffs = _ledgerTrigger(`${erp.erpCol('writeoffs')}/{id}`, 'bad_debt');
 exports.ledgerFromAssets = _ledgerTrigger(`${erp.erpCol('assets')}/{id}`, 'fixed_asset');
 exports.ledgerFromDepreciation = _ledgerTrigger(`${erp.erpCol('asset_depreciation')}/{id}`, 'depreciation');
+exports.ledgerFromPosBooks = _ledgerTrigger(`${erp.erpCol('pos_books')}/{id}`, 'pos_day');
 
 // ═══════════════════════════════════════════════════════════════
 // FIXED ASSETS (functions/fixed-assets.js): one depreciation record per
@@ -3946,7 +3994,7 @@ exports.ledgerRebuild = functions.runWith({ timeoutSeconds: 540, memory: '1GB' }
   const sources = [['invoices', 'invoice'], ['collections', 'collection'], ['credit_notes', 'credit_note'], ['stock_ledger', 'stock'],
     ['purchase_invoices', 'supplier_bill'], ['supplier_payments', 'supplier_payment'], ['supplier_returns', 'supplier_return'],
     ['expenses', 'expense'], ['hr_payslips', 'payslip'], ['staff_advances', 'staff_advance'], ['writeoffs', 'bad_debt'],
-    ['assets', 'fixed_asset'], ['asset_depreciation', 'depreciation']];
+    ['assets', 'fixed_asset'], ['asset_depreciation', 'depreciation'], ['pos_books', 'pos_day']];
   const done = {};
   try {
     await ref.update({ status: 'running', startedAt: new Date().toISOString() });

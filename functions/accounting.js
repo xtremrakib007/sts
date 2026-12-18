@@ -16,12 +16,13 @@
   // Chart of accounts: code → [name, type]. Types: asset, liability, equity, income, cogs, expense.
   const CHART = {
     1000: ['Cash on hand', 'asset'], 1010: ['Bank', 'asset'], 1090: ['Payments received before accounting (to sort)', 'asset'],
-    1100: ['Accounts receivable (customers)', 'asset'],
+    1100: ['Accounts receivable (customers)', 'asset'], 1150: ['Outlet (POS) customer accounts', 'asset'],
     1200: ['Inventory (stock)', 'asset'], 1300: ['Advances to suppliers', 'asset'], 1400: ['Staff advances', 'asset'],
     1500: ['Fixed assets (vehicles, freezers, equipment)', 'asset'], 1590: ['Accumulated depreciation', 'asset'],
     2000: ['Accounts payable (suppliers)', 'liability'], 2050: ['Goods received, not yet billed', 'liability'],
     2300: ['Due to / from HQ (transfers)', 'liability'], 2400: ['Salaries payable', 'liability'],
     2410: ['EPF / SOCSO / EIS payable', 'liability'], 2420: ['Income tax (PCB) & zakat payable', 'liability'], 2500: ['SST payable', 'liability'],
+    2600: ['Gift cards, store credit & layby deposits owed (POS)', 'liability'],
     3000: ["Owner's capital", 'equity'], 3100: ['Retained earnings', 'equity'], 3900: ['Opening balances', 'equity'],
     4000: ['Sales', 'income'], 4100: ['Sales returns', 'income'], 4900: ['Other income', 'income'],
     5000: ['Cost of goods sold', 'cogs'], 5100: ['Stock write-offs & adjustments', 'cogs'],
@@ -69,7 +70,7 @@
       }
       case 'stock': { // A stock movement at cost (value is signed: + in, − out)
         const v = num(d.value), date = String(d.at || '').slice(0, 10);
-        const other = { sale: 5000, pos_sale: 5000, pos_refund: 5000, return_in: 5000, receipt: 2050, supplier_return: 2050, opening: 3900,
+        const other = { sale: 5000, pos_sale: 5000, pos_refund: 5000, pos_layby: 5000, pos_layby_cancel: 5000, pos_return: 5000, return_in: 5000, receipt: 2050, supplier_return: 2050, opening: 3900,
           transfer_in: 2300, transfer_out: 2300, free_goods: 6400 }[d.type] || 5100; // free samples → marketing; adjustments, damage, expiry, counts → write-offs
         return { date, ref: d.ref || '', memo: `${d.label || d.type} · ${d.name || ''} ${num(d.qty)}`, lines: pair(1200, other, v) };
       }
@@ -120,6 +121,9 @@
       }
       case 'depreciation': // One month's depreciation of one asset (server-written)
         return { date: d.date || '', ref: d.assetNo || '', memo: `Depreciation ${d.month || ''} · ${d.name || ''}`, lines: pair(6970, 1590, num(d.amount)) };
+      case 'pos_day': // One day of the RsPOS tills' money (functions/pos-books.js, server-written)
+        return { date: d.date || '', ref: `POS ${d.date || ''}`, memo: 'Outlet tills (RsPOS): takings, refunds, gift cards, layby',
+          lines: (d.lines || []).map((l) => L(l.account, num(l.debit), num(l.credit))) };
       default: return none();
     }
   }

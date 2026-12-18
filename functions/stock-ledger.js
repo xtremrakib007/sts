@@ -34,6 +34,9 @@ const MOVEMENT_TYPES = {
   // Posted only by the RsPOS link (functions/rspos-link.js): the outlet till.
   pos_sale: {sign: -1, label: 'Sold at outlet (POS)', system: true},
   pos_refund: {sign: 1, label: 'Outlet refund (POS)', system: true},
+  pos_layby: {sign: -1, label: 'Set aside on layby (POS)', system: true},
+  pos_layby_cancel: {sign: 1, label: 'Layby cancelled (POS)', system: true},
+  pos_return: {sign: 1, label: 'Returned without a receipt (POS)', system: true},
 };
 
 const DEFAULT_CONFIG = {approvalValue: 200, allowNegative: false};

@@ -665,3 +665,39 @@ starting in the month it was bought.
 - 📅 shows the whole schedule. Export to Excel.
 
 Logic: `js/fixed-assets.js` (and its identical copy `functions/fixed-assets.js`).
+
+## 36. POS takings in the books
+
+With RsPOS linked (ERP → Settings → RsPOS), each day of the outlet tills'
+money is posted to the books as **one journal**, `POS YYYY-MM-DD`
+(`stsb_pos_books/{date}`, kind `pos_day`). Until now only the stock side of
+till sales reached the books.
+
+| What happened at the till | Debit | Credit |
+|---|---|---|
+| Sale | cash 1000, card / e-wallet / DuitNow 1010, on account 1150, gift card / layby 2600 | 4000 Sales (net of SST), 2500 SST |
+| Refund | 4100 Sales returns, 2500 SST (in proportion) | the way it was paid back (store credit → 2600) |
+| Gift card sold / topped up | money | 2600 owed in goods |
+| Gift card given (goodwill) | 6400 Marketing | 2600 |
+| Gift card cancelled | 2600 | 4900 Other income |
+| Layby deposit / payment | money | 2600 |
+| Layby cancelled | 2600 | 1000 (refunded in cash) or 4900 (kept) |
+| Return without a receipt | 4100 | 1000 or 2600 (store credit) |
+| Payment on a POS customer account | money | 1150 |
+
+- **2600 Gift cards, store credit & layby deposits owed (POS)** is money
+  already taken for goods not yet given. It goes down when a card is spent
+  or a layby is collected (the sale is paid by "gift card" / "layby").
+- **1150 Outlet (POS) customer accounts**: sales on account at the till,
+  less payments on account. Manual adjustments of a POS account are not
+  posted (the daily close lists them); post them by hand in the Journal.
+- **When:** worked out with 📊 Daily close (today, and on every refresh), and
+  once more at 00:20 the next night for offline tills, until the day is
+  closed. The Daily close page shows a 🧾 POS takings card with the journal.
+  Days before this was switched on are not posted.
+- **Stock:** goods set aside on layby now leave the ERP's stock when the
+  layby is made (`pos_layby`), come back if it is cancelled
+  (`pos_layby_cancel`), and a return without a receipt puts them back
+  (`pos_return`). All are cost of sales (5000), like a till sale.
+
+Logic: `functions/pos-books.js` (tests: `tests/pos-books.test.js`).
