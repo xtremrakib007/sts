@@ -158,3 +158,19 @@ test('wired into the app', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /match \/routeRequests\/\{id\}/);
 });
+
+test('reps have one Order tile: route → outlet → products, everything else inside it', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'js', 'orders.js'), 'utf8');
+  assert.match(html, /page:'newOrder',\s+ico:'🛒', lbl:'Order',\s+roles:\[\.\.\.R_SALES\],\s+badgeId:'pendBadge', action:'openNewOrder'/);
+  assert.match(html, /page:'orders',\s+ico:'📦', lbl:'Orders',\s+roles:\[\.\.\.R_ADMIN\],/, 'no separate Orders tile for reps');
+  assert.match(html, /page:'routes',\s+ico:'🗺️',\s+lbl:'Routes',\s+roles:\[\.\.\.R_ADMIN\]\s/, 'no separate Routes tile for reps');
+  assert.doesNotMatch(html.match(/page:'outlets',[^\n]*/)[0], /R_SALES/, 'no separate Outlets tile for reps');
+  assert.match(html, /if \(t\.action && typeof window\[t\.action\] === 'function'\) \{ window\[t\.action\]\(\); return; \}/);
+  // Inside the picker: their orders, a new outlet, the route and outlet lists
+  assert.match(js, /box\.innerHTML=_ocPickTools\(\)\+search\+html;/);
+  for (const s of ["ocLeaveTo('orders')", 'openNewOutlet()', "ocLeaveTo('routes')", "ocLeaveTo('outlets')"]) assert.ok(js.includes(s), s);
+  assert.match(js, /function ocLeaveTo\(page\)\{closeOrderCatalog\(\);goPage\(page\);\}/);
+  // Each outlet card: details, WhatsApp, directions, order
+  assert.match(js, /onclick="viewOutlet\('\$\{escH\(o\.id\)\}'\)" title="Outlet details"/);
+});
