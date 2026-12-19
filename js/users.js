@@ -30,7 +30,7 @@ function renderUserCards(){
   const box=document.getElementById('usersList');if(!box)return;
   const q=_usrQ;
   const list=_usrList.filter(u=>(!_usrRole||(_usrRole==='disabled'?u.status==='disabled':u.role===_usrRole&&u.status!=='disabled'))
-    &&(!q||[u.name,u.email,u.phone].join(' ').toLowerCase().includes(q)));
+    &&(!q||[u.name,u.email,u.phone,u.jobTitle].join(' ').toLowerCase().includes(q)));
   if(!list.length){box.innerHTML=`<div style="text-align:center;color:var(--tx3);padding:30px">${_usrList.length?'No users match':'No users in this zone yet'}</div>`;return;}
   box.innerHTML=list.map(u=>{
     const isMe=u.uid===CU.uid, isOwnerUser=u.isOwner===true, active=u.status!=='disabled';
@@ -53,7 +53,7 @@ function renderUserCards(){
         </div>
       </div>
       <div class="uc-mid">
-        <div style="flex:1"><div class="uc-l">Designation</div><div style="font-weight:700">${_ROLE_ICON[u.role]||'👤'} ${escH(_ROLE_LABEL[u.role]||u.role||'—')}</div></div>
+        <div style="flex:1"><div class="uc-l">Designation</div><div style="font-weight:700">${_ROLE_ICON[u.role]||'👤'} ${escH(_ROLE_LABEL[u.role]||u.role||'—')}</div>${u.jobTitle?`<div style="font-size:11px;color:var(--tx3)">${escH(u.jobTitle)}</div>`:''}</div>
         ${tel?`<a class="btn btn-ghost btn-sm" href="tel:+${tel}">📞 Call</a><a class="btn btn-ghost btn-sm" href="https://wa.me/${tel}" target="_blank" rel="noopener">💬 WA</a>`:''}
       </div>
       <div class="uc-grid">
@@ -203,11 +203,11 @@ async function _uimpRun(){
 }
 
 function openNewUser() {
-  ['uName','uEmail','uPwd','uPhone'].forEach(id=>document.getElementById(id).value='');
+  ['uName','uEmail','uPwd','uPhone','uJobTitle'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   // Roles this person may give (js/roles.js). Storemen get ERP-wide order
   // and stock access: only the owner creates them.
   const roleSel=document.getElementById('uRole');
-  roleSel.innerHTML=StaffRoles.options(StaffRoles.assignable(CU.role,isOwner()).filter(r=>r!=='storeman'||isOwner()),'sales_rep');
+  roleSel.innerHTML=StaffRoles.options(StaffRoles.assignable(CU.role,isOwner()).filter(r=>!StaffRoles.OWNER_ONLY.includes(r)||isOwner()),'sales_rep');
   roleSel.value='sales_rep';
   document.getElementById('uEditId').value='';
   // Zone dropdown — owner sees all zones; zone-users auto-assign their zone
@@ -235,6 +235,8 @@ async function saveUser() {
   const pwd=document.getElementById('uPwd').value;
   const role=document.getElementById('uRole').value;
   const phone=document.getElementById('uPhone').value.trim();
+  // Job title: what the company calls the job (shown with the name); the role decides access.
+  const jobTitle=(document.getElementById('uJobTitle')?.value||'').trim().slice(0,60);
   const deviceLock=document.getElementById('uDeviceLock')?.checked!==false;
   if(!name||!email||!pwd){showToast('Name, email and password required','error');return;}
   if(pwd.length<6){showToast('Password must be at least 6 characters','error');return;}
@@ -262,6 +264,7 @@ async function saveUser() {
       email,
       role,
       phone,
+      ...(jobTitle?{jobTitle}:{}),
       status:'active',
       deviceLock:deviceLock,
       zoneId:assignedZoneId||null,

@@ -159,6 +159,7 @@ const VENDOR_FILES = {
   'js/price-lists.js': 'vendor/price-lists.js',
   'js/load-state.js': 'vendor/load-state.js',
   'functions/accounting.js': 'vendor/accounting.js',
+  'functions/approval-matrix.js': 'vendor/approval-matrix.js',
   'js/chat-attach.js': 'vendor/chat-attach.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',

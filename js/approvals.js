@@ -2,7 +2,8 @@
 // One list of everything waiting for a decision in the ERP, oldest first:
 // discounts, stock adjustments and counts, payments to accept, payment
 // voids, bad-debt write-offs, staff advances, leave, claims, free goods,
-// cash handovers and shortages, van counts. Each source keeps its own page,
+// cash handovers and shortages, van counts, and the supplier bills,
+// payments, expenses and journals waiting under the Approval Rules. Each source keeps its own page,
 // rules and approve / reject buttons; the inbox says what is waiting, who
 // asked, how much and since when, and opens the page that decides it.
 // Shared by the ERP portal (/vendor/approvals.js) and tests/approvals.test.js.
@@ -28,10 +29,10 @@
   // owner / super admins), when others can open the page too.
   // item(d): { title, detail, amount, who, by, why, at } for one record.
   const SOURCES = [
-    { key: 'discount', label: 'Discount', icon: '🏷️', page: 'discounts', col: 'orders', where: ['discountStatus', '==', 'pending'],
+    { key: 'discount', label: 'Discount', icon: '🏷️', page: 'discounts', col: 'orders', matrix: 'discount', where: ['discountStatus', '==', 'pending'],
       item: (d) => ({ title: d.customer || d.outletName, detail: d.total ? `on an order of ${num(d.total).toFixed(2)}` : '', amount: num(d.discount || d.discountAmount),
         who: d.repName || d.createdByName, by: d.repId || d.createdBy, why: d.discountReason || d.discountNote, at: d.createdAt || d.date }) },
-    { key: 'stock', label: 'Stock adjustment', icon: '📦', page: 'stockApprovals', col: 'stock_requests', where: ['status', '==', 'pending_approval'],
+    { key: 'stock', label: 'Stock adjustment', icon: '📦', page: 'stockApprovals', col: 'stock_requests', matrix: 'stock', where: ['status', '==', 'pending_approval'],
       item: (d) => ({ title: d.itemName || d.name || d.invId, detail: str(d.type), amount: num(d.estimatedValue), who: d.requestedByName,
         by: d.requestedBy, why: d.reason, at: d.createdAt }) },
     { key: 'stockTake', label: 'Stock count to post', icon: '📋', page: 'stockTake', col: 'stock_takes', where: ['status', '==', 'submitted'],
@@ -44,7 +45,7 @@
     { key: 'void', label: 'Payment void', icon: '🚫', page: 'collections', col: 'collections', modes: ['erp'], where: ['voidRequest.status', '==', 'pending'],
       item: (d) => { const v = d.voidRequest || {}; return { title: d.customer || d.orderRef, detail: str(d.method), amount: num(d.amount),
         who: v.byName, by: v.by, why: v.reason, at: v.at }; } },
-    { key: 'writeOff', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs', col: 'writeoffs', modes: ['erp'], where: ['status', '==', 'pending'],
+    { key: 'writeOff', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs', col: 'writeoffs', matrix: 'write_off', where: ['status', '==', 'pending'],
       item: (d) => ({ title: d.customer, detail: d.invoiceNo ? `invoice ${d.invoiceNo}` : 'outlet balance', amount: num(d.amount),
         who: d.requestedByName, by: d.requestedBy, why: d.reason, at: d.requestedAt }) },
     { key: 'advance', label: 'Staff advance', icon: '💵', page: 'staffAdvances', col: 'staff_advances', where: ['status', '==', 'pending'],
@@ -64,8 +65,32 @@
       item: (d) => ({ title: d.byName, detail: d.date ? `for ${d.date}` : '', amount: Math.abs(Math.min(0, num(d.diff))), who: d.byName, by: d.by, why: d.note, at: d.at }) },
     { key: 'vanCount', label: 'Van count to receive', icon: '🚚', page: 'vans', col: 'van_counts', root: true, where: ['status', '==', 'pending_receipt'],
       item: (d) => ({ title: d.vanName || d.vanId || 'Van', detail: '', amount: 0, who: d.countedByName, by: d.countedBy, why: d.note, at: d.createdAt }) },
+    // Finance entries waiting under the Approval Rules (functions/approval-matrix.js):
+    // decided here in the inbox (inbox: true), by whoever the rules name.
+    { key: 'bill', label: 'Supplier bill', icon: '📑', page: 'purchaseBills', col: 'purchase_invoices', matrix: 'supplier_bill', inbox: true, where: ['approval.status', '==', 'pending'],
+      item: (d) => ({ title: d.supplierName, detail: [d.billNo && `bill ${d.billNo}`, d.dueDate && `due ${d.dueDate}`].filter(Boolean).join(' · '), amount: num(d.total),
+        who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: d.notes, at: (d.approval || {}).requestedAt || d.createdAt }) },
+    { key: 'supplierPay', label: 'Payment to a supplier', icon: '💸', page: 'purchaseBills', col: 'supplier_payments', matrix: 'supplier_payment', inbox: true, where: ['approval.status', '==', 'pending'],
+      item: (d) => ({ title: d.supplierName, detail: [d.method, d.ref, d.billNo && `bill ${d.billNo}`].filter(Boolean).join(' · '), amount: num(d.amount),
+        who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: d.notes, at: (d.approval || {}).requestedAt || d.createdAt }) },
+    { key: 'expense', label: 'Expense', icon: '🧾', page: 'expenses', col: 'expenses', matrix: 'expense', inbox: true, where: ['approval.status', '==', 'pending'],
+      item: (d) => ({ title: d.payee || 'Expense', detail: [d.description, d.method, d.date].filter(Boolean).join(' · '), amount: num(d.amount),
+        who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: d.ref, at: (d.approval || {}).requestedAt || d.createdAt }) },
+    { key: 'journal', label: 'Journal entry', icon: '📒', page: 'journal', col: 'journal_requests', matrix: 'journal', inbox: true, where: ['approval.status', '==', 'pending'],
+      item: (d) => ({ title: d.memo || 'Journal entry', detail: [d.date, d.ref, Array.isArray(d.lines) ? `${d.lines.length} line(s)` : ''].filter(Boolean).join(' · '), amount: num(d.total),
+        who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: '', at: (d.approval || {}).requestedAt || d.createdAt }) },
   ];
   const byKey = Object.fromEntries(SOURCES.map((s) => [s.key, s]));
+
+  /**
+   * For a kind under the Approval Rules: may this person decide it, and who
+   * does it wait for? AM: functions/approval-matrix.js; cfg: its settings.
+   */
+  function decideInfo(it, cfg, person, AM) {
+    const s = it && byKey[it.key];
+    if (!s || !s.matrix || !AM) return { mine: true, waitsFor: [], inbox: false };
+    return { mine: AM.mayApprove(cfg, s.matrix, { amount: it.amount, requestedBy: it.by }, person), waitsFor: AM.approvers(cfg, s.matrix, it.amount), inbox: !!s.inbox };
+  }
 
   /** The sources this person may decide: those whose page they can open (and, where set, in their mode). */
   function sourcesFor(canOpen, mode) {
@@ -121,7 +146,7 @@
   /** Did this person ask for it themselves (someone else should decide)? */
   const ownRequest = (it, uid) => !!uid && !!it && it.by === uid;
 
-  const api = { SOURCES, atMs, sourcesFor, toItem, build, age, summary, ownRequest };
+  const api = { SOURCES, atMs, sourcesFor, toItem, build, age, summary, ownRequest, decideInfo };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Approvals = api;
 })(typeof self !== 'undefined' ? self : this);

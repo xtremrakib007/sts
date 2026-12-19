@@ -704,6 +704,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/payment-controls.js"></script>
 <script defer src="/vendor/write-offs.js"></script>
 <script defer src="/vendor/approvals.js"></script>
+<script defer src="/vendor/approval-matrix.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -734,7 +735,22 @@ import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getMessaging, getToken, onMessage, isSupported as _msgSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
-import { getFirestore, collection, doc, setDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc, updateDoc, deleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch, limit, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc as _fsSetDoc, getDoc, getDocs as _fsGetDocs, getCountFromServer, addDoc as _fsAddDoc, updateDoc as _fsUpdateDoc, deleteDoc as _fsDeleteDoc, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, writeBatch as _fsWriteBatch, limit, runTransaction as _fsRunTransaction, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+// The Director's ERP is view only: no change to ERP records except an
+// approval decision (window.__apDeciding). firestore.rules refuse the rest
+// anyway; this stops it before the request, with a clear message.
+const _viewOnly = (ref) => _appRole === 'director' && !window.__apDeciding && /^stsb_/.test(String((ref && ref.path) || ''));
+const _viewOnlyErr = () => { const e = new Error('View only: your role can see this page but not change it.'); e.code = 'view-only'; return e; };
+const setDoc = (ref, ...a) => (_viewOnly(ref) ? Promise.reject(_viewOnlyErr()) : _fsSetDoc(ref, ...a));
+const addDoc = (ref, ...a) => (_viewOnly(ref) ? Promise.reject(_viewOnlyErr()) : _fsAddDoc(ref, ...a));
+const updateDoc = (ref, ...a) => (_viewOnly(ref) ? Promise.reject(_viewOnlyErr()) : _fsUpdateDoc(ref, ...a));
+const deleteDoc = (ref, ...a) => (_viewOnly(ref) ? Promise.reject(_viewOnlyErr()) : _fsDeleteDoc(ref, ...a));
+const writeBatch = (db) => { const b = _fsWriteBatch(db); if (_appRole !== 'director') return b;
+  for (const m of ['set', 'update', 'delete']) { const f = b[m].bind(b); b[m] = (ref, ...a) => { if (_viewOnly(ref)) throw _viewOnlyErr(); return f(ref, ...a); }; }
+  return b; };
+const runTransaction = (db, fn, ...a) => (_appRole !== 'director' || window.__apDeciding ? _fsRunTransaction(db, fn, ...a) : _fsRunTransaction(db, (tx) => {
+  for (const m of ['set', 'update', 'delete']) { const f = tx[m].bind(tx); tx[m] = (ref, ...x) => { if (_viewOnly(ref)) throw _viewOnlyErr(); return f(ref, ...x); }; }
+  return fn(tx); }, ...a));
 
 // ═══════════════════════════════════════════
 //  MULTI-TENANT CONFIGURATION
@@ -883,7 +899,9 @@ window.selectTenant = function(tenantId) {
 // is refused whenever it cannot be proved: no profile, no or unknown role, or
 // a failed read. Nobody is ever made admin by default.
 const PORTAL_ROLES = {
-  erp: ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier'],
+  // Every role with its own ERP pages (js/roles.js PORTAL_MODES) signs in here.
+  erp: ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier','finance','hr_manager','support','warehouse_manager',
+    'director','head_of_accounts','accounts_assistant','head_of_sales'],
   sales: ['sales_rep','delivery_man','admin','sub_admin','super_admin'],
 };
 const ROLE_SPELLINGS = { superadmin: 'super_admin', 'super-admin': 'super_admin', 'super admin': 'super_admin',
@@ -1002,20 +1020,24 @@ window.doLogout = async () => {
 // (users/{uid}); the rules read that profile when there is no stsb_users one,
 // so the portal does the same. Each works in its own set of pages
 // (js/roles.js PORTAL_MODES).
-const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse' };
+const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse',
+  head_of_accounts: 'finance', accounts_assistant: 'finance', director: 'director', head_of_sales: 'saleshead' };
 const MODE_PAGES = {
   store: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'],
+  // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
+  director: ['approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'staffChat'],
+  saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'businessOverview', saleshead: 'salesOrders' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
-const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse' };
+const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales' };
 const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
@@ -1098,7 +1120,7 @@ async function showApp() {
   document.getElementById('authScreen').style.display = 'none';
   document.getElementById('app').classList.add('visible');
   const u = _user || {};
-  document.getElementById('sbName').textContent = u.name || u.email || 'User';
+  document.getElementById('sbName').textContent = (window.StaffRoles && u.name ? window.StaffRoles.nameWithTitle(u) : '') || u.name || u.email || 'User';
   document.getElementById('sbRole').textContent = (window.StaffRoles ? window.StaffRoles.label(u.role || 'user', { withShort: true }) : (u.role||'user').replace(/_/g,' ')).toUpperCase();
   document.getElementById('sbAvatar').textContent = (u.name||'U')[0].toUpperCase();
   document.getElementById('sbLogoName').textContent = '⬡ STSB ERP';
@@ -1370,6 +1392,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
+      <div class="sb-item" data-page="approvalRules" onclick="goPage('approvalRules')"><span class="ico">⚖️</span> Approval Rules</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
@@ -1410,6 +1433,7 @@ const pageConfig = {
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
   dailyClose:     {title:'Daily Close', icon:'📊'},
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
+  approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1547,6 +1571,7 @@ window.goPage = function(page) {
     shopChats: () => window.shopChats(),
     staffChat: () => window.staffChat(),
     receivables: () => window.receivables(),
+    approvalRules: () => window.approvalRulesPage(),
     priceLists: () => window.priceLists(),
     auditTrail: () => window.auditTrail(),
     businessOverview: () => window.businessOverview(),
@@ -2122,6 +2147,10 @@ window.openDiscountApproval = async function(orderId) {
 async function processDiscount(orderId, decision) {
   const comment = document.getElementById('discComment')?.value || '';
   try {
+    // The Approval Rules decide who approves a discount of this size (the owner always may).
+    const o = (await getDoc(doc(_db, C('orders'), orderId))).data() || {};
+    if (!window.ApprovalMatrix.mayApprove(await _apCfg(true), 'discount', { amount: _n(o.discount), requestedBy: o.repId || o.createdBy || '' }, _apMe()))
+      return showToast(`The Approval Rules give this discount to: ${_apWho('discount', _n(o.discount))}`, 'warn');
     const updates = {
       discountStatus: decision,
       discountComment: comment,
@@ -2136,7 +2165,8 @@ async function processDiscount(orderId, decision) {
     } else {
       updates.status = 'discount_rejected';
     }
-    await updateDoc(doc(_db, C('orders'), orderId), updates);
+    window.__apDeciding = true;
+    try { await updateDoc(doc(_db, C('orders'), orderId), updates); } finally { window.__apDeciding = false; }
     showToast(decision === 'approved' ? 'Discount approved — order processing ✓' : 'Discount rejected ✕', decision==='approved'?'success':'error');
     closeModal('mDiscount');
     discounts();
@@ -3406,9 +3436,12 @@ window.stockApprovals = async function() {
       getDocs(collection(_db, C('inventory'))),
     ]);
     const inv = Object.fromEntries(invSnap.docs.map(d => [d.id, d.data()]));
+    const AM = window.ApprovalMatrix, apCfg = await _apCfg(), me = _apMe();
     const rows = snap.docs.map(d => {
       const r = d.data(), v = inv[r.invId] || {};
-      const own = r.requestedBy === uid();
+      const own = r.requestedBy === uid() && !me.isOwner;
+      // The Approval Rules decide who approves a movement of this value.
+      const may = AM.mayApprove(apCfg, 'stock', { amount: r.estimatedValue, requestedBy: r.requestedBy }, me);
       const change = r.type === 'count' ? `count ${_qty(r.countedQty)} (book ${_qty(v.qty)})` : `${STOCK_TYPES[r.type]?.sign<0?'−':'+'}${_qty(r.qty)}`;
       return `<tr>
         <td style="font-size:11px">${_esc(String(r.createdAt||'').replace('T',' ').slice(0,16))}</td>
@@ -3418,7 +3451,7 @@ window.stockApprovals = async function() {
         <td style="font-family:'DM Mono',monospace">${fmt(r.estimatedValue)}</td>
         <td style="font-size:12px">${_esc(r.reason||'')}${r.ref?`<div style="font-size:11px;color:var(--tx3)">${_esc(r.ref)}</div>`:''}</td>
         <td style="font-size:12px">${_esc(r.requestedByName||'')}</td>
-        <td style="white-space:nowrap">${own?'<span style="font-size:11px;color:var(--tx3)">Needs another admin</span>':`
+        <td style="white-space:nowrap">${own?'<span style="font-size:11px;color:var(--tx3)">Needs another admin</span>':!may?`<span style="font-size:11px;color:var(--tx3)">Waits for ${_esc(AM.approvers(apCfg, 'stock', r.estimatedValue).map(_apRole).join(' or '))}</span>`:`
           <button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="decideStockRequest('${d.id}','approved')">✅ Approve</button>
           <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="decideStockRequest('${d.id}','rejected')">✕ Reject</button>`}</td>
       </tr>`;
@@ -3436,10 +3469,13 @@ window.decideStockRequest = async function(reqId, decision) {
   if (note === null) return;
   if (decision === 'approved' && !confirm('Approve and post this stock movement?')) return;
   try {
-    await updateDoc(doc(_db, C('stock_requests'), reqId), {
-      status: decision, approvedBy: uid(), approvedByName: _user?.name || _user?.email || '',
-      decidedAt: new Date().toISOString(), decisionNote: note,
-    });
+    window.__apDeciding = true;
+    try {
+      await updateDoc(doc(_db, C('stock_requests'), reqId), {
+        status: decision, approvedBy: uid(), approvedByName: _user?.name || _user?.email || '',
+        decidedAt: new Date().toISOString(), decisionNote: note,
+      });
+    } finally { window.__apDeciding = false; }
     if (decision === 'approved') _watchRequest(reqId); else showToast('Rejected','warn');
     goPage('stockApprovals');
   } catch(e) { showToast('Error: '+e.message,'error'); }
@@ -4734,6 +4770,7 @@ async function saveBill() {
   if (!supplierId || !billNo || !(total > 0)) return showToast('Choose the supplier, and enter the invoice no. and total', 'warn');
   const btn = document.getElementById('blSave'); btn.disabled = true;
   try {
+    const approval = await _apNeeds('supplier_bill', total);
     const dup = await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId), where('billNo', '==', billNo))).catch(_soft(() => ({ size: 0 })));
     if (dup.size) { btn.disabled = false; return showToast(`Bill ${billNo} from ${supplierName} is already recorded`, 'warn'); }
     const ref = doc(collection(_db, C('purchase_invoices')));
@@ -4741,13 +4778,14 @@ async function saveBill() {
       const hq = p.hqOrderId ? await tx.get(doc(_db, C('hq_orders'), p.hqOrderId)) : null;
       tx.set(ref, { billNo, supplierId, supplierName, hqOrderId: p.hqOrderId || '', hqRef: p.hqRef || '', date: document.getElementById('blDate').value || _localDate(),
         dueDate: document.getElementById('blDue').value || '', total, lines: p.lines || [], notes: document.getElementById('blNotes').value.trim(),
-        status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+        status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString(),
+        ...(approval ? { approval } : {}) });
       if (hq && hq.exists()) {
         const grns = (hq.data().grns || []).map(g => (p.grnIdx || []).includes(g.at) ? { ...g, billId: ref.id } : g);
         tx.update(hq.ref, { grns, updatedAt: ts() });
       }
     });
-    closeModal('mBill'); showToast(`Bill ${billNo} saved ✓`, 'success');
+    closeModal('mBill'); showToast(approval ? `Bill ${billNo} saved — waiting for approval (${_apWho('supplier_bill', total)})` : `Bill ${billNo} saved ✓`, approval ? 'warn' : 'success');
     if (window.__curPage === 'hqOrders') hqOrders(); else purchaseBills();
   } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
 }
@@ -4766,7 +4804,8 @@ window.paySupplier = async function(supplierId, billId) {
   const all = bills.docs.map(d => ({ id: d.id, ...d.data() }));
   const one = billId ? all.find(b => b.id === billId) : null;
   const sid = supplierId || (one && one.supplierId) || '';
-  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void').reduce((t, b) => t + _n(b.balance), 0) : 0;
+  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void' && window.Payables.counts(b)).reduce((t, b) => t + _n(b.balance), 0) : 0;
+  if (one && !window.Payables.counts(one)) return showToast('This bill is waiting for approval (or was turned down): it cannot be paid yet', 'warn');
   _stockModal('mSupPay', '💳 Pay supplier', `
     <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="spSup"${one ? ' disabled' : ''} onchange="paySupplier(this.value)"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}"${x.id === sid ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
       <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="spAmt" type="number" min="0" step="0.01" value="${one ? _n(one.balance).toFixed(2) : owed ? owed.toFixed(2) : ''}"></div></div>
@@ -4782,6 +4821,20 @@ async function _saveSupplierPayment(supplierId, billId) {
   if (!supplierId || !(amount > 0)) return showToast('Choose the supplier and enter the amount', 'warn');
   const btn = document.getElementById('spSave'); btn.disabled = true;
   try {
+    // Over the Approval Rules' limit: recorded as waiting; the server spreads
+    // it over the bills once approved (supplierPaymentApproved).
+    const approval = await _apNeeds('supplier_payment', amount);
+    if (approval) {
+      const one = billId ? await getDoc(doc(_db, C('purchase_invoices'), billId)) : null;
+      if (one && amount - _n(one.data()?.balance) > 0.005) throw new Error(`More than the bill's balance`);
+      await addDoc(collection(_db, C('supplier_payments')), { supplierId, supplierName: (one && one.data()?.supplierName) || document.getElementById('spSup').selectedOptions[0]?.textContent || '',
+        billId: billId || '', billNo: (one && one.data()?.billNo) || '', amount, method: document.getElementById('spMethod').value, date: document.getElementById('spDate').value || _localDate(),
+        ref: document.getElementById('spRef').value.trim(), allocations: [], unapplied: 0, approval, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mSupPay');
+      showToast(`Payment of ${fmt(amount)} recorded — waiting for approval (${_apWho('supplier_payment', amount)}). The bills are paid once it is approved.`, 'warn');
+      if (window.__curPage === 'purchaseBills') purchaseBills(); else if (window.__curPage === 'suppliers') suppliers();
+      return;
+    }
     const q = billId ? [doc(_db, C('purchase_invoices'), billId)]
       : (await getDocs(query(collection(_db, C('purchase_invoices')), where('supplierId', '==', supplierId)))).docs.map(d => d.ref);
     const payRef = doc(collection(_db, C('supplier_payments')));
@@ -4853,8 +4906,9 @@ window.supplierStatement = async function(supplierId) {
     getDocs(query(collection(_db, C('supplier_payments')), where('supplierId', '==', supplierId))).catch(_soft(() => ({ docs: [] }))),
     getDocs(query(collection(_db, C('supplier_returns')), where('supplierId', '==', supplierId))).catch(_soft(() => ({ docs: [] })))]);
   const rows = [
-    ...b.docs.map(d => d.data()).filter(x => x.status !== 'void').map(x => ({ date: x.date, what: `Bill ${x.billNo}${x.hqRef ? ' (PO ' + x.hqRef + ')' : ''}`, plus: _n(x.total) })),
-    ...p.docs.map(d => d.data()).map(x => ({ date: x.date, what: `Payment · ${x.method}${x.ref ? ' ' + x.ref : ''}`, minus: _n(x.amount) })),
+    // Waiting for approval or turned down: not on the statement yet (Approval Rules).
+    ...b.docs.map(d => d.data()).filter(x => x.status !== 'void' && window.Payables.counts(x)).map(x => ({ date: x.date, what: `Bill ${x.billNo}${x.hqRef ? ' (PO ' + x.hqRef + ')' : ''}`, plus: _n(x.total) })),
+    ...p.docs.map(d => d.data()).filter(x => window.Payables.counts(x) && !(x.approval && !x.approval.appliedAt)).map(x => ({ date: x.date, what: `Payment · ${x.method}${x.ref ? ' ' + x.ref : ''}`, minus: _n(x.amount) })),
     ...r.docs.map(d => d.data()).map(x => ({ date: x.date, what: `Return (debit note) · bill ${x.billNo} · ${x.reason}`, minus: _n(x.amount) })),
   ].sort((a, c) => String(a.date).localeCompare(String(c.date)));
   let run = 0;
@@ -4881,18 +4935,20 @@ function _pbRender() {
   const st = window.__pbState, bills = window.__pbBills || [];
   const today = _localDate();
   // Aging uses the receivables layout: a bill is an "invoice" from the supplier
-  const A = window.Receivables.aging(bills.map(x => ({ id: x.id, v: { invoiceNo: x.billNo, customer: x.supplierName, outletId: x.supplierId, total: x.total, balance: x.balance, status: x.status === 'void' ? 'void' : 'issued', dueDate: x.dueDate, date: x.date } })), { today });
+  const ok = window.Payables.counts;
+  const A = window.Receivables.aging(bills.map(x => ({ id: x.id, v: { invoiceNo: x.billNo, customer: x.supplierName, outletId: x.supplierId, total: x.total, balance: x.balance, status: x.status === 'void' || !ok(x) ? 'void' : 'issued', dueDate: x.dueDate, date: x.date } })), { today });
+  const waitPays = (window.__pbPays || []).filter(x => !ok(x)).sort((a, c) => String(c.createdAt || '').localeCompare(String(a.createdAt || '')));
   const sups = {}; bills.forEach(x => { sups[x.supplierId] = x.supplierName; });
   const q = st.q.trim().toLowerCase();
   const list = bills.filter(x => (!st.sup || x.supplierId === st.sup)
-      && (st.status === 'all' || (st.status === 'open' ? x.status !== 'void' && _n(x.balance) > 0.005 : x.status === st.status))
+      && (st.status === 'all' || (st.status === 'waiting' ? !ok(x) : st.status === 'open' ? x.status !== 'void' && ok(x) && _n(x.balance) > 0.005 : ok(x) && x.status === st.status))
       && (!q || [x.billNo, x.supplierName, x.hqRef].some(y => String(y || '').toLowerCase().includes(q))))
     .sort((a, c) => String(a.dueDate || a.date).localeCompare(String(c.dueDate || c.date)));
   const B = window.Receivables.BUCKETS;
   const rows = list.map(x => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(x.billNo)}</strong>${x.hqRef ? `<div style="font-size:10px;color:var(--tx3)">PO ${_esc(x.hqRef)}</div>` : ''}</td>
     <td>${_esc(x.supplierName)}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:11px;color:${x.status !== 'paid' && x.dueDate < today ? 'var(--red)' : 'var(--tx3)'}">${_esc(x.dueDate || '—')}</td>
-    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status)}</td>
-    <td style="white-space:nowrap">${x.status !== 'void' && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
+    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${ok(x) ? badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status) : _apBadge(x)}</td>
+    <td style="white-space:nowrap">${x.status !== 'void' && ok(x) && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
       <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="supplierStatement('${_esc(x.supplierId)}')">📄</button></td></tr>`).join('');
   const opt = (pairs, cur) => pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
   mc.innerHTML = `<div class="pbar"><div><div class="page-title">Supplier Bills &amp; Payments</div><div class="page-sub">We owe ${fmt(A.total.all)} on ${A.total.count} bill(s) · ${fmt(A.total.d30 + A.total.d60 + A.total.d90 + A.total.d90p)} overdue</div></div>
@@ -4900,10 +4956,12 @@ function _pbRender() {
     <div class="kpi-grid" style="margin-bottom:12px">${B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('')}</div>
     <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px">
       <select class="finp" style="width:auto;min-width:170px" onchange="pbSet('sup',this.value)"><option value="">🏭 All suppliers</option>${opt(Object.entries(sups).sort((a, c) => String(a[1]).localeCompare(String(c[1]))), st.sup)}</select>
-      <select class="finp" style="width:auto" onchange="pbSet('status',this.value)">${opt([['open', 'Still owed'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['all', 'All bills']], st.status)}</select>
+      <select class="finp" style="width:auto" onchange="pbSet('status',this.value)">${opt([['open', 'Still owed'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['waiting', 'Waiting for approval / turned down'], ['all', 'All bills']], st.status)}</select>
       <input class="finp" style="width:auto;flex:1;min-width:150px" placeholder="Bill no., supplier or PO" value="${_esc(st.q)}" onchange="pbSet('q',this.value)"></div>
     <div class="card"><div class="twrap"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Date</th><th>Due</th><th style="text-align:right">Total</th><th style="text-align:right">Balance</th><th>Status</th><th></th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No bills here. Record one with + New bill, or 🧾 Bill on a received purchase order.</td></tr>'}</tbody></table></div></div>`;
+    <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No bills here. Record one with + New bill, or 🧾 Bill on a received purchase order.</td></tr>'}</tbody></table></div></div>
+    ${waitPays.length ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">💸 Payments waiting for approval or turned down</div><div class="twrap"><table><thead><tr><th>Supplier</th><th>Date</th><th>Method / ref</th><th style="text-align:right">Amount</th><th>Status</th></tr></thead><tbody>
+      ${waitPays.map(x => `<tr><td>${_esc(x.supplierName)}${x.billNo ? `<div style="font-size:10px;color:var(--tx3)">bill ${_esc(x.billNo)}</div>` : ''}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:12px">${_esc([x.method, x.ref].filter(Boolean).join(' · '))}</td><td style="text-align:right">${fmt(x.amount)}</td><td>${_apBadge(x)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
 }
 
 // Stock value by category, and goods close to expiry
@@ -4979,7 +5037,7 @@ window.expensesPage = async function() {
     const snap = st.from > st.to ? { docs: [] } : await getDocs(query(collection(_db, C('expenses')), where('date', '>=', st.from), where('date', '<=', st.to)));
     const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const list = all.filter(x => x.date >= st.from && x.date <= st.to).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    const live = list.filter(x => x.status !== 'void');
+    const live = list.filter(x => x.status !== 'void' && window.ApprovalMatrix.counts(x));
     const byAcc = {};
     live.forEach(x => { byAcc[x.account] = (byAcc[x.account] || 0) + _n(x.amount); });
     const total = live.reduce((t, x) => t + _n(x.amount), 0);
@@ -4991,7 +5049,7 @@ window.expensesPage = async function() {
       <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,320px);gap:12px" class="ex-grid">
         <div class="card"><div class="twrap"><table><thead><tr><th>Date</th><th>Paid to / what</th><th>Account</th><th>Paid by</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>
           ${list.map(x => `<tr style="${x.status === 'void' ? 'opacity:.5;text-decoration:line-through' : ''}"><td style="font-size:11px">${_esc(x.date)}</td><td>${_esc(x.payee || '—')}<div style="font-size:10px;color:var(--tx3)">${_esc(x.description || '')}${x.ref ? ' · ' + _esc(x.ref) : ''}</div></td>
-            <td style="font-size:12px">${_esc(_acName(x.account))}</td><td style="font-size:12px">${_esc(x.method || '')}</td><td style="text-align:right">${fmt(x.amount)}</td>
+            <td style="font-size:12px">${_esc(_acName(x.account))}${x.approval ? `<div>${_apBadge(x)}</div>` : ''}</td><td style="font-size:12px">${_esc(x.method || '')}</td><td style="text-align:right">${fmt(x.amount)}</td>
             <td>${x.status !== 'void' ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Cancel this expense" onclick="voidExpense('${x.id}')">✕</button>` : `<span style="font-size:10px">${_esc(x.voidReason || '')}</span>`}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">No expenses in these dates.</td></tr>'}
         </tbody></table></div></div>
         <div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:8px">By account</div>${Object.entries(byAcc).sort((a, b) => b[1] - a[1]).map(([a, v]) => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid var(--bdr)"><span>${_esc(_acName(a))}</span><span style="font-family:'DM Mono',monospace">${fmt(v)}</span></div>`).join('') || '<div style="color:var(--tx3);font-size:12px">—</div>'}</div>
@@ -5012,10 +5070,11 @@ window.newExpense = function() {
     const amount = Math.round((parseFloat(document.getElementById('exAmt').value) || 0) * 100) / 100;
     if (!(amount > 0)) return showToast('Enter the amount', 'warn');
     try {
-      await addDoc(collection(_db, C('expenses')), { date: document.getElementById('exDate').value || _localDate(), amount, account: Number(document.getElementById('exAcc').value),
+      const approval = await _apNeeds('expense', amount);
+      await addDoc(collection(_db, C('expenses')), { ...(approval ? { approval } : {}), date: document.getElementById('exDate').value || _localDate(), amount, account: Number(document.getElementById('exAcc').value),
         payee: document.getElementById('exPayee').value.trim(), method: document.getElementById('exMethod').value, description: document.getElementById('exDesc').value.trim(),
         ref: document.getElementById('exRef').value.trim(), status: 'posted', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
-      closeModal('mExpense'); showToast('Expense saved ✓ — posted to the books', 'success'); expensesPage();
+      closeModal('mExpense'); showToast(approval ? `Expense saved — waiting for approval (${_apWho('expense', amount)})` : 'Expense saved ✓ — posted to the books', approval ? 'warn' : 'success'); expensesPage();
     } catch (e) { showToast('Error: ' + e.message, 'error'); }
   };
 };
@@ -5050,7 +5109,7 @@ window.cashbook = async function() {
       <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__cbState.from=this.value;cashbook()"></label>
         <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__cbState.to=this.value;cashbook()"></label>
-        ${bank ? '' : `<button class="btn btn-primary" style="margin-left:auto" onclick="dayClose()">🔒 Close the day</button>`}</div>
+        ${bank || !_mayCloseDay() ? '' : `<button class="btn btn-primary" style="margin-left:auto" onclick="dayClose()">🔒 Close the day</button>`}</div>
       ${bank ? `<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">Bank reconciliation (to ${_esc(st.to)})</div>
         <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center"><span>Book balance <strong>${fmt(AC().ledger(J, 1010, '', st.to).closing)}</strong></span><span>Not yet on the statement <strong>${fmt(unrecNet)}</strong> (${unrec.length})</span>
           <label>Statement balance <input class="finp" id="cbStmt" type="number" step="0.01" style="width:140px;display:inline-block" oninput="_cbRecDiff()"></label><span id="cbRecDiff" style="font-weight:700"></span></div>
@@ -5070,6 +5129,9 @@ window.cbReconcile = async function(entryId, on) {
     else await deleteDoc(doc(_db, C('bank_recon'), entryId));
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
+// Closing a day is for Finance, the Head of Accounts and the owner / super
+// admins; not an Accounts Assistant or the Director (firestore.rules agree).
+function _mayCloseDay() { return !['accounts_assistant', 'director'].includes(_user?.role) && _appRole !== 'director'; }
 window.dayClose = async function() {
   const date = _localDate();
   const book = await _acClosing(1000, date);
@@ -5095,7 +5157,8 @@ window.dayClose = async function() {
       if ((await getDoc(ref)).exists()) return showToast(`${d} is already closed`, 'warn');
       await setDoc(ref, { date: d, bookCash, countedCash: counted, difference, note: document.getElementById('dcNote').value.trim(), by: uid(), byName: _user?.name || '', at: new Date().toISOString() });
       if (Math.abs(difference) >= 0.005) {
-        await addDoc(collection(_db, C('journal_requests')), { date: d, ref: `Day close ${d}`, memo: `Cash ${difference > 0 ? 'over' : 'short'} at day close`,
+        const total = Math.round(Math.abs(difference) * 100) / 100, approval = await _apNeeds('journal', total);
+        await addDoc(collection(_db, C('journal_requests')), { date: d, ref: `Day close ${d}`, memo: `Cash ${difference > 0 ? 'over' : 'short'} at day close`, total, ...(approval ? { approval } : {}),
           lines: difference > 0 ? [{ account: 1000, debit: difference, credit: 0 }, { account: 6950, debit: 0, credit: difference }] : [{ account: 6950, debit: -difference, credit: 0 }, { account: 1000, debit: 0, credit: -difference }],
           createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
       }
@@ -5125,7 +5188,7 @@ window.dailyClosePage = async function(opts = {}) {
     <div class="srch-bar"><input type="date" class="finp" style="width:auto" value="${_esc(st.date)}" max="${_localDate()}" onchange="__dcState.date=this.value;dailyClosePage()">
       ${closed ? '' : `<button class="btn btn-ghost" onclick="dailyCloseRefresh()" ${waiting ? 'disabled' : ''}>${waiting ? '⏳ Working it out…' : '🔄 Refresh'}</button>`}
       ${r ? `<button class="btn btn-ghost" onclick="dailyCloseShare()">📤 Share</button>` : ''}
-      ${r && !closed ? `<button class="btn btn-primary" onclick="dailyCloseSign()">🔒 Close the day</button>` : ''}</div></div>`;
+      ${r && !closed && _mayCloseDay() ? `<button class="btn btn-primary" onclick="dailyCloseSign()">🔒 Close the day</button>` : ''}</div></div>`;
   const status = closed
     ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:3px solid var(--grn)">🔒 Closed by <strong>${_esc(d.closedByName || '')}</strong> · ${_esc(new Date(d.closedAt).toLocaleString())}${d.note ? ` · “${_esc(d.note)}”` : ''}</div>`
     : d && d.error ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;color:var(--red)">Could not work the day out: ${_esc(d.error)}</div>`
@@ -5259,7 +5322,10 @@ window.journalPage = async function() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     // The entries in the dates, and the totals up to the end date for the balance check
-    const [J, JT, rb] = await Promise.all([_journalFor('range', st.from, st.to), _journalFor('asAt', '', st.to), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null)]);
+    const [J, JT, rb, wait] = await Promise.all([_journalFor('range', st.from, st.to), _journalFor('asAt', '', st.to), getDoc(doc(_db, C('config'), 'ledgerRebuild')).catch(() => null),
+      getDocs(query(collection(_db, C('journal_requests')), where('approval.status', 'in', ['pending', 'rejected']), limit(100))).catch(_soft(() => ({ docs: [] }), 'entries waiting for approval'))]);
+    // Manual entries waiting under the Approval Rules (decided in the Approvals Inbox), or turned down.
+    const waiting = wait.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => !x.status).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const q = st.q.trim().toLowerCase();
     const list = J.filter(e => e.date >= st.from && e.date <= st.to && (!q || [e.memo, e.sourceRef, e.sourceType].some(x => String(x || '').toLowerCase().includes(q))))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -5267,6 +5333,8 @@ window.journalPage = async function() {
     const tb = AC().trialBalance(JT, st.to);
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">Journal</div><div class="page-sub">${list.length} entr${list.length === 1 ? 'y' : 'ies'} · ${tb.balanced ? '✅ books balance' : '⚠️ books do not balance'} · posted by the system from your records, plus manual entries</div></div>
         <div class="srch-bar"><button class="btn btn-ghost" onclick="ledgerRebuild()">↻ Post past records</button><button class="btn btn-primary" onclick="newJournal()">+ Journal entry</button></div></div>
+      ${waiting.length ? `<div class="card" style="margin-bottom:12px"><div style="padding:10px 12px;font-weight:700">⏳ Manual entries waiting for approval or turned down</div><div class="twrap"><table><thead><tr><th>Date</th><th>Entry</th><th style="text-align:right">Total</th><th>Asked by</th><th>Status</th></tr></thead><tbody>
+        ${waiting.map(x => `<tr><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:12px">${_esc(x.memo || '')}${x.ref ? ` · ${_esc(x.ref)}` : ''}</td><td style="text-align:right">${fmt(x.total)}</td><td style="font-size:12px">${_esc(x.approval?.requestedByName || x.createdByName || '')}</td><td>${_apBadge(x)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
       ${r ? `<div class="alert alert-blue" style="margin-bottom:10px">Posting past records: <strong>${_esc(r.status)}</strong>${r.progress ? ' · ' + Object.entries(r.progress).map(([k, v]) => `${k} ${v.posted}/${v.records}`).join(', ') : ''}${r.error ? ' · ' + _esc(r.error) : ''}</div>` : ''}
       <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__jnState.from=this.value;journalPage()"></label>
@@ -5315,9 +5383,12 @@ window.newJournal = function(tpl) {
     if (!memo) return showToast('Say what the entry is', 'warn');
     if (lines.length < 2 || !AC().balanced(lines) || lines.some(l => l.debit && l.credit)) return showToast('Debits and credits must be equal (one side per line)', 'warn');
     try {
-      const ref = await addDoc(collection(_db, C('journal_requests')), { date: document.getElementById('jnDate').value || _localDate(), ref: document.getElementById('jnRef').value.trim(), memo, lines,
-        createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
-      closeModal('mJournal'); showToast('Entry sent — posting…', 'success');
+      const total = Math.round(lines.reduce((t, l) => t + l.debit, 0) * 100) / 100, approval = await _apNeeds('journal', total);
+      const ref = await addDoc(collection(_db, C('journal_requests')), { date: document.getElementById('jnDate').value || _localDate(), ref: document.getElementById('jnRef').value.trim(), memo, lines, total,
+        ...(approval ? { approval } : {}), createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      closeModal('mJournal');
+      if (approval) { showToast(`Entry saved — waiting for approval (${_apWho('journal', total)}). It posts once approved.`, 'warn'); journalPage(); return; }
+      showToast('Entry sent — posting…', 'success');
       setTimeout(async () => { const r = (await getDoc(ref)).data() || {}; if (r.status === 'refused') showToast('Not posted: ' + r.error, 'error'); journalPage(); }, 2500);
     } catch (e) { showToast('Error: ' + e.message, 'error'); }
   };
@@ -5612,7 +5683,7 @@ window.businessOverview = async function() {
       inventory: pick(stock),
       outlets: Object.fromEntries(outs.docs.map(d => [d.id, { zoneId: d.data().zoneId || '', name: d.data().name || '' }])),
       zones: Object.fromEntries(zones.docs.map(d => [d.id, d.data().name || d.id])),
-      payables: pick(pay).filter(({ v }) => v.status !== 'void'), expenses: [], periodKey: null, anyExpenses: anyExp.docs.length > 0,
+      payables: pick(pay).filter(({ v }) => v.status !== 'void' && window.ApprovalMatrix.counts(v)), expenses: [], periodKey: null, anyExpenses: anyExp.docs.length > 0,
     };
     window.__boState = window.__boState || { kind: 'today', ...window.MgmtDashboard.period('today', _localDate()), rep: '', outlet: '', category: '', zone: '' };
     await _boPeriod();
@@ -5644,7 +5715,8 @@ async function _boPeriod() {
   const cn = new Map([...cnByTime, ...cnByDate].map(d => [d.id, d]));
   D.collections = col.map(d => ({ id: d.id, v: d.data() }));
   D.creditNotes = [...cn.values()].map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) }));
-  D.expenses = exp.map(d => ({ id: d.id, v: d.data() })).filter(({ v }) => v.status !== 'void');
+  // Waiting for approval or turned down: not spent yet (Approval Rules).
+  D.expenses = exp.map(d => ({ id: d.id, v: d.data() })).filter(({ v }) => v.status !== 'void' && window.ApprovalMatrix.counts(v));
   D.periodKey = from + '|' + to;
 }
 window.boRange = async function(kind) { const st = window.__boState; Object.assign(st, window.MgmtDashboard.period(kind, _localDate()), { kind }); await _boPeriod(); _boRender(); };
@@ -6258,6 +6330,102 @@ window.taxReportExport = async function() {
   await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
 };
 
+// ── Approval Rules (/vendor/approval-matrix.js, stsb_config/approvals) ──
+// Who approves what, by amount. Finance entries over a limit (and every
+// entry of an Accounts Assistant) are saved with approval: pending and post
+// to the books only once approved; firestore.rules check the same.
+let _apCfgCache = null;
+async function _apCfg(force) {
+  if (!force && _apCfgCache && Date.now() - _apCfgCache.at < 60000) return _apCfgCache.cfg;
+  let cfg = {};
+  try { const s = await getDoc(doc(_db, C('config'), 'approvals')); if (s.exists()) cfg = s.data(); }
+  catch (e) { console.warn('[approval rules]', e.code || e.message); }
+  _apCfgCache = { at: Date.now(), cfg };
+  return cfg;
+}
+const _apMe = () => ({ uid: uid(), role: _user?.role || '', isOwner: _user?.isOwner === true, status: _user?.status || 'active', name: _user?.name || '', email: _user?.email || '' });
+const _apRole = (r) => window.StaffRoles ? window.StaffRoles.label(r) : r;
+/** The approval to save on a new finance entry, or null when it posts at once. */
+async function _apNeeds(kind, amount) {
+  const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
+  return AM.needsApproval(cfg, kind, amount, _apMe()) ? AM.pending(_apMe(), new Date().toISOString()) : null;
+}
+/** "Director or Head of Accounts" (from the last rules read). */
+function _apWho(kind, amount) {
+  const AM = window.ApprovalMatrix;
+  return AM.approvers((_apCfgCache && _apCfgCache.cfg) || {}, kind, amount).map(_apRole).join(' or ');
+}
+function _apBadge(d) {
+  const a = d.approval || {};
+  if (a.status === 'pending') return `<span class="badge badge-yellow" title="Asked by ${_esc(a.requestedByName || '')}">⏳ Waiting for approval</span>`;
+  if (a.status === 'rejected') return `<span class="badge badge-gray" title="${_esc(a.note || '')}">✖ Turned down${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
+  if (a.status === 'approved') return `<span class="badge badge-green">✓ Approved${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
+  return '';
+}
+/** Approve or turn down a finance entry from the inbox (the rules check who may). */
+window._apDecide = async function(key, id, ok) {
+  const s = window.Approvals.SOURCES.find(x => x.key === key);
+  if (!s || !s.inbox) return;
+  let note = '';
+  if (!ok) { note = (prompt('Why is it turned down? (the person who asked sees this)') || '').trim(); if (!note) return; }
+  else if (!confirm('Approve it? It posts to the books now.')) return;
+  try {
+    const patch = { 'approval.status': ok ? 'approved' : 'rejected', 'approval.decidedBy': uid(), 'approval.decidedByName': _user?.name || _user?.email || '',
+      'approval.decidedAt': new Date().toISOString(), 'approval.note': note.slice(0, 200) };
+    // A bill or expense turned down is cancelled, like a void.
+    if (!ok && ['bill', 'expense'].includes(key)) patch.status = 'void';
+    window.__apDeciding = true;
+    await updateDoc(doc(_db, C(s.col), id), patch);
+    showToast(ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'the Approval Rules do not let you decide this one' : e.message), 'error'); }
+  finally { window.__apDeciding = false; }
+  approvalsPage();
+};
+
+// The Approval Rules page: the owner and super admins change them; the
+// Director and the heads see them.
+window.approvalRulesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
+    const canEdit = _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role);
+    const roleBoxes = (kind, lvl, cur) => AM.APPROVER_ROLES.map(r => `<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 10px 2px 0;font-size:12px"><input type="checkbox" data-k="${kind}" data-l="${lvl}" value="${r}"${cur.includes(r) ? ' checked' : ''}${canEdit ? '' : ' disabled'}> ${_esc(_apRole(r))}</label>`).join('');
+    const money = (kind, lvl, v) => `<input class="finp" type="number" min="0" step="0.01" style="width:130px" id="ap_${kind}_${lvl}" value="${v >= 0 ? v : ''}" placeholder="not used"${canEdit ? '' : ' disabled'}>`;
+    const cards = Object.entries(AM.KINDS).map(([kind, k]) => {
+      const l = AM.levels(cfg, kind);
+      const none = AM.isFinanceKind(kind) ? '<div style="font-size:11px;color:var(--tx3)">No box ticked: no approval needed at that level (an Accounts Assistant\'s entries still wait for the Head of Accounts or Finance).</div>' : '<div style="font-size:11px;color:var(--tx3)">These always need approval: tick who decides at each level.</div>';
+      return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${k.icon} ${_esc(k.label)}</div>
+        <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">${AM.describe(cfg, kind, _apRole, fmt).map(_esc).join('<br>')}</div>
+        ${canEdit ? `${none}
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-top:8px">
+          <div>Up to ${money(kind, 1, l.upTo1)}</div><div>${roleBoxes(kind, 1, l.roles1)}</div>
+          <div>Up to ${money(kind, 2, l.upTo2)}</div><div>${roleBoxes(kind, 2, l.roles2)}</div>
+          <div><strong>Above</strong> (or any amount)</div><div>${roleBoxes(kind, 3, l.roles3)}</div></div>` : ''}</div>`;
+    }).join('');
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Approval Rules</div><div class="page-sub">Who approves what, by amount. The owner can always approve; nobody approves their own request. The database checks these rules too.</div></div>
+        ${canEdit ? '<div class="srch-bar"><button class="btn btn-primary" onclick="saveApprovalRules()">💾 Save rules</button></div>' : ''}</div>
+      ${canEdit ? '' : '<div class="alert alert-blue" style="margin-bottom:12px">Only the owner or a super admin can change these rules.</div>'}
+      ${cards}`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.saveApprovalRules = async function() {
+  const AM = window.ApprovalMatrix, input = {};
+  for (const kind of Object.keys(AM.KINDS)) {
+    const roles = (lvl) => [...document.querySelectorAll(`input[data-k="${kind}"][data-l="${lvl}"]:checked`)].map(x => x.value);
+    const amt = (lvl) => { const v = document.getElementById(`ap_${kind}_${lvl}`).value; return v === '' ? -1 : Number(v); };
+    input[kind] = { upTo1: amt(1), roles1: roles(1), upTo2: amt(2), roles2: roles(2), roles3: roles(3) };
+  }
+  const { cfg, errors } = AM.validate(input);
+  if (errors.length) return showToast(errors.join(' '), 'warn');
+  try {
+    await setDoc(doc(_db, C('config'), 'approvals'), { ...cfg, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    _apCfgCache = null;
+    showToast('Approval rules saved ✓', 'success');
+    approvalRulesPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
 // ── Approvals inbox (js/approvals.js) ──
 // Everything waiting for a decision that this person may take, oldest
 // first. Each item opens the page that decides it (its own rules and
@@ -6271,13 +6439,16 @@ async function _approvalsLoad(quiet) {
     getDocs(query(collection(_db, s.root ? s.col : C(s.col)), where(s.where[0], s.where[1], s.where[2]), limit(300)))
       .then(snap => [s.key, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
       .catch(e => { failed.push(s.label); if (quiet) console.warn('[approvals]', s.key, e.code || e.message); else _soft(null, s.label)(e); return [s.key, []]; })));
-  return { items: A.build(Object.fromEntries(pairs)), failed };
+  // Under the Approval Rules: is it this person's to decide, or someone else's?
+  const cfg = await _apCfg(), me = _apMe();
+  const items = A.build(Object.fromEntries(pairs)).map(i => ({ ...i, ...A.decideInfo(i, cfg, me, window.ApprovalMatrix) }));
+  return { items, failed };
 }
 async function _approvalsBadge() {
   try {
     const { items } = await _approvalsLoad(true);
-    setBadge('badgeApprovals', items.length);
-    setBadge('badgeWriteOffs', items.filter(i => i.key === 'writeOff').length);
+    setBadge('badgeApprovals', items.filter(i => i.mine).length);
+    setBadge('badgeWriteOffs', items.filter(i => i.key === 'writeOff' && i.mine).length);
   } catch (e) { console.warn('[approvals] badge', e.message); }
 }
 window.approvalsPage = async function() {
@@ -6285,12 +6456,17 @@ window.approvalsPage = async function() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const A = window.Approvals;
-    const { items, failed } = await _approvalsLoad(false);
+    const { items: all, failed } = await _approvalsLoad(false);
+    // Waiting for someone else under the Approval Rules: listed apart.
+    const items = all.filter(i => i.mine), others = all.filter(i => !i.mine);
     window.__apItems = items;
     setBadge('badgeApprovals', items.length);
     const st = window.__apState = window.__apState || { key: '' };
     const now = Date.now(), S = A.summary(items, now);
     const shown = st.key ? items.filter(i => i.key === st.key) : items;
+    const otherRows = others.map(i => `<tr><td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td><td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td><td style="font-size:12px">${A.ownRequest(i, uid()) ? 'You asked · ' : ''}waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))}</td>
+        <td style="font-size:12px;white-space:nowrap;color:var(--tx3)">${_esc(A.age(i.atMs, now) || '—')}</td></tr>`).join('');
     const chips = A.SOURCES.filter(s => S.per[s.key]).map(s => `<button class="btn ${st.key === s.key ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="__apState.key=${st.key === s.key ? "''" : `'${s.key}'`};approvalsPage()">${s.icon} ${_esc(s.label)} · ${S.per[s.key]}</button>`).join(' ');
     const rows = shown.map(i => {
       const own = A.ownRequest(i, uid());
@@ -6301,7 +6477,8 @@ window.approvalsPage = async function() {
         <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td>
         <td style="font-size:12px;max-width:280px">${i.why ? `“${_esc(i.why)}”` : '<span style="color:var(--tx3)">—</span>'}${i.who ? `<div style="font-size:10px;color:var(--tx3)">${_esc(i.who)}${own ? ' (you — another admin decides)' : ''}</div>` : ''}</td>
         <td style="font-size:12px;white-space:nowrap;color:${late ? 'var(--red)' : 'var(--tx3)'}">${_esc(A.age(i.atMs, now) || '—')}</td>
-        <td><button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="goPage('${_esc(i.page)}')">Open →</button></td></tr>`;
+        <td style="white-space:nowrap">${i.inbox ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="_apDecide('${i.key}','${_esc(i.id)}',true)">✓ Approve</button><button class="btn btn-ghost" style="padding:3px 10px;font-size:11px;margin-left:4px" onclick="_apDecide('${i.key}','${_esc(i.id)}',false)">✖ Turn down</button>`
+          : `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="goPage('${_esc(i.page)}')">Open →</button>`}</td></tr>`;
     }).join('');
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">Approvals Inbox</div><div class="page-sub">${S.total} waiting${S.overADay ? ` · <span style="color:var(--red)">${S.overADay} for more than a day</span>` : ''} · oldest first</div></div>
@@ -6309,7 +6486,8 @@ window.approvalsPage = async function() {
       ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${chips}</div>` : ''}
       ${failed.length ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--ylw)">⚠️ Could not read: ${_esc(failed.join(', '))} — open those pages to check.</div>` : ''}
       <div class="card"><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Why / who asked</th><th>Waiting</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for a decision 🎉</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for a decision 🎉</td></tr>'}</tbody></table></div></div>
+      ${otherRows ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">⏳ Waiting for someone else (Approval Rules)</div><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Who decides</th><th>Waiting</th></tr></thead><tbody>${otherRows}</tbody></table></div></div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
@@ -6332,7 +6510,10 @@ window.writeOffsPage = async function() {
     const W = window.WriteOffs;
     const waiting = list.filter(w => w.status === 'pending').length;
     const badge = document.getElementById('badgeWriteOffs'); if (badge) { badge.textContent = waiting; badge.style.display = waiting ? '' : 'none'; }
-    const canDecide = _appRole === 'erp';
+    // Who approves: the Approval Rules (by amount); reversing stays with the owner / super admins.
+    const AM = window.ApprovalMatrix, apCfg = await _apCfg(), me = _apMe();
+    const inRole = (w) => me.isOwner || AM.approvers(apCfg, 'write_off', w.amount).includes(AM.roleOf(me));
+    const canReverse = _appRole === 'erp';
     const year = _localDate().slice(0, 4);
     const thisYear = list.filter(w => W.counts(w) && String(w.date || '').startsWith(year)).reduce((s, w) => s + (Number(w.amount) || 0), 0);
     const color = { pending: 'var(--ylw)', approved: 'var(--red)', refused: 'var(--red)', rejected: 'var(--tx3)', reversed: 'var(--tx3)' };
@@ -6344,12 +6525,12 @@ window.writeOffsPage = async function() {
       if (w.status === 'reversed') notes.push(`Reversed by ${_esc(w.reversedByName || '')}: “${_esc(w.reverseReason || '')}”`);
       if (w.status === 'refused') notes.push(`<span style="color:var(--red)">${_esc(w.error || 'Refused')}</span>`);
       const act = [];
-      if (canDecide && w.status === 'pending') {
-        act.push(W.mayApprove(w, uid(), _woIsOwner()) ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',true)">✅ Approve</button>`
-          : '<span style="font-size:10px;color:var(--tx3)">Another ERP admin approves</span>');
+      if (w.status === 'pending' && inRole(w)) {
+        act.push(AM.mayApprove(apCfg, 'write_off', { amount: w.amount, requestedBy: w.requestedBy }, me) ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',true)">✅ Approve</button>`
+          : '<span style="font-size:10px;color:var(--tx3)">Someone else approves your own request</span>');
         act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',false)">Turn down</button>`);
-      }
-      if (canDecide && W.counts(w)) act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffReverse('${_esc(w.id)}')">↩️ Reverse</button>`);
+      } else if (w.status === 'pending') act.push(`<span style="font-size:10px;color:var(--tx3)">Waits for ${_esc(AM.approvers(apCfg, 'write_off', w.amount).map(_apRole).join(' or '))}</span>`);
+      if (canReverse && W.counts(w)) act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffReverse('${_esc(w.id)}')">↩️ Reverse</button>`);
       return `<tr style="${['rejected', 'reversed', 'refused'].includes(w.status) ? 'opacity:.65' : ''}">
         <td style="font-size:11px">${_esc(String(w.requestedAt || '').slice(0, 10))}</td>
         <td><strong>${_esc(w.customer || '—')}</strong>${w.invoiceNo ? `<div style="font-size:11px;font-family:'DM Mono',monospace">${_esc(w.invoiceNo)}</div>` : '<div style="font-size:10px;color:var(--tx3)">Outlet balance</div>'}</td>
@@ -6415,14 +6596,16 @@ window.writeOffDecide = async function(id, approve) {
     if (w.status !== 'pending') return showToast('Already decided', 'info');
     let note = '';
     if (approve) {
-      if (!window.WriteOffs.mayApprove(w, uid(), _woIsOwner())) return showToast('Another ERP admin must approve your own request', 'warn');
+      if (!window.ApprovalMatrix.mayApprove(await _apCfg(true), 'write_off', { amount: w.amount, requestedBy: w.requestedBy }, _apMe())) return showToast(`The Approval Rules give this one to: ${_apWho('write_off', w.amount)} (and nobody approves their own request)`, 'warn');
       if (!confirm(`Write off ${fmt(w.amount || 0)} owed by ${w.customer || 'the customer'}${w.invoiceNo ? ' on ' + w.invoiceNo : ''}?\nReason: ${w.reason}\n\nThe customer then owes that much less (ERP and Sales App), and it is booked as a bad-debt expense.`)) return;
     } else {
       note = prompt('Turn down this write-off? Note for Finance (required):');
       if (note === null) return;
       if (!note.trim()) return showToast('A note is needed', 'warn');
     }
-    await updateDoc(s.ref, { status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString(), ...(approve ? {} : { decisionNote: note.trim().slice(0, 200) }) });
+    window.__apDeciding = true;
+    try { await updateDoc(s.ref, { status: approve ? 'approved' : 'rejected', decidedBy: uid(), decidedByName: _user?.name || '', decidedAt: new Date().toISOString(), ...(approve ? {} : { decisionNote: note.trim().slice(0, 200) }) }); }
+    finally { window.__apDeciding = false; }
     showToast(approve ? 'Approved — being applied' : 'Turned down', approve ? 'warn' : 'success');
     writeOffsPage();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }

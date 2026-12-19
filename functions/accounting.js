@@ -38,6 +38,9 @@
   /** Money account for a payment method: cash in hand or the bank. */
   const moneyAccount = (method) => (/^(cash|tunai)$/i.test(String(method || '').trim()) ? 1000 : 1010);
 
+  // An entry waiting for approval, or turned down (functions/approval-matrix.js), posts nothing.
+  const waiting = (d) => !!(d && d.approval && ['pending', 'rejected'].includes(d.approval.status));
+
   const L = (account, debit, credit) => ({ account: Number(account), debit: r2(debit), credit: r2(credit) });
   const pair = (dr, cr, amount) => { const a = r2(amount); return a > 0 ? [L(dr, a, 0), L(cr, 0, a)] : a < 0 ? [L(cr, -a, 0), L(dr, 0, -a)] : []; };
 
@@ -75,10 +78,12 @@
         return { date, ref: d.ref || '', memo: `${d.label || d.type} · ${d.name || ''} ${num(d.qty)}`, lines: pair(1200, other, v) };
       }
       case 'supplier_bill': { // Supplier invoice: the goods are now owed to them
-        if (d.status === 'void') return none(d.date);
+        if (d.status === 'void' || waiting(d)) return none(d.date);
         return { date: d.date || '', ref: d.billNo || '', memo: `Bill ${d.billNo || ''} · ${d.supplierName || ''}`, lines: pair(2050, 2000, num(d.total)) };
       }
       case 'supplier_payment': { // Money out to a supplier; extra is an advance to them
+        // One approved later counts once the server has spread it over the bills.
+        if (waiting(d) || (d.approval && !d.approval.appliedAt)) return none(d.date);
         const out = num(d.amount), adv = num(d.unapplied);
         const lines = [...pair(2000, moneyAccount(d.method), r2(out - adv)), ...pair(1300, moneyAccount(d.method), adv)];
         return { date: d.date || '', ref: d.ref || '', memo: `Payment to ${d.supplierName || 'supplier'} · ${d.method || ''}`, lines };
@@ -86,7 +91,7 @@
       case 'supplier_return': // Debit note: we owe less (the goods leave stock separately)
         return { date: d.date || '', ref: d.billNo || '', memo: `Return to ${d.supplierName || 'supplier'} · ${d.reason || ''}`, lines: pair(2000, 2050, num(d.amount)) };
       case 'expense': { // A business cost paid from cash or the bank
-        if (d.status === 'void') return none(d.date);
+        if (d.status === 'void' || waiting(d)) return none(d.date);
         return { date: d.date || '', ref: d.ref || '', memo: `${d.payee || 'Expense'}${d.description ? ' · ' + d.description : ''}`,
           lines: pair(num(d.account) || 6900, moneyAccount(d.method), num(d.amount)) };
       }

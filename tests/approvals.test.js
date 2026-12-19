@@ -9,7 +9,7 @@ const r = (id, data) => ({ id, data });
 
 test('every approval waiting in the ERP has a source, a page that decides it and a query', () => {
   const keys = A.SOURCES.map((s) => s.key);
-  assert.deepEqual(keys, ['discount', 'stock', 'stockTake', 'payment', 'void', 'writeOff', 'advance', 'leave', 'claim', 'freeGoods', 'cash', 'cashShort', 'vanCount']);
+  assert.deepEqual(keys, ['discount', 'stock', 'stockTake', 'payment', 'void', 'writeOff', 'advance', 'leave', 'claim', 'freeGoods', 'cash', 'cashShort', 'vanCount', 'bill', 'supplierPay', 'expense', 'journal']);
   const erp = read('public/portal/index.html');
   const router = erp.slice(erp.indexOf('dashboard, inventory, salesOrders'), erp.indexOf('dashboard, inventory, salesOrders') + 6000);
   for (const s of A.SOURCES) {
@@ -60,9 +60,9 @@ test('the inbox: oldest first, unknown times last, a payment with a void request
   assert.deepEqual(A.build({}), []);
 });
 
-test('what each person sees: the pages they can open; voids and write-offs only for the owner / super admins', () => {
+test('what each person sees: the pages they can open; voids only for the owner / super admins; the rest by the Approval Rules', () => {
   const finance = ['approvals', 'collections', 'writeOffs', 'receivables'];
-  assert.deepEqual(A.sourcesFor((p) => finance.includes(p), 'finance').map((s) => s.key), ['payment']);
+  assert.deepEqual(A.sourcesFor((p) => finance.includes(p), 'finance').map((s) => s.key), ['payment', 'writeOff']);
   assert.deepEqual(A.sourcesFor(() => true, 'erp').length, A.SOURCES.length);
   const hr = ['hrLeave', 'hrClaims', 'staffAdvances'];
   assert.deepEqual(A.sourcesFor((p) => hr.includes(p), 'hr').map((s) => s.key), ['advance', 'leave', 'claim']);
@@ -95,4 +95,16 @@ test('wired in: ERP page, sidebars, roles, badge, push alerts', () => {
   assert.match(idx, /async function _approvalAlert\(title, body, notifId\)/);
   assert.match(idx, /_approvalAlert\(`🚫 Void asked/);
   assert.match(idx, /_approvalAlert\(`✂️ Write-off asked/);
+});
+
+test('under the Approval Rules: mine to decide, or waiting for someone else', () => {
+  const AM = require('../functions/approval-matrix.js');
+  const cfg = { supplier_bill: { upTo1: 1000, roles1: ['head_of_accounts'], roles3: ['director'] } };
+  const it = A.build({ bill: [r('b1', { supplierName: 'S', billNo: 'X', total: 5000, approval: { status: 'pending', requestedBy: 'aa', requestedByName: 'Aina', requestedAt: '2026-12-18T01:00:00Z' } })] })[0];
+  assert.deepEqual([it.title, it.amount, it.who, it.by, it.detail], ['S', 5000, 'Aina', 'aa', 'bill X']);
+  assert.deepEqual(A.decideInfo(it, cfg, { uid: 'h', role: 'head_of_accounts' }, AM), { mine: false, waitsFor: ['director'], inbox: true });
+  assert.equal(A.decideInfo(it, cfg, { uid: 'd', role: 'director' }, AM).mine, true);
+  assert.equal(A.decideInfo(it, cfg, { uid: 'aa', role: 'director' }, AM).mine, false, 'not their own');
+  assert.deepEqual(A.decideInfo(A.toItem('leave', 'l', { staffName: 'M' }), cfg, {}, AM), { mine: true, waitsFor: [], inbox: false }, 'not under the rules');
+  for (const s of A.SOURCES.filter((x) => x.inbox)) assert.deepEqual(s.where, ['approval.status', '==', 'pending'], s.key);
 });

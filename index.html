@@ -1949,6 +1949,8 @@
                     <div class="fgrp" style="margin:0"><label class="flbl">Phone</label><input id="uPhone" class="finp"
                             placeholder="01XXXXXXXXX"></div>
                 </div><input type="hidden" id="uEditId">
+                <div class="fgrp" style="margin-top:12px"><label class="flbl">Job title (optional)</label><input id="uJobTitle" class="finp"
+                        maxlength="60" placeholder="e.g. CFO, Finance Manager"></div>
                 <div class="fgrp" id="uZoneRow" style="margin-top:12px"><label class="flbl">🗂️ Assign Zone</label>
                     <select id="uZone" class="finp">
                         <option value="">No Zone</option>
@@ -2701,7 +2703,7 @@
     const R_ADMIN = ['admin','sub_admin','owner'];
     const R_SALES = ['sales_rep'];
     const R_DELIV = ['delivery_man'];
-    const R_ALL   = ['admin','sub_admin','owner','sales_rep','delivery_man','driver','dic','cashier','finance','hr_manager','support','warehouse_manager'];
+    const R_ALL   = ['admin','sub_admin','owner','sales_rep','delivery_man','driver','dic','cashier','finance','hr_manager','support','warehouse_manager','director','head_of_accounts','accounts_assistant','head_of_sales'];
     const R_DIC   = ['dic'], R_CASH = ['cashier'], R_DRIVER = ['driver'];
 
     // Each tile has a `roles` array — only users whose role is listed see the tile
@@ -2722,7 +2724,7 @@
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ADMIN],             module:'hr'     }, // hidden from staff
         { page:'staffChat',     ico:'🗨️', lbl:'Staff Chat',      roles:[...R_ALL,'storeman'],    badgeId:'staffChatBadge'  },
         { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
-        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman','warehouse_manager'] },
+        { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman','warehouse_manager','head_of_sales'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },
         { page:'mytrips',       ico:'🛻', lbl:'My Trips',        roles:[...R_DRIVER]                           },
         { page:'monitoring',    ico:'👁️',  lbl:'Rep Monitoring',  roles:[...R_ADMIN]                            },

@@ -21,7 +21,7 @@ test('wiring: kept in step + rebuilt; every staff role reads it; the app reads i
   assert.match(idx, /exports\.stockLevelsRebuild = functions\.pubsub\.schedule\('every 6 hours'\)/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stockLevels\/\{invId\} \{\s*allow read: if isSignedIn\(\) && \(_isAdminOrSub\(ud\(\)\) \|\| _isFieldUser\(ud\(\)\) \|\| isStsbStaff\(\)\);\s*allow write: if false;/);
-  assert.match(rules, /match \/stsb_inventory\/\{itemId\} \{\s*allow read: if isStsbStaff\(\);/, 'ERP records (with costs) stay ERP-only');
+  assert.match(rules, /match \/stsb_inventory\/\{itemId\} \{\s*allow read: if isStsbStaff\(\) \|\| isStsbDirector\(\) \|\| isStsbSalesHead\(\);/, 'ERP records (with costs) stay ERP-only');
   assert.match(read('js/orders.js'), /collection\(window\.__SF\.db, 'stockLevels'\)/);
   assert.doesNotMatch(read('js/catalogue.js'), /!_stockLoaded && isAdmin\(\)/, 'not admins only any more');
 });

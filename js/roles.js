@@ -14,6 +14,19 @@
 //   cashier        Cashier: accepts collections, marks invoices paid,
 //                  pays cash salaries (ERP portal)
 //   storeman       Storeman: warehouse picking and stock (ERP portal)
+//   director       Director (MD / CEO): sees every report and the books,
+//                  approves what the Approval Rules give them; changes
+//                  nothing else (ERP portal, view only)
+//   head_of_accounts  Head of Accounts: Finance, and approves finance
+//                  entries within the Approval Rules
+//   accounts_assistant  Accounts Assistant: enters bills, payments,
+//                  expenses and journals, which wait for approval; cannot
+//                  close a day
+//   head_of_sales  Head of Sales: orders, sales reports, outlets' feedback
+//                  and free goods; approves discounts (Approval Rules)
+//
+// A person can also have a job title (users/{uid}.jobTitle, e.g. "CFO"):
+// shown with their name; the role decides what they may do.
 (function (root) {
   'use strict';
   const ROLES = {
@@ -30,6 +43,10 @@
     support: { label: 'Support Agent', short: 'Support', icon: '🎧', color: 'var(--blu)' },
     warehouse_manager: { label: 'Warehouse Manager', short: 'WM', icon: '🏬', color: 'var(--ylw)' },
     super_admin: { label: 'Owner / Super Admin', short: 'Owner', icon: '👑', color: 'var(--acc)' },
+    director: { label: 'Director (MD / CEO)', short: 'Director', icon: '🎩', color: 'var(--acc)' },
+    head_of_accounts: { label: 'Head of Accounts', short: 'HoA', icon: '📒', color: 'var(--blu)' },
+    accounts_assistant: { label: 'Accounts Assistant', short: 'AA', icon: '🧮', color: 'var(--blu)' },
+    head_of_sales: { label: 'Head of Sales', short: 'HoS', icon: '📈', color: 'var(--pur)' },
   };
 
   /** Roles a Regional Manager may give in their zone (an admin may give any). */
@@ -41,9 +58,15 @@
     storeman: { mode: 'store', pages: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'picking' },
     dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
     cashier: { mode: 'cashier', pages: ['approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'collections' },
-    finance: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'staffChat'], home: 'receivables' },
+    finance: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'], home: 'receivables' },
     hr_manager: { mode: 'hr', pages: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'hrEmployees' },
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
+    // Head of Accounts and Accounts Assistant work in the Finance pages; the
+    // Approval Rules and firestore.rules make the difference.
+    head_of_accounts: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'], home: 'approvals' },
+    accounts_assistant: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'], home: 'purchaseBills' },
+    director: { mode: 'director', pages: ['approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'staffChat'], home: 'businessOverview' },
+    head_of_sales: { mode: 'saleshead', pages: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'], home: 'salesOrders' },
     warehouse_manager: { mode: 'warehouse', pages: ['approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'], home: 'inventory' },
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). My HR is not one: it is hidden from staff. */
@@ -55,6 +78,10 @@
     hr_manager: ['attendance', 'advances'],
     support: ['attendance', 'advances'],
     warehouse_manager: ['attendance', 'advances', 'catalogue'],
+    director: ['attendance', 'advances'],
+    head_of_accounts: ['attendance', 'advances'],
+    accounts_assistant: ['attendance', 'advances'],
+    head_of_sales: ['attendance', 'advances', 'catalogue'],
   };
 
   const label = (role, opts = {}) => {
@@ -68,15 +95,21 @@
 
   /** Roles this person may create or give: admin any staff role, RM their zone's staff roles. */
   function assignable(creatorRole, isOwner) {
-    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager', 'sub_admin', 'admin'];
+    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'head_of_sales', 'director', 'sub_admin', 'admin'];
     if (creatorRole === 'sub_admin') return ZONE_STAFF.slice();
     return [];
   }
 
+  /** Roles only the owner may give: ERP-wide access to stock, money or the books. */
+  const OWNER_ONLY = ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'head_of_sales', 'director', 'super_admin'];
+
+  /** "Name · Job title" when there is a job title. */
+  const nameWithTitle = (u) => [u && u.name, u && String(u.jobTitle || '').trim()].filter(Boolean).join(' · ');
+
   /** <option> list for a role picker. */
   const options = (roles, selected) => roles.map((r) => `<option value="${r}"${r === selected ? ' selected' : ''}>${label(r, { withShort: true })}</option>`).join('');
 
-  const api = { ROLES, ZONE_STAFF, TRACKED, PORTAL_MODES, APP_PAGES, label, icon, color, assignable, options };
+  const api = { ROLES, ZONE_STAFF, TRACKED, PORTAL_MODES, APP_PAGES, OWNER_ONLY, label, icon, color, assignable, options, nameWithTitle };
   root.StaffRoles = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

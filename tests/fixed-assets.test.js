@@ -70,7 +70,7 @@ test('wiring: triggers, monthly run, rebuild, audit, rules, ERP page', () => {
   assert.match(idx, /\['assets', 'fixed_asset'\], \['asset_depreciation', 'depreciation'\]/);
   assert.match(idx, /exports\.auditTrailAssets = _auditTrigger\('Assets'\)/);
   const rules = read('firestore.rules');
-  assert.match(rules, /match \/stsb_asset_depreciation\/\{entryId\} \{\s*allow read: if isStsbFinanceAdmin\(\);\s*allow write: if false;/);
+  assert.match(rules, /match \/stsb_asset_depreciation\/\{entryId\} \{\s*allow read: if isStsbFinanceAdmin\(\) \|\| isStsbDirector\(\);\s*allow write: if false;/);
   assert.match(rules, /match \/stsb_assets\/\{assetId\} \{[\s\S]*?allow delete: if false;/);
   const erp = read('public/portal/index.html');
   assert.match(erp, /window\.fixedAssetsPage = async function/);
