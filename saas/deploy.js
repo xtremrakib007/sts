@@ -74,6 +74,18 @@ function backendTargets(root = ROOT) {
 // pause between, and every batch is tried even if one fails.
 const FUNCTION_BATCH = 30;
 const BATCH_PAUSE_SECONDS = 75;
+// A batch can still fail on a passing limit ("Failed to configure trigger",
+// "health check failure": a different set of functions each run). Failed
+// batches get a second try after a longer pause, in smaller pieces.
+const RETRY_PAUSE_SECONDS = 300;
+const RETRY_CHUNK = 10;
+/** A failed batch's --only list cut into retry pieces of RETRY_CHUNK functions. */
+function retryChunks(only, size = RETRY_CHUNK) {
+  const items = only.split(',');
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size).join(','));
+  return out;
+}
 /**
  * The --only lists of the batches: Firestore rules with the first.
  * @return {string[]}
@@ -204,7 +216,25 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
       }
       const ok = fb(step.args, dir, step.warnOnly || step.batch ? { allowFail: true } : {});
       if (ok === false && step.warnOnly) warn(step.warnOnly);
-      if (ok === false && step.batch) { failed.push(step.batch); log(`✖ Functions batch ${step.batch} failed — see the log above; carrying on with the rest.`); }
+      if (ok === false && step.batch) { failed.push(step); log(`✖ Functions batch ${step.batch} failed — see the log above; carrying on with the rest.`); }
+    }
+    // Second try for the failed batches, in pieces, after a longer pause.
+    const stillFailed = [];
+    if (failed.length) {
+      log(`• ${failed.length} functions batch${failed.length > 1 ? 'es' : ''} failed; trying again in ${RETRY_PAUSE_SECONDS / 60} minutes, ${RETRY_CHUNK} functions at a time.`);
+      run('sleep', [String(RETRY_PAUSE_SECONDS)]);
+      let first = true;
+      for (const step of failed) {
+        let ok = true;
+        for (const piece of retryChunks(step.args[2])) {
+          if (!first) run('sleep', [String(BATCH_PAUSE_SECONDS)]);
+          first = false;
+          const args = [...step.args]; args[2] = piece;
+          if (fb(args, dir, { allowFail: true }) === false) ok = false;
+        }
+        log(ok ? `✔ Functions batch ${step.batch} deployed on the second try.` : `✖ Functions batch ${step.batch} failed again.`);
+        if (!ok) stillFailed.push(step.batch);
+      }
     }
     // Staff Chat downloads encrypted files in the browser, which the bucket
     // allows only with a CORS setting (storage-cors.json: GET, any site; the
@@ -218,7 +248,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     if (!sairah) require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
     // RsPOS bought with the plan: link the ERP to its shop (once its functions are live).
     if (!sairah && parts.includes('backend')) require('./pos-link.js').link(t, { dryRun, log, run });
-    if (failed.length) throw new Error(`Functions batch${failed.length > 1 ? 'es' : ''} ${failed.join(', ')} of ${backendBatches(root).length} not deployed (see the log above). The rest were.`);
+    if (stillFailed.length) throw new Error(`Functions batch${stillFailed.length > 1 ? 'es' : ''} ${stillFailed.join(', ')} of ${backendBatches(root).length} not deployed, even on a second try (see the log above). The rest were.`);
   }
   if (kinds.includes('shop')) {
     if (!fs.existsSync(path.join(shopRepo, 'package.json'))) throw new Error(`The shop repository is not at ${shopRepo} (--shop-repo)`);
@@ -237,7 +267,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, mergeIndexes, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS };
+module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

@@ -163,10 +163,20 @@ test('deploy Sairah: this repository as built, its own project, the same steps a
   assert.equal(backend.length, n + 1);
   assert.match(backend[n].line, /^bash -c (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\S+ )?gcloud storage buckets update gs:\/\/stfm-sales\.firebasestorage\.app --cors-file=".*storage-cors\.json" --quiet$/);
   assert.equal(backend[n].o.allowFail, true);
-  // A failed batch: the others still run, then the deploy fails naming it.
+  // A failed batch: the others still run, then it gets a second try in pieces
+  // of RETRY_CHUNK after a longer pause; it fails the deploy only if that fails too.
   const partial = [];
-  assert.throws(() => D.deploy('sairah', { only: 'backend', run: run(partial, `--only ${batches[1]} `), log: () => {} }), /Functions batch 2 of \d+ not deployed/);
+  const retried = [];
+  D.deploy('sairah', { only: 'backend', run: run(partial, `--only ${batches[1]} `), log: (m) => retried.push(m) });
   assert.ok(partial.some((x) => x.line.includes(`--only ${batches[batches.length - 1]} `)), 'later batches still deployed');
+  const pieces = D.retryChunks(batches[1]);
+  assert.ok(pieces.length > 1 && pieces.every((p) => p.split(',').length <= D.RETRY_CHUNK));
+  assert.deepEqual(pieces.join(','), batches[1], 'every function of the batch, once, in order');
+  const after = partial.map((x) => x.line).slice(partial.findIndex((x) => x.line === `sleep ${D.RETRY_PAUSE_SECONDS}`));
+  assert.deepEqual(after.filter((l) => l.includes(' deploy --only ')).map((l) => l.split('--only ')[1].split(' ')[0]), pieces, 'only the failed batch is tried again, in pieces');
+  assert.ok(retried.some((m) => /batch 2 deployed on the second try/.test(m)));
+  const fn2 = batches[1].split(',')[0];
+  assert.throws(() => D.deploy('sairah', { only: 'backend', run: run([], `${fn2},`), log: () => {} }), /Functions batch 2 of \d+ not deployed, even on a second try/);
   const corsLogs = [];
   D.deploy('sairah', { only: 'backend', run: run([], 'gcloud storage buckets'), log: (m) => corsLogs.push(m) });
   assert.ok(corsLogs.some((m) => /Storage CORS not set/.test(m)));

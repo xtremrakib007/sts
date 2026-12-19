@@ -73,7 +73,7 @@ jobs:
     needs: list
     if: needs.list.outputs.ids != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       max-parallel: 3
