@@ -7,6 +7,10 @@
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
 
+  // A bill or payment waiting for approval, or turned down (Approval Rules,
+  // functions/approval-matrix.js), is not owed or paid yet.
+  const counts = (d) => !(d && d.approval && ['pending', 'rejected'].includes(d.approval.status));
+
   /** Paid, returned (debit notes), balance and status of a bill. */
   function billState(bill, paid, returned) {
     const total = r2(bill.total);
@@ -20,7 +24,7 @@
   function allocate(amount, bills) {
     let left = r2(amount);
     const allocations = [];
-    const open = bills.filter((b) => b.status !== 'void' && num(b.balance) > 0.005)
+    const open = bills.filter((b) => b.status !== 'void' && counts(b) && num(b.balance) > 0.005)
       .sort((a, b) => String(a.dueDate || a.date || '').localeCompare(String(b.dueDate || b.date || '')) || String(a.billNo || '').localeCompare(String(b.billNo || '')));
     for (const b of open) {
       if (left <= 0.005) break;
@@ -35,7 +39,7 @@
   function supplierBalances(bills, today) {
     const out = {};
     for (const b of bills) {
-      if (b.status === 'void') continue;
+      if (b.status === 'void' || !counts(b)) continue;
       const k = b.supplierId || 'name:' + (b.supplierName || '—');
       const s = out[k] = out[k] || { name: b.supplierName || '—', bills: 0, total: 0, outstanding: 0, overdue: 0 };
       s.bills++; s.total = r2(s.total + num(b.total));
@@ -79,7 +83,7 @@
     return { total: r2(total), noCost, categories: Object.entries(cats).map(([name, x]) => ({ name, ...x })).sort((a, b) => b.value - a.value) };
   }
 
-  const api = { billState, allocate, supplierBalances, expiryWatch, valuation };
+  const api = { billState, allocate, supplierBalances, expiryWatch, valuation, counts };
   root.Payables = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

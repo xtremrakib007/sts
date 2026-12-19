@@ -943,6 +943,18 @@ exports.erpOrderToApp = functions.firestore
 // configured threshold, and posts it: inventory qty / average cost and an
 // immutable stsb_stock_ledger entry change together in one transaction.
 // ─────────────────────────────────────────────────────────────
+// The Approval Rules (stsb_config/approvals) and a staff member's profile
+// (stsb_users, else users) as the matrix reads it.
+async function _approvalCfg() {
+  const snap = await db().doc(`${erp.erpCol('config')}/approvals`).get();
+  return snap.exists ? snap.data() : {};
+}
+async function _staffProfile(uid) {
+  if (!uid) return {};
+  const e = await db().doc(`${erp.erpCol('users')}/${uid}`).get();
+  const p = e.exists ? e.data() : ((await db().doc(`users/${uid}`).get()).data() || {});
+  return { ...p, uid };
+}
 async function _stockConfig() {
   const snap = await db().doc(`${erp.erpCol('config')}/stock`).get();
   return { ...sl.DEFAULT_CONFIG, ...(snap.exists ? snap.data() : {}) };
@@ -965,6 +977,14 @@ exports.erpStockRequest = functions.firestore
     if (r.status === 'approved' && !sl.canApprove(r, r.approvedBy)) {
       await reqRef.update({ status: 'pending_approval', error: 'Approver must be a different admin', approvedBy: FieldValue.delete() });
       return;
+    }
+    // The Approval Rules decide who approves by value (functions/approval-matrix.js).
+    if (r.status === 'approved') {
+      const [cfg, who] = await Promise.all([_approvalCfg(), _staffProfile(r.approvedBy)]);
+      if (!AM.mayApprove(cfg, 'stock', { amount: r.estimatedValue, requestedBy: r.requestedBy }, who)) {
+        await reqRef.update({ status: 'pending_approval', error: `Needs approval by: ${AM.approvers(cfg, 'stock', r.estimatedValue).join(' or ')}`, approvedBy: FieldValue.delete() });
+        return;
+      }
     }
 
     const config = await _stockConfig();
@@ -2235,7 +2255,8 @@ async function _importShopSignups(sdb) {
 // firestore.rules: the ERP profile in stsb_users wins over users). Staff
 // cannot read each other's profiles, so the chat's "New chat" list comes from
 // here; people who have not opened Staff Chat yet can be invited.
-const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager'];
+const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager',
+  'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales'];
 function _chatEntry(d) {
   if (!d || !_CHAT_ROLES.includes(d.role) || (d.status === undefined ? 'active' : d.status) !== 'active') return null;
   return { name: String(d.name || 'Staff').slice(0, 80), role: d.role };
@@ -3786,6 +3807,7 @@ exports.auditTrailSettings = _auditTrigger('Settings');
 // accounts). stsb_config/ledgerRebuild posts every existing record once.
 // ═══════════════════════════════════════════════════════════════
 const acc = require('./accounting');
+const AM = require('./approval-matrix');
 const _JOURNAL = () => db().collection(erp.erpCol('journal'));
 // Month totals of the journal (acc.monthTotals): the accounting reports read
 // these and only the entries of the dates they need. Each month is split in
@@ -3913,6 +3935,29 @@ exports.ledgerFromAssets = _ledgerTrigger(`${erp.erpCol('assets')}/{id}`, 'fixed
 exports.ledgerFromDepreciation = _ledgerTrigger(`${erp.erpCol('asset_depreciation')}/{id}`, 'depreciation');
 exports.ledgerFromPosBooks = _ledgerTrigger(`${erp.erpCol('pos_books')}/{id}`, 'pos_day');
 
+// A payment to a supplier that waited for approval (Approval Rules) is
+// spread over the supplier's open bills once approved, in one transaction
+// (as the ERP does for one that needs none); then the books post it.
+exports.supplierPaymentApproved = functions.firestore.document(`${erp.erpCol('supplier_payments')}/{id}`).onUpdate(async (ch) => {
+  const p = ch.after.data() || {};
+  if (AM.state(p) !== 'approved' || p.approval.appliedAt) return null;
+  const bills = db().collection(erp.erpCol('purchase_invoices'));
+  await db().runTransaction(async (tx) => {
+    const cur = (await tx.get(ch.after.ref)).data() || {};
+    if (AM.state(cur) !== 'approved' || cur.approval.appliedAt) return;
+    const snaps = cur.billId ? [await tx.get(bills.doc(cur.billId))] : (await tx.get(bills.where('supplierId', '==', cur.supplierId || '__none__'))).docs;
+    const list = snaps.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() }));
+    const { allocations, unapplied } = AM.allocate(cur.amount, list);
+    const nowIso = new Date().toISOString();
+    for (const a of allocations) {
+      const b = list.find((x) => x.id === a.billId);
+      tx.update(bills.doc(a.billId), { ...AM.billState(b, (Number(b.paidAmount) || 0) + a.amount, Number(b.returnedAmount) || 0), updatedAt: nowIso });
+    }
+    tx.update(ch.after.ref, { allocations, unapplied, 'approval.appliedAt': nowIso });
+  });
+  return null;
+});
+
 // ═══════════════════════════════════════════════════════════════
 // FIXED ASSETS (functions/fixed-assets.js): one depreciation record per
 // asset and finished month (stsb_asset_depreciation/{assetId}_{YYYY-MM}),
@@ -3961,30 +4006,48 @@ exports.depreciationMonthly = functions.runWith({ timeoutSeconds: 300 }).pubsub.
   return null;
 });
 
-// Manual journal entries (opening balances, bank transfers, corrections)
-exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate(async (snap, ctx) => {
-  const r = snap.data() || {};
-  const lines = (Array.isArray(r.lines) ? r.lines : []).map((l) => ({ account: Number(l.account), debit: Math.round((Number(l.debit) || 0) * 100) / 100, credit: Math.round((Number(l.credit) || 0) * 100) / 100 }))
+// Manual journal entries (opening balances, bank transfers, corrections).
+// One that waits for approval (approval.status pending: the Approval Rules,
+// functions/approval-matrix.js) is checked now and posted once approved.
+function _manualLines(r) {
+  return (Array.isArray(r.lines) ? r.lines : []).map((l) => ({ account: Number(l.account), debit: Math.round((Number(l.debit) || 0) * 100) / 100, credit: Math.round((Number(l.credit) || 0) * 100) / 100 }))
     .filter((l) => l.debit > 0 || l.credit > 0);
+}
+function _manualError(r, lines) {
   const known = (a) => !!acc.CHART[a] || (r.customAccounts || []).includes(a);
-  let error = '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ''))) error = 'A date is needed.';
-  else if (lines.length < 2) error = 'At least two lines are needed.';
-  else if (lines.some((l) => !Number.isInteger(l.account) || (!known(l.account) && !(l.account >= 1000 && l.account <= 6999)))) error = 'An account number is not in the chart.';
-  else if (lines.some((l) => l.debit > 0 && l.credit > 0)) error = 'A line is either a debit or a credit.';
-  else if (!acc.balanced(lines)) error = 'Debits and credits must be equal.';
-  if (error) { await snap.ref.update({ status: 'refused', error }); return null; }
-  const ref = _JOURNAL().doc(`manual_${ctx.params.id}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ''))) return 'A date is needed.';
+  if (lines.length < 2) return 'At least two lines are needed.';
+  if (lines.some((l) => !Number.isInteger(l.account) || (!known(l.account) && !(l.account >= 1000 && l.account <= 6999)))) return 'An account number is not in the chart.';
+  if (lines.some((l) => l.debit > 0 && l.credit > 0)) return 'A line is either a debit or a credit.';
+  if (!acc.balanced(lines)) return 'Debits and credits must be equal.';
+  // The approval level was chosen by this total (firestore.rules): it must be the real one.
+  const debits = Math.round(lines.reduce((s, l) => s + l.debit, 0) * 100) / 100;
+  if (r.total !== undefined && Math.abs((Number(r.total) || 0) - debits) > 0.005) return 'The total does not match the debits.';
+  return '';
+}
+async function _postManual(ref0, id, r) {
+  const lines = _manualLines(r);
+  const error = _manualError(r, lines);
+  if (error) { await ref0.update({ status: 'refused', error }); return null; }
+  if (AM.isPending(r) || AM.isRejected(r)) return null;
+  const ref = _JOURNAL().doc(`manual_${id}`);
   await db().runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) return;
-    const entry = { date: r.date, sourceType: 'manual', sourceKey: `manual:${ctx.params.id}`, sourceRef: String(r.ref || '').slice(0, 60),
+    const entry = { date: r.date, sourceType: 'manual', sourceKey: `manual:${id}`, sourceRef: String(r.ref || '').slice(0, 60),
       memo: String(r.memo || 'Journal entry').slice(0, 200), lines, accounts: [...new Set(lines.map((l) => l.account))],
-      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString() };
+      total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString(),
+      ...(r.approval ? { approvedBy: r.approval.decidedBy || '', approvedByName: r.approval.decidedByName || '' } : {}) };
     tx.set(ref, entry);
     _countInMonth(tx, ref.id, entry);
-    tx.update(snap.ref, { status: 'posted', journalId: ref.id });
+    tx.update(ref0, { status: 'posted', journalId: ref.id });
   });
   return null;
+}
+exports.ledgerManualEntry = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onCreate((snap, ctx) => _postManual(snap.ref, ctx.params.id, snap.data() || {}));
+exports.ledgerManualEntryApproved = functions.firestore.document(`${erp.erpCol('journal_requests')}/{id}`).onUpdate((ch, ctx) => {
+  const b = ch.before.data() || {}, a = ch.after.data() || {};
+  if (a.status || !AM.isPending(b) || AM.state(a) !== 'approved') return null;
+  return _postManual(ch.after.ref, ctx.params.id, a);
 });
 
 // Post every existing record once (safe to run again: only differences are posted)

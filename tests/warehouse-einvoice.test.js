@@ -36,13 +36,15 @@ test('rules: storeman reads orders and stock, packs orders, cannot approve or se
   assert.match(rules, /hasOnly\(\['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'pickBatches', 'batchNos', 'updatedAt'\]\)/);
   assert.match(rules, /requestedByRole == 'storeman'/);
   const approvals = rules.slice(rules.indexOf('match /stsb_stock_requests/'), rules.indexOf('match /stsb_stock_ledger/'));
-  assert.match(approvals, /allow update: if \(isStsbERPAdmin\(\) \|\| isStsbWarehouseMgr\(\)\)[\s\S]*?resource\.data\.requestedBy != request\.auth\.uid/, 'ERP admins and the Warehouse Manager approve, never their own');
+  assert.match(approvals, /allow update: if _apInRoles\(_apApprovers\('stock', [\s\S]*?resource\.data\.requestedBy != request\.auth\.uid/, 'the Approval Rules name who approves, never their own');
+  assert.match(rules, /kind == 'stock' \? \['super_admin', 'warehouse_manager'\]/, 'by default ERP admins and the Warehouse Manager');
+  assert.match(rules, /in \['director', 'head_of_accounts', 'finance', 'head_of_sales', 'warehouse_manager'\]/, 'only approver roles can ever approve');
   assert.doesNotMatch(approvals, /allow update: if[^;]*isStsbStoreman/, 'a storeman never approves');
   for (const col of ['stsb_collections', 'stsb_invoices', 'stsb_credit_notes', 'stsb_returns']) {
     const block = rules.slice(rules.indexOf(`match /${col}/`), rules.indexOf('}', rules.indexOf(`match /${col}/`)));
     assert.doesNotMatch(block, /Storeman|isStsbStaff/, `${col} stays admin-only`);
   }
-  assert.match(rules, /request\.resource\.data\.get\('role',''\) != 'storeman' \|\| resource\.data\.get\('role',''\) == 'storeman'/,
+  assert.match(rules, /!\(request\.resource\.data\.get\('role',''\) in \['storeman', [^\]]*\]\)\s*\|\| request\.resource\.data\.get\('role',''\) == resource\.data\.get\('role',''\)/,
     'only the owner can turn someone into a storeman');
 });
 

@@ -701,3 +701,35 @@ till sales reached the books.
   (`pos_return`). All are cost of sales (5000), like a till sale.
 
 Logic: `functions/pos-books.js` (tests: `tests/pos-books.test.js`).
+
+## 37. Company roles, job titles and the Approval Rules
+
+**New roles** (Sales App → Users; only the owner can give them):
+
+| Role | Signs in to | Can do |
+|---|---|---|
+| Director (MD / CEO) | ERP | Sees everything: sales, stock, the books, reports, HR summaries. Changes nothing, except approving or turning down items the Approval Rules send to Directors. |
+| Head of Accounts | ERP (finance pages, home: Approvals) | Everything Finance does, plus approving bills, supplier payments, expenses and journals as the Approval Rules say. |
+| Accounts Assistant | ERP (finance pages, home: Supplier Bills) | Enters bills, supplier payments, expenses and journals. **Everything they enter waits for approval**, and they cannot close the day. |
+| Head of Sales | ERP (sales pages) | Reads orders, invoices, collections, credit notes and stock; approves discounts if the Approval Rules name Head of Sales. |
+
+**Job title.** Each user can have a free-text job title (e.g. "Chief Executive Officer"). It is shown on the user card and in the ERP sidebar next to the name. It is a label only; the role decides what the person can do.
+
+**Approval Rules** (ERP → Admin → Approval Rules; the owner or a super admin edits them, saved in `stsb_config/approvals`). For each kind of item you set up to three levels by amount:
+
+- up to amount 1 → these roles approve (none = no approval needed);
+- up to amount 2 → these roles approve;
+- above → these roles approve.
+
+Kinds: supplier bills, supplier payments, expenses, journals, bad-debt write-offs, discounts, stock adjustments. With no rules saved, finance items need no approval (as before), write-offs and discounts go to super admins, and stock adjustments go to super admins and the Warehouse Manager.
+
+How it is enforced:
+
+- The database rules check the level for the amount: a person can only approve if their role is named there, never their own item (the owner may approve anything). Only approver roles (Director, Head of Accounts, Finance, Head of Sales, Warehouse Manager, super admin) can ever approve, whatever is saved.
+- A bill, expense or journal that waits (or was turned down) does not count anywhere: not in the books, supplier balances, aging, the Business Overview or statements. A supplier payment that waits does not reduce any bill until it is approved; the server (`supplierPaymentApproved`) then applies it to the bills. An approved journal is posted by `ledgerManualEntryApproved`.
+- Turning down needs a note. A turned-down bill or expense is voided.
+- The Approvals Inbox shows "For you" (items you may decide, counted in the badge) and "Waiting for someone else" (with who it waits for).
+
+Limits: ERP super admins can still change orders and stock directly, so for discounts and stock the rules mainly govern who else may approve. An Accounts Assistant cannot make supplier returns against approved bills.
+
+**Fixed:** Finance, HR Manager, Support and Warehouse Manager users were turned away at ERP sign-in; they now get their own pages.
