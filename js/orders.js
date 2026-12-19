@@ -312,6 +312,8 @@ function _ocOutletCard(o){
       <div class="ocp-sub">${sub||'&nbsp;'}</div>
       <div class="ocp-sub">${_ocState(o)}${isAdmin()&&_weekVisits?` <span class="bdg ${wk&&wk.visits?'bdg-gry':'bdg-ylw'}" style="font-size:10px" title="Check-ins this week (one per rep per day)">👣 ${escH(RouteAccess.countLabel(wk?wk.visits:0))}</span>`:''}</div></div>
     <div class="ocp-act" onclick="event.stopPropagation()">
+      <button class="btn btn-ghost btn-xs" onclick="viewOutlet('${escH(o.id)}')" title="Outlet details">ℹ️</button>
+      ${o.phone?`<button class="btn btn-grn btn-xs" onclick="openWhatsApp('${escH(o.id)}')" title="WhatsApp">💬</button>`:''}
       ${o.lat&&o.lng?`<button class="btn btn-ghost btn-xs" onclick="openDirections('${escH(o.id)}')" title="Directions">🧭</button>`:''}
       <button class="btn btn-primary btn-xs" onclick="ocPickOutlet('${escH(o.id)}')">📦 Order</button></div>
   </div>`;
@@ -384,8 +386,21 @@ function _ocRenderPick(){
     }
     html=parts.join('');
   }
-  box.innerHTML=search+html;
+  box.innerHTML=_ocPickTools()+search+html;
 }
+
+// Reps reach everything from the one Order tile: their orders, new outlets,
+// their routes and outlets lists (js/routes.js, js/outlets.js).
+function _ocPickTools(){
+  if(!_ocRestricted())return'';
+  return`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    <button class="btn btn-ghost btn-sm" onclick="ocLeaveTo('orders')">📋 My orders</button>
+    <button class="btn btn-ghost btn-sm" onclick="openNewOutlet()">➕ New outlet</button>
+    <button class="btn btn-ghost btn-sm" onclick="ocLeaveTo('routes')">🗺️ Route list</button>
+    <button class="btn btn-ghost btn-sm" onclick="ocLeaveTo('outlets')">🏪 Outlet list</button>
+  </div>`;
+}
+function ocLeaveTo(page){closeOrderCatalog();goPage(page);}
 
 // Tap an outlet: the check-in rule first (js/order-gate.js), then the order form.
 async function ocPickOutlet(id){

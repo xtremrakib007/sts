@@ -2709,9 +2709,12 @@
         { page:'dashStats',     ico:'📊', lbl:'Dashboard',       roles:[...R_ADMIN,...R_SALES,...R_DELIV]      },
         { page:'attendance',    ico:'⏰', lbl:'Attendance',      roles:[...R_ALL]                              },
         { page:'myDay',         ico:'📋', lbl:'My day',          roles:[...R_SALES]                            },
-        { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN,...R_SALES],  badgeId:'pendBadge'       },
-        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
-        { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN,...R_SALES]                 },
+        // Reps: one tile, Order → route → outlet → products (js/orders.js).
+        // Their orders, outlets and routes are reached from inside it.
+        { page:'newOrder',      ico:'🛒', lbl:'Order',           roles:[...R_SALES],             badgeId:'pendBadge', action:'openNewOrder' },
+        { page:'orders',        ico:'📦', lbl:'Orders',          roles:[...R_ADMIN],             badgeId:'pendBadge'       },
+        { page:'outlets',       ico:'🏪', lbl:'Outlets',         roles:[...R_ADMIN,...R_DELIV,...R_DIC], badgeId:'outletApvBadge' },
+        { page:'routes',        ico:'🗺️',  lbl:'Routes',          roles:[...R_ADMIN]                            },
         { page:'routeAccess',   ico:'🔐', lbl:'Route permission', roles:[...R_ADMIN,...R_SALES]                },
         { page:'collection',    ico:'💰', lbl:'Collection',      roles:[...R_ADMIN,...R_SALES,...R_CASH]       },
         { page:'reports',       ico:'📈', lbl:'Reports',         roles:[...R_ADMIN,...R_SALES]                 },
@@ -2769,6 +2772,7 @@
                 }
             }
             tile.addEventListener('click', () => {
+                if (t.action && typeof window[t.action] === 'function') { window[t.action](); return; }
                 if (typeof goPage === 'function') goPage(t.page);
             });
             grid.appendChild(tile);

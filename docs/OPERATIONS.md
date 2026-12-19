@@ -408,6 +408,12 @@ every new order (`functions/index.js` `_creditHold`, using
 **📦 Order** on an outlet. The search box finds an outlet on any route you can
 see. The check-in rule (§ Rep Monitoring → Check-ins) still applies per outlet.
 
+**Sales reps have one tile: 🛒 Order** (Order → route → outlet → products).
+The separate Orders, Routes and Outlets tiles are gone for reps; at the top of
+the route cards they have **📋 My orders**, **➕ New outlet**, **🗺️ Route list**
+and **🏪 Outlet list**, and each outlet card has ℹ️ details, 💬 WhatsApp,
+🧭 directions and 📦 Order. Admins, delivery men and DICs keep their tiles.
+
 **Which routes a sales rep sees** — owner only, Rep Monitoring → Check-ins →
 "Routes a sales rep sees on New Order" (`config/visitRules.routeAccess`):
 
