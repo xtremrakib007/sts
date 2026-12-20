@@ -409,10 +409,12 @@ outlets, then **📦 Order** on an outlet. The search box finds an outlet on any
 route you can see. The check-in rule (§ Rep Monitoring → Check-ins) still
 applies per outlet.
 
-**Sales reps open on 📅 Today's outlets**: one grid of outlet cards, like the
-Outlets page (photo, name, visit state, distance, category, route, and
-📦 Order, WhatsApp, Direction, ℹ️ details), nearest not-yet-visited first, with
-"N/M visited" at the top. The list holds:
+**Sales reps open on 📅 Today's outlets**: a grid of small outlet tiles, two
+to a row on a phone (photo with distance, name, visit state, route and
+category, and 📦 Order, 💬 WhatsApp, 🧭 directions, ℹ️ details), nearest
+not-yet-visited first, with "N/M visited" at the top. Only **📦 Order** starts
+an order; tapping a photo opens it full screen (cover and signboard). The
+outlet rows inside a route and in search work the same way. The list holds:
 
 - the outlets of the routes planned for them today (the route's rep is them
   and its **visit days** include today), marked **📅 Today's route**;
