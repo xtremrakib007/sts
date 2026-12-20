@@ -112,7 +112,52 @@ const KINDS = {
     what: (d) => [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''].filter(Boolean).join(' · '),
     decider: (d) => d.approvedByName, note: (d) => d.decisionNote,
   },
+  // HR (chain of command: line manager → HR Manager → Director → Owner).
+  // A request from an older app gets its first step from the server
+  // (start: true), which makes it wait.
+  leave: {
+    at: 'top', col: 'hr_leave', label: 'Leave', icon: '🌴', page: 'hrLeave', start: true, unit: 'day(s)', open: 'Sales App → My HR → Team, or ERP → Approvals',
+    phase: (d) => hrPhase(d, true), amount: (d) => num(d.days), by: (d) => d.uid, byName: (d) => d.staffName,
+    what: (d) => [d.type && `${d.type} leave`, d.from && (d.to && d.to !== d.from ? `${d.from} → ${d.to}` : d.from)].filter(Boolean).join(' · '),
+    decider: (d) => d.decidedByName, note: (d) => d.note,
+  },
+  claim: {
+    at: 'top', col: 'hr_claims', label: 'Expense claim', icon: '🧾', page: 'hrClaims', start: true, open: 'Sales App → My HR → Team, or ERP → Approvals',
+    phase: (d) => hrPhase(d, d.kind !== 'overtime'), amount: (d) => num(d.amount), by: (d) => d.uid, byName: (d) => d.staffName,
+    what: (d) => [d.claimType || 'Claim', d.date, d.description].filter(Boolean).join(' · '),
+    decider: (d) => d.decidedByName, note: (d) => d.note,
+  },
+  overtime: {
+    at: 'top', col: 'hr_claims', label: 'Overtime', icon: '⏱️', page: 'hrClaims', start: true, unit: 'h', open: 'Sales App → My HR → Team, or ERP → Approvals',
+    phase: (d) => hrPhase(d, d.kind === 'overtime'), amount: (d) => num(d.hours), by: (d) => d.uid, byName: (d) => d.staffName,
+    what: (d) => [d.dayType && `${d.dayType} day`, d.date, d.description].filter(Boolean).join(' · '),
+    decider: (d) => d.decidedByName, note: (d) => d.note,
+  },
+  advance: {
+    at: 'top', col: 'staff_advances', label: 'Staff advance', icon: '💵', page: 'staffAdvances', start: true, open: 'Sales App → My HR → Team, or ERP → Approvals',
+    phase: (d) => hrPhase(d, true), amount: (d) => num(d.amount), by: (d) => d.uid, byName: (d) => d.staffName,
+    what: (d) => [d.type && `${d.type} advance`, d.instalments ? `repay over ${d.instalments} month(s)` : '', d.reason].filter(Boolean).join(' · '),
+    decider: (d) => d.decidedByName, note: (d) => d.adminNote || d.note,
+  },
 };
+// An HR request waits once it has its step (atRole); decided ones only
+// count when they went through the chain.
+function hrPhase(d, mine) {
+  if (!mine || !d || !d.atRole) return '';
+  if (d.status === 'pending') return 'waiting';
+  if (['approved', 'active', 'settled', 'paid'].includes(d.status) && d.decidedBy) return 'approved';
+  return d.status === 'rejected' ? 'rejected' : '';
+}
+/** HR: the first step of a request from an older app (none set yet), or ''. role: the requester's. */
+function startStep(kind, d, role) {
+  const k = KINDS[kind];
+  if (!k || !k.start || !d || d.atRole || d.status !== 'pending') return '';
+  if (kind === 'claim' && d.kind === 'overtime') return '';
+  if (kind === 'overtime' && d.kind !== 'overtime') return '';
+  return AM.startRole(kind, String(role || d.staffRole || ''));
+}
+/** An amount as the kind counts it: RM, or days / hours. */
+const qty = (k, m, n) => (k.unit ? `${num(n)} ${k.unit}` : m(n));
 
 const DEFAULTS = { push: true, whatsapp: false, remindHours: 24, maxReminders: 3, escalateAfter: 0 };
 
@@ -210,8 +255,8 @@ function waitingMessage(kind, id, d, money, reminder) {
   const passed = stepsOf(kind, d).filter((x) => !x.auto).map((x) => x.name).filter(Boolean);
   const via = passed.length ? ` Passed up by ${passed.join(' → ')}.` : '';
   return {
-    title: `${head} ${m(k.amount(d))}`.slice(0, 80),
-    body: `${who}${ago}: ${k.what(d) || k.label}.${via} Open ERP → Approvals.`.slice(0, 180),
+    title: `${head} ${qty(k, m, k.amount(d))}`.slice(0, 80),
+    body: `${who}${ago}: ${k.what(d) || k.label}.${via} Open ${k.open || 'ERP → Approvals'}.`.slice(0, 180),
     data: { screen: 'approvals', type: 'approval', kind, id: String(id), notifId: `apr_${kind}_${id}` },
   };
 }
@@ -224,7 +269,7 @@ function decisionMessage(kind, id, d, outcome, money) {
   const by = str(k.decider(d));
   const note = str(k.note(d));
   return {
-    title: `${ok ? '✅ Approved' : '❌ Turned down'}: ${k.label} ${m(k.amount(d))}`.slice(0, 80),
+    title: `${ok ? '✅ Approved' : '❌ Turned down'}: ${k.label} ${qty(k, m, k.amount(d))}`.slice(0, 80),
     body: `${k.what(d) || k.label}${by ? ` — by ${by}` : ''}${!ok && note ? `. Note: ${note}` : ''}`.slice(0, 180),
     data: { screen: k.page, type: 'approval_decided', kind, id: String(id), notifId: `apd_${kind}_${id}` },
   };
@@ -236,7 +281,7 @@ function waText(kind, d, money, reminder) {
   const m = money || ((n) => num(n).toFixed(2));
   return [
     reminder ? `⏰ *Still waiting for approval* (${reminder.hours} h)` : `${k.icon} *Approval needed*`,
-    `${k.label}: *${m(k.amount(d))}*`,
+    `${k.label}: *${qty(k, m, k.amount(d))}*`,
     k.what(d),
     `Asked by: ${str(k.byName(d)) || 'someone'}`,
   ].filter(Boolean).join('\n') + '\n\nOpen the ERP → Approvals to approve or turn it down.';
@@ -262,5 +307,5 @@ const hoursSince = (iso, nowMs) => Math.max(0, Math.floor((nowMs - (Date.parse(i
 /** The alert record id for an item. */
 const recordId = (kind, id) => `${kind}_${String(id).replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 200);
 
-module.exports = { KINDS, STEP, DEFAULTS, settings, change, stepOf, stepsOf, stepFields, passUp, holders, recipients, escalateDue,
+module.exports = { KINDS, STEP, DEFAULTS, settings, startStep, change, stepOf, stepsOf, stepFields, passUp, holders, recipients, escalateDue,
   waitingMessage, decisionMessage, waText, reminderDue, hoursSince, recordId };

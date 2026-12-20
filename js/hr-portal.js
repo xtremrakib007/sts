@@ -1062,6 +1062,9 @@
     if (status === 'cancelled' && !confirm('Cancel this approved leave?')) return;
     try {
       const cfg = await hrConfig();
+      // Chain of command: above my step's limit, approving passes it up.
+      const next = status === 'approved' && r.atRole && window._hrPassesTo ? await window._hrPassesTo('leave', r) : '';
+      if (next && !confirm(`${r.days} day(s) is above your limit. Approve and pass it up to ${window.StaffRoles ? window.StaffRoles.label(next) : next}?`)) return;
       const patch = { status, decidedAt: nowIso(), decidedBy: by().uid, decidedByName: by().name, note: note || r.note || '' };
       if (status === 'approved') {
         patch.days = L().countDays(r, policy(cfg));
@@ -1070,6 +1073,11 @@
           const b = L().balances(e, (window.__hrLeaveRows || []).filter((x) => x.uid === r.uid && x.id !== id), Number(r.from.slice(0, 4)), policy(cfg))[r.type];
           if (b && b.balance != null && patch.days > b.balance && !confirm(`${e.name} has ${b.balance} day(s) of ${lvType(r.type).toLowerCase()} left; this takes ${patch.days}. Approve anyway?`)) return;
         }
+      }
+      if (r.atRole && r.status === 'pending' && ['approved', 'rejected'].includes(status) && window._hrChain) {
+        const res = await window._hrChain('hr_leave', 'leave', id, r, status === 'approved', patch.note, status === 'approved' && patch.days <= Number(r.days || 0) ? { days: patch.days } : null);
+        toast(res && !res.final ? `Passed up to ${window.StaffRoles ? window.StaffRoles.label(res.next) : res.next} ✓` : `Leave ${status} ✓`); hrLeave(); X().updateBadges();
+        return;
       }
       await F().updateDoc(dref('hr_leave', id), patch);
       toast(`Leave ${status} ✓`); hrLeave(); X().updateBadges();
@@ -1149,6 +1157,14 @@
     let note = r.note || '';
     if (status === 'rejected') { const n = prompt('Reason (the employee sees it):'); if (n === null) return; note = n; }
     try {
+      if (r.atRole && r.status === 'pending' && ['approved', 'rejected'].includes(status) && window._hrChain) {
+        const kind = r.kind === 'overtime' ? 'overtime' : 'claim';
+        const next = status === 'approved' ? await window._hrPassesTo(kind, r) : '';
+        if (next && !confirm(`Above your limit. Approve and pass it up to ${window.StaffRoles ? window.StaffRoles.label(next) : next}?`)) return;
+        const res = await window._hrChain('hr_claims', kind, id, r, status === 'approved', note);
+        toast(res && !res.final ? `Passed up to ${window.StaffRoles ? window.StaffRoles.label(res.next) : res.next} ✓` : `Marked ${status} ✓`); hrClaims(); X().updateBadges();
+        return;
+      }
       await F().updateDoc(dref('hr_claims', id), { status, note, decidedAt: nowIso(), decidedBy: by().uid, decidedByName: by().name });
       toast(status === 'pending' ? 'Back to waiting' : `Marked ${status} ✓`); hrClaims(); X().updateBadges();
     } catch (e) { toast('Error: ' + e.message, 'error'); }

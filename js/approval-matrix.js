@@ -5,6 +5,14 @@
 //   Finance    Accounts Assistant → Finance → Head of Accounts → Director → Owner
 //   Sales      Sales Rep → Regional Manager → Head of Sales → Director → Owner
 //   Warehouse  Storeman → Warehouse Manager → Director → Owner
+//   HR         Staff → their line manager → HR Manager → Director → Owner
+//
+// HR (leave, claims, overtime, staff advances): the first step is the
+// requester's line manager (LINE_MANAGER: a rep's Regional Manager of the
+// same zone, a storeman's Warehouse Manager, Finance's Head of Accounts, a
+// Regional Manager's Head of Sales); staff with none start with the HR
+// Manager. All line managers share one limit ('manager'). Leave is counted
+// in days, overtime in hours, claims and advances in RM.
 //
 // A request starts with the person right above whoever asked (an Accounts
 // Assistant's bill goes to Finance; Finance's goes to the Head of Accounts).
@@ -36,10 +44,18 @@
     finance: ['accounts_assistant', 'finance', 'head_of_accounts', 'director', 'super_admin'],
     sales: ['sales_rep', 'sub_admin', 'head_of_sales', 'director', 'super_admin'],
     warehouse: ['storeman', 'warehouse_manager', 'director', 'super_admin'],
+    hr: ['staff', 'manager', 'hr_manager', 'director', 'super_admin'],
   };
-  const CHAIN_LABELS = { finance: 'Finance', sales: 'Sales', warehouse: 'Warehouse' };
+  const CHAIN_LABELS = { finance: 'Finance', sales: 'Sales', warehouse: 'Warehouse', hr: 'HR' };
+  /** HR: each role's line manager (the first step of their requests). */
+  const LINE_MANAGER = {
+    sales_rep: 'sub_admin', delivery_man: 'sub_admin', driver: 'sub_admin', dic: 'sub_admin', cashier: 'sub_admin',
+    storeman: 'warehouse_manager', finance: 'head_of_accounts', accounts_assistant: 'head_of_accounts', sub_admin: 'head_of_sales',
+  };
+  const LINE_MANAGERS = ['sub_admin', 'warehouse_manager', 'head_of_accounts', 'head_of_sales'];
+  const HR_KINDS = ['leave', 'claim', 'overtime', 'advance'];
   /** Roles that decide somewhere in a chain. 'super_admin' is the owner and the ERP super admins. */
-  const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager'];
+  const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager', 'hr_manager'];
   const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit'];
 
   // field: the amount the limits are compared with. chain: which chain.
@@ -58,7 +74,15 @@
     stock: { label: 'Stock adjustments', icon: '📦', field: 'estimatedValue', page: 'stockApprovals', chain: 'warehouse', defaults: { warehouse_manager: -1, director: -1 } },
     // Credit review (functions/credit-review.js): the amount is how much the limit goes up (0 for a cut).
     credit_limit: { label: 'Customer credit limit changes', icon: '💳', field: 'increase', page: 'creditReview', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    // HR. Before the chain the zone's managers or HR decided leave, claims
+    // and overtime (kept: no limit); advances were HR's (the line manager
+    // now checks and passes up).
+    leave: { label: 'Leave', icon: '🌴', field: 'days', unit: 'days', page: 'hrLeave', chain: 'hr', defaults: { manager: -1, hr_manager: -1, director: -1 } },
+    claim: { label: 'Expense claims', icon: '🧾', field: 'amount', page: 'hrClaims', chain: 'hr', defaults: { manager: -1, hr_manager: -1, director: -1 } },
+    overtime: { label: 'Overtime', icon: '⏱️', field: 'hours', unit: 'hours', page: 'hrClaims', chain: 'hr', defaults: { manager: -1, hr_manager: -1, director: -1 } },
+    advance: { label: 'Staff advances', icon: '💵', field: 'amount', page: 'staffAdvances', chain: 'hr', defaults: { manager: 0, hr_manager: -1, director: -1 } },
   };
+  const isHrKind = (kind) => HR_KINDS.includes(kind);
   const isFinanceKind = (kind) => FINANCE_KINDS.includes(kind);
   const kindOf = (kind) => {
     const k = KINDS[kind];
@@ -66,10 +90,15 @@
     return k;
   };
   const chainOf = (kind) => CHAINS[kindOf(kind).chain];
-  /** The roles that decide in a kind's chain, bottom up (the owner last). */
-  const deciders = (kind) => chainOf(kind).slice(1);
-  /** The roles with a limit to set (everyone who decides but the owner). */
-  const limitRoles = (kind) => deciders(kind).filter((r) => r !== 'super_admin');
+  /** The roles that decide in a kind's chain, bottom up (the owner last). HR: every line manager. */
+  const deciders = (kind) => {
+    const d = chainOf(kind).slice(1);
+    return isHrKind(kind) ? LINE_MANAGERS.concat(d.slice(1)) : d;
+  };
+  /** The roles with a limit to set (everyone who decides but the owner; HR: 'manager' for all line managers). */
+  const limitRoles = (kind) => chainOf(kind).slice(1).filter((r) => r !== 'super_admin');
+  /** The limit a role uses: in HR every line manager uses 'manager'. */
+  const stepKey = (kind, role) => (isHrKind(kind) && LINE_MANAGERS.includes(role) ? 'manager' : role);
 
   /** One kind's limits, with the defaults filled in: { role: amount | -1 }. */
   function limits(cfg, kind) {
@@ -85,21 +114,22 @@
   /** A role's limit for a kind: -1 no limit; the owner has none; a role outside the chain 0. */
   function limitOf(cfg, kind, role) {
     if (role === 'super_admin') return -1;
-    const l = limits(cfg, kind);
-    return role in l ? l[role] : 0;
+    const l = limits(cfg, kind), key = stepKey(kind, role);
+    return key in l ? l[key] : 0;
   }
   /** May this role finalise this amount? */
   function covers(cfg, kind, role, amount) {
     const l = limitOf(cfg, kind, role);
-    return l === -1 || (l >= 0 && r2(amount) <= l && limitRoles(kind).concat('super_admin').includes(role));
+    return l === -1 || (l >= 0 && r2(amount) <= l && limitRoles(kind).concat('super_admin').includes(stepKey(kind, role)));
   }
   /** The next role up the chain ('' at the top). */
   function nextRole(kind, role) {
-    const c = chainOf(kind), i = c.indexOf(role);
+    const c = chainOf(kind), i = c.indexOf(stepKey(kind, role));
     return i >= 0 && i < c.length - 1 ? c[i + 1] : '';
   }
   /** Where a request by someone of this role starts: the role right above them. */
   function startRole(kind, role) {
+    if (isHrKind(kind)) return LINE_MANAGER[role] || (role === 'hr_manager' ? 'director' : role === 'director' ? 'super_admin' : 'hr_manager');
     const c = chainOf(kind), i = c.indexOf(role);
     return i >= 0 && i < c.length - 1 ? c[i + 1] : c[1];
   }
@@ -131,6 +161,8 @@
     const role = roleOf(p);
     if (!role) return false;
     if (role === 'super_admin') return true;
+    // A Regional Manager decides HR requests of their own zone only.
+    if (isHrKind(kind) && role === 'sub_admin' && item && item.zoneId && p.zoneId && item.zoneId !== p.zoneId) return false;
     return waitingFor(cfg, kind, item).includes(role);
   }
   /** Would this person's "approve" be the final one (else it passes up)? */
@@ -217,9 +249,11 @@
   function describe(cfg, kind, label = (r) => r, money = (n) => n.toFixed(2)) {
     const l = limits(cfg, kind);
     const chain = chainOf(kind);
-    const out = [`Asked by ${label(chain[0])} → starts with ${label(chain[1])}`];
+    const unit = KINDS[kind].unit;
+    const qty = (n) => (unit ? `${n} ${unit}` : money(n));
+    const out = [isHrKind(kind) ? 'Asked by staff → starts with their line manager (none: the HR Manager)' : `Asked by ${label(chain[0])} → starts with ${label(chain[1])}`];
     for (const r of limitRoles(kind)) {
-      out.push(`${label(r)}: ${l[r] === -1 ? 'finalises any amount' : l[r] === 0 ? 'checks and passes it up' : `finalises up to ${money(l[r])}, passes up above`}`);
+      out.push(`${r === 'manager' ? 'Line manager' : label(r)}: ${l[r] === -1 ? 'finalises any amount' : l[r] === 0 ? 'checks and passes it up' : `finalises up to ${qty(l[r])}, passes up above`}`);
     }
     out.push(`${label('super_admin')}: any amount, at any step`);
     return out;
@@ -257,7 +291,7 @@
     return { allocations, unapplied: Math.max(0, left) };
   }
 
-  const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, isFinanceKind, chainOf, deciders, limitRoles, limits, limitOf, covers,
+  const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, isFinanceKind, LINE_MANAGER, LINE_MANAGERS, HR_KINDS, isHrKind, stepKey, chainOf, deciders, limitRoles, limits, limitOf, covers,
     nextRole, startRole, roleOf, waitingFor, mayApprove, finalises, decide, needsApproval, pending, state, isPending, isRejected, counts,
     validate, describe, trail, billState, allocate };
   root.ApprovalMatrix = api;

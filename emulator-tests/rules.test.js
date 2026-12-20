@@ -2155,3 +2155,65 @@ describe('Outlets going quiet', () => {
   });
 });
 
+
+describe('HR chain of command: line manager → HR Manager → Director → Owner', () => {
+  const rules = (cfg) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_config/approvals'), cfg));
+  const leave = (extra = {}) => ({ uid: 'rep', staffName: 'rep', zoneId: 'z1', type: 'annual', from: '2026-12-01', to: '2026-12-05', half: '', days: 5, reason: 'trip', status: 'pending', createdAt: 'now', ...extra });
+  const adv = (extra = {}) => ({ uid: 'rep', staffName: 'rep', staffRole: 'sales_rep', zoneId: 'z1', type: 'salary', amount: 800, instalments: 2, reason: 'rent', status: 'pending', requestedAt: 'now', ...extra });
+  const fin = (by, status, extra = {}) => ({ status, note: status === 'rejected' ? 'no' : '', decidedAt: 'now', decidedBy: by, decidedByName: by, ...extra });
+  const step = (role, by) => ({ role, by, name: by, at: 'now' });
+  const seed = (path, d) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), path), d));
+
+  test('a rep\'s leave starts with their Regional Manager; no skipping, no other zone', async () => {
+    await assertFails(addDoc(collection(as('rep'), 'stsb_hr_leave'), leave({ atRole: 'hr_manager', steps: [] })), 'starts with the line manager');
+    await assertSucceeds(setDoc(doc(as('rep'), 'stsb_hr_leave/l1'), leave({ atRole: 'sub_admin', steps: [] })));
+    await assertFails(updateDoc(doc(as('hrm'), 'stsb_hr_leave/l1'), fin('hrm', 'approved')), 'not the HR Manager\'s step yet');
+    await assertFails(updateDoc(doc(as('hrm'), 'stsb_hr_leave/l1'), { status: 'approved' }), 'HR does not decide around the chain');
+    await assertFails(updateDoc(doc(as('director'), 'stsb_hr_leave/l1'), fin('director', 'approved')));
+    await seed('stsb_hr_leave/z2', leave({ uid: 'repZ2', zoneId: 'z2', atRole: 'sub_admin', steps: [] }));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_leave/z2'), fin('sub', 'approved')), 'another zone\'s Regional Manager');
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_leave/l1'), fin('sub', 'approved')), 'no limits set: the Regional Manager finalises');
+  });
+
+  test('limits: 5 days over the line manager\'s 2 climb to the HR Manager, the step kept', async () => {
+    await rules({ leave: { limits: { manager: 2, hr_manager: 10, director: -1 } } });
+    await seed('stsb_hr_leave/l2', leave({ atRole: 'sub_admin', steps: [] }));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_leave/l2'), fin('sub', 'approved')), 'over the line manager\'s limit');
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_leave/l2'), { atRole: 'director', steps: [step('sub_admin', 'sub')] }), 'one step only');
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_leave/l2'), { atRole: 'hr_manager', steps: [step('sub_admin', 'sub')] }));
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_hr_leave/l2'), fin('hrm', 'approved', { days: 5 })));
+    await seed('stsb_hr_leave/l3', leave({ atRole: 'sub_admin', steps: [] }));
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_leave/l3'), fin('sub', 'rejected')), 'a no at any step ends it');
+  });
+
+  test('a Regional Manager\'s own leave goes to the Head of Sales; nobody decides their own', async () => {
+    await assertFails(setDoc(doc(as('sub'), 'stsb_hr_leave/s1'), leave({ uid: 'sub', staffName: 'sub', atRole: 'sub_admin', steps: [] })));
+    await assertSucceeds(setDoc(doc(as('sub'), 'stsb_hr_leave/s1'), leave({ uid: 'sub', staffName: 'sub', atRole: 'head_of_sales', steps: [] })));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_hr_leave/s1'), fin('sub', 'approved')));
+    await assertSucceeds(getDoc(doc(as('hos'), 'stsb_hr_leave/s1')), 'waiting at the Head of Sales');
+    await assertFails(getDoc(doc(as('wm'), 'stsb_hr_leave/s1')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_hr_leave/s1')), 'the Director sees HR requests');
+    await assertSucceeds(updateDoc(doc(as('hos'), 'stsb_hr_leave/s1'), fin('hos', 'approved')));
+  });
+
+  test('advances: the line manager checks and passes up by default; the HR Manager approves with the plan', async () => {
+    await assertFails(addDoc(collection(as('rep'), 'stsb_staff_advances'), adv({ atRole: 'hr_manager', steps: [] })), 'starts with the line manager');
+    await assertSucceeds(setDoc(doc(as('rep'), 'stsb_staff_advances/a1'), adv({ atRole: 'sub_admin', steps: [] })));
+    await assertSucceeds(getDocs(query(collection(as('sub'), 'stsb_staff_advances'), where('status', '==', 'pending'), where('zoneId', '==', 'z1'), where('atRole', '==', 'sub_admin'))));
+    await assertFails(updateDoc(doc(as('sub'), 'stsb_staff_advances/a1'), fin('sub', 'approved')), 'the line manager\'s limit is 0');
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_staff_advances/a1'), { atRole: 'hr_manager', steps: [step('sub_admin', 'sub')] }));
+    await assertFails(updateDoc(doc(as('hrm'), 'stsb_staff_advances/a1'), fin('hrm', 'approved', { approvedAmount: 900 })), 'never more than asked');
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_staff_advances/a1'), fin('hrm', 'approved', { approvedAmount: 800, startMonth: '2027-01', schedule: [], repayments: [], repaid: 0, balance: 800 })));
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_staff_advances/a1'), { status: 'active', paidOutBy: 'hrm' }), 'HR pays out once approved');
+  });
+
+  test('the Director decides above the HR Manager\'s limit; requests from before the chain keep the old rules', async () => {
+    await rules({ claim: { limits: { manager: 50, hr_manager: 100, director: -1 } } });
+    await seed('stsb_hr_claims/c9', { uid: 'rep', staffName: 'rep', zoneId: 'z1', kind: 'claim', date: '2026-11-10', description: 'hotel', status: 'pending', createdAt: 'now', claimType: 'Hotel', amount: 400, receiptUrl: '', atRole: 'hr_manager', steps: [step('sub_admin', 'sub')] });
+    await assertFails(updateDoc(doc(as('hrm'), 'stsb_hr_claims/c9'), fin('hrm', 'approved')));
+    await assertSucceeds(updateDoc(doc(as('hrm'), 'stsb_hr_claims/c9'), { atRole: 'director', steps: [step('sub_admin', 'sub'), step('hr_manager', 'hrm')] }));
+    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_hr_claims/c9'), fin('director', 'approved')));
+    await seed('stsb_hr_claims/old', { uid: 'rep', staffName: 'rep', zoneId: 'z1', kind: 'claim', date: '2026-11-10', description: 'fuel', status: 'pending', createdAt: 'now', claimType: 'Fuel', amount: 400, receiptUrl: '' });
+    await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_claims/old'), fin('sub', 'approved')), 'no step: as before');
+  });
+});

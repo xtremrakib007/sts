@@ -53,14 +53,22 @@
       step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
       item: (d) => ({ title: d.customer, detail: d.invoiceNo ? `invoice ${d.invoiceNo}` : 'outlet balance', amount: num(d.amount),
         who: d.requestedByName, by: d.requestedBy, why: d.reason, at: d.requestedAt }) },
-    { key: 'advance', label: 'Staff advance', icon: '💵', page: 'staffAdvances', col: 'staff_advances', where: ['status', '==', 'pending'],
+    // HR (chain of command: line manager → HR Manager → Director → Owner):
+    // decided here in the inbox (hr: true) by whoever's step it is; requests
+    // from before the chain open their page.
+    { key: 'advance', label: 'Staff advance', icon: '💵', page: 'staffAdvances', col: 'staff_advances', matrix: 'advance', hr: true, where: ['status', '==', 'pending'],
+      step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
       item: (d) => ({ title: d.staffName || d.name, detail: str(d.staffRole || d.type), amount: num(d.amount), who: d.staffName || d.name, by: d.uid,
         why: d.reason, at: d.requestedAt || d.createdAt }) },
-    { key: 'leave', label: 'Leave', icon: '🌴', page: 'hrLeave', col: 'hr_leave', where: ['status', '==', 'pending'],
-      item: (d) => ({ title: d.staffName, detail: [d.type || d.kind, d.from && d.to ? `${d.from} → ${d.to}` : d.from, d.days ? `${d.days} day(s)` : ''].filter(Boolean).join(' · '),
-        amount: 0, who: d.staffName, by: d.uid, why: d.reason, at: d.createdAt }) },
-    { key: 'claim', label: 'Claim / overtime', icon: '🧾', page: 'hrClaims', col: 'hr_claims', where: ['status', '==', 'pending'],
-      item: (d) => ({ title: d.staffName, detail: [d.type || d.kind, d.date].filter(Boolean).join(' · '), amount: num(d.amount), who: d.staffName, by: d.uid,
+    { key: 'leave', label: 'Leave', icon: '🌴', page: 'hrLeave', col: 'hr_leave', matrix: 'leave', hr: true, unit: 'day(s)', where: ['status', '==', 'pending'],
+      step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
+      item: (d) => ({ title: d.staffName, detail: [d.type || d.kind, d.from && d.to ? `${d.from} → ${d.to}` : d.from].filter(Boolean).join(' · '),
+        amount: num(d.days), who: d.staffName, by: d.uid, why: d.reason, at: d.createdAt }) },
+    { key: 'claim', label: 'Claim / overtime', icon: '🧾', page: 'hrClaims', col: 'hr_claims', matrix: 'claim', hr: true, where: ['status', '==', 'pending'],
+      kindOf: (d) => (d.kind === 'overtime' ? 'overtime' : 'claim'),
+      step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
+      item: (d) => ({ title: d.staffName, detail: [d.kind === 'overtime' ? 'overtime' : d.claimType || d.type || d.kind, d.date].filter(Boolean).join(' · '),
+        amount: d.kind === 'overtime' ? num(d.hours) : num(d.amount), unit: d.kind === 'overtime' ? 'h' : '', who: d.staffName, by: d.uid,
         why: d.reason || d.description || d.note, at: d.createdAt || d.date }) },
     { key: 'freeGoods', label: 'Free goods', icon: '🎁', page: 'freeGoods', col: 'freeGoods', root: true, where: ['status', '==', 'submitted'],
       item: (d) => ({ title: d.outletName || d.outletId, detail: str(d.type), amount: num(d.value), who: d.byName, by: d.by, why: d.note, at: d.at || d.date }) },
@@ -104,10 +112,13 @@
   function decideInfo(it, cfg, person, AM) {
     const s = it && byKey[it.key];
     if (!s || !s.matrix || !AM) return { mine: true, waitsFor: [], inbox: false, final: true };
-    const item = { amount: it.amount, requestedBy: it.by, atRole: it.atRole || '' };
-    const mine = AM.mayApprove(cfg, s.matrix, item, person);
-    return { mine, waitsFor: AM.waitingFor(cfg, s.matrix, item), inbox: !!s.inbox, final: !mine || AM.finalises(cfg, s.matrix, item, person),
-      next: item.atRole ? AM.nextRole(s.matrix, item.atRole) : '' };
+    // HR requests from before the chain: their page decides them, as before.
+    if (s.hr && !it.atRole) return { mine: true, waitsFor: [], inbox: false, final: true };
+    const kind = it.matrix || s.matrix;
+    const item = { amount: it.amount, requestedBy: it.by, atRole: it.atRole || '', zoneId: it.zoneId || '' };
+    const mine = AM.mayApprove(cfg, kind, item, person);
+    return { mine, waitsFor: AM.waitingFor(cfg, kind, item), inbox: !!(s.inbox || s.hr), final: !mine || AM.finalises(cfg, kind, item, person),
+      next: item.atRole ? AM.nextRole(kind, item.atRole) : '' };
   }
 
   /** The sources this person may decide: those whose page they can open (and, where set, in their mode). */
@@ -123,7 +134,8 @@
     const st = s.step ? s.step(d) : { atRole: '', steps: [] };
     return { key, id, icon: s.icon, label: s.label, page: s.page, title: str(x.title) || '—', detail: str(x.detail),
       amount: Math.round(num(x.amount) * 100) / 100, who: str(x.who), by: str(x.by), why: str(x.why), atMs: atMs(x.at),
-      atRole: str(st.atRole), steps: Array.isArray(st.steps) ? st.steps : [] };
+      atRole: str(st.atRole), steps: Array.isArray(st.steps) ? st.steps : [],
+      matrix: s.kindOf ? s.kindOf(d) : s.matrix || '', unit: str(x.unit != null ? x.unit : s.unit || ''), zoneId: str(d.zoneId || '') };
   }
 
   /**

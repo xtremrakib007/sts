@@ -1459,14 +1459,18 @@ service cloud.firestore {
     }
     function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit']; }
     // Finance entries: posted at once within the person's limit, else they wait.
-    function _chArea(kind) { return kind == 'discount' ? 'sales' : (kind == 'stock' ? 'warehouse' : 'finance'); }
+    function _chArea(kind) {
+      return kind == 'discount' ? 'sales' : (kind == 'stock' ? 'warehouse' : (kind in ['leave', 'claim', 'overtime', 'advance'] ? 'hr' : 'finance'));
+    }
     // The next role up, by area (the key: the role now).
     function _chNextMap(kind) {
       return _chArea(kind) == 'finance'
         ? {'accounts_assistant': 'finance', 'finance': 'head_of_accounts', 'head_of_accounts': 'director', 'director': 'super_admin'}
         : (_chArea(kind) == 'sales'
           ? {'sales_rep': 'sub_admin', 'sub_admin': 'head_of_sales', 'head_of_sales': 'director', 'director': 'super_admin'}
-          : {'storeman': 'warehouse_manager', 'warehouse_manager': 'director', 'director': 'super_admin'});
+          : (_chArea(kind) == 'hr'
+            ? {'sub_admin': 'hr_manager', 'warehouse_manager': 'hr_manager', 'head_of_accounts': 'hr_manager', 'head_of_sales': 'hr_manager', 'hr_manager': 'director', 'director': 'super_admin'}
+            : {'storeman': 'warehouse_manager', 'warehouse_manager': 'director', 'director': 'super_admin'}));
     }
     function _chDeciders(kind) {
       return _chArea(kind) == 'finance' ? ['finance', 'head_of_accounts', 'director']
@@ -2048,7 +2052,7 @@ service cloud.firestore {
     function validAdvanceRequest() {
       let d = request.resource.data;
       return isSignedIn() && isStfmUser()
-        && d.keys().hasOnly(['uid', 'staffName', 'staffRole', 'zoneId', 'type', 'amount', 'instalments', 'reason', 'status', 'requestedAt'])
+        && d.keys().hasOnly(['uid', 'staffName', 'staffRole', 'zoneId', 'type', 'amount', 'instalments', 'reason', 'status', 'requestedAt', 'atRole', 'steps'])
         && d.uid == request.auth.uid
         && d.status == 'pending'
         && d.staffRole == ud().get('role', '')
@@ -2060,10 +2064,85 @@ service cloud.firestore {
         && d.requestedAt is string;
     }
 
+    // ── HR chain of command (functions/approval-matrix.js, chain 'hr') ──
+    // Staff → their line manager → HR Manager → Director → Owner. The first
+    // step (atRole) is the requester's line manager: a rep's Regional
+    // Manager (same zone), a storeman's Warehouse Manager, Finance's Head
+    // of Accounts, a Regional Manager's Head of Sales; anyone else starts
+    // with the HR Manager. All line managers share the limit 'manager'.
+    // Requests from before the chain (no atRole) keep the old rules.
+    function _hrStart(role) {
+      return {'sales_rep': 'sub_admin', 'delivery_man': 'sub_admin', 'driver': 'sub_admin', 'dic': 'sub_admin', 'cashier': 'sub_admin',
+              'storeman': 'warehouse_manager', 'finance': 'head_of_accounts', 'accounts_assistant': 'head_of_accounts',
+              'sub_admin': 'head_of_sales', 'hr_manager': 'director', 'director': 'super_admin'}.get(role, 'hr_manager');
+    }
+    // A new request: no step (an older app; the server sets it) or the
+    // requester's first step, with no steps yet.
+    function _hrNewStep(d, role) {
+      return !('atRole' in d) || (d.atRole == _hrStart(role) && d.get('steps', null) == []);
+    }
+    // Who I am in the chain: the owner, ERP super admins and Sales App
+    // admins sit at the top ('super_admin'); a Regional Manager by their
+    // Sales App role.
+    function _hrMe() {
+      let p = stsbProfile(); let u = ud();
+      return (_isOwner(p) || (p.get('role', '') == 'super_admin' && _otpOk()) || _isAdmin(u)) ? 'super_admin'
+        : (u.get('role', '') == 'sub_admin' ? 'sub_admin' : (p.get('status', 'active') == 'active' ? p.get('role', '') : ''));
+    }
+    // May I act on this request now? At its step (a Regional Manager only in
+    // their zone), never my own (the owner excepted).
+    function _hrMay(me, d) {
+      return me != '' && d.get('atRole', '') != ''
+        && (d.uid != request.auth.uid || _isOwner(stsbProfile()))
+        && (me == 'super_admin' || (me == d.atRole && (me != 'sub_admin' || ud().get('zoneId', '') == d.get('zoneId', ''))));
+    }
+    // Read: the request waits at my step (a query names the step: atRole ==
+    // my role; a Regional Manager's also their zone).
+    function _hrAtMe() {
+      let me = _hrMe();
+      return isSignedIn() && me != '' && resource.data.get('atRole', '') == me
+        && (me != 'sub_admin' || ud().get('zoneId', '') == resource.data.get('zoneId', ''));
+    }
+    // May this step finalise the amount (days, hours or RM)?
+    function _hrCovers(kind, step, amt) {
+      let key = step in ['sub_admin', 'warehouse_manager', 'head_of_accounts', 'head_of_sales'] ? 'manager' : step;
+      let l = _apCfg().get(kind, {}).get('limits', {}).get(key, (kind == 'advance' && key == 'manager') ? 0 : -1);
+      return step == 'super_admin' || (key in ['manager', 'hr_manager', 'director'] && (l == -1 || (l is number && l >= 0 && amt <= l)));
+    }
+    // A decision at my step: final (approve within the step's limit, or
+    // reject), or passed exactly one step up with the step kept.
+    function _hrStepOk(kind, amt) {
+      let me = _hrMe(); let o = resource.data; let n = request.resource.data;
+      return o.get('status', '') == 'pending' && _hrMay(me, o)
+        && (
+          (n.get('status', '') in ['approved', 'rejected']
+            && n.get('atRole', '') == o.atRole && n.get('steps', []) == o.get('steps', [])
+            && n.get('decidedBy', '') == request.auth.uid
+            && (n.status == 'rejected' || me == 'super_admin' || _hrCovers(kind, o.atRole, amt))
+            && n.get('days', 0) <= o.get('days', 0) && n.get('approvedAmount', 0) <= o.get('amount', 0)
+            && n.diff(o).affectedKeys().hasOnly(['status', 'note', 'adminNote', 'decidedAt', 'decidedBy', 'decidedByName', 'updatedAt', 'days',
+                 'approvedAmount', 'startMonth', 'schedule', 'repayments', 'repaid', 'balance']))
+          || (n.get('status', '') == 'pending' && me != 'super_admin' && !_hrCovers(kind, o.atRole, amt)
+            && n.diff(o).affectedKeys().hasOnly(['atRole', 'steps', 'updatedAt'])
+            && _chPassed(kind, o.atRole, n.get('atRole', ''), o.get('steps', []), n.get('steps', [])))
+        );
+    }
+    // The HR Manager's other changes to a chained request: none to its
+    // decision while it waits (only through _hrStepOk).
+    function _hrQuietEdit() {
+      return resource.data.get('status', '') != 'pending'
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'atRole', 'steps', 'days', 'amount', 'hours',
+             'decidedBy', 'decidedAt', 'decidedByName', 'approvedAmount', 'schedule', 'uid']);
+    }
+    function _hrUpdateOk(kind, amt) {
+      return isStsbERPAdmin()
+        || (resource.data.get('atRole', '') == '' ? isStsbHr() : (_hrStepOk(kind, amt) || (isStsbHr() && _hrQuietEdit())));
+    }
+
     match /stsb_staff_advances/{advId} {
-      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isStsbHrAdmin() || validAdvanceRequest();
-      allow update: if isStsbHrAdmin()
+      allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && resource.data.uid == request.auth.uid) || _hrAtMe();
+      allow create: if isStsbHrAdmin() || (validAdvanceRequest() && _hrNewStep(request.resource.data, ud().get('role', '')));
+      allow update: if _hrUpdateOk('advance', resource.data.get('amount', 0))
         || (isSignedIn() && resource.data.uid == request.auth.uid
             && resource.data.status == 'pending'
             && request.resource.data.status == 'cancelled'
@@ -2090,7 +2169,8 @@ service cloud.firestore {
     function validLeaveRequest() {
       let d = request.resource.data;
       return hrNewRequest()
-        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'type', 'from', 'to', 'half', 'days', 'reason', 'status', 'createdAt'])
+        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'type', 'from', 'to', 'half', 'days', 'reason', 'status', 'createdAt', 'atRole', 'steps'])
+        && _hrNewStep(d, ud().get('role', ''))
         && d.type in ['annual', 'sick', 'hospital', 'maternity', 'paternity', 'compassionate', 'replacement', 'unpaid']
         && d.from is string && d.to is string && d.from <= d.to
         && d.half in ['', 'am', 'pm']
@@ -2099,7 +2179,8 @@ service cloud.firestore {
     function validClaimRequest() {
       let d = request.resource.data;
       return hrNewRequest()
-        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'kind', 'date', 'description', 'status', 'createdAt', 'dayType', 'hours', 'claimType', 'amount', 'receiptUrl'])
+        && d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'kind', 'date', 'description', 'status', 'createdAt', 'dayType', 'hours', 'claimType', 'amount', 'receiptUrl', 'atRole', 'steps'])
+        && _hrNewStep(d, ud().get('role', ''))
         && d.date is string
         && (d.kind == 'overtime'
               ? (d.dayType in ['normal', 'rest', 'holiday'] && d.hours is number && d.hours > 0 && d.hours <= 24)
@@ -2113,7 +2194,7 @@ service cloud.firestore {
         && (_isOwner(u) || resource.data.get('zoneId', null) == u.get('zoneId', ''));
     }
     function hrTeamDecision() {
-      return hrTeamRead()
+      return hrTeamRead() && resource.data.get('atRole', '') == ''
         && resource.data.uid != request.auth.uid
         && resource.data.status == 'pending'
         && request.resource.data.status in ['approved', 'rejected']
@@ -2132,16 +2213,18 @@ service cloud.firestore {
     }
 
     match /stsb_hr_leave/{leaveId} {
-      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead() || _hrAtMe();
       allow create: if isStsbHrAdmin() || validLeaveRequest();
-      allow update: if isStsbHrAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow update: if _hrUpdateOk('leave', resource.data.get('days', 0)) || hrOwnCancel() || hrTeamDecision();
       allow delete: if isStsbHrAdmin();
     }
 
     match /stsb_hr_claims/{claimId} {
-      allow read: if isStsbHrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead();
+      allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && resource.data.uid == request.auth.uid) || hrTeamRead() || _hrAtMe();
       allow create: if isStsbHrAdmin() || validClaimRequest();
-      allow update: if isStsbHrAdmin() || hrOwnCancel() || hrTeamDecision();
+      allow update: if _hrUpdateOk(resource.data.get('kind', '') == 'overtime' ? 'overtime' : 'claim',
+          resource.data.get('kind', '') == 'overtime' ? resource.data.get('hours', 0) : resource.data.get('amount', 0))
+        || hrOwnCancel() || hrTeamDecision();
       allow delete: if isStsbHrAdmin();
     }
 

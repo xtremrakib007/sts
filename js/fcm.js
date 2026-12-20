@@ -158,6 +158,10 @@ function openNotifTarget(data) {
   else if (t.action === 'deviceRequests') later(() => loadDeviceRequests());
   else if (t.action === 'shopChat') later(() => openShopChat(t.id));
   else if (t.action === 'staffChat') later(() => openStaffChat(t.id));
+  // HR chain of command: a leave / claim / overtime / advance waiting at my step → My HR → Team.
+  if (data.type === 'approval' && ['leave', 'claim', 'overtime', 'advance'].includes(data.kind) && typeof loadMyHr === 'function' && document.getElementById('pageMyhr')) {
+    later(() => { _hrTab = 'team'; goPage('myhr'); });
+  }
   if (data.screen === 'discountChain' && typeof window.openDiscountChain === 'function') later(() => window.openDiscountChain());
 }
 // Called by boot.js once the app is ready: a tap that came in while it was

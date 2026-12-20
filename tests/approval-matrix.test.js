@@ -144,7 +144,7 @@ test('wired in: rules, server, ERP pages, roles', () => {
   assert.match(rules, /_chDecideOk\('write_off'/);
   assert.match(rules, /_chDecideOk\('discount'/);
   assert.match(rules, /_chPassOk\('discount'/);
-  for (const k of Object.keys(AM.KINDS)) assert.equal(AM.KINDS[k].defaults[AM.limitRoles(k)[0]], k === 'write_off' ? 0 : -1, k);
+  for (const k of Object.keys(AM.KINDS)) assert.equal(AM.KINDS[k].defaults[AM.limitRoles(k)[0]], k === 'write_off' || k === 'advance' ? 0 : -1, k);
   const idx = read('functions/index.js');
   assert.match(idx, /exports\.supplierPaymentApproved = /);
   assert.match(idx, /exports\.ledgerManualEntryApproved = /);
