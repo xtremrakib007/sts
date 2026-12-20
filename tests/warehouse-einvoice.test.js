@@ -36,9 +36,11 @@ test('rules: storeman reads orders and stock, packs orders, cannot approve or se
   assert.match(rules, /hasOnly\(\['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'pickBatches', 'batchNos', 'updatedAt'\]\)/);
   assert.match(rules, /requestedByRole == 'storeman'/);
   const approvals = rules.slice(rules.indexOf('match /stsb_stock_requests/'), rules.indexOf('match /stsb_stock_ledger/'));
-  assert.match(approvals, /allow update: if _apInRoles\(_apApprovers\('stock', [\s\S]*?resource\.data\.requestedBy != request\.auth\.uid/, 'the Approval Rules name who approves, never their own');
-  assert.match(rules, /kind == 'stock' \? \['super_admin', 'warehouse_manager'\]/, 'by default ERP admins and the Warehouse Manager');
-  assert.match(rules, /in \['director', 'head_of_accounts', 'finance', 'head_of_sales', 'warehouse_manager'\]/, 'only approver roles can ever approve');
+  assert.match(approvals, /allow update: if resource\.data\.status == 'pending_approval'\s*&& resource\.data\.requestedBy != request\.auth\.uid\s*&& \(\(/, 'decided at its step of the chain, never their own');
+  assert.match(approvals, /_chDecideOk\('stock'/);
+  assert.match(approvals, /_chPassOk\('stock'/);
+  assert.match(rules, /\{'storeman': 'warehouse_manager', 'warehouse_manager': 'director', 'director': 'super_admin'\}/, 'the warehouse chain of command');
+  assert.match(rules, /\['warehouse_manager', 'director'\]\)/, 'only the chain\'s roles decide');
   assert.doesNotMatch(approvals, /allow update: if[^;]*isStsbStoreman/, 'a storeman never approves');
   for (const col of ['stsb_collections', 'stsb_invoices', 'stsb_credit_notes', 'stsb_returns']) {
     const block = rules.slice(rules.indexOf(`match /${col}/`), rules.indexOf('}', rules.indexOf(`match /${col}/`)));

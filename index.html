@@ -2623,6 +2623,8 @@
     <script src="js/orders.js"></script>
     <script src="js/outlet-dupes.js"></script>
     <script src="js/outlets.js"></script>
+    <script src="js/approval-matrix.js"></script>
+    <script src="js/discount-chain.js"></script>
     <script src="js/promises.js"></script>
     <script src="js/promises-ui.js"></script>
     <script src="js/quiet-outlets.js"></script>
@@ -2731,6 +2733,7 @@
         { page:'advances',      ico:'💵', lbl:'Advances',        roles:[...R_ALL]                              },
         { page:'myhr',          ico:'🗂️', lbl:'My HR',           roles:[...R_ADMIN],             module:'hr'     }, // hidden from staff
         { page:'staffChat',     ico:'🗨️', lbl:'Staff Chat',      roles:[...R_ALL,'storeman'],    badgeId:'staffChatBadge'  },
+        { page:'discountChain', ico:'🏷️', lbl:'Discounts to approve', roles:['sub_admin','head_of_sales','director'], action:'openDiscountChain' },
         { page:'shopChats',     ico:'💬', lbl:'Shop Chats',      roles:[...R_ADMIN],             badgeId:'shopChatBadge'   },
         { page:'catalogue',     ico:'🛍️', lbl:'Catalogue',       roles:[...R_ADMIN,...R_SALES,...R_DELIV,...R_DIC,'storeman','warehouse_manager','head_of_sales'] },
         { page:'delivery',      ico:'🚚', lbl:'My Deliveries',   roles:[...R_DELIV],             badgeId:'delivBadge'      },

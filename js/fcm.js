@@ -158,6 +158,7 @@ function openNotifTarget(data) {
   else if (t.action === 'deviceRequests') later(() => loadDeviceRequests());
   else if (t.action === 'shopChat') later(() => openShopChat(t.id));
   else if (t.action === 'staffChat') later(() => openStaffChat(t.id));
+  if (data.screen === 'discountChain' && typeof window.openDiscountChain === 'function') later(() => window.openDiscountChain());
 }
 // Called by boot.js once the app is ready: a tap that came in while it was
 // starting, or the app opened by a notification (?notif=… / ?screen=…).

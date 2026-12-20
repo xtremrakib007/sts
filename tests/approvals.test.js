@@ -98,14 +98,21 @@ test('wired in: ERP page, sidebars, roles, badge, push alerts', () => {
   assert.match(idx, /exports\.approvalAlertWriteOff = _aaTrigger\('write_off'\);/);
 });
 
-test('under the Approval Rules: mine to decide, or waiting for someone else', () => {
+test('under the chain of command: mine to decide at my step, or waiting for someone else', () => {
   const AM = require('../functions/approval-matrix.js');
-  const cfg = { supplier_bill: { upTo1: 1000, roles1: ['head_of_accounts'], roles3: ['director'] } };
-  const it = A.build({ bill: [r('b1', { supplierName: 'S', billNo: 'X', total: 5000, approval: { status: 'pending', requestedBy: 'aa', requestedByName: 'Aina', requestedAt: '2026-12-18T01:00:00Z' } })] })[0];
-  assert.deepEqual([it.title, it.amount, it.who, it.by, it.detail], ['S', 5000, 'Aina', 'aa', 'bill X']);
-  assert.deepEqual(A.decideInfo(it, cfg, { uid: 'h', role: 'head_of_accounts' }, AM), { mine: false, waitsFor: ['director'], inbox: true });
-  assert.equal(A.decideInfo(it, cfg, { uid: 'd', role: 'director' }, AM).mine, true);
-  assert.equal(A.decideInfo(it, cfg, { uid: 'aa', role: 'director' }, AM).mine, false, 'not their own');
-  assert.deepEqual(A.decideInfo(A.toItem('leave', 'l', { staffName: 'M' }), cfg, {}, AM), { mine: true, waitsFor: [], inbox: false }, 'not under the rules');
+  const cfg = { supplier_bill: { limits: { finance: 1000, head_of_accounts: 20000, director: -1 } } };
+  const ap = (atRole, steps = []) => ({ status: 'pending', requestedBy: 'aa', requestedByName: 'Aina', requestedAt: '2026-12-18T01:00:00Z', atRole, steps });
+  const it = A.build({ bill: [r('b1', { supplierName: 'S', billNo: 'X', total: 5000, approval: ap('finance') })] })[0];
+  assert.deepEqual([it.title, it.amount, it.who, it.by, it.detail, it.atRole], ['S', 5000, 'Aina', 'aa', 'bill X', 'finance']);
+  assert.deepEqual(A.decideInfo(it, cfg, { uid: 'h', role: 'head_of_accounts' }, AM), { mine: false, waitsFor: ['finance'], inbox: true, final: true, next: 'head_of_accounts' }, 'not skipped to the Head of Accounts');
+  assert.deepEqual(A.decideInfo(it, cfg, { uid: 'f', role: 'finance' }, AM), { mine: true, waitsFor: ['finance'], inbox: true, final: false, next: 'head_of_accounts' }, 'over Finance\'s limit: passes up');
+  const up = A.build({ bill: [r('b1', { supplierName: 'S', total: 5000, approval: ap('head_of_accounts', [{ role: 'finance', by: 'f', name: 'Farah' }]) })] })[0];
+  assert.equal(up.steps.length, 1);
+  assert.deepEqual(A.decideInfo(up, cfg, { uid: 'h', role: 'head_of_accounts' }, AM).final, true, 'within the Head of Accounts\' limit');
+  assert.equal(A.decideInfo(up, cfg, { uid: 'aa', role: 'head_of_accounts' }, AM).mine, false, 'not their own');
+  assert.equal(A.decideInfo(up, cfg, { uid: 'o', role: 'admin', isOwner: true }, AM).mine, true, 'the owner, at any step');
+  assert.deepEqual(A.decideInfo(A.toItem('leave', 'l', { staffName: 'M' }), cfg, {}, AM), { mine: true, waitsFor: [], inbox: false, final: true }, 'not under the rules');
+  const old = A.build({ bill: [r('b2', { supplierName: 'S', total: 5000, approval: { status: 'pending', requestedBy: 'aa' } })] })[0];
+  assert.deepEqual(A.decideInfo(old, cfg, { uid: 'd', role: 'director' }, AM).waitsFor, ['finance', 'head_of_accounts', 'director', 'super_admin'], 'asked before the chain: any of them');
   for (const s of A.SOURCES.filter((x) => x.inbox)) assert.deepEqual(s.where, ['approval.status', '==', 'pending'], s.key);
 });

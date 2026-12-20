@@ -984,14 +984,19 @@ exports.erpStockRequest = functions.firestore
       await reqRef.update({ status: 'pending_approval', error: 'Approver must be a different admin', approvedBy: FieldValue.delete() });
       return;
     }
-    // The Approval Rules decide who approves by value (functions/approval-matrix.js).
+    // Chain of command (functions/approval-matrix.js): only the role the
+    // request waits at decides, and only within that role's limit.
     if (r.status === 'approved') {
       const [cfg, who] = await Promise.all([_approvalCfg(), _staffProfile(r.approvedBy)]);
-      if (!AM.mayApprove(cfg, 'stock', { amount: r.estimatedValue, requestedBy: r.requestedBy }, who)) {
-        await reqRef.update({ status: 'pending_approval', error: `Needs approval by: ${AM.approvers(cfg, 'stock', r.estimatedValue).join(' or ')}`, approvedBy: FieldValue.delete() });
+      const item = { amount: r.estimatedValue, requestedBy: r.requestedBy, atRole: r.atRole || '' };
+      if (!AM.mayApprove(cfg, 'stock', item, who) || !AM.finalises(cfg, 'stock', item, who)) {
+        await reqRef.update({ status: 'pending_approval', error: `Needs approval by: ${AM.waitingFor(cfg, 'stock', item).join(' or ')}`, approvedBy: FieldValue.delete() });
         return;
       }
     }
+    // Where it starts if it has to wait: right above whoever asked.
+    const asker = r.status === 'requested' ? await _staffProfile(r.requestedBy) : {};
+    const startAt = AM.startRole('stock', AM.roleOf(asker) || r.requestedByRole || 'storeman');
 
     const config = await _stockConfig();
     const invRef = db().doc(`${erp.erpCol('inventory')}/${r.invId}`);
@@ -1007,7 +1012,7 @@ exports.erpStockRequest = functions.firestore
       const item = inv.data();
       if (cur.status === 'requested' && sl.needsApproval(cur, item, config)) {
         const est = Math.abs(sl.movementDelta(cur, item)) * (_num(item.avgCost) || _num(item.costPrice));
-        tx.update(reqRef, { status: 'pending_approval', estimatedValue: Math.round(est * 100) / 100, processedAt: nowIso });
+        tx.update(reqRef, { status: 'pending_approval', estimatedValue: Math.round(est * 100) / 100, processedAt: nowIso, atRole: startAt, steps: [] });
         return { pending: true, item };
       }
       const posting = sl.computePosting({ request: cur, inventory: item, config, nowIso });
@@ -4584,10 +4589,30 @@ async function _aaWhatsApp(uids, staff, text, key) {
   }
 }
 
+// Chain of command: pass an item one step up without a person (nobody holds
+// the role it waits at, or it waited too long). The update starts the
+// alert for the next role (change 'step').
+async function _chainPass(kind, id, why) {
+  const k = AA.KINDS[kind];
+  const ref = db().doc(`${erp.erpCol(k.col)}/${id}`);
+  const f = AA.stepFields(kind);
+  return db().runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (!cur.exists || k.phase(cur.data()) !== 'waiting') return false;
+    const up = AA.passUp(kind, cur.data(), why, new Date().toISOString());
+    if (!up) return false;
+    tx.update(ref, { [f.at]: up.next, [f.steps]: FieldValue.arrayUnion(up.step) });
+    return true;
+  });
+}
+
 async function _aaTellApprovers(kind, id, d, conf, reminder, n) {
   const [cfg, staff] = await Promise.all([_approvalCfg(), _aaStaff()]);
   const uids = AA.recipients(cfg, kind, d, staff);
-  if (!uids.length) return 0;
+  if (!uids.length) {
+    if (AA.stepOf(kind, d)) await _chainPass(kind, id, 'nobody');
+    return 0;
+  }
   const msg = AA.waitingMessage(kind, id, d, _aaMoney, reminder);
   if (conf.push) await _sendPush(await _aaTokens(uids), msg.title, msg.body, msg.data);
   if (conf.whatsapp) await _aaWhatsApp(uids, staff, AA.waText(kind, d, _aaMoney, reminder), `${AA.recordId(kind, id)}_${n || 0}`);
@@ -4599,13 +4624,14 @@ async function _aaRun(kind, id, d, what) {
   const ref = db().doc(`${erp.erpCol('approval_alerts')}/${AA.recordId(kind, id)}`);
   const nowIso = new Date().toISOString();
   const k = AA.KINDS[kind];
-  if (what === 'waiting') {
-    // Once per time it starts waiting (a repeated trigger finds it waiting).
+  if (what === 'waiting' || what === 'step') {
+    // Once per step it waits at (a repeated trigger finds it waiting there).
+    const at = AA.stepOf(kind, d);
     const fresh = await db().runTransaction(async (tx) => {
       const cur = await tx.get(ref);
-      if (cur.exists && cur.data().status === 'waiting') return false;
+      if (cur.exists && cur.data().status === 'waiting' && String(cur.data().atRole || '') === at) return false;
       tx.set(ref, { kind, id: String(id), status: 'waiting', sentAt: nowIso, lastSentAt: nowIso, reminders: 0,
-        amount: k.amount(d), requestedBy: String(k.by(d) || '') });
+        amount: k.amount(d), requestedBy: String(k.by(d) || ''), atRole: at });
       return true;
     });
     if (!fresh) return;
@@ -4643,22 +4669,60 @@ exports.approvalAlertWriteOff = _aaTrigger('write_off');
 exports.approvalAlertDiscount = _aaTrigger('discount');
 exports.approvalAlertStock = _aaTrigger('stock');
 
+// Chain of command for Sales App discounts (orders.discount.atRole; the
+// Sales App decides them: js/discount-chain.js). Each time a discount
+// reaches a new step, the people of that role are told — a Regional
+// Manager only for their own zone. Nobody holds the role? It goes one
+// step up by itself, and that step is kept on the order.
+exports.discountChainAlert = functions.firestore.document('orders/{id}').onWrite(async (ch, ctx) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  const pend = (o) => !!(o && o.discount && o.discount.status === 'pending' && o.status !== 'Cancelled');
+  if (!pend(after)) return null;
+  const at = after.discount.atRole || 'sub_admin';
+  if (pend(before) && (before.discount.atRole || 'sub_admin') === at) return null;
+  try {
+    const staff = await _aaStaff();
+    const zone = String(after.zoneId || after._zoneId || '');
+    const by = String(after.createdBy || '');
+    const uids = [...new Set(staff.filter((p) => p.uid !== by && (!p.status || p.status === 'active')
+      && (at === 'super_admin' ? (p.isOwner || AM.roleOf(p) === 'super_admin') : AM.roleOf(p) === at && (at !== 'sub_admin' || !zone || String(p.zoneId || '') === zone)))
+      .map((p) => p.uid))];
+    if (!uids.length && at !== 'super_admin') {
+      const next = AM.nextRole('discount', at);
+      if (next) {
+        await ch.after.ref.update({ 'discount.atRole': next,
+          'discount.steps': FieldValue.arrayUnion({ role: at, by: 'system', name: 'Nobody holds this role', at: new Date().toISOString(), auto: 'nobody' }) });
+      }
+      return null;
+    }
+    const amt = Number(after.discount.amount) || 0;
+    await _sendPush(await _aaTokens(uids), `🏷️ Discount needs your approval ${_aaMoney(amt)}`.slice(0, 80),
+      `${after.createdByName || 'A rep'}: ${after.outletName || after.customer || 'an outlet'} · order ${_aaMoney(after.subtotal || after.total)}. Open the Sales App → Discounts to approve.`.slice(0, 180),
+      { screen: 'discountChain', type: 'approval', kind: 'app_discount', id: String(ctx.params.id), notifId: `dch_${ctx.params.id}_${at}` });
+  } catch (e) { console.error('[discount chain]', ctx.params.id, e.message); }
+  return null;
+});
+
 // Every hour: remind the approvers of what still waits.
 exports.approvalAlertReminders = functions.pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
   const conf = await _aaSettings();
-  if (!conf.remindHours || !conf.maxReminders) return null;
+  if (!conf.remindHours || (!conf.maxReminders && !conf.escalateAfter)) return null;
   const now = Date.now();
   const snap = await db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get();
   let sent = 0;
   for (const rec of snap.docs) {
     const r = rec.data();
-    if (!AA.reminderDue(r, conf, now)) continue;
+    // With escalation on, keep checking until the step is passed up.
+    if (!AA.reminderDue(r, { ...conf, maxReminders: Math.max(conf.maxReminders, conf.escalateAfter ? conf.escalateAfter + 1 : 0) }, now)) continue;
     const k = AA.KINDS[r.kind];
     if (!k) continue;
     const item = await db().doc(`${erp.erpCol(k.col)}/${r.id}`).get();
     if (!item.exists || k.phase(item.data()) !== 'waiting') { await rec.ref.update({ status: 'closed', closedAt: new Date(now).toISOString() }); continue; }
     const n = (Number(r.reminders) || 0) + 1;
     try {
+      // Chain of command: left waiting too long at one step → the next one up.
+      if (AA.escalateDue(r.kind, item.data(), r, conf) && await _chainPass(r.kind, r.id, 'escalated')) { sent++; continue; }
       await _aaTellApprovers(r.kind, r.id, item.data(), conf, { hours: AA.hoursSince(r.sentAt, now) }, n);
       await rec.ref.update({ reminders: n, lastSentAt: new Date(now).toISOString() });
       sent++;

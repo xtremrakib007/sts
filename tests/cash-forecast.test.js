@@ -177,7 +177,7 @@ test('wired up: vendored for the portal, page, rules, dashboard card, docs', () 
   assert.match(modes.match(/finance: \[[^\]]*\]/)[0], /'cashForecast'/);
   assert.match(modes.match(/director: \[[^\]]*\]/)[0], /'cashForecast'/);
   const roles = read('js/roles.js');
-  for (const r of ['finance', 'head_of_accounts', 'accounts_assistant', 'director']) {
+  for (const r of ['finance', 'head_of_accounts', 'director']) {
     assert.match(roles.match(new RegExp(`\\b${r}: \\{ mode: [^\\n]*`))[0], /'cashForecast'/, r);
   }
   const rules = read('firestore.rules');

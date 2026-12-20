@@ -28,11 +28,15 @@
   // modes: only these portal modes decide it (voids and write-offs: the
   // owner / super admins), when others can open the page too.
   // item(d): { title, detail, amount, who, by, why, at } for one record.
+  // step(d): { atRole, steps } — where it waits in the chain of command
+  // (functions/approval-matrix.js) and the steps it went through.
   const SOURCES = [
     { key: 'discount', label: 'Discount', icon: '🏷️', page: 'discounts', col: 'orders', matrix: 'discount', where: ['discountStatus', '==', 'pending'],
+      step: (d) => ({ atRole: d.discountAtRole || '', steps: d.discountSteps || [] }),
       item: (d) => ({ title: d.customer || d.outletName, detail: d.total ? `on an order of ${num(d.total).toFixed(2)}` : '', amount: num(d.discount || d.discountAmount),
         who: d.repName || d.createdByName, by: d.repId || d.createdBy, why: d.discountReason || d.discountNote, at: d.createdAt || d.date }) },
     { key: 'stock', label: 'Stock adjustment', icon: '📦', page: 'stockApprovals', col: 'stock_requests', matrix: 'stock', where: ['status', '==', 'pending_approval'],
+      step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
       item: (d) => ({ title: d.itemName || d.name || d.invId, detail: str(d.type), amount: num(d.estimatedValue), who: d.requestedByName,
         by: d.requestedBy, why: d.reason, at: d.createdAt }) },
     { key: 'stockTake', label: 'Stock count to post', icon: '📋', page: 'stockTake', col: 'stock_takes', where: ['status', '==', 'submitted'],
@@ -46,6 +50,7 @@
       item: (d) => { const v = d.voidRequest || {}; return { title: d.customer || d.orderRef, detail: str(d.method), amount: num(d.amount),
         who: v.byName, by: v.by, why: v.reason, at: v.at }; } },
     { key: 'writeOff', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs', col: 'writeoffs', matrix: 'write_off', where: ['status', '==', 'pending'],
+      step: (d) => ({ atRole: d.atRole || '', steps: d.steps || [] }),
       item: (d) => ({ title: d.customer, detail: d.invoiceNo ? `invoice ${d.invoiceNo}` : 'outlet balance', amount: num(d.amount),
         who: d.requestedByName, by: d.requestedBy, why: d.reason, at: d.requestedAt }) },
     { key: 'advance', label: 'Staff advance', icon: '💵', page: 'staffAdvances', col: 'staff_advances', where: ['status', '==', 'pending'],
@@ -86,16 +91,23 @@
       item: (d) => ({ title: d.outletName || 'Customer', detail: [d.to && d.to.paymentType === 'cash' ? 'move to cash' : d.to && `limit ${num(d.from && d.from.creditLimit).toFixed(2)} → ${num(d.to.creditLimit).toFixed(2)}`, d.to && d.to.creditTerm && d.from && d.to.creditTerm !== d.from.creditTerm ? `term ${d.from.creditTerm || '—'} → ${d.to.creditTerm}` : ''].filter(Boolean).join(' · '), amount: num(d.increase),
         who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: (d.reasons || []).join('; ') || d.note, at: (d.approval || {}).requestedAt || d.createdAt }) },
   ];
+  // Finance entries keep their step on the approval.
+  const apStep = (d) => ({ atRole: (d.approval || {}).atRole || '', steps: (d.approval || {}).steps || [] });
+  for (const s of SOURCES) if (s.inbox && !s.step) s.step = apStep;
   const byKey = Object.fromEntries(SOURCES.map((s) => [s.key, s]));
 
   /**
-   * For a kind under the Approval Rules: may this person decide it, and who
-   * does it wait for? AM: functions/approval-matrix.js; cfg: its settings.
+   * For a kind under the chain of command: may this person decide it now,
+   * who does it wait for, and would their "approve" be final (else it
+   * passes one step up)? AM: functions/approval-matrix.js; cfg: its settings.
    */
   function decideInfo(it, cfg, person, AM) {
     const s = it && byKey[it.key];
-    if (!s || !s.matrix || !AM) return { mine: true, waitsFor: [], inbox: false };
-    return { mine: AM.mayApprove(cfg, s.matrix, { amount: it.amount, requestedBy: it.by }, person), waitsFor: AM.approvers(cfg, s.matrix, it.amount), inbox: !!s.inbox };
+    if (!s || !s.matrix || !AM) return { mine: true, waitsFor: [], inbox: false, final: true };
+    const item = { amount: it.amount, requestedBy: it.by, atRole: it.atRole || '' };
+    const mine = AM.mayApprove(cfg, s.matrix, item, person);
+    return { mine, waitsFor: AM.waitingFor(cfg, s.matrix, item), inbox: !!s.inbox, final: !mine || AM.finalises(cfg, s.matrix, item, person),
+      next: item.atRole ? AM.nextRole(s.matrix, item.atRole) : '' };
   }
 
   /** The sources this person may decide: those whose page they can open (and, where set, in their mode). */
@@ -108,8 +120,10 @@
     const s = byKey[key];
     if (!s || !d) return null;
     const x = s.item(d) || {};
+    const st = s.step ? s.step(d) : { atRole: '', steps: [] };
     return { key, id, icon: s.icon, label: s.label, page: s.page, title: str(x.title) || '—', detail: str(x.detail),
-      amount: Math.round(num(x.amount) * 100) / 100, who: str(x.who), by: str(x.by), why: str(x.why), atMs: atMs(x.at) };
+      amount: Math.round(num(x.amount) * 100) / 100, who: str(x.who), by: str(x.by), why: str(x.why), atMs: atMs(x.at),
+      atRole: str(st.atRole), steps: Array.isArray(st.steps) ? st.steps : [] };
   }
 
   /**

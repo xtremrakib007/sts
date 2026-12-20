@@ -107,11 +107,11 @@ test('server: alerts every 3 hours, each claimed once before it is sent', () => 
   assert.match(src, /if \(b\.whatsapp === true\) await _aaWhatsApp\(/);
 });
 
-test('rules: Finance and the Head of Accounts set budgets; the alerts are the server\'s', () => {
+test('rules: the Head of Accounts sets budgets (chain of command); the alerts are the server\'s', () => {
   const r = read('firestore.rules');
   const block = r.slice(r.indexOf('match /stsb_budgets/{year}'), r.indexOf('match /stsb_budget_alerts/'));
   assert.match(block, /allow read: if isStsbFinanceAdmin\(\) \|\| isStsbDirector\(\);/);
-  assert.match(block, /allow create, update: if \(isStsbERPAdmin\(\) \|\| stsbActive\('finance'\) \|\| stsbActive\('head_of_accounts'\)\)/);
+  assert.match(block, /allow create, update: if \(isStsbERPAdmin\(\) \|\| stsbActive\('head_of_accounts'\)\)/);
   assert.match(block, /allow delete: if false;/);
   assert.match(r, /match \/stsb_budget_alerts\/\{alertId\} \{\s*allow read: if isStsbFinanceAdmin\(\) \|\| isStsbDirector\(\);\s*allow write: if false;/);
 });
@@ -125,7 +125,7 @@ test('ERP: the page, for the finance roles and the Director, and the dashboard c
   assert.match(modes, /finance: \[[^\]]*'budgets'/);
   assert.match(modes, /director: \[[^\]]*'budgets'/);
   const roles = read('js/roles.js');
-  for (const role of ['finance', 'head_of_accounts', 'accounts_assistant', 'director']) {
+  for (const role of ['finance', 'head_of_accounts', 'director']) {
     assert.match(roles, new RegExp(`${role}: \\{ mode: '\\w+', pages: \\[[^\\]]*'budgets'`), role);
   }
   assert.match(html, /\$\{bvCard\}\n\s*\$\{card\(`📥 Waiting for approval/);

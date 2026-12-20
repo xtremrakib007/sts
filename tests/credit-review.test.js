@@ -106,10 +106,11 @@ test('Approval Rules: credit limit changes, on the increase, no approval unless 
   assert.ok(AM.isFinanceKind('credit_limit'));
   const me = { uid: 'f', role: 'finance' };
   assert.equal(AM.needsApproval({}, 'credit_limit', 5000, me), false, 'nothing set: no approval');
-  const cfg = { credit_limit: { upTo1: 2000, roles1: [], upTo2: -1, roles2: [], roles3: ['director'] } };
+  const cfg = { credit_limit: { limits: { finance: 2000, head_of_accounts: 2000, director: -1 } } };
   assert.equal(AM.needsApproval(cfg, 'credit_limit', 1500, me), false);
   assert.equal(AM.needsApproval(cfg, 'credit_limit', 2500, me), true);
-  assert.deepEqual(AM.approvers(cfg, 'credit_limit', 2500), ['director']);
+  assert.equal(AM.pending(me, 't', 'credit_limit').atRole, 'head_of_accounts', 'Finance\'s raise starts with the Head of Accounts');
+  assert.equal(AM.finalises(cfg, 'credit_limit', { amount: 2500, atRole: 'head_of_accounts' }, { uid: 'h', role: 'head_of_accounts' }), false, 'then the Director');
   assert.equal(AM.needsApproval(cfg, 'credit_limit', 0, { uid: 'a', role: 'accounts_assistant' }), true, 'an Accounts Assistant always waits');
 });
 
@@ -133,5 +134,5 @@ test('wiring: server, rules, approvals, portal', () => {
   assert.match(portal, /\['bill', 'expense', 'payRun', 'creditChange'\]\.includes\(key\)/);
   assert.match(read('build.js'), /'functions\/credit-review\.js': 'vendor\/credit-review\.js'/);
   const roles = read('js/roles.js');
-  assert.equal((roles.match(/'receivables', 'creditReview'/g) || []).length, 4);
+  assert.equal((roles.match(/'receivables', 'creditReview'/g) || []).length, 3, 'Finance, the Head of Accounts and the Director (not the Accounts Assistant)');
 });

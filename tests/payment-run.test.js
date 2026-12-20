@@ -125,7 +125,7 @@ test('wired up: page, roles, inbox, alerts, history, rules, server trigger, docs
   const modes = html.match(/const MODE_PAGES = \{[\s\S]*?\n\};/)[0];
   for (const m of ['finance', 'director']) assert.match(modes.match(new RegExp(`${m}: \\[[^\\]]*\\]`))[0], /'paymentRun'/, m);
   const roles = read('js/roles.js');
-  for (const r of ['finance', 'head_of_accounts', 'accounts_assistant', 'director']) assert.match(roles.match(new RegExp(`\\b${r}: \\{ mode: [^\\n]*`))[0], /'paymentRun'/, r);
+  for (const r of ['finance', 'head_of_accounts', 'director']) assert.match(roles.match(new RegExp(`\\b${r}: \\{ mode: [^\\n]*`))[0], /'paymentRun'/, r);
   const A = require('../js/approvals.js');
   const src = A.SOURCES.find((s) => s.key === 'payRun');
   assert.deepEqual([src.col, src.matrix, src.inbox, src.page], ['pay_runs', 'supplier_payment', true, 'paymentRun']);

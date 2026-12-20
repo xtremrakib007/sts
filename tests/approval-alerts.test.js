@@ -39,15 +39,28 @@ test('change: newly waiting, and decided only after waiting', () => {
   assert.equal(AA.change('discount', { discountStatus: 'pending' }, { discountStatus: 'approved' }), 'approved');
 });
 
-test('recipients: the roles the rules name for the amount, never the asker; else the owner', () => {
-  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', bill(900), staff), ['hoa'], 'inactive head of accounts left out');
-  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', bill(9000), staff), ['dir']);
-  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', bill(900, 'pending', 'hoa'), staff), ['own'], 'the only approver asked: the owner');
-  // No rules: an Accounts Assistant's entry goes to Head of Accounts, Finance and super admins (the owner counts as one)
-  assert.deepEqual(AA.recipients({}, 'expense', { amount: 50, approval: { status: 'pending', requestedBy: 'aa' } }, staff).sort(), ['hoa', 'own', 'sa']);
-  // Write-offs by default: super admins
-  assert.deepEqual(AA.recipients({}, 'write_off', { amount: 50, status: 'pending', checkedAt: 'x', requestedBy: 'hoa' }, staff).sort(), ['own', 'sa']);
-  assert.ok(!AA.recipients({}, 'write_off', { amount: 50, requestedBy: 'own' }, staff).includes('own'));
+test('recipients: whoever holds the step it waits at, never the asker; nobody → passed up; the owner\'s step → the owners', () => {
+  const at = (total, atRole, by = 'aa') => ({ ...bill(total, 'pending', by), approval: { ...bill(total, 'pending', by).approval, atRole, steps: [] } });
+  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', at(900, 'head_of_accounts'), staff), ['hoa'], 'inactive head of accounts left out');
+  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', at(9000, 'director'), staff), ['dir']);
+  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', at(900, 'finance'), staff), [], 'nobody is Finance: the server passes it up');
+  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', at(900, 'super_admin', 'dir'), staff).sort(), ['own', 'sa'], 'the owner\'s step: the owner and ERP super admins');
+  assert.deepEqual(AA.recipients(cfg, 'supplier_bill', at(900, 'head_of_accounts', 'hoa'), staff), [], 'never the asker');
+  // Before the chain (no step): anyone who decides in it
+  assert.deepEqual(AA.recipients({}, 'expense', { amount: 50, approval: { status: 'pending', requestedBy: 'aa' } }, staff).sort(), ['dir', 'hoa', 'own', 'sa']);
+  // A Regional Manager's step: only the Regional Managers of the order's zone
+  const rms = [...staff, { uid: 'rm1', role: 'sub_admin', zoneId: 'z1' }, { uid: 'rm2', role: 'sub_admin', zoneId: 'z2' }];
+  assert.deepEqual(AA.recipients({}, 'discount', { discountStatus: 'pending', discount: 20, zoneId: 'z1', repId: 'rep', discountAtRole: 'sub_admin' }, rms), ['rm1']);
+  // Passing up without a person
+  const up = AA.passUp('supplier_bill', at(900, 'finance'), 'nobody', 'now');
+  assert.deepEqual(up, { next: 'head_of_accounts', step: { role: 'finance', by: 'system', name: 'Nobody holds this role', at: 'now', auto: 'nobody' } });
+  assert.equal(AA.passUp('supplier_bill', at(900, 'super_admin'), 'nobody', 'now'), null, 'nobody above the owner');
+  assert.deepEqual(AA.stepFields('write_off'), { at: 'atRole', steps: 'steps' });
+  assert.deepEqual(AA.stepFields('discount'), { at: 'discountAtRole', steps: 'discountSteps' });
+  assert.deepEqual(AA.stepFields('pay_run'), { at: 'approval.atRole', steps: 'approval.steps' });
+  // A step passed up: the next role is told
+  assert.equal(AA.change('supplier_bill', at(9000, 'finance'), at(9000, 'head_of_accounts')), 'step');
+  assert.equal(AA.change('supplier_bill', at(9000, 'finance'), at(9000, 'finance')), '');
 });
 
 test('messages: who asked, what, the amount; a decision tells the asker with the note', () => {
@@ -68,8 +81,13 @@ test('messages: who asked, what, the amount; a decision tells the asker with the
 });
 
 test('settings and reminders', () => {
-  assert.deepEqual(AA.settings(undefined), { push: true, whatsapp: false, remindHours: 24, maxReminders: 3 });
-  assert.deepEqual(AA.settings({ push: false, whatsapp: true, remindHours: 999, maxReminders: -2 }), { push: false, whatsapp: true, remindHours: 168, maxReminders: 0 });
+  assert.deepEqual(AA.settings(undefined), { push: true, whatsapp: false, remindHours: 24, maxReminders: 3, escalateAfter: 0 });
+  assert.deepEqual(AA.settings({ push: false, whatsapp: true, remindHours: 999, maxReminders: -2, escalateAfter: 2 }), { push: false, whatsapp: true, remindHours: 168, maxReminders: 0, escalateAfter: 2 });
+  const w = { approval: { status: 'pending', atRole: 'finance' } };
+  assert.equal(AA.escalateDue('supplier_bill', w, { reminders: 1 }, { escalateAfter: 2 }), false);
+  assert.equal(AA.escalateDue('supplier_bill', w, { reminders: 2 }, { escalateAfter: 2 }), true, 'left waiting: passed up');
+  assert.equal(AA.escalateDue('supplier_bill', w, { reminders: 9 }, {}), false, 'off by default');
+  assert.equal(AA.escalateDue('supplier_bill', { approval: { status: 'pending', atRole: 'super_admin' } }, { reminders: 9 }, { escalateAfter: 1 }), false, 'nobody above the owner');
   const t0 = Date.parse('2026-12-20T00:00:00Z');
   const rec = { status: 'waiting', sentAt: '2026-12-20T00:00:00Z', lastSentAt: '2026-12-20T00:00:00Z', reminders: 0 };
   assert.equal(AA.reminderDue(rec, {}, t0 + 23 * 3600e3), false);
@@ -90,7 +108,10 @@ test('wiring: triggers per kind, hourly reminders, old duplicate pushes gone, se
   assert.match(fn, /exports\.approvalAlertReminders = functions\.pubsub\.schedule\('every 60 minutes'\)/);
   assert.doesNotMatch(fn, /'📦 Stock approval needed'/, 'stock approvals now told by the rules');
   assert.doesNotMatch(fn, /Write-off asked/, 'write-offs now told by the rules');
-  assert.match(fn, /if \(cur\.exists && cur\.data\(\)\.status === 'waiting'\) return false;/, 'told once per time it waits');
+  assert.match(fn, /if \(cur\.exists && cur\.data\(\)\.status === 'waiting' && String\(cur\.data\(\)\.atRole \|\| ''\) === at\) return false;/, 'told once per step it waits at');
+  assert.match(fn, /if \(AA\.stepOf\(kind, d\)\) await _chainPass\(kind, id, 'nobody'\);/, 'nobody holds the role: one step up');
+  assert.match(fn, /AA\.escalateDue\(r\.kind, item\.data\(\), r, conf\) && await _chainPass\(r\.kind, r\.id, 'escalated'\)/);
+  assert.match(fn, /exports\.discountChainAlert = functions\.firestore\.document\('orders\/\{id\}'\)\.onWrite/);
   // Every kind matches a collection the matrix and the inbox know
   const AM = require('../functions/approval-matrix.js');
   assert.deepEqual(Object.keys(AA.KINDS).filter((k) => !AA.KINDS[k].matrix).sort(), Object.keys(AM.KINDS).sort());

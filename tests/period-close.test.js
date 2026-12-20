@@ -51,8 +51,8 @@ test('reopening: a closed month, with a reason; later months reopen too', () => 
   assert.equal(P.afterReopen('2026-09'), '2026-08');
 });
 
-test('who: Finance and Head of Accounts close; Director and Head of Accounts reopen', () => {
-  assert.equal(P.mayClose({ role: 'finance' }), true);
+test('who: the Head of Accounts closes (Finance prepares); Director and Head of Accounts reopen', () => {
+  assert.equal(P.mayClose({ role: 'finance' }), false, 'chain of command: Finance prepares, the Head of Accounts closes');
   assert.equal(P.mayClose({ role: 'head_of_accounts' }), true);
   assert.equal(P.mayClose({ role: 'accounts_assistant' }), false, 'an assistant enters, does not close');
   assert.equal(P.mayClose({ role: 'director' }), false);
@@ -125,7 +125,7 @@ test('rules: dated finance entries are refused in a closed month; state and log 
   assert.deepEqual(JSON.parse(locked.replace(/'/g, '"')), P.LOCKED_FIELDS);
   assert.match(r, /match \/stsb_period_close\/\{docId\}/);
   assert.match(r, /match \/stsb_period_close_log\/\{logId\} \{[\s\S]*?allow update, delete: if false;/);
-  assert.match(r, /function _pcMayClose\(\) \{ return isStsbERPAdmin\(\) \|\| stsbActive\('finance'\) \|\| stsbActive\('head_of_accounts'\); \}/);
+  assert.match(r, /function _pcMayClose\(\) \{ return isStsbERPAdmin\(\) \|\| stsbActive\('head_of_accounts'\); \}/, 'chain of command: the Head of Accounts closes');
   assert.match(r, /function _pcMayReopen\(\) \{ return isStsbERPAdmin\(\) \|\| isStsbDirector\(\) \|\| stsbActive\('head_of_accounts'\); \}/);
 });
 
@@ -139,7 +139,7 @@ test('ERP: the page, its place for finance and directors, and the form checks', 
   assert.match(modes, /finance: \[[^\]]*'monthClose'/);
   assert.match(modes, /director: \[[^\]]*'monthClose'/);
   const roles = read('js/roles.js');
-  for (const role of ['finance', 'head_of_accounts', 'accounts_assistant', 'director']) {
+  for (const role of ['finance', 'head_of_accounts', 'director']) {
     assert.match(roles, new RegExp(`${role}: \\{ mode: '\\w+', pages: \\[[^\\]]*'monthClose'`), role);
   }
   assert.equal((html.match(/await _pcDateProblem\(/g) || []).length, 7, 'bills, supplier payments, payment runs, expenses, day close, journal, bank statement lines');

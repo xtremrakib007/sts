@@ -76,7 +76,9 @@
   function capabilities(person, pages, limits) {
     const p = person || {};
     const approvesMap = {};
-    (limits || []).forEach((l) => { if (l && l.kind) approvesMap[l.kind] = true; });
+    // Chain of command: a role that only checks and passes up (limit 0)
+    // never decides alone, so it does not count as approving.
+    (limits || []).forEach((l) => { if (l && l.kind && !l.passUp) approvesMap[l.kind] = true; });
     const appRoles = [p.appRole, p.role].filter(Boolean).map(String);
     return { pages: pages === 'all' ? 'all' : Array.isArray(pages) ? pages : [], approves: approvesMap, appRoles };
   }

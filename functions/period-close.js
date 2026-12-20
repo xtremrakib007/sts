@@ -25,7 +25,8 @@
 
   // Who may close a month (an Accounts Assistant enters, but doesn't close),
   // and who may reopen one. ERP admins (owner, super admin) may do both.
-  const CLOSE_ROLES = ['finance', 'head_of_accounts'];
+  // Chain of command: Finance prepares the month; the Head of Accounts closes it.
+  const CLOSE_ROLES = ['head_of_accounts'];
   const REOPEN_ROLES = ['director', 'head_of_accounts'];
   // A bill or expense in a closed month: these never change.
   const LOCKED_FIELDS = ['date', 'total', 'amount', 'account', 'method', 'supplierId', 'billNo', 'lines', 'subtotal', 'tax'];

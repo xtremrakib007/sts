@@ -91,31 +91,19 @@
     const out = [];
     for (const kind of Object.keys(matrix.KINDS)) {
       const k = matrix.KINDS[kind];
-      if (isOwner(person)) { out.push({ kind, label: k.label, icon: k.icon, over: 0, upTo: -1 }); continue; }
-      if (!role) continue;
-      const l = matrix.levels(cfg, kind);
-      const fallback = matrix.isFinanceKind(kind) ? matrix.FINANCE_APPROVERS : k.defaults;
-      const eff = (roles) => (roles.length ? roles : fallback);
-      const bands = [];
-      let floor = 0;
-      if (l.upTo1 >= 0) { bands.push({ over: 0, upTo: l.upTo1, roles: eff(l.roles1) }); floor = l.upTo1; }
-      if (l.upTo2 >= 0 && l.upTo2 > floor) { bands.push({ over: floor, upTo: l.upTo2, roles: eff(l.roles2) }); floor = l.upTo2; }
-      bands.push({ over: floor, upTo: -1, roles: eff(l.roles3) });
-      const mine = bands.filter((b) => b.roles.includes(role));
-      if (!mine.length) continue;
-      const merged = [];
-      for (const b of mine) {
-        const last = merged[merged.length - 1];
-        if (last && last.upTo === b.over) last.upTo = b.upTo;
-        else merged.push({ over: b.over, upTo: b.upTo });
-      }
-      for (const m of merged) out.push({ kind, label: k.label, icon: k.icon, over: m.over, upTo: m.upTo });
+      if (isOwner(person) || role === 'super_admin') { out.push({ kind, label: k.label, icon: k.icon, over: 0, upTo: -1 }); continue; }
+      // Chain of command: what they finalise at their step (0: they check
+      // and pass it up, shown as "passes up").
+      if (!role || !matrix.limitRoles(kind).includes(role)) continue;
+      const lim = matrix.limitOf(cfg, kind, role);
+      out.push({ kind, label: k.label, icon: k.icon, over: 0, upTo: lim, passUp: lim === 0 });
     }
     return out;
   }
 
   /** "Any amount", "Up to RM 5,000.00", "Over RM 5,000.00", "RM 1,000.00 – RM 5,000.00". */
   function limitText(l, money = plain) {
+    if (l.passUp) return 'Checks and passes up';
     if (l.upTo < 0) return l.over > 0 ? `Over ${money(l.over)}` : 'Any amount';
     return l.over > 0 ? `${money(l.over)} – ${money(l.upTo)}` : `Up to ${money(l.upTo)}`;
   }
