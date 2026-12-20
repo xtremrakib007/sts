@@ -169,6 +169,7 @@ const VENDOR_FILES = {
   'functions/access-review.js': 'vendor/access-review.js',
   'functions/access-conflicts.js': 'vendor/access-conflicts.js',
   'functions/cash-forecast.js': 'vendor/cash-forecast.js',
+  'functions/payment-run.js': 'vendor/payment-run.js',
   'functions/bank-import.js': 'vendor/bank-import.js',
   'js/chat-attach.js': 'vendor/chat-attach.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
