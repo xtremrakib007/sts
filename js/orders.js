@@ -612,6 +612,7 @@ async function _ocRenderBanner() {
     el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;background:var(--s2);border-bottom:1px solid var(--bdr);font-size:12px">
       <span>${_ocDuesLine(a.dues)}</span>
       ${a.last && !ordItems.length ? `<span style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-ghost btn-xs" onclick="ocSuggestedOrder()">🛒 Suggested</button><button class="btn btn-ghost btn-xs" onclick="ocRepeatLastOrder()">🔁 Repeat last order</button></span>` : ''}</div>`;
+    ocUpdateCartBtn(); // the credit left on the running order bar
   } catch (e) { el.innerHTML = ''; }
 }
 
@@ -694,6 +695,7 @@ function ocGoProducts(){
   const bar=document.getElementById('ocCatBar');if(bar)bar.style.display='flex';
   ocRenderCatalog();
   _ocRenderBanner();
+  ocUpdateCartBtn();
 }
 
 function ocBack(){
@@ -749,7 +751,7 @@ function ocSearchProducts() {
   ));
   const list = document.getElementById('ocProductList');
   list.innerHTML = matches.length
-    ? `<div class="oc-prod-list" style="padding-top:4px">${matches.map(p => ocProductCard(p)).join('')}</div>`
+    ? (_ocSheetOn() ? _ocSheetHtml(matches, true) : `<div class="oc-prod-list" style="padding-top:4px">${matches.map(p => ocProductCard(p)).join('')}</div>`)
     : `<div style="text-align:center;padding:40px;color:var(--tx3)">No products found for "<strong>${q}</strong>"</div>`;
   const bar = document.getElementById('ocCatBar');
   if (bar) bar.style.display = q ? 'none' : 'flex';
@@ -788,6 +790,7 @@ function ocScanResult(raw){
   if(!p){ if(s){s.value=raw;ocSearchProducts();} showToast('No product with barcode '+raw,'warn'); return; }
   _ocQuick=''; _ocCatFilter='';
   if(s){s.value=p.name;ocSearchProducts();}
+  if(_ocSheetOn()){ const inp=document.querySelector(`#ocSh-${CSS.escape(p.id)} .oc-sh-in`); if(inp){inp.focus();inp.scrollIntoView({block:'center'});} return; }
   if(!_ocDraft[p.id]&&!(ordItems.find(x=>x.pid===p.id))) ocOpenDraft(p.id);
   document.getElementById('ocProd-'+p.id)?.scrollIntoView({block:'center'});
 }
@@ -822,11 +825,14 @@ function ocRenderCatalog(){
     </button>`).join('');
 
   const list=document.getElementById('ocProductList');
+  _ocViewButtons();
   if(_ocQuick&&!available.length){
     list.innerHTML=`<div style="text-align:center;padding:40px;color:var(--tx3)">${_ocQuick==='fav'?'No favourites yet. Tap ☆ on a product to add it.':'This outlet has no earlier orders.'}</div>`;
     ocUpdateCartBtn(); return;
   }
-  list.innerHTML=cats.map(cat=>`
+  if(_ocSheetOn()){
+    list.innerHTML=_ocSheetHtml(cats.flatMap(c=>grouped[c]), false);
+  }else list.innerHTML=cats.map(cat=>`
     <div class="oc-cat-section" data-cat="${cat}" id="ocSec-${cat.replace(/\s+/g,'_')}">
       <div class="oc-cat-heading">${getCatEmoji(cat)} ${cat}</div>
       <div class="oc-prod-list">
@@ -1224,15 +1230,158 @@ function ocScrollToAll(){
 function ocUpdateCartBtn(){
   const btn=document.getElementById('ocCartBtn');
   const lines=ordItems.length, reqs=ordRequests.length;
-  const total=ordItems.reduce((s,x)=>s+(x._lineTotal??x.price*x.qty)-(x.discount?.amount||0),0);
   document.getElementById('ocCartCount').textContent=lines+reqs;
   btn.style.display=lines||reqs?'inline-flex':'none';
   const bar=document.getElementById('ocBottomBar');
-  if(bar){
-    bar.style.display=lines||reqs?'flex':'none';
-    const t=document.getElementById('ocBarText');
-    if(t)t.textContent=`${lines} item${lines===1?'':'s'} · ${fmt(total)}${reqs?` · 🔔 ${reqs} requested`:''}`;
-  }
+  if(!bar)return;
+  // The running order bar: lines, cartons and pieces, total, free goods,
+  // and the outlet's credit left after this order (js/order-sheet.js).
+  const id=document.getElementById('ordOutlet')?.value||'';
+  const d=_ocAcct&&_ocAcct.outletId===id?_ocAcct.dues:null;
+  const S=OrderSheet.summary({items:ordItems,requests:ordRequests,free:_ocFreeItems(),credit:d?{limit:d.creditLimit,available:d.available}:null});
+  bar.style.display=lines||reqs||_ocSheetOn()?'flex':'none';
+  const t=document.getElementById('ocBarText');
+  if(t)t.innerHTML=`<div>${escH(OrderSheet.summaryText(S,fmt))}</div>`
+    +`<div class="oc-bar-sub">${[S.discount?`discount ${fmt(S.discount)}`:'',S.free?`🎁 ${S.free} pcs free`:'',S.requested?`🔔 ${S.requested} requested`:'',
+      S.creditLimit?`<span style="color:${S.overCredit?'var(--red)':'var(--grn)'}">${S.overCredit?`⚠️ ${fmt(-S.creditLeft)} over the credit limit`:`credit left after this order ${fmt(S.creditLeft)}`}</span>`:''].filter(Boolean).join(' · ')}</div>`;
+  const go=document.getElementById('ocBarGo');
+  if(go)go.disabled=!(lines||reqs);
+}
+
+// ── Quick order sheet (js/order-sheet.js): one compact row per product ──
+// 📷 Grid / 📋 Sheet (remembered on this phone). In the sheet the rep types
+// CTN and PCS straight into each row; a quantity is in the order at once
+// (0 takes it out), and Next on the keyboard moves down the list. This
+// outlet's usual products come first, with what it ordered last time and
+// on average; the suggested quantity shows in grey until accepted.
+let _ocView = (() => { try { return OrderSheet.viewOf(localStorage.getItem('stfm_oc_view')); } catch (e) { return 'grid'; } })();
+let _ocSheetCtx = { outletId: '', hist: {}, sug: {}, loading: '' };
+const _ocSheetOn = () => _ocView === 'sheet' && typeof OrderSheet !== 'undefined';
+function ocSetView(v) {
+  _ocView = OrderSheet.viewOf(v);
+  try { localStorage.setItem('stfm_oc_view', _ocView); } catch (e) { /* private mode */ }
+  _ocViewButtons();
+  const q = document.getElementById('ocSearch')?.value.trim();
+  if (q) ocSearchProducts(); else ocRenderCatalog();
+}
+function _ocViewButtons() {
+  document.querySelectorAll('.oc-view-btn').forEach(b => b.classList.toggle('active', b.dataset.view === _ocView));
+}
+// The outlet's history and suggestions, loaded once per outlet.
+function _ocSheetLoad() {
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (!id || _ocSheetCtx.outletId === id || _ocSheetCtx.loading === id) return;
+  _ocSheetCtx.loading = id;
+  _ocLoadAccount(id).then(a => {
+    if (_ocSheetCtx.loading !== id) return;
+    const orders = a.orders || [];
+    let sug = {};
+    try { sug = OrderSheet.suggestions(SuggestedOrder.plan(orders, { today: todayStr(), findProduct: pid => allProducts.find(p => p.id === pid), isOut: _ocIsOut })); } catch (e) { sug = {}; }
+    _ocSheetCtx = { outletId: id, hist: OrderSheet.history(orders), sug, loading: '' };
+    if (_ocSheetOn() && document.getElementById('ocStep2')?.style.display === 'flex') {
+      const q = document.getElementById('ocSearch')?.value.trim();
+      if (q) ocSearchProducts(); else ocRenderCatalog();
+    }
+  }).catch(e => { _ocSheetCtx.loading = ''; console.warn('[order sheet]', e.message); });
+}
+function _ocSheetLine(pid) {
+  return ordItems.find(x => x.pid === pid) || ordRequests.find(x => x.pid === pid) || null;
+}
+function _ocSheetRow(p) {
+  p = _ocP(p);
+  const out = _ocIsOut(p), size = _ocCtnSize(p), line = _ocSheetLine(p.id);
+  const id = document.getElementById('ordOutlet')?.value || '';
+  const ctx = _ocSheetCtx.outletId === id ? _ocSheetCtx : { hist: {}, sug: {} };
+  const h = ctx.hist[p.id], sug = ctx.sug[p.id];
+  const ctnPr = p.ctnPrice ?? p.ctn_price ?? null;
+  const avail = _availableQty(_getStock(p));
+  const stock = out ? '<span class="oc-stock out">Out of stock</span>'
+    : avail !== null ? `<span class="oc-stock ${avail <= (_getStock(p)?.minStock || 5) ? 'low' : 'ok'}">${avail} left</span>` : '';
+  const price = size > 1 && ctnPr ? `${fmt(ctnPr)}/ctn · ${fmt(p.price)}/pcs` : `${fmt(p.price)}/pcs`;
+  const hist = h ? `🔁 Last ${escH(OrderSheet.lastText(h.last, size))}${h.last.date ? ` <span>(${escH(h.last.date.slice(5))})</span>` : ''} · avg ${escH(OrderSheet.qtyText(h.avg, size))} · ${h.times}/${h.orders} orders` : '';
+  const box = (unit, val, ph) => `<input type="number" inputmode="numeric" enterkeyhint="next" min="0" step="1" class="oc-sh-in" data-pid="${escH(p.id)}" data-unit="${unit}"
+      value="${val || ''}" placeholder="${ph || ''}" aria-label="${unit.toUpperCase()} ${escH(p.name)}" onfocus="this.select()" onchange="ocSheetQty('${escH(p.id)}')" onkeydown="_ocSheetKey(event)">`;
+  return `<div class="oc-sh-row${line ? ' in' : ''}${out ? ' out' : ''}" id="ocSh-${escH(p.id)}">
+    <div class="oc-sh-info">
+      <div class="oc-sh-name">${escH(p.name)}</div>
+      <div class="oc-sh-sub">${price}${size > 1 ? ` · ${size}/ctn` : ''} ${stock}</div>
+      ${hist ? `<div class="oc-sh-hist">${hist}</div>` : ''}
+      ${_ocPromos().length ? _ocPromoTag(p.id) : ''}
+    </div>
+    <div class="oc-sh-qty">
+      ${size > 1 ? `<label><span>CTN</span>${box('ctn', line ? line.ctnQty : 0, sug && sug.ctnQty ? sug.ctnQty : '')}</label>` : '<label class="oc-sh-none"><span>CTN</span><i>—</i></label>'}
+      <label><span>PCS</span>${box('pcs', line ? line.pcsQty : 0, sug && sug.pcsQty ? sug.pcsQty : '')}</label>
+    </div>
+    <div class="oc-sh-total" id="ocShT-${escH(p.id)}">${_ocSheetTotal(p, line)}</div>
+  </div>`;
+}
+function _ocSheetTotal(p, line) {
+  if (!line) return '';
+  if (_ocIsOut(p)) return '<span class="oc-sh-req">🔔 requested</span>';
+  const avail = _availableQty(_getStock(p));
+  return `${_ocLineText(line)}${avail !== null && line.qty > avail ? `<div class="oc-sh-warn">⚠️ ${avail} in stock</div>` : ''}${line.discount?.amount ? '<div class="oc-sh-disc">discount</div>' : ''}`;
+}
+// The sheet for a list of products (grouped by usual / category unless searching).
+function _ocSheetHtml(products, flat) {
+  _ocSheetLoad();
+  const id = document.getElementById('ordOutlet')?.value || '';
+  const ctx = _ocSheetCtx.outletId === id ? _ocSheetCtx : { hist: {}, sug: {} };
+  const sorted = OrderSheet.order(products, ctx.hist, _ocIsOut);
+  const nSug = Object.keys(ctx.sug).filter(pid => !_ocSheetLine(pid) && allProducts.some(p => p.id === pid)).length;
+  const tools = flat ? '' : `<div class="oc-sh-tools">${nSug ? `<button class="btn btn-ghost btn-sm" onclick="ocSheetUseSuggested()">🛒 Fill ${nSug} suggested</button>` : ''}
+      <span>Type CTN / PCS: it is in the order at once · 0 takes it out · discounts in the cart</span></div>`;
+  if (flat) return tools + `<div class="oc-sh">${sorted.map(_ocSheetRow).join('')}</div>`;
+  const groups = [];
+  const usual = sorted.filter(p => ctx.hist[p.id]);
+  if (usual.length) groups.push(['🔁 Usually ordered here', usual, '__usual']);
+  const rest = sorted.filter(p => !ctx.hist[p.id]);
+  const byCat = {};
+  rest.forEach(p => { const c = p.category || 'Other'; (byCat[c] = byCat[c] || []).push(p); });
+  Object.keys(byCat).sort().forEach(c => groups.push([`${getCatEmoji(c)} ${c}`, byCat[c], c]));
+  return tools + groups.map(([title, list, cat]) => `<div class="oc-cat-section" data-cat="${escH(cat)}" id="ocSec-${escH(String(cat).replace(/\s+/g, '_'))}">
+      <div class="oc-cat-heading">${escH(title)} <span style="opacity:.6;font-size:11px">${list.length}</span></div>
+      <div class="oc-sh">${list.map(_ocSheetRow).join('')}</div></div>`).join('');
+}
+// A box changed: the product's line is set from both boxes (0 and 0 removes it).
+function ocSheetQty(pid) {
+  const p = allProducts.find(x => x.id === pid); if (!p) return;
+  const row = document.getElementById('ocSh-' + pid); if (!row) return;
+  const val = u => OrderSheet.cleanQty(row.querySelector(`input[data-unit="${u}"]`)?.value);
+  const ctn = _ocCtnSize(p) > 1 ? val('ctn') : 0, pcs = val('pcs');
+  delete _ocDraft[pid];
+  if (_ocIsOut(p)) {
+    const i = ordRequests.findIndex(x => x.pid === pid);
+    const it = _ocBuildItem(p, ctn, pcs);
+    if (!it) { if (i >= 0) ordRequests.splice(i, 1); }
+    else if (i >= 0) ordRequests[i] = _ocRequestLine(it); else ordRequests.push(_ocRequestLine(it));
+  } else _ocSetItem(p, ctn, pcs);
+  const line = _ocSheetLine(pid);
+  row.classList.toggle('in', !!line);
+  const t = document.getElementById('ocShT-' + pid); if (t) t.innerHTML = _ocSheetTotal(_ocP(p), line);
+  ocUpdateCartBtn();
+}
+// Enter / Next: the next box down the sheet.
+function _ocSheetKey(e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll('#ocProductList .oc-sh-in')];
+  const i = all.indexOf(e.target);
+  e.target.dispatchEvent(new Event('change'));
+  const next = all[i + 1];
+  if (next) { next.focus(); next.scrollIntoView({ block: 'center', behavior: 'smooth' }); } else e.target.blur();
+}
+// Every suggested quantity not typed yet goes into the order.
+function ocSheetUseSuggested() {
+  const id = document.getElementById('ordOutlet')?.value || '';
+  if (_ocSheetCtx.outletId !== id) return;
+  let n = 0;
+  Object.entries(_ocSheetCtx.sug).forEach(([pid, q]) => {
+    if (_ocSheetLine(pid)) return;
+    const p = allProducts.find(x => x.id === pid); if (!p || _ocIsOut(p)) return;
+    if (_ocSetItem(p, q.ctnQty, q.pcsQty)) n++;
+  });
+  showToast(n ? `🛒 ${n} suggested product${n === 1 ? '' : 's'} added — check the quantities` : 'Nothing to add', n ? 'success' : 'info');
+  ocRenderCatalog();
 }
 
 // ── Quantity Picker ──────────────────────────────────────────────────────────
