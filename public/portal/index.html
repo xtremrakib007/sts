@@ -708,6 +708,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/acting.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
+<script defer src="/vendor/approval-delays.js"></script>
 <script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/access-review.js"></script>
@@ -1045,13 +1046,13 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1424,6 +1425,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
       <div class="sb-item" data-page="approvalRules" onclick="goPage('approvalRules')"><span class="ico">⚖️</span> Approval Rules</div>
       <div class="sb-item" data-page="approvalHistory" onclick="goPage('approvalHistory')"><span class="ico">🗂️</span> Approval History</div>
+      <div class="sb-item" data-page="approvalDelays" onclick="goPage('approvalDelays')"><span class="ico">⏱️</span> Approval Delays</div>
       <div class="sb-item" data-page="accessReview" onclick="goPage('accessReview')"><span class="ico">🔑</span> Who has access</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
@@ -1470,6 +1472,7 @@ const pageConfig = {
   approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
   directorDash:   {title:'Director Dashboard', icon:'🎩'},
   approvalHistory:{title:'Approval History', icon:'🗂️'},
+  approvalDelays:{title:'Approval Delays', icon:'⏱️'},
   accessReview:   {title:'Who has access', icon:'🔑'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
@@ -1619,6 +1622,7 @@ window.goPage = function(page) {
     businessOverview: () => window.businessOverview(),
     directorDash: () => window.directorDashPage(),
     approvalHistory: () => window.approvalHistoryPage(),
+    approvalDelays: () => window.approvalDelaysPage(),
     accessReview: () => window.accessReviewPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
@@ -6288,23 +6292,27 @@ window.approvalHistoryPage = async function(reload) {
   const st = window.__ahState = window.__ahState || { from: _monthStart(), to: _localDate(), kind: '', approver: '', outcome: '', q: '' };
   if (!window.__ahRows || reload) {
     mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Reading the decisions…</div>';
-    try {
-      const failed = [];
-      const [pairs, users] = await Promise.all([
-        // HR decisions: read by those who see HR (the ERP, the Director, HR).
-        Promise.all(Object.entries(H.KINDS).filter(([, k]) => !k.hr || ['erp', 'director', 'hr'].includes(_appRole)).map(([kind, k]) =>
-          getDocs(query(collection(_db, C(k.col)), where(k.where[0], k.where[1], k.where[2])))
-            .then(snap => [kind, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
-            .catch(e => { failed.push(k.label); console.warn('[approval history]', kind, e.code || e.message); return [kind, []]; }))),
-        getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] }), 'Staff names')),
-      ]);
-      const names = Object.fromEntries(users.docs.map(d => [d.id, d.data().name || d.data().email || '']));
-      window.__ahRows = H.build(Object.fromEntries(pairs), names);
-      window.__ahFailed = failed;
-    } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+    try { await _ahLoadRows(); } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
   }
   _ahRender();
 };
+// Every decision under the rules (also read by Approval Delays).
+async function _ahLoadRows() {
+  const H = window.ApprovalHistory;
+  const failed = [];
+  const [pairs, users] = await Promise.all([
+    // HR decisions: read by those who see HR (the ERP, the Director, HR).
+    Promise.all(Object.entries(H.KINDS).filter(([, k]) => !k.hr || ['erp', 'director', 'hr'].includes(_appRole)).map(([kind, k]) =>
+      getDocs(query(collection(_db, C(k.col)), where(k.where[0], k.where[1], k.where[2])))
+        .then(snap => [kind, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
+        .catch(e => { failed.push(k.label); console.warn('[approval history]', kind, e.code || e.message); return [kind, []]; }))),
+    getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] }), 'Staff names')),
+  ]);
+  const names = Object.fromEntries(users.docs.map(d => [d.id, d.data().name || d.data().email || '']));
+  window.__ahRows = H.build(Object.fromEntries(pairs), names);
+  window.__ahFailed = failed;
+  return window.__ahRows;
+}
 window.ahSet = function(k, v) { window.__ahState[k] = v; _ahRender(); };
 function _ahRender() {
   const mc = document.getElementById('mainContent');
@@ -6351,6 +6359,84 @@ window.ahExport = async function(kind) {
   if (kind === 'csv' || typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, body);
   const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
     { fileName: name + '.xlsx', columns: [{ width: 12 }, { width: 20 }, { width: 40 }, { width: 12 }, { width: 13 }, { width: 18 }, { width: 17 }, { width: 18 }, { width: 17 }, { width: 10 }, { width: 40 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
+// ── Approval Delays (/vendor/approval-delays.js) ──
+// Where approvals get stuck: each step of the chain of command timed from
+// the Approval History, per step and per person (passed up, decided,
+// passed up on its own, by a stand-in), what waits now and the oldest at
+// each step, and this month against last month per chain.
+window.approvalDelaysPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const D = window.ApprovalDelays;
+  if (!D || !window.ApprovalHistory) { mc.innerHTML = '<div class="card" style="padding:20px">Approval Delays is still loading — refresh the page.</div>'; return; }
+  window.__adState = window.__adState || { span: 'month' };
+  if (!window.__ahRows || !window.__adWaiting || reload) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Timing every step…</div>';
+    try {
+      const [, apr] = await Promise.all([_ahLoadRows(), _approvalsLoad(true).catch(() => ({ items: [], failed: [] }))]);
+      window.__adWaiting = apr.items || [];
+    } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+  }
+  _adRender();
+};
+window.adSet = function(k, v) { window.__adState[k] = v; _adRender(); };
+function _adPeriod(span) {
+  const D = window.ApprovalDelays, M = D.months(_localDate());
+  if (span === 'prevMonth') { const P = D.months(new Date(M.prevFromMs).toLocaleDateString('en-CA')); return { ...P, title: 'last month', prevTitle: 'the month before' }; }
+  if (span === '90') { const to = Date.now(), from = to - 90 * 864e5; return { fromMs: from, toMs: to, prevFromMs: from - 90 * 864e5, prevToMs: from - 1, title: 'the last 90 days', prevTitle: 'the 90 days before' }; }
+  return { ...M, title: 'this month', prevTitle: 'last month' };
+}
+function _adRender() {
+  const mc = document.getElementById('mainContent');
+  const D = window.ApprovalDelays, st = window.__adState, P = _adPeriod(st.span);
+  const R = D.analyse(window.__ahRows || [], P), W = D.waitingNow(window.__adWaiting, Date.now());
+  window.__adReport = R;
+  const h = D.hoursText;
+  const tile = (lbl, val, sub, color) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const red = x => x >= 24 ? 'var(--red)' : 'inherit';
+  const waitCount = W.reduce((s, g) => s + g.count, 0), oldest = W[0];
+  const change = c => c.change === null ? '' : `<span style="color:${c.change > 0 ? 'var(--red)' : 'var(--acc)'}">${c.change > 0 ? '▲' : '▼'} ${Math.abs(c.change)}%</span>`;
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">⏱️ Approval Delays</div><div class="page-sub">How long each step of the chain of command takes, who is slow, and what waits now</div></div>
+      <div class="srch-bar"><select class="finp" style="width:auto" onchange="adSet('span',this.value)">
+        ${[['month', 'This month'], ['prevMonth', 'Last month'], ['90', 'Last 90 days']].map(([v, n]) => `<option value="${v}"${st.span === v ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        <button class="btn btn-ghost" onclick="approvalDelaysPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="adExport()">📥 Excel</button></div></div>
+    <div class="kpi-grid">
+      ${tile('Average wait', h(R.avgHours), `${R.requests} decided ${_esc(P.title)} · median ${h(R.medianHours)}`, 'var(--ylw)')}
+      ${tile('Slowest step', R.slowest ? _esc(R.slowest.label) : '—', R.slowest ? `${_esc(R.slowest.chainLabel)} · ${h(R.slowest.avgHours)} on average` : '', 'var(--red)')}
+      ${tile('Waiting now', String(waitCount), oldest ? `oldest ${h(oldest.oldestHours)} at ${_esc(oldest.label)}` : 'nothing waits', 'var(--blu)')}
+      ${tile('Passed up on its own', String(R.auto), `${R.nobody} nobody in the role · ${R.waited} waited too long · ${R.acting} by a stand-in`, 'var(--pur)')}
+    </div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">⏳ Waiting now, by step</div>
+      ${W.length ? `<div class="twrap"><table><thead><tr><th>Step</th><th style="text-align:right">Waiting</th><th style="text-align:right">Over a day</th><th style="text-align:right">Amount</th><th>Oldest</th><th style="text-align:right">Waited at this step</th><th></th></tr></thead><tbody>
+        ${W.map(g => `<tr><td>${_esc(g.label)}</td><td style="text-align:right">${g.count}</td><td style="text-align:right;color:${g.overDay ? 'var(--red)' : 'inherit'}">${g.overDay}</td><td style="text-align:right">${fmt(g.amount)}</td>
+          <td>${g.oldest ? `${g.oldest.icon || ''} ${_esc(g.oldest.label)} · ${_esc(g.oldest.title)}${g.oldest.passedUp ? ` <span style="font-size:11px;color:var(--tx3)">(passed up ${g.oldest.passedUp}×)</span>` : ''}` : '—'}</td>
+          <td style="text-align:right;color:${red(g.oldestHours)}">${h(g.oldestHours)}</td><td style="text-align:right">${g.oldest && g.oldest.page ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="goPage('${_esc(g.oldest.page)}')">Open →</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">Nothing waits for a decision.</div>'}</div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">🔗 By chain: ${_esc(P.title)} against ${_esc(P.prevTitle)}</div>
+      <div class="twrap"><table><thead><tr><th>Chain</th><th style="text-align:right">Decided</th><th style="text-align:right">Average wait</th><th style="text-align:right">Longest</th><th style="text-align:right">Decided before</th><th style="text-align:right">Average before</th><th style="text-align:right">Change</th></tr></thead><tbody>
+        ${R.byChain.map(c => `<tr><td>${_esc(c.label)}</td><td style="text-align:right">${c.count}</td><td style="text-align:right">${h(c.avgHours)}</td><td style="text-align:right;color:${red(c.longestHours)}">${h(c.longestHours)}</td><td style="text-align:right">${c.prevCount}</td><td style="text-align:right">${h(c.prevAvgHours)}</td><td style="text-align:right">${change(c)}</td></tr>`).join('')}
+      </tbody></table></div></div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">🪜 By step (slowest first)</div>
+      ${R.byRole.length ? `<div class="twrap"><table><thead><tr><th>Chain</th><th>Step</th><th style="text-align:right">Steps</th><th style="text-align:right">Decided</th><th style="text-align:right">Passed up</th><th style="text-align:right">On its own</th><th style="text-align:right">Stand-in</th><th style="text-align:right">Average</th><th style="text-align:right">Median</th><th style="text-align:right">Slowest</th></tr></thead><tbody>
+        ${R.byRole.map(g => `<tr><td>${_esc(g.chainLabel)}</td><td>${_esc(g.label)}</td><td style="text-align:right">${g.count}</td><td style="text-align:right">${g.decided}</td><td style="text-align:right">${g.passed}</td><td style="text-align:right;color:${g.auto ? 'var(--red)' : 'inherit'}" title="${g.nobody} nobody in the role · ${g.waited} waited too long">${g.auto}</td><td style="text-align:right">${g.acting}</td><td style="text-align:right;color:${red(g.avgHours)}">${h(g.avgHours)}</td><td style="text-align:right">${h(g.medianHours)}</td><td style="text-align:right;color:${red(g.longestHours)}">${h(g.longestHours)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div style="color:var(--tx3);font-size:12px">No decisions ${_esc(P.title)}.</div>`}</div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">👤 By person (slowest first)</div>
+      ${R.byPerson.length ? `<div class="twrap"><table><thead><tr><th>Person</th><th>Steps they hold</th><th style="text-align:right">Steps</th><th style="text-align:right">Decided</th><th style="text-align:right">Passed up</th><th style="text-align:right">As a stand-in</th><th style="text-align:right">Average</th><th style="text-align:right">Median</th><th style="text-align:right">Slowest</th><th style="text-align:right">Over a day</th></tr></thead><tbody>
+        ${R.byPerson.map(g => `<tr><td>${_esc(g.name)}</td><td style="font-size:12px;color:var(--tx2)">${_esc(g.roles.join(', '))}</td><td style="text-align:right">${g.count}</td><td style="text-align:right">${g.decided}</td><td style="text-align:right">${g.passed}</td><td style="text-align:right">${g.acting}</td><td style="text-align:right;color:${red(g.avgHours)}">${h(g.avgHours)}</td><td style="text-align:right">${h(g.medianHours)}</td><td style="text-align:right;color:${red(g.longestHours)}">${h(g.longestHours)}</td><td style="text-align:right">${g.overDay}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div style="color:var(--tx3);font-size:12px">No decisions ${_esc(P.title)}.</div>`}
+      <div style="font-size:11px;color:var(--tx3);margin-top:8px">A step's time runs from when it reached that role (asked, or passed up from below) to when it was passed up or decided. Older records decided before the chain of command show as one step.</div></div>
+    ${(window.__ahFailed || []).length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not included (you cannot open them): ${_esc(window.__ahFailed.join(', '))}</div>` : ''}`;
+}
+window.adExport = async function() {
+  const D = window.ApprovalDelays, S = D.sheets(window.__adReport), name = `approval-delays-${window.__adState.span}-${_localDate()}`;
+  const safe = rows => rows.map((r, i) => i ? r.map(v => typeof v === 'string' ? _xlSafe(v) : v) : r);
+  const steps = safe(S.steps), people = safe(S.people);
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', steps[0], steps.slice(1));
+  const cells = rows => [rows[0].map(v => ({ value: v, fontWeight: 'bold' })), ...rows.slice(1).map(r => r.map(v => v === '' ? null : v))];
+  const out = window.writeXlsxFile([{ data: cells(steps), sheet: 'By step', stickyRowsCount: 1 }, { data: cells(people), sheet: 'By person', stickyRowsCount: 1 }]);
   if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
 };
 
@@ -7124,6 +7210,19 @@ window.directorDashPage = async function() {
       `<div style="font-size:12px;color:var(--tx2)">${fmt(CRV.used)} owed of ${fmt(CRV.given)} credit given to ${CRV.outlets} outlet${CRV.outlets === 1 ? '' : 's'}</div>`
       + `<div style="font-size:12px;margin-top:6px">${CRV.suggestions ? `${CRV.suggestions} suggestion${CRV.suggestions === 1 ? '' : 's'} to look at: ${[CRV.raise && `⬆️ ${CRV.raise} raise`, CRV.lower && `⬇️ ${CRV.lower} lower`, CRV.cash && `<span style="color:var(--red)">⛔ ${CRV.cash} to cash</span>`].filter(Boolean).join(' · ')}` : '<span style="color:var(--tx3)">Every limit fits how the outlet buys and pays.</span>'}</div>`
       + `<div style="font-size:11px;color:var(--tx3);margin-top:4px">Counted ${_esc(fmtDate(CRV.at))}</div>`, 'creditReview');
+    // Approval delays: average wait this month, the oldest waiting, the slowest step.
+    const ADL = await (async () => {
+      if (!window.ApprovalDelays || !window.ApprovalHistory) return null;
+      const AD = window.ApprovalDelays, rows = await _ahLoadRows();
+      return { R: AD.analyse(rows, AD.months(today)), W: AD.waitingNow(apr.items, Date.now()) };
+    })().catch(_soft(() => null, 'Approval delays'));
+    const adCard = !ADL || (!ADL.R.requests && !ADL.W.length) ? '' : (() => {
+      const AD = window.ApprovalDelays, h = AD.hoursText, o = ADL.W[0], sl = ADL.R.slowest;
+      return card(`⏱️ Approvals · ${h(ADL.R.avgHours)} on average`,
+        `<div style="font-size:12px;color:var(--tx2)">${ADL.R.requests} decided this month${ADL.R.auto ? ` · <span style="color:var(--red)">${ADL.R.auto} passed up on their own</span>` : ''}${ADL.R.acting ? ` · ${ADL.R.acting} by a stand-in` : ''}</div>`
+        + `<div style="font-size:12px;margin-top:6px">${o ? `Longest waiting: <b style="color:${o.oldestHours >= 24 ? 'var(--red)' : 'inherit'}">${h(o.oldestHours)}</b> at ${_esc(o.label)}${o.oldest ? ` (${_esc(o.oldest.label)} · ${_esc(o.oldest.title)})` : ''}` : '<span style="color:var(--tx3)">Nothing waits.</span>'}</div>`
+        + (sl ? `<div style="font-size:12px;margin-top:4px">Slowest step: ${_esc(sl.label)} (${_esc(sl.chainLabel)}) · ${h(sl.avgHours)}</div>` : ''), 'approvalDelays');
+    })();
     const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
       + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
@@ -7156,6 +7255,7 @@ window.directorDashPage = async function() {
         ${qoCard}
         ${crCard}
         ${cfoCard}
+        ${adCard}
         ${cfCard}
         ${bvCard}
         ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,

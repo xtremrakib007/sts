@@ -167,6 +167,7 @@ const VENDOR_FILES = {
   'functions/acting.js': 'vendor/acting.js',
   'functions/director-dash.js': 'vendor/director-dash.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
+  'functions/approval-delays.js': 'vendor/approval-delays.js',
   'functions/period-close.js': 'vendor/period-close.js',
   'functions/budget.js': 'vendor/budget.js',
   'functions/access-review.js': 'vendor/access-review.js',

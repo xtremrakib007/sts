@@ -4637,7 +4637,9 @@ async function _aaRun(kind, id, d, what) {
     const fresh = await db().runTransaction(async (tx) => {
       const cur = await tx.get(ref);
       if (cur.exists && cur.data().status === 'waiting' && String(cur.data().atRole || '') === at) return false;
-      tx.set(ref, { kind, id: String(id), status: 'waiting', sentAt: nowIso, lastSentAt: nowIso, reminders: 0,
+      // firstAt: when it first waited (kept across steps) for Approval Delays.
+      const firstAt = (cur.exists && cur.data().status === 'waiting' && (cur.data().firstAt || cur.data().sentAt)) || nowIso;
+      tx.set(ref, { kind, id: String(id), status: 'waiting', sentAt: nowIso, lastSentAt: nowIso, reminders: 0, firstAt,
         amount: k.amount(d), requestedBy: String(k.by(d) || ''), atRole: at });
       return true;
     });
@@ -5242,6 +5244,7 @@ exports.accessSwitch = functions.firestore.document(`${erp.erpCol('access_switch
 // stsb_config/directorDigest { weekly: false } (ERP → Director Dashboard).
 // ─────────────────────────────────────────────────────────────
 const DD = require('./director-dash');
+const ADL = require('./approval-delays');
 
 async function _ddMoney() {
   const months = await db().collection(erp.erpCol('journal_months')).get();
@@ -5265,9 +5268,12 @@ exports.directorWeeklySummary = functions.pubsub.schedule('0 8 * * 1').timeZone(
     db().collection(erp.erpCol('inventory')).get(),
     _aaStaff(),
   ]);
+  // Approval Delays: those decided in the last 7 days, for the average wait.
+  const done = await db().collection(erp.erpCol('approval_alerts')).where('decidedAt', '>=', new Date(Date.now() - 7 * 864e5).toISOString()).get()
+    .catch((e) => { console.warn('[director] decided approvals', e.message); return { docs: [] }; });
   const w = DD.weekly({ invoices: inv.docs.map((d) => d.data()), collections: col.docs.map((d) => d.data()) }, today);
   const now = Date.now();
-  const wait = { count: waits.size, overDay: waits.docs.filter((d) => now - (Date.parse(d.data().sentAt || '') || now) >= 864e5).length };
+  const wait = ADL.digestLine(waits.docs.map((d) => d.data()), done.docs.map((d) => d.data()), now);
   const low = stock.docs.filter((d) => { const v = d.data(); return Number(v.minStock) > 0 && Number(v.qty) <= Number(v.minStock); }).length;
   const msg = DD.digest(w, money, wait, low, _aaMoney);
   const to = staff.filter((p) => (p.role === 'director' || p.isOwner) && (!p.status || p.status === 'active')).map((p) => p.uid);
