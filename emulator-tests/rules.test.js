@@ -1851,3 +1851,17 @@ describe('Bank statement import', () => {
     await assertFails(deleteDoc(doc(as('owner'), 'stsb_bank_lines/L1')));
   });
 });
+
+describe('Must-sell list (config/mustSell)', () => {
+  const v = (u, extra = {}) => ({ items: [{ pid: 'cola', name: 'Cola', types: [], minQty: 12 }], updatedBy: u, updatedByName: u, updatedAt: 'now', ...extra });
+  test('admins set it; reps and drivers read it', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'config/mustSell'), v('admin')));
+    await assertFails(setDoc(doc(as('rep'), 'config/mustSell'), v('rep')), 'not reps');
+    await assertFails(setDoc(doc(as('sub'), 'config/mustSell'), v('sub')), 'not regional managers');
+    await assertFails(setDoc(doc(as('admin'), 'config/mustSell'), v('someone')), 'stamped with who saved it');
+    await assertFails(setDoc(doc(as('admin'), 'config/mustSell'), v('admin', { other: 1 })), 'its own fields only');
+    await assertFails(setDoc(doc(as('admin'), 'config/mustSell'), v('admin', { items: Array.from({ length: 41 }, (_, i) => ({ pid: 'p' + i })) })), 'at most 40');
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/mustSell')));
+    await assertSucceeds(getDoc(doc(as('driver'), 'config/mustSell')));
+  });
+});

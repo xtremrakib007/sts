@@ -333,3 +333,9 @@
 .oc-rv-row label{flex:0 0 84px;font-size:12px;color:var(--tx2);font-weight:600}
 .oc-rv-row .finp{flex:1;margin:0;padding:8px 10px;font-size:13px}
 .oc-rv-sign{padding:12px;margin:4px 0 10px}
+/* Must-sell items (js/orders.js, js/must-sell.js) */
+.oc-must{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:10px;font-weight:700;background:rgba(234,179,8,.16);color:var(--ylw);vertical-align:middle;white-space:nowrap}
+.oc-must-box{padding:12px;margin:4px 0 10px;border-color:var(--ylw)}
+.oc-must-box.ok{border-color:var(--grn);color:var(--grn);font-size:13px;font-weight:700}
+.oc-must-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr)}
+.oc-must-row .finp{flex:0 0 132px;margin:0;padding:6px 8px;font-size:12px}

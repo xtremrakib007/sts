@@ -936,3 +936,22 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - Its footer says it is not a tax invoice, and that a discount is subject to
     approval.
 - Logic: `js/order-draft.js` (tests: `tests/order-draft.test.js`).
+
+## 46. Must-sell items (Sales App → New Order; ERP → ⭐ Must-sell)
+
+- **The list.** Admins open **Products → ⭐ Must-sell** in the Sales App. ERP admins may write it too.
+  - Each item is a product, with outlet types (none ticked = all outlets), a minimum per order in pieces, optional From / To dates (for a launch or a promotion) and a note for reps.
+  - At most 40 items. Stored in `config/mustSell`, which every field user reads.
+- **New Order.**
+  - The products show **⭐ Must-sell** (with the minimum), and the 📋 sheet lists them first.
+  - The running order bar shows **⭐ Must-sell 3/5**.
+  - The review lists the missing ones, each with **+ Add** and a **Why not?** reason: outlet still has stock, no shelf space, owner refused, price too high, other. **+ Add** puts in the minimum; an out-of-stock product is requested instead.
+  - An item that is only requested (out of stock) counts as not sold, but needs no reason.
+  - Placing an order with missing items and no reason asks once.
+  - The order keeps `mustSell: {due, met, requested, skipped}`, and the ERP copy carries it (`functions/erp-sync.js`).
+- **ERP → ⭐ Must-sell** (Head of Sales, Director, ERP admins). For the last 7, 30 or 90 days:
+  - coverage, meaning must-sell lines sold out of lines due;
+  - coverage by product (with the main reason it was skipped), by rep and by route, worst first;
+  - why reps skipped.
+  - Cancelled orders don't count. Excel / CSV export.
+- Logic: `js/must-sell.js` (tests: `tests/must-sell.test.js`); the admin screen is `js/must-sell-ui.js`.
