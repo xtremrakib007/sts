@@ -1694,7 +1694,7 @@ service cloud.firestore {
             && request.resource.data.status == (request.resource.data.discountStatus == 'approved' ? 'processing' : 'discount_rejected')
             && request.resource.data.discountReviewedBy == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['discountStatus', 'discountComment', 'discountReviewedBy', 'discountReviewedAt', 'status', 'updatedAt'])
+                 .hasOnly(['discountStatus', 'discountComment', 'discountReviewedBy', 'discountReviewedByName', 'discountReviewedAt', 'status', 'updatedAt'])
             && _apMay('discount', resource.data.get('discount', 0), resource.data.get('repId', '')));
       allow delete: if isStsbERPAdmin();
     }

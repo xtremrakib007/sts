@@ -760,3 +760,14 @@ ERP → **🎩 Director Dashboard** (`directorDash`). It is the Director's home 
 
 **Monday summary:** every Monday at 08:00 (`directorWeeklySummary`) the Directors and the owner get a push. It covers last week's sales (Monday to Sunday) against the week before, payments collected, overdue, cash + bank, how many approvals wait (and how many over a day), and how many items are low on stock. The owner or a super admin switches it off on the dashboard (`stsb_config/directorDigest.weekly`).
 
+## 39. Approval History
+
+ERP → Admin → **🗂️ Approval History** (`approvalHistory`; also for the Director and the finance roles). Every decision taken under the Approval Rules, newest first: supplier bills, supplier payments, expenses, journals, write-offs, discounts and stock adjustments.
+
+- **Each row:** when it was decided, the kind, what it was (supplier, customer, bill or invoice), the amount, approved or turned down, who asked, who decided, how long it waited (red when over a day), and the note.
+- **Filters:** dates (this month by default), kind, approver, outcome, and a search over names, suppliers, customers and notes. Click an approver in the table to see only their decisions.
+- **Totals:** decisions, approved and turned-down amounts, the average, median and longest wait.
+- **By approver:** decisions, approved / turned down, amount approved, and how quickly each person decides (average, median, longest).
+- **Export:** 📥 Excel or CSV of the rows shown by the filters (all of them, also past the 500 shown on screen).
+- Records someone cannot open are left out and named at the bottom. Logic: `functions/approval-history.js`. Discount decisions now also store the approver's name (`discountReviewedByName`).
+

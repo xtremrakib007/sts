@@ -706,6 +706,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/approvals.js"></script>
 <script defer src="/vendor/approval-matrix.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
+<script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -1028,9 +1029,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1395,6 +1396,7 @@ function _buildSidebarBase() {
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
       <div class="sb-item" data-page="approvalRules" onclick="goPage('approvalRules')"><span class="ico">⚖️</span> Approval Rules</div>
+      <div class="sb-item" data-page="approvalHistory" onclick="goPage('approvalHistory')"><span class="ico">🗂️</span> Approval History</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
@@ -1437,6 +1439,7 @@ const pageConfig = {
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
   approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
   directorDash:   {title:'Director Dashboard', icon:'🎩'},
+  approvalHistory:{title:'Approval History', icon:'🗂️'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1579,6 +1582,7 @@ window.goPage = function(page) {
     auditTrail: () => window.auditTrail(),
     businessOverview: () => window.businessOverview(),
     directorDash: () => window.directorDashPage(),
+    approvalHistory: () => window.approvalHistoryPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -2159,6 +2163,7 @@ async function processDiscount(orderId, decision) {
       discountStatus: decision,
       discountComment: comment,
       discountReviewedBy: uid(),
+      discountReviewedByName: _user?.name || _user?.email || '',
       discountReviewedAt: ts(),
       updatedAt: ts()
     };
@@ -5658,6 +5663,81 @@ window.waConsent = async function() {
   const note = prompt('How did they agree? (e.g. signed form, told the rep on 24 Nov)') || '';
   try { await setDoc(doc(_db, 'waContacts', digits), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: uid(), consentAt: new Date().toISOString(), consentNote: note.slice(0, 200) }, { merge: true }); showToast('Consent recorded ✓', 'success'); waCampaigns(); }
   catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Approval History (/vendor/approval-history.js) ──
+// Every decision under the Approval Rules: who asked, who decided, when,
+// how long it waited, and the note. Read once per visit; the filters work
+// on what was read. Export to Excel (or CSV) for auditors.
+window.approvalHistoryPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const H = window.ApprovalHistory;
+  const st = window.__ahState = window.__ahState || { from: _monthStart(), to: _localDate(), kind: '', approver: '', outcome: '', q: '' };
+  if (!window.__ahRows || reload) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Reading the decisions…</div>';
+    try {
+      const failed = [];
+      const [pairs, users] = await Promise.all([
+        Promise.all(Object.entries(H.KINDS).map(([kind, k]) =>
+          getDocs(query(collection(_db, C(k.col)), where(k.where[0], k.where[1], k.where[2])))
+            .then(snap => [kind, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
+            .catch(e => { failed.push(k.label); console.warn('[approval history]', kind, e.code || e.message); return [kind, []]; }))),
+        getDocs(collection(_db, C('users'))).catch(_soft(() => ({ docs: [] }), 'Staff names')),
+      ]);
+      const names = Object.fromEntries(users.docs.map(d => [d.id, d.data().name || d.data().email || '']));
+      window.__ahRows = H.build(Object.fromEntries(pairs), names);
+      window.__ahFailed = failed;
+    } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+  }
+  _ahRender();
+};
+window.ahSet = function(k, v) { window.__ahState[k] = v; _ahRender(); };
+function _ahRender() {
+  const mc = document.getElementById('mainContent');
+  const H = window.ApprovalHistory, st = window.__ahState, all = window.__ahRows || [];
+  if (st.from && st.to && st.from > st.to) [st.from, st.to] = [st.to, st.from];
+  const rows = H.filter(all, st), S = H.summary(rows), people = H.byApprover(rows);
+  const approvers = H.byApprover(all).filter(p => p.uid !== '?');
+  const opt = (pairs, cur, label) => `<option value="">${label}</option>` + pairs.map(([v, n]) => `<option value="${_esc(v)}"${cur === v ? ' selected' : ''}>${_esc(n)}</option>`).join('');
+  const tile = (lbl, val, sub, color) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const outcome = r => r.outcome === 'approved' ? '<span class="badge badge-green">✓ Approved</span>' : '<span class="badge badge-red">✖ Turned down</span>';
+  const when = t => t ? new Date(t).toLocaleString(LOC.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+  const shown = rows.slice(0, 500);
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">🗂️ Approval History</div><div class="page-sub">Every decision under the Approval Rules: who asked, who decided, how long it waited</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="approvalHistoryPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="ahExport('xlsx')">📥 Excel</button><button class="btn btn-ghost" onclick="ahExport('csv')">CSV</button></div></div>
+    <div class="card" style="padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <label style="font-size:12px">From <input class="finp" type="date" value="${_esc(st.from)}" onchange="ahSet('from',this.value)" style="width:150px"></label>
+      <label style="font-size:12px">to <input class="finp" type="date" value="${_esc(st.to)}" onchange="ahSet('to',this.value)" style="width:150px"></label>
+      <select class="finp" style="width:auto" onchange="ahSet('kind',this.value)">${opt(Object.entries(H.KINDS).map(([k, x]) => [k, x.icon + ' ' + x.label]), st.kind, 'All kinds')}</select>
+      <select class="finp" style="width:auto" onchange="ahSet('approver',this.value)">${opt(approvers.map(p => [p.uid, p.name]), st.approver, 'All approvers')}</select>
+      <select class="finp" style="width:auto" onchange="ahSet('outcome',this.value)">${opt([['approved', 'Approved'], ['rejected', 'Turned down']], st.outcome, 'Approved and turned down')}</select>
+      <input class="finp" placeholder="🔍 Search supplier, customer, person, note…" value="${_esc(st.q)}" onchange="ahSet('q',this.value)" style="flex:1;min-width:180px">
+    </div>
+    <div class="kpi-grid">
+      ${tile('Decisions', String(S.count), `${S.approved} approved · ${S.rejected} turned down`, 'var(--acc)')}
+      ${tile('Approved amount', fmt(S.amountApproved), S.amountRejected ? `${fmt(S.amountRejected)} turned down` : '', 'var(--blu)')}
+      ${tile('Average wait', H.waitText(S.avgWait), `median ${H.waitText(S.medianWait)}`, 'var(--ylw)')}
+      ${tile('Longest wait', H.waitText(S.longestWait), '', S.longestWait >= 48 ? 'var(--red)' : 'var(--pur)')}
+    </div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">👤 By approver</div>
+      ${people.length ? `<div class="twrap"><table><thead><tr><th>Approver</th><th style="text-align:right">Decisions</th><th style="text-align:right">Approved</th><th style="text-align:right">Turned down</th><th style="text-align:right">Amount approved</th><th style="text-align:right">Average wait</th><th style="text-align:right">Median</th><th style="text-align:right">Longest</th></tr></thead><tbody>
+        ${people.map(p => `<tr style="cursor:pointer" onclick="ahSet('approver','${_esc(p.uid)}')"><td>${_esc(p.name)}</td><td style="text-align:right">${p.count}</td><td style="text-align:right">${p.approved}</td><td style="text-align:right">${p.rejected}</td><td style="text-align:right">${fmt(p.amountApproved)}</td><td style="text-align:right">${H.waitText(p.avgWait)}</td><td style="text-align:right">${H.waitText(p.medianWait)}</td><td style="text-align:right;color:${p.longestWait >= 48 ? 'var(--red)' : 'inherit'}">${H.waitText(p.longestWait)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No decisions in these dates.</div>'}</div>
+    <div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">Decisions${rows.length > shown.length ? ` <span style="font-weight:400;color:var(--tx3);font-size:12px">(newest ${shown.length} of ${rows.length}; the export has all)</span>` : ''}</div>
+      ${shown.length ? `<div class="twrap"><table><thead><tr><th>Decided</th><th>Kind</th><th>What</th><th style="text-align:right">Amount</th><th>Outcome</th><th>Asked by</th><th>Decided by</th><th style="text-align:right">Waited</th><th>Note</th></tr></thead><tbody>
+        ${shown.map(r => `<tr><td style="white-space:nowrap">${_esc(when(r.decidedMs))}</td><td style="white-space:nowrap">${r.icon} ${_esc(r.label)}</td><td>${_esc(r.what)}</td><td style="text-align:right">${fmt(r.amount)}</td><td>${outcome(r)}</td><td>${_esc(r.askedByName || '—')}</td><td>${_esc(r.decidedByName || '—')}</td><td style="text-align:right;white-space:nowrap;color:${r.waitHours >= 24 ? 'var(--red)' : 'inherit'}">${H.waitText(r.waitHours)}</td><td style="font-size:12px;color:var(--tx2)">${_esc(r.note)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No decisions match.</div>'}</div>
+    ${(window.__ahFailed || []).length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not included (you cannot open them): ${_esc(window.__ahFailed.join(', '))}</div>` : ''}`;
+}
+window.ahExport = async function(kind) {
+  const H = window.ApprovalHistory, rows = H.filter(window.__ahRows || [], window.__ahState);
+  const [header, ...body] = H.sheet(rows).map((r, i) => i ? r.map(v => typeof v === 'string' ? _xlSafe(v) : v) : r);
+  const st = window.__ahState, name = `approval-history-${st.from || 'start'}-to-${st.to || _localDate()}`;
+  if (kind === 'csv' || typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, body);
+  const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: [{ width: 12 }, { width: 20 }, { width: 40 }, { width: 12 }, { width: 13 }, { width: 18 }, { width: 17 }, { width: 18 }, { width: 17 }, { width: 10 }, { width: 40 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
 };
 
 // ── Director Dashboard (/vendor/director-dash.js) ──
