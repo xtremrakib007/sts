@@ -472,7 +472,9 @@ function _ocTodayHtml(list){
   const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(todayStr())-1];
   const done=o=>window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id))?1:0;
   const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):1e9;
-  const rows=list.slice().sort((a,b)=>done(a.outlet)-done(b.outlet)||dist(a.outlet)-dist(b.outlet)||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
+  // A payment promise due today (or late) goes to the top.
+  const owed=o=>{const p=typeof promiseOf==='function'&&promiseOf(o.id);return p&&p.dueDate<=todayStr()?0:1;};
+  const rows=list.slice().sort((a,b)=>done(a.outlet)-done(b.outlet)||owed(a.outlet)-owed(b.outlet)||dist(a.outlet)-dist(b.outlet)||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
   const n=rows.length, d=rows.filter(x=>done(x.outlet)).length;
   // What the rep added today, with ✕ to take it off again
   const a=_ocAdded();
@@ -656,6 +658,7 @@ async function _ocLoadAccount(outletId) {
     overdue: OutletAccount.overdue({ orders, collections: colD.map(d => d.data()), outlet, today: todayStr() }),
     last: OutletAccount.lastOrder(orders),
     habit: (await loadPayHabits())[outletId] || null,
+    promises: await loadMyPromises(),
     orders,
     bought: [...new Set(orders.filter(o => o.status !== 'Cancelled').flatMap(o => (o.items || []).map(i => i.pid || i.productId)).filter(Boolean))] };
   // Another outlet may have been picked while this one loaded.
@@ -684,6 +687,7 @@ function _ocAccountHtml(a) {
       ${a.habit && a.habit.level === 'slipping' ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Paying later than usual: ${escH(payHabitText(a.habit))}.${a.habit.hold && !isAdmin() ? ' A new credit order waits for approval.' : ' Ask about payment before taking more on credit.'}</div>`
         : a.habit && a.habit.level === 'watch' ? `<div style="font-size:12px;color:var(--ylw);margin-top:6px">👀 Paying a bit later than usual: ${escH(payHabitText(a.habit))}.</div>` : ''}
       ${a.overdue ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Overdue: ${fmt(a.overdue.overdueAmount)} past the ${escH(OutletAccount.termLabel(a.overdue.termDays))} (oldest ${a.overdue.overdueDays} days). ${isAdmin() ? '' : 'A new order waits for admin approval — collect payment first.'}</div>` : ''}
+      ${promiseLineHtml(a.outletId, d.due > 0)}
       ${d.due > 0 ? `<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="closeOrderCatalog();openNewCollection('${escH(a.outletId)}')">💰 Collect payment</button>` : ''}
     </div>
     <div class="card" style="padding:12px;margin-bottom:12px">
@@ -2287,7 +2291,10 @@ async function _creditLimitCheck(outletId, orderTotal) {
   // Paying later than usual, with "hold credit orders" on (late payer alert).
   const habit=(await loadPayHabits())[outletId];
   const slipping=habit&&habit.hold===true?habit:null;
-  if(limit<=0&&OutletAccount.termDays(outlet)==null&&!slipping)return null;
+  // Too many broken payment promises, with "hold credit orders" on.
+  await loadMyPromises();
+  const broken=promiseHoldOf(outletId);
+  if(limit<=0&&OutletAccount.termDays(outlet)==null&&!slipping&&!broken)return null;
   try {
     const {where}=window.__SF;
     const [ordD,colD]=await Promise.all([
@@ -2303,10 +2310,11 @@ async function _creditLimitCheck(outletId, orderTotal) {
     const over=limit>0&&after>limit;
     // Bills past the outlet's credit term (js/outlet-account.js) hold it too.
     const late=OutletAccount.overdue({orders,collections:cols,outlet,today:todayStr()});
-    if(!over&&!late&&!slipping)return null;
+    if(!over&&!late&&!slipping&&!broken)return null;
     const hold={status:'pending',limit,outstanding:Math.round(outstanding*100)/100,orderTotal:Number(orderTotal)||0,exceededBy:over?Math.round((after-limit)*100)/100:0};
     if(late)Object.assign(hold,{reason:over?'limit+overdue':'overdue',termDays:late.termDays,overdueDays:late.overdueDays,overdueAmount:late.overdueAmount});
     if(slipping)Object.assign(hold,{slipping:true,usualLate:Number(slipping.usual)||0,recentLate:Number(slipping.recent)||0});
+    if(broken)hold.promisesBroken=Number(broken.broken)||0;
     return hold;
   } catch(e) {
     console.warn('[credit] check failed — server will enforce:', e.message);
@@ -2322,11 +2330,12 @@ function _creditHoldWhy(h) {
   if(h.exceededBy>0)lines.push(`Over credit limit by ${fmt(h.exceededBy)} (limit ${fmt(h.limit)}, owes ${fmt(h.outstanding)}, this order ${fmt(h.orderTotal)})`);
   if(h.overdueDays>0)lines.push(`Bills overdue: ${fmt(h.overdueAmount)}, oldest ${h.overdueDays} days (${OutletAccount.termLabel(h.termDays)})`);
   if(h.slipping)lines.push(`Paying later than usual: lately ${h.recentLate} days late, usually ${h.usualLate}`);
+  if(h.promisesBroken>0)lines.push(`Broken payment promises: ${h.promisesBroken} in 90 days`);
   return lines.join('\n');
 }
 function _creditHoldShort(h) {
   if(!h)return '';
-  return h.exceededBy>0&&h.overdueDays>0?'Over limit + overdue':h.overdueDays>0?`Overdue ${h.overdueDays}d`:h.exceededBy>0?'Over credit limit':h.slipping?'Paying late':'Over credit limit';
+  return h.exceededBy>0&&h.overdueDays>0?'Over limit + overdue':h.overdueDays>0?`Overdue ${h.overdueDays}d`:h.exceededBy>0?'Over credit limit':h.slipping?'Paying late':h.promisesBroken>0?'Broken promises':'Over credit limit';
 }
 
 async function approveCredit(id, approve=true) {

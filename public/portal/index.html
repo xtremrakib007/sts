@@ -714,6 +714,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/cash-forecast.js"></script>
 <script defer src="/vendor/payment-run.js"></script>
 <script defer src="/vendor/late-payers.js"></script>
+<script defer src="/vendor/promises.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -7929,6 +7930,10 @@ async function receivables() {
   try {
     const [snap, outs, lpCfg] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }))),
       getDoc(doc(_db, C('config'), 'latePayers')).catch(_soft(() => null, 'Late payer settings'))]);
+    const [ptp, ptpCfg] = await Promise.all([getDocs(collection(_db, C('promises'))).catch(_soft(() => ({ docs: [] }), 'Payment promises')),
+      getDoc(doc(_db, C('config'), 'promises')).catch(_soft(() => null, 'Promise settings'))]);
+    window.__ptpDocs = ptp.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__ptpCfg = ptpCfg && ptpCfg.exists() ? ptpCfg.data() : {};
     window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
     window.__lpCfg = lpCfg && lpCfg.exists() ? lpCfg.data() : {};
     // Customer groups (several outlets, one owner): set on the outlet in the Sales App
@@ -7963,6 +7968,81 @@ function _lpSettingsCard() {
       ${can ? '<button class="btn btn-primary" onclick="lpSave()">Save</button>' : ''}</div>
     ${window.__lpCfg && window.__lpCfg.updatedByName ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px">Last changed by ${_esc(window.__lpCfg.updatedByName)} ${_esc(fmtDate(window.__lpCfg.updatedAt))}</div>` : ''}</div>`;
 }
+// Promise to pay (/vendor/promises.js): what late outlets agreed to pay.
+function _ptpCell(p) {
+  if (!p) return '<span style="color:var(--tx3)">—</span>';
+  const t = _localDate();
+  const cls = p.status === 'broken' ? 'badge-red' : p.status === 'kept' ? 'badge-green' : p.dueDate < t ? 'badge-red' : p.dueDate === t ? 'badge-yellow' : 'badge-gray';
+  const icon = p.status === 'broken' ? '💔' : p.status === 'kept' ? '✅' : '🤝';
+  return `<span class="badge ${cls}" title="${_esc(window.Promises.promiseText(p, fmt) + (p.repName ? ' · ' + p.repName : '') + (p.note ? ' · ' + p.note : ''))}">${icon} ${fmt(p.amount)} · ${_esc(window.Promises.fmtDay(p.dueDate))}</span>`;
+}
+function _ptpCards() {
+  if (!window.Promises) return '';
+  const all = window.__ptpDocs || [], t = _localDate();
+  const recent = all.filter(p => String(p.madeOn || '') >= window.Promises.addDays(t, -90));
+  const S = window.Promises.repScores(recent);
+  const open = all.filter(p => p.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const c = window.Promises.settings(window.__ptpCfg), can = _appRole === 'erp', dis = can ? '' : ' disabled';
+  const ck = (k, label) => `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptp_${k}" ${c[k] ? 'checked' : ''}${dis}> ${label}</label>`;
+  const canCancel = ['erp', 'finance'].includes(_appRole);
+  return `<div class="card" style="margin-top:14px;padding:14px"><div style="font-weight:700;margin-bottom:8px">🤝 Payment promises</div>
+    ${open.length ? `<div class="twrap" style="margin-bottom:12px"><table><thead><tr><th>Outlet</th><th style="text-align:right">Promised</th><th style="text-align:right">Paid since</th><th>By</th><th>Rep</th><th>Note</th><th></th></tr></thead><tbody>
+      ${open.map(p => `<tr><td>${_esc(p.outletName || p.outletId)}</td><td style="text-align:right">${fmt(p.amount)}</td><td style="text-align:right">${fmt(p.paid || 0)}</td>
+        <td style="color:${p.dueDate < t ? 'var(--red)' : p.dueDate === t ? 'var(--ylw)' : 'inherit'}">${_esc(window.Promises.fmtDay(p.dueDate))}${p.dueDate < t ? ' (late)' : p.dueDate === t ? ' (today)' : ''}</td>
+        <td style="font-size:11px">${_esc(p.repName || '')}</td><td style="font-size:11px;color:var(--tx3)">${_esc(p.note || '')}</td>
+        <td>${canCancel ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="ptpCancel('${_esc(p.id)}')">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3);margin-bottom:12px">No open promises.</div>'}
+    <div style="font-size:12px;font-weight:700;margin-bottom:6px">Kept by sales rep (last 90 days)</div>
+    ${S.length ? `<div class="twrap" style="margin-bottom:12px"><table><thead><tr><th>Rep</th><th style="text-align:right">Made</th><th style="text-align:right">Kept</th><th style="text-align:right">Broken</th><th style="text-align:right">Open</th><th style="text-align:right">Kept rate</th><th style="text-align:right">Collected</th></tr></thead><tbody>
+      ${S.map(r => `<tr><td>${_esc(r.repName)}</td><td style="text-align:right">${r.made}</td><td style="text-align:right;color:var(--acc)">${r.kept}</td><td style="text-align:right;color:${r.broken ? 'var(--red)' : 'inherit'}">${r.broken}</td><td style="text-align:right">${r.open}</td>
+        <td style="text-align:right"><strong style="color:${r.rate === null ? 'var(--tx3)' : r.rate >= 80 ? 'var(--acc)' : r.rate >= 50 ? 'var(--ylw)' : 'var(--red)'}">${r.rate === null ? '—' : r.rate + ' %'}</strong></td><td style="text-align:right">${fmt(r.collected)} / ${fmt(r.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3);margin-bottom:12px">No promises in the last 90 days.</div>'}
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">A promise is kept as soon as payments since it was made reach the amount, and broken when it is still short this many days after the date. Every morning reps are reminded of the ones due that day and the Head of Sales hears about broken ones.${can ? '' : ' Only an ERP admin can change these settings.'}</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+      ${ck('on', 'On')}
+      <label style="font-size:12px">Days of grace <input class="finp" id="ptp_graceDays" type="number" min="0" max="14" value="${c.graceDays}" style="width:60px"${dis}></label>
+      ${ck('tellRep', 'Remind the rep on the day')}${ck('tellHead', 'Tell the Head of Sales when broken')}
+      ${ck('holdOrders', 'Hold credit orders after')}<input class="finp" id="ptp_holdCount" type="number" min="1" max="10" value="${c.holdCount}" style="width:60px"${dis}><span style="font-size:12px">broken in 90 days</span>
+      ${can ? '<button class="btn btn-primary" onclick="ptpSave()">Save</button>' : ''}</div>
+    ${window.__ptpCfg && window.__ptpCfg.updatedByName ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px">Last changed by ${_esc(window.__ptpCfg.updatedByName)} ${_esc(fmtDate(window.__ptpCfg.updatedAt))}</div>` : ''}</div>`;
+}
+window.ptpSave = async function() {
+  const v = (k) => document.getElementById('ptp_' + k);
+  const x = { on: v('on').checked, graceDays: Math.round(Number(v('graceDays').value)), tellRep: v('tellRep').checked, tellHead: v('tellHead').checked, holdOrders: v('holdOrders').checked, holdCount: Math.round(Number(v('holdCount').value)) };
+  const err = window.Promises.settingsError(x);
+  if (err) return showToast(err, 'warn');
+  try {
+    const d = { ...x, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() };
+    await setDoc(doc(_db, C('config'), 'promises'), d);
+    window.__ptpCfg = d; showToast('Saved', 'success'); _rcvRender();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// Finance records a promise made on the phone.
+window.ptpNew = async function(outletId, name) {
+  const t = _localDate();
+  const amt = prompt(`Promise to pay — ${name}\n\nAmount they will pay (RM):`);
+  if (amt === null) return;
+  const due = prompt(`Pay by (YYYY-MM-DD, up to ${window.Promises.MAX_AHEAD} days ahead):`, window.Promises.addDays(t, 3));
+  if (due === null) return;
+  const note = prompt('Note (optional):', '') || '';
+  const last = (window.__rcvDocs || []).filter(x => x.v.outletId === outletId && x.v.repId).sort((a, b) => String(b.v.date || '').localeCompare(String(a.v.date || '')))[0];
+  const p = { outletId, outletName: name, amount: Number(amt), dueDate: due.trim(), note, repId: last ? last.v.repId : '', repName: last ? last.v.repName || '' : '' };
+  const err = window.Promises.promiseError(p, t);
+  if (err) return showToast(err, 'warn');
+  try {
+    const d = window.Promises.promiseDoc(p, { uid: uid(), name: _user?.name || '', from: 'erp' }, t, new Date().toISOString());
+    if (!d.repId) d.repId = uid();
+    const ref = await addDoc(collection(_db, C('promises')), d);
+    window.__ptpDocs = [...(window.__ptpDocs || []), { id: ref.id, ...d }];
+    showToast('Promise saved', 'success'); _rcvRender();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.ptpCancel = async function(id) {
+  if (!confirm('Cancel this payment promise?')) return;
+  try {
+    await updateDoc(doc(_db, C('promises'), id), { status: 'cancelled', cancelledBy: uid(), cancelledByName: _user?.name || '', cancelledAt: new Date().toISOString() });
+    window.__ptpDocs = (window.__ptpDocs || []).map(p => p.id === id ? { ...p, status: 'cancelled' } : p);
+    showToast('Cancelled', 'success'); _rcvRender();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 window.lpSave = async function() {
   const v = (k) => document.getElementById('lp_' + k);
   const x = { on: v('on').checked, extraDays: Math.round(Number(v('extraDays').value)), tellRep: v('tellRep').checked, tellHead: v('tellHead').checked, holdOrders: v('holdOrders').checked };
@@ -7980,11 +8060,15 @@ function _rcvRender() {
   const mc = document.getElementById('mainContent');
   const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '', byGroup: false, slipping: false };
   const lp = st.byGroup ? {} : _lpByKey(), lpOn = !!window.LatePayers && !st.byGroup;
+  const ptpOn = !!window.Promises && !st.byGroup, ptp = ptpOn ? window.Promises.latestByOutlet(window.__ptpDocs || []) : {};
+  const nBroken = Object.values(ptp).filter(p => p.status === 'broken' && p.brokenOn >= window.Promises.addDays(_localDate(), -90)).length;
+  const extraCols = (lpOn ? 1 : 0) + (ptpOn ? 1 : 0);
   const groups = window.__rcvGroups || {};
   const all = st.byGroup ? (window.__rcvDocs || []).map(({ id, v }) => groups[v.outletId]
       ? { id, v: { ...v, outletId: 'grp:' + groups[v.outletId], customer: '👥 ' + groups[v.outletId] } } : { id, v }) : (window.__rcvDocs || []);
   const A = window.Receivables.aging(all, { today: _localDate(), rep: st.rep, q: st.q });
   if (lpOn && st.slipping) A.customers = A.customers.filter(c => lp[c.key] && lp[c.key].level !== 'ok');
+  if (ptpOn && st.broken) A.customers = A.customers.filter(c => ptp[c.key] && ptp[c.key].status === 'broken');
   window.__rcvAging = A;
   const nSlip = Object.values(lp).filter(h => h.level === 'slipping').length;
   const reps = {};
@@ -7994,10 +8078,10 @@ function _rcvRender() {
   const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
   const rows = A.customers.map(c => {
     const open = st.open === c.key;
-    const inv = open ? `<tr><td colspan="${B.length + 2 + (lpOn ? 1 : 0)}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    const inv = open ? `<tr><td colspan="${B.length + 2 + extraCols}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table>${ptpOn && c.outletId && ['erp', 'finance'].includes(_appRole) ? `<button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();ptpNew('${_esc(c.outletId)}','${_esc(String(c.name).replace(/'/g, ''))}')">🤝 Record a promise to pay</button>` : ''}</td></tr>` : '';
     return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
       ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
-      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td>${lpOn ? `<td>${_lpBadge(lp[c.key])}</td>` : ''}</tr>${inv}`;
+      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td>${lpOn ? `<td>${_lpBadge(lp[c.key])}</td>` : ''}${ptpOn ? `<td>${_ptpCell(ptp[c.key])}</td>` : ''}</tr>${inv}`;
   }).join('');
   mc.innerHTML = `
     <div class="pbar"><div><div class="page-title">Receivables</div><div class="page-sub">${A.total.count} open invoice(s) · ${A.customers.length} customer(s) · Outstanding ${fmt(A.total.all)}</div></div>
@@ -8005,11 +8089,12 @@ function _rcvRender() {
       <select class="finp" style="width:auto;min-width:160px" onchange="rcvSet('rep',this.value)"><option value="">💼 All sales reps</option>${repOpts}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
       ${Object.keys(window.__rcvGroups || {}).length ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${st.byGroup ? 'checked' : ''} onchange="rcvSet('byGroup',this.checked)"> Add up customer groups</label>` : ''}
       ${lpOn ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center" title="Outlets paying later than they usually do"><input type="checkbox" ${st.slipping ? 'checked' : ''} onchange="rcvSet('slipping',this.checked)"> Only paying later than usual${nSlip ? ` (${nSlip})` : ''}</label>` : ''}
+      ${ptpOn ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${st.broken ? 'checked' : ''} onchange="rcvSet('broken',this.checked)"> Broken promises${nBroken ? ` (${nBroken})` : ''}</label>` : ''}
       <button class="btn btn-ghost" onclick="rcvExport()">⬇️ Excel</button></div></div>
     <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
-    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th>${lpOn ? '<th title="Days late lately vs usually">Pay habit</th>' : ''}</tr></thead>
-    <tbody>${rows || `<tr><td colspan="${B.length + 2 + (lpOn ? 1 : 0)}" style="text-align:center;color:var(--tx3);padding:30px">${st.slipping ? 'Nobody is paying later than usual 🎉' : 'Nothing outstanding 🎉'}</td></tr>`}</tbody></table></div></div>
-    ${['erp', 'finance', 'director', 'saleshead'].includes(_appRole) ? _lpSettingsCard() : ''}`;
+    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th>${lpOn ? '<th title="Days late lately vs usually">Pay habit</th>' : ''}${ptpOn ? '<th>Promise</th>' : ''}</tr></thead>
+    <tbody>${rows || `<tr><td colspan="${B.length + 2 + extraCols}" style="text-align:center;color:var(--tx3);padding:30px">${st.broken ? 'No broken promises 🎉' : st.slipping ? 'Nobody is paying later than usual 🎉' : 'Nothing outstanding 🎉'}</td></tr>`}</tbody></table></div></div>
+    ${['erp', 'finance', 'director', 'saleshead'].includes(_appRole) ? _ptpCards() + _lpSettingsCard() : ''}`;
 }
 window.rcvExport = async function() {
   const A = window.__rcvAging; if (!A) return;

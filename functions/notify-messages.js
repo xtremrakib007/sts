@@ -16,11 +16,13 @@ const pending = (h) => !!(h && h.status === 'pending');
 const late = (h) => num(h && h.overdueDays) > 0;
 const over = (h) => num(h && h.exceededBy) > 0;
 const slip = (h) => !!(h && h.slipping);
+const broke = (h) => !!(h && h.promisesBroken > 0);
 const creditTitle = (h) => (over(h) ? '💳 Credit Limit Approval Needed' : late(h) ? '💳 Overdue Bills: Approval Needed'
-  : slip(h) ? '💳 Late Payer: Approval Needed' : '💳 Credit Limit Approval Needed');
+  : slip(h) ? '💳 Late Payer: Approval Needed' : broke(h) ? '💳 Broken Promises: Approval Needed' : '💳 Credit Limit Approval Needed');
 const creditWhy = (h) => [over(h) ? `${rm(h.exceededBy)} over the credit limit` : '',
   late(h) ? `${rm(h.overdueAmount)} overdue (${num(h.overdueDays)} days)` : '',
-  slip(h) ? `paying later than usual (${num(h.recentLate)} days vs ${num(h.usualLate)})` : ''].filter(Boolean).join(', ');
+  slip(h) ? `paying later than usual (${num(h.recentLate)} days vs ${num(h.usualLate)})` : '',
+  broke(h) ? `${num(h.promisesBroken)} broken payment promise${num(h.promisesBroken) === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
 
 function orderCreated(o, id) {
   const who = o.createdByName || o.repName || 'A rep';

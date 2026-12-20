@@ -126,12 +126,12 @@ function outletOutstanding({orders, collections, outlet, excludeOrderId, creditN
  * @param {object|null} [p.overdue] Bills past the term, or null.
  * @return {object|null} creditHold record, or null when neither applies.
  */
-function creditCheck({outlet, outstanding, orderTotal, overdue, slipping}) {
+function creditCheck({outlet, outstanding, orderTotal, overdue, slipping, broken}) {
   if (!outlet || outlet.paymentType !== 'credit') return null;
   const limit = num(outlet.creditLimit);
   const after = num(outstanding) + num(orderTotal);
   const over = limit > 0 && after > limit;
-  if (!over && !overdue && !slipping) return null;
+  if (!over && !overdue && !slipping && !broken) return null;
   const hold = {
     status: 'pending',
     limit,
@@ -149,6 +149,8 @@ function creditCheck({outlet, outstanding, orderTotal, overdue, slipping}) {
   }
   // Paying later than usual (functions/late-payers.js, with "hold" on).
   if (slipping) Object.assign(hold, { slipping: true, usualLate: num(slipping.usual), recentLate: num(slipping.recent) });
+  // Broken payment promises (functions/promises.js, with "hold" on).
+  if (broken) Object.assign(hold, { promisesBroken: num(broken.broken) });
   return hold;
 }
 

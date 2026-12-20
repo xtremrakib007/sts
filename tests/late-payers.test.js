@@ -118,7 +118,7 @@ test('wiring: server job, rules, Sales App, ERP', () => {
   assert.match(idx, /pay_habits'\)\}\/\$\{order\.outletId\}/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_pay_habits\/\{outletId\} \{[\s\S]*?allow write: if false;/);
-  assert.match(rules, /configId == 'latePayers'/);
+  assert.match(rules, /configId (?:== 'latePayers'|in \['latePayers')/);
   const outlets = read('js/outlets.js'), orders = read('js/orders.js');
   assert.match(outlets, /async function loadPayHabits/);
   assert.match(outlets, /payHabitBadge\(o\.id\)/);

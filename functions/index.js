@@ -571,7 +571,10 @@ async function _creditHold(order, zid) {
   // Paying later than usual, with "hold credit orders" on (late payer alert).
   const habit = order.outletId ? await db().doc(`${erp.erpCol('pay_habits')}/${order.outletId}`).get().catch(() => null) : null;
   const slipping = habit && habit.exists && habit.data().hold === true ? habit.data() : null;
-  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping) return null;
+  // Too many broken payment promises, with "hold credit orders" on (promise to pay).
+  const ph = order.outletId ? await db().doc(`${erp.erpCol('promise_holds')}/${order.outletId}`).get().catch(() => null) : null;
+  const broken = ph && ph.exists && ph.data().hold === true ? ph.data() : null;
+  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken) return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
   if (role === 'admin' || role === 'sub_admin') return null;
@@ -592,7 +595,7 @@ async function _creditHold(order, zid) {
     creditNotes: cns.docs.map(d => d.data()),
     outlet, excludeOrderId: order.id, today: LOC.dayStr(new Date()),
   });
-  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue, slipping });
+  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue, slipping, broken });
 }
 
 // Prices: a salesman's new order must use the catalog prices (zone
@@ -4723,6 +4726,117 @@ exports.latePayersDaily = functions.runWith({ timeoutSeconds: 300, memory: '512M
 });
 exports.latePayersSettings = functions.firestore.document(`${erp.erpCol('config')}/latePayers`).onWrite(async () => {
   try { await _latePayersRun(false); } catch (e) { console.error('[late payers] settings', e.message); }
+  return null;
+});
+
+// ═══════════════ PROMISE TO PAY (functions/promises.js) ═══════════════
+// stsb_promises: what a late outlet agreed to pay and by when. Payments are
+// the ERP's stsb_collections (Sales App payments are copied there). A promise
+// is marked kept as soon as the payments since it was made reach the amount,
+// and broken by the morning check once the due date plus the grace days have
+// passed. Every morning: reps get one push for the promises due today, the
+// Head of Sales hears about the ones just broken, and with holdOrders on the
+// outlets with too many broken promises get stsb_promise_holds/{outletId}
+// (read by the Sales App and _creditHold).
+const PTP = require('./promises');
+const _PTP = () => db().collection(erp.erpCol('promises'));
+async function _promiseCfg() {
+  const s = await db().doc(`${erp.erpCol('config')}/promises`).get();
+  return PTP.settings(s.exists ? s.data() : {});
+}
+async function _promisePayments(outletId) {
+  const snap = await db().collection(erp.erpCol('collections')).where('outletId', '==', outletId).get();
+  return snap.docs.map((d) => d.data());
+}
+// Brings the open promises up to date (all, or one outlet's). Returns the ones just broken.
+async function _promiseUpdate(cfg, today, outletId) {
+  let q = _PTP().where('status', '==', 'open');
+  if (outletId) q = q.where('outletId', '==', outletId);
+  const open = await q.get();
+  const byOutlet = {};
+  open.docs.forEach((d) => { (byOutlet[d.data().outletId] = byOutlet[d.data().outletId] || []).push(d); });
+  const broken = [], nowIso = new Date().toISOString();
+  for (const [oid, docs] of Object.entries(byOutlet)) {
+    const pays = await _promisePayments(oid);
+    for (const d of docs) {
+      const p = d.data();
+      const paid = PTP.paidToward(p, pays);
+      const st = PTP.stateOf(p, paid, today, cfg.graceDays);
+      if (st === 'open' && paid === Number(p.paid || 0)) continue;
+      const patch = { paid, updatedAt: nowIso };
+      if (st === 'kept') Object.assign(patch, { status: 'kept', keptOn: today });
+      if (st === 'broken') { Object.assign(patch, { status: 'broken', brokenOn: today }); broken.push({ id: d.id, ...p, paid }); }
+      await d.ref.update(patch);
+    }
+  }
+  return { open: open.size, broken };
+}
+async function _promiseHolds(cfg, today) {
+  // Only the last 90 days count (PTP.holds filters them).
+  const [br, prev] = await Promise.all([
+    _PTP().where('status', '==', 'broken').get(),
+    db().collection(erp.erpCol('promise_holds')).get(),
+  ]);
+  const want = PTP.holds(br.docs.map((d) => d.data()), cfg, today, new Date().toISOString());
+  const col = db().collection(erp.erpCol('promise_holds'));
+  const writes = [
+    ...Object.entries(want).map(([id, h]) => (b) => b.set(col.doc(id), h)),
+    ...prev.docs.filter((d) => !want[d.id]).map((d) => (b) => b.delete(d.ref)),
+  ];
+  for (let i = 0; i < writes.length; i += 400) { const b = db().batch(); writes.slice(i, i + 400).forEach((w) => w(b)); await b.commit(); }
+  return Object.keys(want).length;
+}
+async function _promisesDaily() {
+  const cfg = await _promiseCfg();
+  const today = _todayLocal();
+  const { broken } = await _promiseUpdate(cfg, today);
+  const held = await _promiseHolds(cfg, today);
+  let told = 0;
+  if (cfg.on && cfg.tellRep) {
+    const due = await _PTP().where('status', '==', 'open').where('dueDate', '==', today).get();
+    const byRep = {};
+    due.docs.filter((d) => d.data().dueTold !== today).forEach((d) => { const r = d.data().repId; if (r) (byRep[r] = byRep[r] || []).push(d); });
+    for (const [rep, docs] of Object.entries(byRep)) {
+      const msg = PTP.repDueMessage(docs.map((d) => d.data()), _aaMoney);
+      try { await _sendPush(await _getTokenForUid(rep), msg.title, msg.body, msg.data); told++; }
+      catch (e) { console.warn('[promises] rep push', rep, e.message); }
+      await Promise.all(docs.map((d) => d.ref.update({ dueTold: today })));
+    }
+  }
+  const msg = cfg.on && cfg.tellHead ? PTP.brokenMessage(broken, _aaMoney) : null;
+  if (msg) {
+    const none = { docs: [] };
+    const [u, e] = await Promise.all([
+      db().collection('users').where('role', '==', 'head_of_sales').get().catch(() => none),
+      db().collection(erp.erpCol('users')).where('role', '==', 'head_of_sales').get().catch(() => none),
+    ]);
+    const heads = [...new Set([...u.docs, ...e.docs].filter((d) => d.data().status !== 'inactive').map((d) => d.id))];
+    if (heads.length) { await _sendPush(await _aaTokens(heads), msg.title, msg.body, msg.data); told += heads.length; }
+  }
+  console.log(`[promises] ${broken.length} broken, ${held} held, ${told} told`);
+}
+exports.promisesDaily = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('51 7 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _promisesDaily(); } catch (e) { console.error('[promises]', e.message); }
+  return null;
+});
+// A payment for an outlet with an open promise: marked kept at once.
+exports.promiseKeep = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite(async (ch) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  const oid = (after && after.outletId) || (before && before.outletId);
+  if (!oid) return null;
+  if (after && before && after.amount === before.amount && after.status === before.status && after.date === before.date && !!after._deleted === !!before._deleted) return null;
+  try { await _promiseUpdate(await _promiseCfg(), _todayLocal(), oid); } catch (e) { console.error('[promises] keep', oid, e.message); }
+  return null;
+});
+// A new promise: payments made earlier the same day count straight away.
+exports.promiseCreated = functions.firestore.document(`${erp.erpCol('promises')}/{id}`).onCreate(async (snap) => {
+  const oid = snap.data().outletId;
+  if (oid) { try { await _promiseUpdate(await _promiseCfg(), _todayLocal(), oid); } catch (e) { console.error('[promises] created', e.message); } }
+  return null;
+});
+exports.promisesSettings = functions.firestore.document(`${erp.erpCol('config')}/promises`).onWrite(async () => {
+  try { await _promiseHolds(await _promiseCfg(), _todayLocal()); } catch (e) { console.error('[promises] settings', e.message); }
   return null;
 });
 
