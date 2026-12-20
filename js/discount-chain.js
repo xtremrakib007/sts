@@ -13,27 +13,40 @@ async function discountChainCfg(){
     _dcCfg=s.exists()?(s.data()||{}):{};
   }catch(e){console.warn('[discount chain] config',e.code||e.message);_dcCfg=_dcCfg||{};}
   _dcCfgAt=Date.now();
+  await actingLoad();
   return _dcCfg;
+}
+// Acting approvers (js/acting.js): the steps I stand in for now.
+window.__actingRecs=window.__actingRecs||[];
+async function actingLoad(){
+  try{
+    const {getDocs,query,collection,where}=window.__SF;
+    const snap=await getDocs(query(collection(db(),'stsb_acting'),where('actingUid','==',CU.uid)));
+    window.__actingRecs=snap.docs.map(d=>({id:d.id,...d.data()}));
+  }catch(e){console.warn('[acting]',e.code||e.message);}
+  return window.__actingRecs;
 }
 // The Sales App admin is the top of the chain (the owner's seat).
 function discountPerson(){
   const role=(CU&&CU.role)||'';
-  return {uid:CU.uid,name:CU.name||'',role:role==='admin'||role==='owner'?'super_admin':role,status:'active'};
+  return {uid:CU.uid,name:CU.name||'',role:role==='admin'||role==='owner'?'super_admin':role,status:'active',zoneId:CU.zoneId||'',
+    acting:window.Acting?Acting.activeFor(window.__actingRecs,CU.uid,Date.now()):[]};
 }
 function discountItem(o){
   const d=o.discount||{};
-  return {amount:Number(d.amount)||0,requestedBy:d.requestedBy||o.createdBy||'',atRole:d.atRole||''};
+  return {amount:Number(d.amount)||0,requestedBy:d.requestedBy||o.createdBy||'',atRole:d.atRole||'',zoneId:o.zoneId||''};
 }
 function discountMine(o){
   if(!o||!o.discount||o.discount.status!=='pending')return false;
   const p=discountPerson();
-  if(p.role==='sub_admin'&&CU.zoneId&&o.zoneId&&o.zoneId!==CU.zoneId)return false;
+  if(p.role==='sub_admin'&&CU.zoneId&&o.zoneId&&o.zoneId!==CU.zoneId&&!ApprovalMatrix.actingAt(p,discountItem(o)))return false;
   return ApprovalMatrix.mayApprove(_dcCfg||{},'discount',discountItem(o),p);
 }
 // The patch for one decision: final (approved / rejected) or passed up.
 function discountPatch(o,approve,note){
   const p=discountPerson(), nowIso=new Date().toISOString();
-  const d=ApprovalMatrix.decide(_dcCfg||{},'discount',o.discount,Number(o.discount.amount)||0,p,approve,note,nowIso);
+  const d=ApprovalMatrix.decide(_dcCfg||{},'discount',{...o.discount,zoneId:o.zoneId||''},Number(o.discount.amount)||0,p,approve,note,nowIso);
+  delete d.zoneId;
   if(d.status==='pending')return {discount:d,updatedAt:nowIso,_passedTo:d.atRole};
   const sub=Number(o.subtotal||o.total)||0;
   const creditPending=(o.creditHold&&o.creditHold.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');
@@ -50,8 +63,13 @@ let _dcList=[];
 async function loadDiscountChain(){
   await discountChainCfg();
   const {getDocs,query,collection,where}=window.__SF;
-  const snap=await getDocs(query(collection(db(),'orders'),where('discount.status','==','pending')));
-  _dcList=snap.docs.map(d=>({_docId:d.id,...d.data()})).filter(discountMine)
+  const c=collection(db(),'orders'), pend=where('discount.status','==','pending');
+  // Everyone who reads all orders, plus what waits at the steps I stand in for.
+  const snaps=await Promise.all([getDocs(query(c,pend)).catch(()=>({docs:[]})),
+    ...discountPerson().acting.map(a=>getDocs(query(c,pend,where('discount.atRole','==',a.role),...(a.role==='sub_admin'?[where('zoneId','==',a.zoneId)]:[]))).catch(()=>({docs:[]})))]);
+  const seen=new Map();
+  for(const sn of snaps)for(const d of sn.docs)seen.set(d.id,{_docId:d.id,...d.data()});
+  _dcList=[...seen.values()].filter(discountMine)
     .sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
   return _dcList;
 }

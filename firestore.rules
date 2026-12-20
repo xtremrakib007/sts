@@ -487,6 +487,8 @@ service cloud.firestore {
           _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isDic(ud()) || _isCashier(ud())
           // Chain of command: discounts passed up to them (Sales App → Discounts to approve).
           || stsbActive('head_of_sales') || stsbActive('director')
+          // Standing in at the discount's step (acting approvers).
+          || _actingIn(resource.data.get('discount', {}).get('atRole', ''), resource.data.get('zoneId', ''))
           || (_isDriver(ud()) && resource.data.get('driverId', '') == request.auth.uid)
           // Portal: can only read their own orders
           || (isPortalUser() && resource.data.createdBy == request.auth.uid)
@@ -502,10 +504,10 @@ service cloud.firestore {
           // discount passed up to them (discount.atRole) — finally when it is
           // within their limit, else one step up — never their own order.
           || (
-            (stsbActive('head_of_sales') || stsbActive('director'))
-            && resource.data.get('discount', null) != null
+            resource.data.get('discount', null) != null
+            && (((stsbActive('head_of_sales') || stsbActive('director')) && resource.data.discount.get('atRole', '') == stsbProfile().get('role', ''))
+                || _actingIn(resource.data.discount.get('atRole', ''), resource.data.get('zoneId', '')))
             && resource.data.discount.get('status', '') == 'pending'
-            && resource.data.discount.get('atRole', '') == stsbProfile().get('role', '')
             && resource.data.get('createdBy', '') != request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['discount', 'status', 'total', 'erpHeld', 'approvedBy', 'approvedAt', 'approvedByName', 'updatedAt'])
@@ -515,10 +517,10 @@ service cloud.firestore {
                 && request.resource.data.discount.get('decidedBy', '') == request.auth.uid)
               || (request.resource.data.discount.get('status', '') == 'approved'
                 && request.resource.data.discount.get('decidedBy', '') == request.auth.uid
-                && _chCovers('discount', stsbProfile().get('role', ''), resource.data.discount.get('amount', 0)))
+                && _chCovers('discount', resource.data.discount.get('atRole', ''), resource.data.discount.get('amount', 0)))
               || (request.resource.data.discount.get('status', '') == 'pending'
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['discount', 'updatedAt'])
-                && !_chCovers('discount', stsbProfile().get('role', ''), resource.data.discount.get('amount', 0))
+                && !_chCovers('discount', resource.data.discount.get('atRole', ''), resource.data.discount.get('amount', 0))
                 && _chPassed('discount', resource.data.discount.get('atRole', ''), request.resource.data.discount.get('atRole', ''),
                      resource.data.discount.get('steps', []), request.resource.data.discount.get('steps', [])))
             )
@@ -1482,6 +1484,17 @@ service cloud.firestore {
     function _chRoleOf(p) {
       return _isOwner(p) ? 'super_admin' : (p.get('status', 'active') == 'active' ? p.get('role', '') : '');
     }
+    // Acting approvers (functions/acting.js): stsb_acting/{standInUid}_{role}
+    // lets the signed-in person decide at that role's step between startMs
+    // and endMs. _actingIn: a Regional Manager's stand-in only in that zone.
+    function _actPath(at) { return /databases/$(database)/documents/stsb_acting/$(request.auth.uid + '_' + at); }
+    function _acting(at) {
+      return isSignedIn() && at is string && at != '' && at != 'super_admin' && exists(_actPath(at))
+        && get(_actPath(at)).data.startMs <= request.time.toMillis() && request.time.toMillis() < get(_actPath(at)).data.endMs;
+    }
+    function _actingIn(at, zone) {
+      return _acting(at) && (at != 'sub_admin' || get(_actPath(at)).data.get('zoneId', '') == zone);
+    }
     // Where a request by someone of this role starts: the role right above them.
     function _chStart(kind, me) { return _chNextMap(kind).get(me, _chDeciders(kind)[0]); }
     // A role's limit when none is set: write-offs climb to the owner;
@@ -1496,9 +1509,9 @@ service cloud.firestore {
     // May someone of role me act on an item waiting at atRole ('' before
     // the chain)? Nobody acts on their own request, except the owner.
     function _chMay(kind, me, atRole, requester) {
-      return me != ''
+      return (me != '' || _acting(atRole))
         && (requester != request.auth.uid || (me == 'super_admin' && stsbProfile().get('isOwner', false) == true))
-        && (me == 'super_admin' || (atRole == '' ? me in _chDeciders(kind) : me == atRole));
+        && (me == 'super_admin' || (atRole == '' ? me in _chDeciders(kind) : (me == atRole || (atRole != 'sub_admin' && _acting(atRole)))));
     }
     // Is approving final (else it must pass up)?
     function _chFinal(kind, me, atRole, amt) { return me == 'super_admin' || atRole == '' || _chCovers(kind, atRole, amt); }
@@ -2092,16 +2105,18 @@ service cloud.firestore {
     // May I act on this request now? At its step (a Regional Manager only in
     // their zone), never my own (the owner excepted).
     function _hrMay(me, d) {
-      return me != '' && d.get('atRole', '') != ''
+      return d.get('atRole', '') != ''
         && (d.uid != request.auth.uid || _isOwner(stsbProfile()))
-        && (me == 'super_admin' || (me == d.atRole && (me != 'sub_admin' || ud().get('zoneId', '') == d.get('zoneId', ''))));
+        && (me == 'super_admin' || (me != '' && me == d.atRole && (me != 'sub_admin' || ud().get('zoneId', '') == d.get('zoneId', '')))
+            || _actingIn(d.atRole, d.get('zoneId', '')));
     }
     // Read: the request waits at my step (a query names the step: atRole ==
     // my role; a Regional Manager's also their zone).
     function _hrAtMe() {
       let me = _hrMe();
-      return isSignedIn() && me != '' && resource.data.get('atRole', '') == me
-        && (me != 'sub_admin' || ud().get('zoneId', '') == resource.data.get('zoneId', ''));
+      return isSignedIn() && ((me != '' && resource.data.get('atRole', '') == me
+        && (me != 'sub_admin' || ud().get('zoneId', '') == resource.data.get('zoneId', '')))
+        || _actingIn(resource.data.get('atRole', ''), resource.data.get('zoneId', '')));
     }
     // May this step finalise the amount (days, hours or RM)?
     function _hrCovers(kind, step, amt) {
@@ -2137,6 +2152,29 @@ service cloud.firestore {
     function _hrUpdateOk(kind, amt) {
       return isStsbERPAdmin()
         || (resource.data.get('atRole', '') == '' ? isStsbHr() : (_hrStepOk(kind, amt) || (isStsbHr() && _hrQuietEdit())));
+    }
+
+    // Acting approvers (functions/acting.js). Set by the person who is away
+    // (for their own role), the HR Manager or an ERP admin; read by them,
+    // the stand-in and the Director. One per stand-in and role (the id).
+    function _actOk(d, id) {
+      return d.keys().hasOnly(['uid', 'name', 'role', 'zoneId', 'actingUid', 'actingName', 'startMs', 'endMs', 'from', 'to', 'reason', 'setBy', 'setByName', 'setAt'])
+        && id == d.actingUid + '_' + d.role
+        && d.uid is string && d.uid != '' && d.actingUid is string && d.actingUid != '' && d.actingUid != d.uid
+        && d.role in ['director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager', 'hr_manager']
+        && d.startMs is int && d.endMs is int && d.endMs > d.startMs && d.endMs - d.startMs <= 62 * 86400000
+        && d.endMs > request.time.toMillis()
+        && d.setBy == request.auth.uid
+        && (d.role != 'sub_admin' || (d.zoneId is string && d.zoneId != ''))
+        && (isStsbHrAdmin() || (d.uid == request.auth.uid && d.role == _hrMe()
+            && (d.role != 'sub_admin' || d.zoneId == ud().get('zoneId', ''))));
+    }
+    match /stsb_acting/{id} {
+      allow read: if isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.actingUid == request.auth.uid
+        || isStsbHrAdmin() || isStsbDirector());
+      allow create: if isSignedIn() && _actOk(request.resource.data, id);
+      allow update: if isSignedIn() && (resource.data.uid == request.auth.uid || isStsbHrAdmin()) && _actOk(request.resource.data, id);
+      allow delete: if isSignedIn() && (resource.data.uid == request.auth.uid || isStsbHrAdmin());
     }
 
     match /stsb_staff_advances/{advId} {

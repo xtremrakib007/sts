@@ -161,9 +161,28 @@
     const role = roleOf(p);
     if (!role) return false;
     if (role === 'super_admin') return true;
+    // Standing in for someone away at this step (functions/acting.js).
+    if (actingAt(p, item)) return true;
     // A Regional Manager decides HR requests of their own zone only.
     if (isHrKind(kind) && role === 'sub_admin' && item && item.zoneId && p.zoneId && item.zoneId !== p.zoneId) return false;
     return waitingFor(cfg, kind, item).includes(role);
+  }
+  /**
+   * Acting approvers: the absence this person covers at the item's step
+   * (person.acting: [{ role, zoneId, forName }], those active now), or
+   * null. A Regional Manager's stand-in only for that zone.
+   */
+  function actingAt(person, item) {
+    const at = item && item.atRole;
+    if (!at || !person || !Array.isArray(person.acting)) return null;
+    return person.acting.find((a) => a && a.role === at && (at !== 'sub_admin' || !item.zoneId || !a.zoneId || a.zoneId === item.zoneId)) || null;
+  }
+  /** The name to keep on a step or decision: "Ali for Siti" when standing in. */
+  function actingName(person, item) {
+    const p = person || {};
+    const base = p.name || p.email || '';
+    const a = roleOf(p) === (item && item.atRole) ? null : actingAt(p, item);
+    return a && a.forName ? `${base} for ${a.forName}` : base;
   }
   /** Would this person's "approve" be the final one (else it passes up)? */
   function finalises(cfg, kind, item, person) {
@@ -182,8 +201,8 @@
   function decide(cfg, kind, approval, amount, person, ok, note, nowIso) {
     const a = approval || {};
     const p = person || {};
-    const by = p.uid || '', name = p.name || p.email || '';
     const item = { amount, requestedBy: a.requestedBy, atRole: a.atRole };
+    const by = p.uid || '', name = actingName(p, item);
     if (!ok || finalises(cfg, kind, item, p)) {
       const out = { ...a, status: ok ? 'approved' : 'rejected', decidedBy: by, decidedByName: name, decidedAt: nowIso };
       if (note) out.note = String(note);
@@ -292,7 +311,7 @@
   }
 
   const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, isFinanceKind, LINE_MANAGER, LINE_MANAGERS, HR_KINDS, isHrKind, stepKey, chainOf, deciders, limitRoles, limits, limitOf, covers,
-    nextRole, startRole, roleOf, waitingFor, mayApprove, finalises, decide, needsApproval, pending, state, isPending, isRejected, counts,
+    nextRole, startRole, roleOf, waitingFor, mayApprove, actingAt, actingName, finalises, decide, needsApproval, pending, state, isPending, isRejected, counts,
     validate, describe, trail, billState, allocate };
   root.ApprovalMatrix = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

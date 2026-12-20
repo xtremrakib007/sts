@@ -1147,3 +1147,24 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Alerts:** each step tells only the people at that step (a Regional Manager only for their zone). When nobody holds a role, the request moves up on its own. A request sent from an older app gets its first step from the server.
 - **Requests from before the chain** (no step) keep the old rules: the zone's admin or Regional Manager, or HR, decides them once.
 - Logic: `functions/approval-matrix.js` (chain `hr`, `LINE_MANAGER`); rules `_hr*` in `firestore.rules`; alerts `approvalAlertLeave`, `approvalAlertClaim`, `approvalAlertOvertime`, `approvalAlertAdvance`; tests: `tests/hr-chain.test.js`, emulator `rules.test.js`.
+
+## 56. Acting approvers (ERP → Approvals → Acting approver, Sales App → My HR → Team)
+
+- **What it is:** while an approver is away, a stand-in decides at their step of the chain of command (§54, §55), between two dates, with the absent person's limit.
+- **Who sets it:**
+  - the person who is away, for their own role: ERP → Approvals → **+ Name a stand-in**; a Regional Manager can also use Sales App → My HR → Team → **Acting approver while I'm away**;
+  - the HR Manager or an ERP admin, for anyone.
+  - At most 62 days at a time, and the dates must not be over.
+- **What the stand-in can do:**
+  - decide what waits at that step: finance entries, write-offs, stock, discounts (Sales App → Discounts to approve) and HR requests;
+  - a Regional Manager's stand-in covers only that zone;
+  - they never decide their own requests;
+  - the history and the steps show **"Ali for Siti"**.
+- **Alerts** go to the stand-in too, so nothing moves up on its own while someone covers the step.
+- **Leave:** when an approver's leave is approved, they get a push asking them to name a stand-in, unless one already covers those dates.
+- **Choosing a stand-in:**
+  - the list comes from the staff chat directory (staff who opened Staff Chat);
+  - pick someone whose ERP pages show the work, e.g. Finance for the Head of Accounts;
+  - one person can stand in for one absent person per role at a time.
+- **How it is enforced:** stored in `stsb_acting/{standInUid}_{role}` (Malaysia-time window `startMs`–`endMs`), and `firestore.rules` (`_acting`, `_actingIn`) check it on every decision.
+- Logic: `functions/acting.js` (copy: `js/acting.js`; ERP: `/vendor/acting.js`); tests: `tests/acting.test.js`, emulator `rules.test.js`.
