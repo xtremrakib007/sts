@@ -182,7 +182,7 @@ test('wiring: rules, server, ERP', () => {
   assert.match(rules, /function _apFinanceKind\(kind\) \{ return kind in \[[^\]]*'purchase_order'\]; \}/);
   for (const f of ['_mhCreateOk', '_mhSame', '_mhRelease', '_poStatusOk', '_poPlaceOk', '_poUpdateOk', '_poDecision']) assert.match(rules, new RegExp(`function ${f}\\(`), f);
   assert.match(rules, /_chRole\(\) in \['head_of_accounts', 'director', 'super_admin'\]/, 'the same releasers as the module');
-  assert.match(rules, /&& _booksOpen\(request\.resource\.data\.get\('date', null\)\) && _mhCreateOk\(\);/);
+  assert.match(rules, /&& _booksOpen\(request\.resource\.data\.get\('date', null\)\) && _mhCreateOk\(\)( && _fxBillOk\(request\.resource\.data\))?;/);
   assert.match(rules, /configId == 'threeWayMatch' && stsbActive\('head_of_accounts'\)/);
   const idx = read('functions/index.js');
   assert.match(idx, /exports\.billMatchCheck = functions\.firestore\.document\(`\$\{erp\.erpCol\('purchase_invoices'\)\}\/\{id\}`\)\.onWrite/);

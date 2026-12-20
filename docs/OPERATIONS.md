@@ -1269,3 +1269,20 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   3. In Firebase → App Check, register the web app with that key and **watch** the requests for a week ("monitor").
   4. Only then **enforce** for Firestore and Storage. The Android app does not send App Check yet (Play Integrity is not set up), so enforcing would block it: keep it on "monitor" while the Android app is in use.
 - **SaaS companies:** each company's App Check key goes in `tenants.json` as `security.appCheckSiteKey`. The company chooses where its data is kept at sign-up (Singapore, Mumbai, Tokyo, Sydney, Belgium, Frankfurt, London, Dammam or Iowa). The cloud functions still run in `us-central1`.
+
+## 62. Suppliers who bill in another currency (ERP → Supplier Bills)
+
+- **The supplier:** in Suppliers → ✏️, set **Bills in currency**, for example USD. Leave it as the company's own currency for local suppliers.
+- **Exchange rates:** Supplier Bills → **💱 Exchange rates**.
+  - A rate is how much of the company's own currency buys 1 unit of the other currency (for example 4.45 ringgit for 1 US dollar). Each currency has one rate per day.
+  - Bills and payments use the latest rate on or before their date. A rate typed in a bill or payment is kept for next time.
+- **A bill:** for such a supplier, enter the amount in their currency and the rate.
+  - The bill's value in the company's own currency (amount × rate) is what the books, approvals, aging and the three-way match use.
+  - The currency and rate never change afterwards.
+- **Paying it:** use 💳 Pay on the bill. Enter the amount in the supplier's currency and the rate on the payment day.
+  - The payment clears the bill at the bill's rate, and the bank pays at the day's rate.
+  - The difference is an **exchange gain or loss**, posted to account **6980 Foreign exchange gains & losses**. The screen shows it before saving.
+- **Not mixed:**
+  - Foreign bills are paid one at a time. A payment to a supplier as a whole, and a payment run, cover only bills in the company's own currency.
+  - The approval limit applies to the bill value cleared.
+- **Month-end:** 💱 Exchange rates lists the foreign bills still owed, what they are worth at today's rates, and the unrealised gain or loss. Nothing is posted automatically; to show it in the month's figures, make a journal entry.

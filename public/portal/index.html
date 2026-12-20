@@ -668,6 +668,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
         <div class="fgrp"><label class="flbl">Account No.</label><input class="finp" id="supAccNo" placeholder="1234567890"></div>
       </div>
       <div class="fgrp"><label class="flbl">Payment Terms</label><input class="finp" id="supPayTerms" placeholder="Net 30 / COD"></div>
+      <div class="fgrp"><label class="flbl">Bills in currency</label><select class="finp" id="supCurrency"></select><div style="font-size:11px;color:var(--tx3);margin-top:3px">Our own currency, unless this supplier invoices in another one (bills are then entered in that currency at the day's rate).</div></div>
       <div class="fgrp"><label class="flbl">Notes</label><textarea class="finp" id="supNotes" rows="2"></textarea></div>
     </div>
     <div class="mfoot">
@@ -740,6 +741,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/stock-take.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
+<script defer src="/vendor/fx.js"></script>
 <script defer src="/vendor/price-lists.js"></script>
 <script defer src="/vendor/load-state.js"></script>
 <script defer src="/vendor/accounting.js"></script>
@@ -1940,6 +1942,7 @@ async function prepModal(type) {
       const el = document.getElementById(i); if(el) el.value='';
     });
     document.getElementById('supStatus').value = 'active';
+    _supCurFill('');
     document.getElementById('supModalTitle').textContent = 'Add Supplier';
   }
   if (type === 'inventory') {
@@ -2833,6 +2836,13 @@ window.deleteProduct = async function(id) {
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
 
+// The currencies a supplier may bill in (/vendor/fx.js); '' = our own.
+window._supCurFill = function(cur) {
+  const el = document.getElementById('supCurrency'); if (!el) return;
+  const list = window.FX ? Object.entries(window.FX.CURRENCIES).filter(([k]) => k !== LOC.currency) : [];
+  el.innerHTML = `<option value="">${_esc(LOC.currency)} — our own currency</option>` + list.map(([k, n]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${k} — ${_esc(n)}</option>`).join('');
+  if (cur && !list.some(([k]) => k === cur)) el.insertAdjacentHTML('beforeend', `<option value="${_esc(cur)}" selected>${_esc(cur)}</option>`);
+};
 window.saveSupplier = async function() {
   const name = document.getElementById('supName').value.trim();
   if (!name) { showToast('Company name required','error'); return; }
@@ -2844,6 +2854,7 @@ window.saveSupplier = async function() {
     bank: document.getElementById('supBank').value.trim(),
     accNo: document.getElementById('supAccNo').value.trim(),
     paymentTerms: document.getElementById('supPayTerms').value.trim(),
+    currency: document.getElementById('supCurrency')?.value || '',
     notes: document.getElementById('supNotes').value.trim(),
     updatedAt: ts()
   };
@@ -2866,6 +2877,7 @@ window.editSupplier = async function(id) {
   document.getElementById('supBank').value = v.bank||'';
   document.getElementById('supAccNo').value = v.accNo||'';
   document.getElementById('supPayTerms').value = v.paymentTerms||'';
+  _supCurFill(v.currency||'');
   document.getElementById('supStatus').value = v.status||'active';
   document.getElementById('supNotes').value = v.notes||'';
   document.getElementById('supModalTitle').textContent = 'Edit Supplier';
@@ -4933,11 +4945,12 @@ window.newBill = async function(prefill) {
   const sup = sups.find(x => x.id === p.supplierId) || sups.find(x => x.name === p.supplierName);
   _stockModal('mBill', '🧾 Supplier bill (purchase invoice)', `
     ${p.hqRef ? `<div class="alert alert-blue" style="margin-bottom:10px">For purchase order <strong>${_esc(p.hqRef)}</strong> — ${(p.lines || []).length} received line(s)</div>` : ''}
-    <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="blSup" onchange="_billDue()"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}" data-terms="${_esc(x.paymentTerms || '')}"${sup && sup.id === x.id ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="blSup" onchange="_billDue();_billFx()"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}" data-terms="${_esc(x.paymentTerms || '')}" data-cur="${_esc(x.currency && x.currency !== LOC.currency ? x.currency : '')}"${sup && sup.id === x.id ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
       <div class="fgrp"><label class="flbl">Supplier's invoice no. *</label><input class="finp" id="blNo" maxlength="60"></div></div>
-    <div class="frow"><div class="fgrp"><label class="flbl">Bill date</label><input class="finp" id="blDate" type="date" value="${today}" onchange="_billDue()"></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Bill date</label><input class="finp" id="blDate" type="date" value="${today}" onchange="_billDue();_billFx()"></div>
       <div class="fgrp"><label class="flbl">Due date</label><input class="finp" id="blDue" type="date"></div></div>
     ${(p.lines || []).length ? `<div class="twrap" style="margin-bottom:8px"><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit cost</th><th style="text-align:right">Amount</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${_esc(l.name)}</td><td style="text-align:right">${_qty(l.qty)}</td><td style="text-align:right">${fmt(l.unitCost)}</td><td style="text-align:right">${fmt(l.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div id="blFx"></div>
     <div class="frow"><div class="fgrp"><label class="flbl">Bill total *</label><input class="finp" id="blTotal" type="number" min="0" step="0.01" value="${p.total ? p.total.toFixed(2) : ''}" oninput="_billMatchPreview()"></div>
       ${p.hqOrderId ? `<div class="fgrp"><label class="flbl">Of which tax + delivery</label><input class="finp" id="blExtras" type="number" min="0" step="0.01" value="" oninput="_billMatchPreview()"></div>` : ''}</div>
     <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="blNotes" maxlength="200"></div>
@@ -4945,7 +4958,8 @@ window.newBill = async function(prefill) {
     <div style="font-size:11px;color:var(--tx3)">Use the total on the supplier's invoice (including tax and delivery).${p.hqOrderId ? ' It is checked against the order and the goods received: past the tolerance the bill is held until the Head of Accounts or a Director approves the difference.' : ''}</div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mBill')">Cancel</button><button class="btn btn-primary" id="blSave">Save bill</button>`, true);
   window._billPrefill = p;
-  _billDue();
+  window.__fxRates = await _fxRates();
+  _billDue(); _billFx();
   if (p.hqOrderId && window.ThreeWayMatch) { window.__blCfg = await _twmCfg(); _billMatchPreview(); }
   document.getElementById('blSave').onclick = saveBill;
 };
@@ -4958,6 +4972,83 @@ window._billMatchPreview = function() {
     ? `<div class="alert alert-green" style="margin:6px 0">✔ Matches the order and the goods received (${fmt(r.expected)} at the order's prices).</div>`
     : `<div class="alert alert-red" style="margin:6px 0">⛔ Will be held: ${r.issues.map(i => _esc(i.text)).join(' · ')}</div>`;
 };
+// A supplier who bills in another currency (/vendor/fx.js): the amount in
+// that currency and the rate; the total at home follows.
+window._billFx = function() {
+  const box = document.getElementById('blFx'); if (!box || !window.FX) return;
+  const cur = document.getElementById('blSup')?.selectedOptions[0]?.dataset.cur || '';
+  const tot = document.getElementById('blTotal');
+  if (!cur) { box.innerHTML = ''; box.dataset.cur = ''; if (tot) tot.readOnly = false; return; }
+  const date = document.getElementById('blDate')?.value || _localDate();
+  const known = window.FX.rateOn(window.__fxRates || [], cur, date);
+  if (box.dataset.cur !== cur) {
+    box.dataset.cur = cur;
+    box.innerHTML = `<div class="frow"><div class="fgrp"><label class="flbl">Amount in ${_esc(cur)} *</label><input class="finp" id="blFxAmt" type="number" min="0" step="0.01" oninput="_billFxCalc()"></div>
+      <div class="fgrp"><label class="flbl">Rate: ${_esc(LOC.currency)} per 1 ${_esc(cur)} *</label><input class="finp" id="blFxRate" type="number" min="0" step="0.000001" oninput="_billFxCalc()"></div></div>
+      <div id="blFxNote" style="font-size:11px;color:var(--tx3);margin:-4px 0 10px"></div>`;
+  }
+  const r = document.getElementById('blFxRate');
+  if (r && known && !r.dataset.typed) r.value = known.rate;
+  document.getElementById('blFxRate').onkeydown = () => { document.getElementById('blFxRate').dataset.typed = '1'; };
+  document.getElementById('blFxNote').textContent = known ? `Rate of ${known.date} (💱 Exchange rates). Change it to the rate on the supplier's invoice if it differs.` : `No ${cur} rate saved yet: enter today's rate (it is kept for next time).`;
+  if (tot) tot.readOnly = true;
+  _billFxCalc();
+};
+window._billFxCalc = function() {
+  const a = parseFloat(document.getElementById('blFxAmt')?.value) || 0, r = parseFloat(document.getElementById('blFxRate')?.value) || 0;
+  const tot = document.getElementById('blTotal');
+  if (tot) tot.value = a > 0 && r > 0 ? window.FX.toHome(a, r).toFixed(2) : '';
+  _billMatchPreview();
+};
+async function _fxRates() {
+  const s = await getDocs(query(collection(_db, C('fx_rates')), orderBy('date', 'desc'), limit(400))).catch(_soft(() => ({ docs: [] })));
+  return s.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+// Keep a rate typed in a bill or payment, for next time (best effort).
+async function _fxKeep(cur, date, rate) {
+  try {
+    const known = window.FX.rateOn(window.__fxRates || [], cur, date);
+    if (known && known.date === date && Math.abs(known.rate - rate) < 1e-9) return;
+    await setDoc(doc(_db, C('fx_rates'), window.FX.rateId(cur, date)), window.FX.rateDoc(cur, date, rate, LOC.currency, { uid: uid(), name: _user?.name || '', at: new Date().toISOString() }));
+  } catch (e) { console.warn('[fx rate]', e.message); }
+}
+// 💱 Exchange rates (stsb_fx_rates) and what the foreign bills still owed
+// are worth at today's rates (a month-end working paper; nothing is posted).
+window.fxRatesOpen = async function() {
+  if (!window.FX) return showToast('Still loading, try again', 'warn');
+  const [rates, bills] = await Promise.all([_fxRates(), window.__pbBills ? Promise.resolve(window.__pbBills) : getDocs(collection(_db, C('purchase_invoices'))).then(x => x.docs.map(d => ({ id: d.id, ...d.data() })))]);
+  window.__fxRates = rates;
+  const today = _localDate();
+  const R = window.FX.revaluation(bills.map(b => ({ id: b.id, v: b })), rates, today, LOC.currency);
+  const curs = Object.keys(window.FX.CURRENCIES).filter(k => k !== LOC.currency);
+  const used = [...new Set(rates.map(r => r.currency).concat(bills.filter(b => b.currency).map(b => b.currency)))];
+  const latest = used.map(c => ({ c, r: window.FX.rateOn(rates, c, today) }));
+  const sign = (n) => n > 0 ? `<span style="color:var(--grn)">+${fmt(n)}</span>` : n < 0 ? `<span style="color:var(--red)">−${fmt(-n)}</span>` : fmt(0);
+  _stockModal('mFxRates', '💱 Exchange rates', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">The books are kept in ${_esc(LOC.currency)}. A rate is ${_esc(LOC.currency)} for 1 unit of the other currency. Bills and payments use the latest rate on or before their date, and any rate typed in a bill or payment is kept here.</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Currency</label><select class="finp" id="fxCur">${curs.map(k => `<option value="${k}"${k === (used[0] || 'USD') ? ' selected' : ''}>${k} — ${_esc(window.FX.CURRENCIES[k])}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="fxDate" type="date" value="${today}"></div>
+      <div class="fgrp"><label class="flbl">Rate</label><input class="finp" id="fxRate" type="number" min="0" step="0.000001"></div>
+      <div class="fgrp" style="align-self:flex-end"><button class="btn btn-primary" onclick="fxRateSave()">Save rate</button></div></div>
+    ${latest.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${latest.map(x => `<span class="badge" style="background:var(--bg3)">${_esc(x.c)} ${x.r ? `${x.r.rate} <span style="color:var(--tx3)">(${_esc(x.r.date)})</span>` : '— no rate'}</span>`).join('')}</div>` : ''}
+    <div style="font-weight:700;margin:6px 0">Foreign bills still owed, at today's rates</div>
+    ${R.rows.length ? `<div class="twrap"><table><thead><tr><th>Bill</th><th>Supplier</th><th style="text-align:right">Owed</th><th style="text-align:right">Bill rate</th><th style="text-align:right">In the books</th><th style="text-align:right">Rate today</th><th style="text-align:right">Worth today</th><th style="text-align:right">Gain / loss</th></tr></thead><tbody>
+      ${R.rows.map(r => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(r.billNo)}</td><td>${_esc(r.supplierName)}</td><td style="text-align:right">${_esc(r.currency)} ${r.fxBalance.toFixed(2)}</td><td style="text-align:right">${r.billRate}</td><td style="text-align:right">${fmt(r.booked)}</td>
+        <td style="text-align:right">${r.rate === null ? '<span style="color:var(--ylw)">no rate</span>' : `${r.rate}<div style="font-size:10px;color:var(--tx3)">${_esc(r.rateDate)}</div>`}</td><td style="text-align:right">${r.today === null ? '—' : fmt(r.today)}</td><td style="text-align:right">${r.diff === null ? '—' : sign(r.diff)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div style="font-size:12px;margin-top:8px">Unrealised ${R.total >= 0 ? 'gain' : 'loss'}: <strong>${sign(R.total)}</strong>. Not posted: realised gains and losses are posted when each bill is paid (account 6980). To show this at month-end, make a journal entry.</div>`
+      : '<div style="color:var(--tx3);font-size:12px">No bills in a foreign currency are owed.</div>'}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mFxRates')">Close</button>`, true);
+};
+window.fxRateSave = async function() {
+  try {
+    const cur = document.getElementById('fxCur').value, date = document.getElementById('fxDate').value, rate = parseFloat(document.getElementById('fxRate').value);
+    const d = window.FX.rateDoc(cur, date, rate, LOC.currency, { uid: uid(), name: _user?.name || '', at: new Date().toISOString() });
+    await setDoc(doc(_db, C('fx_rates'), window.FX.rateId(cur, date)), d);
+    showToast(`${cur} ${d.rate} for ${date} saved ✓`, 'success');
+    fxRatesOpen();
+  } catch (e) { showToast(e.message, 'warn'); }
+};
 window._billDue = function() {
   const o = document.getElementById('blSup')?.selectedOptions[0];
   const d = document.getElementById('blDate')?.value || _localDate();
@@ -4969,7 +5060,16 @@ async function saveBill() {
   const supEl = document.getElementById('blSup');
   const supplierId = supEl.value, supplierName = supEl.selectedOptions[0]?.textContent || '';
   const billNo = document.getElementById('blNo').value.trim();
-  const total = Math.round((parseFloat(document.getElementById('blTotal').value) || 0) * 100) / 100;
+  const fxCur = supEl.selectedOptions[0]?.dataset.cur || '';
+  let fx = null;
+  if (fxCur) {
+    const rate = parseFloat(document.getElementById('blFxRate')?.value) || 0;
+    const rp = window.FX.rateProblem(rate); if (rp) return showToast(rp, 'warn');
+    const a = parseFloat(document.getElementById('blFxAmt')?.value) || 0;
+    if (!(a > 0)) return showToast(`Enter the amount in ${fxCur}`, 'warn');
+    fx = window.FX.billFields(fxCur, a, rate);
+  }
+  const total = fx ? fx.total : Math.round((parseFloat(document.getElementById('blTotal').value) || 0) * 100) / 100;
   if (!supplierId || !billNo || !(total > 0)) return showToast('Choose the supplier, and enter the invoice no. and total', 'warn');
   { const pcErr = await _pcDateProblem(document.getElementById('blDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
   const btn = document.getElementById('blSave'); btn.disabled = true;
@@ -4982,6 +5082,7 @@ async function saveBill() {
       const hq = p.hqOrderId ? await tx.get(doc(_db, C('hq_orders'), p.hqOrderId)) : null;
       tx.set(ref, { billNo, supplierId, supplierName, hqOrderId: p.hqOrderId || '', hqRef: p.hqRef || '', date: document.getElementById('blDate').value || _localDate(),
         dueDate: document.getElementById('blDue').value || '', total, lines: p.lines || [], notes: document.getElementById('blNotes').value.trim(),
+        ...(fx ? { currency: fx.currency, fxTotal: fx.fxTotal, fxRate: fx.fxRate } : {}),
         // Three-way match: held until the server has checked it (billMatchCheck).
         ...(p.hqOrderId ? { matchHold: true, extras: Math.max(0, Math.round((parseFloat(document.getElementById('blExtras')?.value) || 0) * 100) / 100) } : {}),
         status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString(),
@@ -4991,6 +5092,7 @@ async function saveBill() {
         tx.update(hq.ref, { grns, updatedAt: ts() });
       }
     });
+    if (fx) await _fxKeep(fx.currency, document.getElementById('blDate').value || _localDate(), fx.fxRate);
     closeModal('mBill'); showToast(approval ? `Bill ${billNo} saved — waiting for approval (${_apWho('supplier_bill', total)})` : `Bill ${billNo} saved ✓`, approval ? 'warn' : 'success');
     if (window.__curPage === 'hqOrders') hqOrders(); else purchaseBills();
   } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
@@ -5010,21 +5112,43 @@ window.paySupplier = async function(supplierId, billId) {
   const all = bills.docs.map(d => ({ id: d.id, ...d.data() }));
   const one = billId ? all.find(b => b.id === billId) : null;
   const sid = supplierId || (one && one.supplierId) || '';
-  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void' && window.Payables.counts(b) && !b.matchHold).reduce((t, b) => t + _n(b.balance), 0) : 0;
+  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void' && window.Payables.counts(b) && !b.matchHold && !b.currency).reduce((t, b) => t + _n(b.balance), 0) : 0;
+  // A bill in another currency (/vendor/fx.js) is paid on its own, at the day's rate.
+  const fxBill = one && one.currency ? one : null;
+  const fxSup = !one && sid && all.some(b => b.supplierId === sid && b.currency && b.status !== 'void' && _n(b.balance) > 0.005);
+  if (fxBill) window.__fxRates = await _fxRates();
   if (one && !window.Payables.counts(one)) return showToast('This bill is waiting for approval (or was turned down): it cannot be paid yet', 'warn');
   if (one && one.matchHold) return showToast('This bill is held: it does not match the purchase order and the goods received. Check it first.', 'warn');
   _stockModal('mSupPay', '💳 Pay supplier', `
     <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="spSup"${one ? ' disabled' : ''} onchange="paySupplier(this.value)"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}"${x.id === sid ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
-      <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="spAmt" type="number" min="0" step="0.01" value="${one ? _n(one.balance).toFixed(2) : owed ? owed.toFixed(2) : ''}"></div></div>
-    <div style="font-size:12px;color:var(--tx3);margin:-4px 0 10px">${one ? `For bill <strong>${_esc(one.billNo)}</strong> (balance ${fmt(one.balance)})` : sid ? `Owed ${fmt(owed)} · paid to the oldest bills first; any extra is kept as an advance` : ''}</div>
+      <div class="fgrp"><label class="flbl">Amount${fxBill ? ' in ' + _esc(fxBill.currency) : ''} *</label><input class="finp" id="spAmt" type="number" min="0" step="0.01" value="${fxBill ? window.FX.fxBalance(fxBill).toFixed(2) : one ? _n(one.balance).toFixed(2) : owed ? owed.toFixed(2) : ''}"${fxBill ? ' oninput="_payFxCalc()"' : ''}></div></div>
+    ${fxBill ? `<div class="frow"><div class="fgrp"><label class="flbl">Rate today: ${_esc(LOC.currency)} per 1 ${_esc(fxBill.currency)} *</label><input class="finp" id="spFxRate" type="number" min="0" step="0.000001" value="${(window.FX.rateOn(window.__fxRates, fxBill.currency, _localDate()) || {}).rate || ''}" oninput="_payFxCalc()"></div><div class="fgrp"><label class="flbl">Bill rate</label><input class="finp" value="${_n(fxBill.fxRate)}" disabled></div></div><div id="spFxNote" style="font-size:12px;margin:-4px 0 10px"></div>` : ''}
+    <div style="font-size:12px;color:var(--tx3);margin:-4px 0 10px">${fxBill ? `For bill <strong>${_esc(one.billNo)}</strong> (balance ${_esc(fxBill.currency)} ${window.FX.fxBalance(fxBill).toFixed(2)} = ${fmt(one.balance)} at the bill's rate)` : one ? `For bill <strong>${_esc(one.billNo)}</strong> (balance ${fmt(one.balance)})` : sid ? `Owed ${fmt(owed)} · paid to the oldest bills first; any extra is kept as an advance${fxSup ? `<div style="color:var(--ylw);margin-top:4px">Bills in a foreign currency are not included: pay them one at a time (💳 Pay on the bill).</div>` : ''}` : ''}</div>
     <div class="frow"><div class="fgrp"><label class="flbl">Method</label><select class="finp" id="spMethod"><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="cash">Cash</option></select></div>
       <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="spDate" type="date" value="${_localDate()}"></div></div>
     <div class="fgrp"><label class="flbl">Reference / cheque no.</label><input class="finp" id="spRef" maxlength="60"></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mSupPay')">Cancel</button><button class="btn btn-primary" id="spSave">💳 Record payment</button>`);
+  window.__spFxBill = fxBill;
+  if (fxBill) _payFxCalc();
   document.getElementById('spSave').onclick = () => _saveSupplierPayment(sid, one ? one.id : '');
 };
+window._payFxCalc = function() {
+  const b = window.__spFxBill, el = document.getElementById('spFxNote'); if (!b || !el) return;
+  const r = window.FX.payment(b, parseFloat(document.getElementById('spAmt').value) || 0, parseFloat(document.getElementById('spFxRate').value) || 0);
+  el.innerHTML = r.error ? `<span style="color:var(--tx3)">${_esc(r.error)}</span>`
+    : `From the bank: <strong>${fmt(r.cashAmount)}</strong> · clears ${fmt(r.amount)} of the bill · ${r.fxGainLoss > 0 ? `<span style="color:var(--grn)">exchange gain ${fmt(r.fxGainLoss)}</span>` : r.fxGainLoss < 0 ? `<span style="color:var(--red)">exchange loss ${fmt(-r.fxGainLoss)}</span>` : 'no exchange difference'}`;
+};
 async function _saveSupplierPayment(supplierId, billId) {
-  const amount = Math.round((parseFloat(document.getElementById('spAmt').value) || 0) * 100) / 100;
+  const fxBill = billId && window.__spFxBill && window.__spFxBill.id === billId ? window.__spFxBill : null;
+  let fx = null;
+  if (fxBill) {
+    const fxAmount = Math.round((parseFloat(document.getElementById('spAmt').value) || 0) * 100) / 100, rate = parseFloat(document.getElementById('spFxRate').value) || 0;
+    const r = window.FX.payment(fxBill, fxAmount, rate);
+    if (r.error) return showToast(r.error, 'warn');
+    fx = { currency: fxBill.currency, fxAmount, fxRate: Math.round(rate * 1e6) / 1e6, cashAmount: r.cashAmount, fxGainLoss: r.fxGainLoss, amount: r.amount };
+  }
+  const amount = fx ? fx.amount : Math.round((parseFloat(document.getElementById('spAmt').value) || 0) * 100) / 100;
+  const fxFields = fx ? { currency: fx.currency, fxAmount: fx.fxAmount, fxRate: fx.fxRate, cashAmount: fx.cashAmount, fxGainLoss: fx.fxGainLoss } : {};
   { const pcErr = await _pcDateProblem(document.getElementById('spDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
   if (!supplierId || !(amount > 0)) return showToast('Choose the supplier and enter the amount', 'warn');
   const btn = document.getElementById('spSave'); btn.disabled = true;
@@ -5037,7 +5161,8 @@ async function _saveSupplierPayment(supplierId, billId) {
       if (one && amount - _n(one.data()?.balance) > 0.005) throw new Error(`More than the bill's balance`);
       await addDoc(collection(_db, C('supplier_payments')), { supplierId, supplierName: (one && one.data()?.supplierName) || document.getElementById('spSup').selectedOptions[0]?.textContent || '',
         billId: billId || '', billNo: (one && one.data()?.billNo) || '', amount, method: document.getElementById('spMethod').value, date: document.getElementById('spDate').value || _localDate(),
-        ref: document.getElementById('spRef').value.trim(), allocations: [], unapplied: 0, approval, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+        ref: document.getElementById('spRef').value.trim(), allocations: [], unapplied: 0, ...fxFields, approval, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+      if (fx) await _fxKeep(fx.currency, document.getElementById('spDate').value || _localDate(), fx.fxRate);
       closeModal('mSupPay');
       showToast(`Payment of ${fmt(amount)} recorded — waiting for approval (${_apWho('supplier_payment', amount)}). The bills are paid once it is approved.`, 'warn');
       if (window.__curPage === 'purchaseBills') purchaseBills(); else if (window.__curPage === 'suppliers') suppliers();
@@ -5049,11 +5174,11 @@ async function _saveSupplierPayment(supplierId, billId) {
     const res = await runTransaction(_db, async tx => {
       const snaps = await Promise.all(q.map(r => tx.get(r)));
       const bills = snaps.filter(x => x.exists()).map(x => ({ id: x.id, ...x.data() }));
-      const { allocations, unapplied } = window.Payables.allocate(amount, bills);
-      if (billId && unapplied > 0.005) throw new Error(`More than the bill's balance`);
+      const { allocations, unapplied } = window.Payables.allocate(amount, bills, fx ? fx.currency : '');
+      if (billId && unapplied > 0.005) throw new Error(bills[0] && bills[0].currency && !fx ? `This bill is in ${bills[0].currency}: open it again to pay it` : `More than the bill's balance`);
       const supplierName = bills[0]?.supplierName || document.getElementById('spSup').selectedOptions[0]?.textContent || '';
       tx.set(payRef, { supplierId, supplierName, amount, method: document.getElementById('spMethod').value, date: document.getElementById('spDate').value || _localDate(),
-        ref: document.getElementById('spRef').value.trim(), allocations, unapplied, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+        ref: document.getElementById('spRef').value.trim(), allocations, unapplied, ...fxFields, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
       for (const a of allocations) {
         const b = bills.find(x => x.id === a.billId);
         const st = window.Payables.billState(b, _n(b.paidAmount) + a.amount, _n(b.returnedAmount));
@@ -5061,8 +5186,9 @@ async function _saveSupplierPayment(supplierId, billId) {
       }
       return { allocations, unapplied };
     });
+    if (fx) await _fxKeep(fx.currency, document.getElementById('spDate').value || _localDate(), fx.fxRate);
     closeModal('mSupPay');
-    showToast(`Paid ${fmt(amount)} ✓ — ${res.allocations.length} bill(s)${res.unapplied > 0.005 ? `, ${fmt(res.unapplied)} kept as an advance` : ''}`, 'success');
+    showToast(fx ? `Paid ${fx.currency} ${fx.fxAmount.toFixed(2)} (${fmt(fx.cashAmount)}) ✓${fx.fxGainLoss ? ` — exchange ${fx.fxGainLoss > 0 ? 'gain' : 'loss'} ${fmt(Math.abs(fx.fxGainLoss))}` : ''}` : `Paid ${fmt(amount)} ✓ — ${res.allocations.length} bill(s)${res.unapplied > 0.005 ? `, ${fmt(res.unapplied)} kept as an advance` : ''}`, 'success');
     if (window.__curPage === 'purchaseBills') purchaseBills(); else if (window.__curPage === 'suppliers') suppliers();
   } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
 }
@@ -5510,12 +5636,12 @@ function _pbRender() {
   const B = window.Receivables.BUCKETS;
   const rows = list.map(x => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(x.billNo)}</strong>${x.hqRef ? `<div style="font-size:10px;color:var(--tx3)">PO ${_esc(x.hqRef)}</div>` : ''}</td>
     <td>${_esc(x.supplierName)}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:11px;color:${x.status !== 'paid' && x.dueDate < today ? 'var(--red)' : 'var(--tx3)'}">${_esc(x.dueDate || '—')}</td>
-    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${ok(x) ? badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status) : _apBadge(x)}${_twmBadge(x)}</td>
+    <td style="text-align:right">${fmt(x.total)}${x.currency ? `<div style="font-size:10px;color:var(--tx3)">${_esc(x.currency)} ${_n(x.fxTotal).toFixed(2)} @ ${_n(x.fxRate)}</div>` : ''}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}${x.currency && _n(x.balance) > 0.005 ? `<div style="font-size:10px;color:var(--tx3)">${_esc(x.currency)} ${window.FX ? window.FX.fxBalance(x).toFixed(2) : ''}</div>` : ''}</td><td>${ok(x) ? badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status) : _apBadge(x)}${_twmBadge(x)}</td>
     <td style="white-space:nowrap">${x.matchHold && x.status !== 'void' ? `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="twmOpen('${x.id}')">🔎 Check</button>` : ''}${x.status !== 'void' && ok(x) && !x.matchHold && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
       <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="supplierStatement('${_esc(x.supplierId)}')">📄</button></td></tr>`).join('');
   const opt = (pairs, cur) => pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
   mc.innerHTML = `<div class="pbar"><div><div class="page-title">Supplier Bills &amp; Payments</div><div class="page-sub">We owe ${fmt(A.total.all)} on ${A.total.count} bill(s) · ${fmt(A.total.d30 + A.total.d60 + A.total.d90 + A.total.d90p)} overdue</div></div>
-      <div class="srch-bar"><button class="btn btn-ghost" onclick="twmSettings()" title="Three-way match tolerance">⚖️ Matching</button><button class="btn btn-ghost" onclick="paySupplier('')">💳 Pay supplier</button><button class="btn btn-primary" onclick="newBill()">+ New bill</button></div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="fxRatesOpen()" title="Exchange rates and what foreign bills are worth today">💱 Exchange rates</button><button class="btn btn-ghost" onclick="twmSettings()" title="Three-way match tolerance">⚖️ Matching</button><button class="btn btn-ghost" onclick="paySupplier('')">💳 Pay supplier</button><button class="btn btn-primary" onclick="newBill()">+ New bill</button></div></div>
     ${(() => { const held = bills.filter(x => x.matchHold && x.status !== 'void'); return held.length ? `<div class="alert alert-red" style="margin-bottom:12px;cursor:pointer" onclick="pbSet('status','held')">⛔ <strong>${held.length} bill(s) held</strong> (${fmt(held.reduce((t, x) => t + _n(x.balance), 0))}): they do not match the purchase order and the goods received. They are not paid until the Head of Accounts or a Director approves the difference.</div>` : ''; })()}
     <div class="kpi-grid" style="margin-bottom:12px">${B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('')}</div>
     <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px">
@@ -9548,7 +9674,7 @@ async function suppliers() {
       rows+=`<tr>
         <td><strong>${v.name}</strong><div style="font-size:11px;color:${b.outstanding ? (b.overdue ? 'var(--red)' : 'var(--ylw)') : 'var(--tx3)'}">${b.outstanding ? 'Owed ' + fmt(b.outstanding) + (b.overdue ? ' · ' + fmt(b.overdue) + ' overdue' : '') : 'Nothing owed'} · <a href="#" onclick="supplierStatement('${d.id}');return false">Statement</a></div></td>
         <td>${v.phone||'—'}</td><td>${v.email||'—'}</td>
-        <td>${v.paymentTerms||'—'}</td>
+        <td>${v.paymentTerms||'—'}${v.currency && v.currency !== LOC.currency ? ` · <strong>${_esc(v.currency)}</strong>` : ''}</td>
         <td>${badgeStatus(v.status||'active')}</td>
         <td><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="editSupplier('${d.id}')">✏️</button>
             <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('suppliers','${d.id}','suppliers')">🗑</button></td>

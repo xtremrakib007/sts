@@ -4010,7 +4010,7 @@ exports.supplierPaymentApproved = functions.firestore.document(`${erp.erpCol('su
     if (AM.state(cur) !== 'approved' || cur.approval.appliedAt) return;
     const snaps = cur.billId ? [await tx.get(bills.doc(cur.billId))] : (await tx.get(bills.where('supplierId', '==', cur.supplierId || '__none__'))).docs;
     const list = snaps.filter((d) => d.exists).map((d) => ({ id: d.id, ...d.data() }));
-    const { allocations, unapplied } = AM.allocate(cur.amount, list);
+    const { allocations, unapplied } = AM.allocate(cur.amount, list, cur.currency || '');
     const nowIso = new Date().toISOString();
     for (const a of allocations) {
       const b = list.find((x) => x.id === a.billId);

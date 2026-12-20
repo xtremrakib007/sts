@@ -31,6 +31,7 @@
     6500: ['Bank charges', 'expense'], 6600: ['Repairs & maintenance', 'expense'], 6700: ['Office & supplies', 'expense'],
     6800: ['Licences, fees & insurance', 'expense'], 6900: ['Other expenses', 'expense'], 6950: ['Cash over / short', 'expense'],
     6960: ['Bad debts written off', 'expense'], 6970: ['Depreciation', 'expense'], 6975: ['Loss on disposal of assets', 'expense'],
+    6980: ['Foreign exchange gains & losses', 'expense'],
   };
   const typeOf = (code) => (CHART[code] ? CHART[code][1] : String(code)[0] === '6' ? 'expense' : String(code)[0] === '4' ? 'income' : 'asset');
   const nameOf = (code, custom) => (custom && custom[code] && custom[code].name) || (CHART[code] ? CHART[code][0] : String(code));
@@ -86,6 +87,10 @@
         if (waiting(d) || (d.approval && !d.approval.appliedAt)) return none(d.date);
         const out = num(d.amount), adv = num(d.unapplied);
         const lines = [...pair(2000, moneyAccount(d.method), r2(out - adv)), ...pair(1300, moneyAccount(d.method), adv)];
+        // Paid in a foreign currency (js/fx.js): the bill is cleared at its own
+        // rate, the bank pays at the day's rate; the difference is a gain or loss.
+        const fx = num(d.fxGainLoss);
+        if (d.cashAmount !== undefined && fx) lines.push(...pair(moneyAccount(d.method), 6980, fx));
         return { date: d.date || '', ref: d.ref || '', memo: `Payment to ${d.supplierName || 'supplier'} · ${d.method || ''}`, lines };
       }
       case 'supplier_return': // Debit note: we owe less (the goods leave stock separately)

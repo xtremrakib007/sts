@@ -2338,8 +2338,8 @@ service cloud.firestore {
     match /stsb_purchase_invoices/{billId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_bill', request.resource.data.get('total', null))
-        && _booksOpen(request.resource.data.get('date', null)) && _mhCreateOk();
-      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk() && _mhSame())
+        && _booksOpen(request.resource.data.get('date', null)) && _mhCreateOk() && _fxBillOk(request.resource.data);
+      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk() && _mhSame() && _fxSame())
         || _apDecision('supplier_bill', resource.data.get('total', 0))
         || _mhRelease();
       allow delete: if false;
@@ -2365,12 +2365,46 @@ service cloud.firestore {
         && o.get('match', null) != null && n.match.diff(o.match).affectedKeys().hasOnly(['released'])
         && n.match.released.get('by', '') == request.auth.uid && n.match.released.get('note', '') is string;
     }
+    // Bills and payments in a foreign currency (js/fx.js: keep in step). A
+    // bill's value at home is its amount × its rate (to the cent); it keeps
+    // its currency and rate. A payment clears `amount` of the bill (at the
+    // bill's rate), the bank pays cashAmount (amount × the day's rate) and
+    // the difference is the exchange gain or loss.
+    function _fxClose(a, b) { return a is number && b is number && a - b <= 0.011 && b - a <= 0.011; }
+    function _fxBillOk(d) {
+      return !('currency' in d)
+        || (d.currency is string && d.currency.matches('^[A-Z]{3}$')
+            && d.fxTotal is number && d.fxTotal > 0 && d.fxRate is number && d.fxRate > 0 && d.fxRate <= 1000000
+            && _fxClose(d.total, d.fxTotal * d.fxRate));
+    }
+    function _fxSame() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['currency', 'fxTotal', 'fxRate']);
+    }
+    function _fxPayOk(d) {
+      return !('currency' in d || 'cashAmount' in d || 'fxGainLoss' in d)
+        || (d.currency is string && d.currency.matches('^[A-Z]{3}$') && d.get('billId', '') != ''
+            && d.fxAmount is number && d.fxAmount > 0 && d.fxRate is number && d.fxRate > 0
+            && _fxClose(d.cashAmount, d.fxAmount * d.fxRate) && _fxClose(d.amount - d.cashAmount, d.fxGainLoss)
+            && d.get('unapplied', 0) == 0);
+    }
+    // Exchange rates: Finance keeps them, one per currency and day.
+    match /stsb_fx_rates/{id} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create, update: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['currency', 'date', 'rate', 'by', 'byName', 'at'])
+        && request.resource.data.currency is string && request.resource.data.currency.matches('^[A-Z]{3}$')
+        && request.resource.data.date is string && request.resource.data.date.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+        && id == request.resource.data.currency + '_' + request.resource.data.date
+        && request.resource.data.rate is number && request.resource.data.rate > 0 && request.resource.data.rate <= 1000000
+        && request.resource.data.by == request.auth.uid;
+      allow delete: if false;
+    }
     // A payment waiting for approval is spread over the bills by the server
     // once approved (supplierPaymentApproved).
     match /stsb_supplier_payments/{payId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_payment', request.resource.data.get('amount', null))
-        && _booksOpen(request.resource.data.get('date', null))
+        && _booksOpen(request.resource.data.get('date', null)) && _fxPayOk(request.resource.data)
         && (request.resource.data.get('approval', null) == null
             || (request.resource.data.get('allocations', []).size() == 0 && request.resource.data.get('unapplied', 0) == 0));
       allow update: if _apDecision('supplier_payment', resource.data.get('amount', 0));

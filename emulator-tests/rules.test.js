@@ -2376,3 +2376,39 @@ describe('Security policy (config/security) and sign-in records', () => {
     await assertFails(addDoc(collection(anon(), 'signinFails'), { email: 'x' }), 'failed attempts go through the server, rate-limited');
   });
 });
+
+describe('Foreign-currency bills and payments (js/fx.js)', () => {
+  const rate = (uid, extra = {}) => ({ currency: 'USD', date: '2026-12-20', rate: 4.45, by: uid, byName: uid, at: '2026-12-20T02:00:00.000Z', ...extra });
+  test('Finance keeps the exchange rates, one per currency and day', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_fx_rates/USD_2026-12-20'), rate('finance')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_fx_rates/USD_2026-12-20'), rate('owner', { rate: 4.46 })), 'corrected');
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_fx_rates/USD_2026-12-20')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_fx_rates/USD_2026-12-20')));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_fx_rates/USD_2026-12-21'), rate('rep', { date: '2026-12-21' })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_fx_rates/USD_2026-12-21'), rate('finance')), 'the id is the currency and the day');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_fx_rates/USD_2026-12-20'), rate('owner')), 'in their own name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_fx_rates/USD_2026-12-20'), rate('finance', { rate: 0 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_fx_rates/usd_2026-12-20'), rate('finance', { currency: 'usd' })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_fx_rates/USD_2026-12-20'), rate('finance', { note: 'x' })), 'nothing extra');
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_fx_rates/USD_2026-12-20')));
+  });
+  test('a foreign bill is worth its amount × its rate, and keeps them', async () => {
+    const b = (extra = {}) => ({ billNo: 'US-1', supplierId: 's', total: 4450, balance: 4450, status: 'unpaid', currency: 'USD', fxTotal: 1000, fxRate: 4.45, ...extra });
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_purchase_invoices/fx1'), b()));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_purchase_invoices/fx2'), b({ total: 4000 })), 'not what the rate gives');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_purchase_invoices/fx2'), b({ fxRate: 0, total: 0 })));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_purchase_invoices/fx2'), b({ currency: 'dollars' })));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_purchase_invoices/fx1'), { fxRate: 4 }), 'the rate stays');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_purchase_invoices/fx1'), { balance: 2225, status: 'partial' }), 'paid in part');
+  });
+  test('a foreign payment: bank amount at the day\'s rate, the difference is the gain or loss', async () => {
+    const p = (extra = {}) => ({ supplierId: 's', billId: 'fx1', amount: 4450, unapplied: 0, allocations: [], method: 'transfer', date: '2026-12-20',
+      currency: 'USD', fxAmount: 1000, fxRate: 4.4, cashAmount: 4400, fxGainLoss: 50, ...extra });
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp1'), p()));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp2'), p({ cashAmount: 4000 })), 'not the day\'s rate');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp2'), p({ fxGainLoss: 500 })), 'the gain is what it is');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp2'), p({ billId: '' })), 'one bill at a time');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp2'), { supplierId: 's', amount: 100, cashAmount: 50 }), 'no bank amount without the currency');
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp3'), { supplierId: 's', amount: 100 }), 'in our own currency, as before');
+  });
+});

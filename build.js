@@ -162,6 +162,7 @@ const VENDOR_FILES = {
   'js/stock-take.js': 'vendor/stock-take.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
+  'js/fx.js': 'vendor/fx.js',
   'js/price-lists.js': 'vendor/price-lists.js',
   'js/must-sell.js': 'vendor/must-sell.js',
   'js/load-state.js': 'vendor/load-state.js',
