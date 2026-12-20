@@ -1019,13 +1019,9 @@ exports.erpStockRequest = functions.firestore
     });
     if (!result) return;
 
-    if (result.pending) {
-      const tokens = await _getAdminTokens(null);
-      await _sendPush(tokens, '📦 Stock approval needed',
-        `${r.requestedByName || 'An admin'}: ${sl.MOVEMENT_TYPES[r.type].label} — ${result.item.name || r.invId}`,
-        { screen: 'inventory', type: 'stock_approval' });
-      return;
-    }
+    // Waiting for approval: approvalAlertStock tells whoever the Approval
+    // Rules name (functions/approval-alerts.js).
+    if (result.pending) return;
     const e = result.posted;
     console.log(`[stock] ${e.type} ${e.name || e.invId} ${e.qty} → ${e.qtyAfter}`);
     if (sl.crossedReorderLevel(e.qtyBefore, e.qtyAfter, result.item.minStock)) {
@@ -3724,9 +3720,8 @@ exports.writeOffControls = functions.firestore.document(`${erp.erpCol('writeoffs
     const problem = WO.requestProblem(after) || WO.amountProblem(after.amount, balance);
     if (problem) return ref.update({ status: 'refused', error: problem, refusedAt: nowIso, [newRequest ? 'balanceAtRequest' : 'balanceAtApproval']: balance });
     if (newRequest) {
-      await ref.update({ checkedAt: nowIso, balanceAtRequest: balance });
-      return _approvalAlert(`✂️ Write-off asked: ${Number(after.amount || 0).toFixed(2)} for ${after.customer || 'a customer'}`,
-        `${after.requestedByName || 'Finance'}: ${after.reason || ''}`, `wo_${ctx.params.id}`);
+      // checkedAt makes it wait: approvalAlertWriteOff tells the approvers.
+      return ref.update({ checkedAt: nowIso, balanceAtRequest: balance });
     }
     await ref.update({ appliedAt: nowIso, date: _todayLocal(), balanceAtApproval: balance });
     return _applyWriteOffs({ ...after, appliedAt: nowIso });
@@ -4478,4 +4473,137 @@ exports.adminOtp = functions.https.onRequest(async (req, res) => {
     console.error('[adminOtp]', e);
     res.status(500).json({ error: 'Could not check the code: ' + (e.message || 'error') });
   }
+});
+
+// ─────────────────────────────────────────────────────────────
+// Approval alerts (functions/approval-alerts.js): a push, and a WhatsApp if
+// switched on, to whoever the Approval Rules name when something starts
+// waiting; reminders while it waits; a push to the person who asked once
+// it is decided. Settings: stsb_config/approvalAlerts. Progress per item:
+// stsb_approval_alerts/{kind}_{id} (server only).
+// ─────────────────────────────────────────────────────────────
+const AA = require('./approval-alerts');
+const _aaMoney = (n) => LOC.money(Number(n) || 0, { group: false });
+
+async function _aaSettings() {
+  const snap = await db().doc(`${erp.erpCol('config')}/approvalAlerts`).get();
+  return AA.settings(snap.exists ? snap.data() : {});
+}
+
+// Everyone who could be named: ERP staff (stsb_users) over Sales App users,
+// by uid, with the owners.
+async function _aaStaff() {
+  const roles = [...AM.APPROVER_ROLES, 'admin'];
+  const none = { docs: [] };
+  const [u, uo, e, eo] = await Promise.all([
+    db().collection('users').where('role', 'in', roles).get().catch(() => none),
+    db().collection('users').where('isOwner', '==', true).get().catch(() => none),
+    db().collection(erp.erpCol('users')).where('role', 'in', roles).get().catch(() => none),
+    db().collection(erp.erpCol('users')).where('isOwner', '==', true).get().catch(() => none),
+  ]);
+  const by = new Map();
+  for (const snap of [u, uo, e, eo]) for (const d of snap.docs) by.set(d.id, { ...(by.get(d.id) || {}), ...d.data(), uid: d.id });
+  return [...by.values()];
+}
+
+async function _aaTokens(uids) {
+  const tokens = new Set();
+  for (const id of uids) (await _getTokenForUid(id)).forEach((t) => tokens.add(t));
+  return [...tokens];
+}
+
+// One WhatsApp per person and message (create() refuses a repeat).
+async function _aaWhatsApp(uids, staff, text, key) {
+  const nowIso = new Date().toISOString();
+  for (const id of uids) {
+    const p = staff.find((x) => x.uid === id) || {};
+    const to = wa.normPhone(p.whatsapp || p.phone);
+    if (!to) continue;
+    await db().doc(`waOutbox/${key}_${to}`.slice(0, 1400)).create({
+      to, text, event: 'approval_alert', orderId: key, orderNo: '', outletId: '', outletName: 'Approval alert',
+      status: 'pending', attempts: 0, createdAt: nowIso,
+    }).catch((err) => { if (err.code !== 6) console.warn('[approval alerts] whatsapp', err.message); });
+  }
+}
+
+async function _aaTellApprovers(kind, id, d, conf, reminder, n) {
+  const [cfg, staff] = await Promise.all([_approvalCfg(), _aaStaff()]);
+  const uids = AA.recipients(cfg, kind, d, staff);
+  if (!uids.length) return 0;
+  const msg = AA.waitingMessage(kind, id, d, _aaMoney, reminder);
+  if (conf.push) await _sendPush(await _aaTokens(uids), msg.title, msg.body, msg.data);
+  if (conf.whatsapp) await _aaWhatsApp(uids, staff, AA.waText(kind, d, _aaMoney, reminder), `${AA.recordId(kind, id)}_${n || 0}`);
+  return uids.length;
+}
+
+async function _aaRun(kind, id, d, what) {
+  const conf = await _aaSettings();
+  const ref = db().doc(`${erp.erpCol('approval_alerts')}/${AA.recordId(kind, id)}`);
+  const nowIso = new Date().toISOString();
+  const k = AA.KINDS[kind];
+  if (what === 'waiting') {
+    // Once per time it starts waiting (a repeated trigger finds it waiting).
+    const fresh = await db().runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (cur.exists && cur.data().status === 'waiting') return false;
+      tx.set(ref, { kind, id: String(id), status: 'waiting', sentAt: nowIso, lastSentAt: nowIso, reminders: 0,
+        amount: k.amount(d), requestedBy: String(k.by(d) || '') });
+      return true;
+    });
+    if (!fresh) return;
+    const told = await _aaTellApprovers(kind, id, d, conf, null, 0);
+    await ref.update({ told });
+    return;
+  }
+  // Decided: close the record and tell the person who asked.
+  await ref.set({ status: what, decidedAt: nowIso }, { merge: true });
+  const by = String(k.by(d) || '');
+  if (by && conf.push) {
+    const msg = AA.decisionMessage(kind, id, d, what, _aaMoney);
+    await _sendPush(await _aaTokens([by]), msg.title, msg.body, msg.data);
+  }
+}
+
+function _aaTrigger(kind) {
+  return functions.firestore.document(`${erp.erpCol(AA.KINDS[kind].col)}/{id}`).onWrite(async (ch, ctx) => {
+    const before = ch.before.exists ? ch.before.data() : null;
+    const after = ch.after.exists ? ch.after.data() : null;
+    const what = AA.change(kind, before, after);
+    if (!what) return null;
+    try { await _aaRun(kind, ctx.params.id, after, what); }
+    catch (e) { console.error(`[approval alerts] ${kind} ${ctx.params.id}`, e.message); }
+    return null;
+  });
+}
+exports.approvalAlertBill = _aaTrigger('supplier_bill');
+exports.approvalAlertSupplierPay = _aaTrigger('supplier_payment');
+exports.approvalAlertExpense = _aaTrigger('expense');
+exports.approvalAlertJournal = _aaTrigger('journal');
+exports.approvalAlertWriteOff = _aaTrigger('write_off');
+exports.approvalAlertDiscount = _aaTrigger('discount');
+exports.approvalAlertStock = _aaTrigger('stock');
+
+// Every hour: remind the approvers of what still waits.
+exports.approvalAlertReminders = functions.pubsub.schedule('every 60 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  const conf = await _aaSettings();
+  if (!conf.remindHours || !conf.maxReminders) return null;
+  const now = Date.now();
+  const snap = await db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get();
+  let sent = 0;
+  for (const rec of snap.docs) {
+    const r = rec.data();
+    if (!AA.reminderDue(r, conf, now)) continue;
+    const k = AA.KINDS[r.kind];
+    if (!k) continue;
+    const item = await db().doc(`${erp.erpCol(k.col)}/${r.id}`).get();
+    if (!item.exists || k.phase(item.data()) !== 'waiting') { await rec.ref.update({ status: 'closed', closedAt: new Date(now).toISOString() }); continue; }
+    const n = (Number(r.reminders) || 0) + 1;
+    try {
+      await _aaTellApprovers(r.kind, r.id, item.data(), conf, { hours: AA.hoursSince(r.sentAt, now) }, n);
+      await rec.ref.update({ reminders: n, lastSentAt: new Date(now).toISOString() });
+      sent++;
+    } catch (e) { console.error('[approval alerts] reminder', rec.id, e.message); }
+  }
+  console.log(`[approval alerts] reminders sent: ${sent}`);
+  return null;
 });

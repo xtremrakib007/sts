@@ -1,0 +1,193 @@
+// ═══════════════ APPROVAL ALERTS ═══════════════
+// Tells the right people when something waits under the Approval Rules
+// (functions/approval-matrix.js), reminds them while it keeps waiting, and
+// tells the person who asked once it is decided.
+//
+//   waiting  → a push (and, if switched on, a WhatsApp) to everyone whose
+//              role the rules name for that amount, never the person who
+//              asked. Nobody named? The owner and super admins.
+//   reminder → the same people again every remindHours (default 24), at
+//              most maxReminders times (default 3).
+//   decided  → the person who asked: approved, or turned down with the note.
+//
+// Settings: stsb_config/approvalAlerts { push, whatsapp, remindHours,
+// maxReminders } (ERP → Approval Rules). Progress per item:
+// stsb_approval_alerts/{kind}_{id} (server only).
+//
+// No Firebase here, so tests/approval-alerts.test.js runs in Node.
+'use strict';
+const AM = require('./approval-matrix');
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const str = (v) => String(v == null ? '' : v).trim();
+const ap = (d) => (d && d.approval) || {};
+
+// Each kind: its ERP collection (without the stsb_ prefix), where its page
+// is, and how to read one record.
+//   phase(d)   'waiting' | 'approved' | 'rejected' | ''
+//   amount(d)  what the Approval Rules compare
+//   by(d)      uid of the person who asked; byName(d) their name
+//   what(d)    a short description
+//   decider(d) / note(d) after the decision
+const KINDS = {
+  supplier_bill: {
+    col: 'purchase_invoices', label: 'Supplier bill', icon: '📑', page: 'purchaseBills',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.total), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.supplierName, d.billNo && `bill ${d.billNo}`].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
+  supplier_payment: {
+    col: 'supplier_payments', label: 'Payment to a supplier', icon: '💸', page: 'purchaseBills',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.amount), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.supplierName, d.billNo && `bill ${d.billNo}`, d.method].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
+  expense: {
+    col: 'expenses', label: 'Expense', icon: '🧾', page: 'expenses',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.amount), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.payee, d.description].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
+  journal: {
+    col: 'journal_requests', label: 'Journal entry', icon: '📒', page: 'journal',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.total), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.memo, d.ref].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
+  // A write-off waits once the server has checked it (checkedAt).
+  write_off: {
+    col: 'writeoffs', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs',
+    phase: (d) => (d.status === 'pending' ? (d.checkedAt ? 'waiting' : '') : ['approved', 'rejected'].includes(d.status) ? d.status : ''),
+    amount: (d) => num(d.amount), by: (d) => d.requestedBy, byName: (d) => d.requestedByName,
+    what: (d) => [d.customer, d.invoiceNo ? `invoice ${d.invoiceNo}` : ''].filter(Boolean).join(' · '),
+    decider: (d) => d.decidedByName, note: (d) => d.decisionNote,
+  },
+  discount: {
+    col: 'orders', label: 'Order discount', icon: '🏷️', page: 'discounts',
+    phase: (d) => (d.discountStatus === 'pending' ? 'waiting' : ['approved', 'rejected'].includes(d.discountStatus) ? d.discountStatus : ''),
+    amount: (d) => num(d.discount || d.discountAmount), by: (d) => d.repId || d.createdBy, byName: (d) => d.repName || d.createdByName,
+    what: (d) => [d.customer || d.outletName, d.orderId || d.id, d.total ? `order ${num(d.total).toFixed(2)}` : ''].filter(Boolean).join(' · '),
+    decider: (d) => d.discountReviewedByName, note: (d) => d.discountComment,
+  },
+  // Stock: approved is followed by posted (or failed) by erpStockRequest.
+  stock: {
+    col: 'stock_requests', label: 'Stock adjustment', icon: '📦', page: 'stockApprovals',
+    phase: (d) => (d.status === 'pending_approval' ? 'waiting' : d.status === 'rejected' ? 'rejected'
+      : ['approved', 'posted'].includes(d.status) && d.approvedBy ? 'approved' : ''),
+    amount: (d) => num(d.estimatedValue), by: (d) => d.requestedBy, byName: (d) => d.requestedByName,
+    what: (d) => [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''].filter(Boolean).join(' · '),
+    decider: (d) => d.approvedByName, note: (d) => d.decisionNote,
+  },
+};
+
+const DEFAULTS = { push: true, whatsapp: false, remindHours: 24, maxReminders: 3 };
+
+/** The alert settings with defaults filled in and limits applied. */
+function settings(raw) {
+  const s = raw || {};
+  const hours = Math.round(num(s.remindHours));
+  const max = Math.round(num(s.maxReminders));
+  return {
+    push: s.push !== false,
+    whatsapp: s.whatsapp === true,
+    remindHours: s.remindHours === undefined || s.remindHours === null || s.remindHours === '' ? DEFAULTS.remindHours : Math.min(168, Math.max(0, hours)),
+    maxReminders: s.maxReminders === undefined || s.maxReminders === null || s.maxReminders === '' ? DEFAULTS.maxReminders : Math.min(10, Math.max(0, max)),
+  };
+}
+
+/**
+ * What changed for the alerts: 'waiting' (newly waiting), 'approved' or
+ * 'rejected' (just decided), or '' (nothing to tell).
+ */
+function change(kind, before, after) {
+  const k = KINDS[kind];
+  if (!k || !after) return '';
+  const was = before ? k.phase(before) : '';
+  const now = k.phase(after);
+  if (now === was) return '';
+  if (now === 'waiting') return 'waiting';
+  if (was === 'waiting' && (now === 'approved' || now === 'rejected')) return now;
+  return '';
+}
+
+/**
+ * Who is told that an item waits: uids of the active staff whose role the
+ * rules name for the amount (owners count as super admins), never the
+ * person who asked. If nobody fits, the owners.
+ * staff: [{ uid, role, status, isOwner }]
+ */
+function recipients(cfg, kind, d, staff) {
+  const k = KINDS[kind];
+  const roles = AM.approvers(cfg, kind, k.amount(d));
+  const by = str(k.by(d));
+  const list = (staff || []).filter((p) => p && p.uid && p.uid !== by);
+  const named = list.filter((p) => roles.includes(AM.roleOf(p)));
+  const pick = named.length ? named : list.filter((p) => p.isOwner && AM.roleOf(p));
+  return [...new Set(pick.map((p) => p.uid))];
+}
+
+/** The push for "waiting" (reminder: n ≥ 1, how many hours it waited). */
+function waitingMessage(kind, id, d, money, reminder) {
+  const k = KINDS[kind];
+  const m = money || ((n) => num(n).toFixed(2));
+  const who = str(k.byName(d)) || 'Someone';
+  const head = reminder ? `⏰ Still waiting: ${k.label}` : `${k.icon} Approval needed: ${k.label}`;
+  const ago = reminder && reminder.hours ? ` (${reminder.hours} h)` : '';
+  return {
+    title: `${head} ${m(k.amount(d))}`.slice(0, 80),
+    body: `${who}${ago}: ${k.what(d) || k.label}. Open ERP → Approvals.`.slice(0, 180),
+    data: { screen: 'approvals', type: 'approval', kind, id: String(id), notifId: `apr_${kind}_${id}` },
+  };
+}
+
+/** The push to the person who asked once it is decided. */
+function decisionMessage(kind, id, d, outcome, money) {
+  const k = KINDS[kind];
+  const m = money || ((n) => num(n).toFixed(2));
+  const ok = outcome === 'approved';
+  const by = str(k.decider(d));
+  const note = str(k.note(d));
+  return {
+    title: `${ok ? '✅ Approved' : '❌ Turned down'}: ${k.label} ${m(k.amount(d))}`.slice(0, 80),
+    body: `${k.what(d) || k.label}${by ? ` — by ${by}` : ''}${!ok && note ? `. Note: ${note}` : ''}`.slice(0, 180),
+    data: { screen: k.page, type: 'approval_decided', kind, id: String(id), notifId: `apd_${kind}_${id}` },
+  };
+}
+
+/** The WhatsApp text for a waiting item (plain, no links). */
+function waText(kind, d, money, reminder) {
+  const k = KINDS[kind];
+  const m = money || ((n) => num(n).toFixed(2));
+  return [
+    reminder ? `⏰ *Still waiting for approval* (${reminder.hours} h)` : `${k.icon} *Approval needed*`,
+    `${k.label}: *${m(k.amount(d))}*`,
+    k.what(d),
+    `Asked by: ${str(k.byName(d)) || 'someone'}`,
+  ].filter(Boolean).join('\n') + '\n\nOpen the ERP → Approvals to approve or turn it down.';
+}
+
+/**
+ * Is a reminder due for this alert record? rec: { status, lastSentAt,
+ * reminders }. Due when it still waits, remindHours have passed since the
+ * last message, and fewer than maxReminders were sent.
+ */
+function reminderDue(rec, s, nowMs) {
+  const conf = settings(s);
+  if (!rec || rec.status !== 'waiting' || !conf.remindHours) return false;
+  if (num(rec.reminders) >= conf.maxReminders) return false;
+  const last = Date.parse(rec.lastSentAt || rec.sentAt || '');
+  if (!Number.isFinite(last)) return false;
+  return nowMs - last >= conf.remindHours * 3600 * 1000;
+}
+
+/** Hours between an ISO time and now, rounded down. */
+const hoursSince = (iso, nowMs) => Math.max(0, Math.floor((nowMs - (Date.parse(iso || '') || nowMs)) / 3600000));
+
+/** The alert record id for an item. */
+const recordId = (kind, id) => `${kind}_${String(id).replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 200);
+
+module.exports = { KINDS, DEFAULTS, settings, change, recipients, waitingMessage, decisionMessage, waText, reminderDue, hoursSince, recordId };
