@@ -1075,3 +1075,22 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Settings** (Settings tab, `stsb_config/creditReview`): raise by %, lower by %, move to cash after N days. Only an ERP admin can change them.
 - Stored in `stsb_credit_changes` and `stsb_credit_review`; logic: `functions/credit-review.js` (tests: `tests/credit-review.test.js`).
 
+## 53. Outlets going quiet (Sales App, ERP → Quiet outlets)
+
+- **What it is:** catches a regular outlet that stops ordering, before it is lost.
+- **How it is worked out** every morning at 07:31 (`quietOutletsDaily`), from the Sales App orders (cancelled ones don't count):
+  - only outlets with 3 or more order days in the last year;
+  - **usual gap:** the middle (median) number of days between its orders over the last 6 months;
+  - **😴 quiet:** no order for 2 × its usual gap (setting) and at least 14 days (setting). Usually weekly and nothing for 18 days is quiet; usually fortnightly needs 28;
+  - **💤 lost:** no order for 60 days (setting);
+  - **at risk:** what it usually ordered a month (the 90 days before its last order).
+- **Sales App:**
+  - the outlet card shows **😴 Quiet · 18 d** or **💤 Lost**;
+  - on New Order, today's list puts quiet outlets up (after visited ones and promises due), the biggest first;
+  - the account box on the order screen says "No order in 18 days (usually every 7 days). Usually about RM … a month" with **Ask why**: closed, competitor, our prices, we were out of stock, delivery/service, owner away, slow sales, other (with a note). Reps see their own outlets; admins all.
+- **Mondays:** each rep gets one push listing their quiet and lost outlets; the Head of Sales gets a summary: how many, sales at risk, the reps with most, and how many were won back last week.
+- **Won back:** a quiet or lost outlet that orders again is removed from the list and noted (`stsb_quiet_wins`), with how long it was quiet and the reason given.
+- **ERP → Quiet outlets** (Head of Sales, Director, ERP admin): the list with rep, route, days without an order, usual gap, last order, sales at risk and why (filters by status, rep and reason; Excel), totals by reason and by rep (asked why, won back), outlets won back in the last 90 days, and the settings (ERP admin only).
+- **Director dashboard:** a **😴 Outlets stopped ordering** card: sales at risk, lost, not asked why, won back this month and the biggest ones.
+- Stored in `stsb_quiet_outlets`, `stsb_quiet_reasons` and `stsb_quiet_wins`; settings `stsb_config/quietOutlets`; logic: `functions/quiet-outlets.js` (copy: `js/quiet-outlets.js`; tests: `tests/quiet-outlets.test.js`).
+

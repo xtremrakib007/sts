@@ -2058,3 +2058,35 @@ describe('Credit review', () => {
   });
 });
 
+describe('Outlets going quiet', () => {
+  const why = (by, extra = {}) => ({ outletId: 'out1', outletName: 'Kedai', reason: 'price', note: '', quietDays: 18, createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  test('reps see their own quiet outlets and say why; only the server writes the records', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/hos'), { role: 'head_of_sales', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_quiet_outlets/out1'), { outletId: 'out1', repId: 'rep', level: 'quiet', since: 18 });
+      await setDoc(doc(d, 'stsb_quiet_wins/w1'), { outletId: 'out2', repId: 'rep', wonOn: '2026-12-20' });
+    });
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_quiet_outlets/out1')));
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_quiet_outlets/out1')), 'another rep');
+    for (const who of ['admin', 'hos', 'director']) await assertSucceeds(getDoc(doc(as(who), 'stsb_quiet_outlets/out1')), who);
+    await assertFails(getDoc(doc(as('finance'), 'stsb_quiet_outlets/out1')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_quiet_outlets/out1'), { level: 'active' }));
+    await assertSucceeds(setDoc(doc(as('rep'), 'stsb_quiet_reasons/r1'), why('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_quiet_reasons/r2'), why('rep2')), 'in their own name');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_quiet_reasons/r3'), why('rep', { reason: 'bored' })), 'a listed reason');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_quiet_reasons/r4'), why('rep', { extra: 1 })));
+    await assertFails(setDoc(doc(as('driver'), 'stsb_quiet_reasons/r5'), why('driver')));
+    await assertSucceeds(setDoc(doc(as('hos'), 'stsb_quiet_reasons/r6'), why('hos')));
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_quiet_reasons/r1'), { reason: 'stock' }));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_quiet_reasons/r1')));
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_quiet_reasons/r1')));
+    await assertSucceeds(getDoc(doc(as('hos'), 'stsb_quiet_wins/w1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_quiet_wins/w1')));
+    await assertSucceeds(getDoc(doc(as('hos'), 'stsb_config/quietOutlets')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/quietOutlets')));
+  });
+});
+
