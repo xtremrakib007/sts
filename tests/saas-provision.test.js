@@ -217,6 +217,7 @@ test('a package without the website: no shop project, no shop deploy; without th
   const t0 = P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'erp+whatsapp:30', color: '#1E40AF' });
   try {
     assert.deepEqual([t0.modules, t0.products, t0.plan.userLimit, t0.company.color], [['erp', 'hr', 'whatsapp'], ['erp', 'whatsapp'], 30, '#1e40af']);
+    assert.equal(t0.dataRegion, 'asia-southeast1', 'Bangladesh: Singapore');
     assert.equal(t0.firebase.shop, undefined, 'no shop project in the profile');
     assert.equal(P.hasShop(t0), false);
     const { run, calls } = fakeCloud();
@@ -245,12 +246,12 @@ test('the brand from the sign-up: colour into the profile, the logo for the pict
     const got = [];
     const r = await P.fetchBrand(ID, 'https://saas-control.web.app', { fetchFn: async (u) => { got.push(u); return { ok: true, json: async () => ({ color: '#AA0000', logo: 'data:image/png;base64,' + png.toString('base64') }) }; }, log: () => {} });
     assert.deepEqual(got, [`https://saas-control.web.app/api/brand/${ID}`]);
-    assert.deepEqual(r, { color: '#aa0000', logo: true });
+    assert.deepEqual(r, { color: '#aa0000', logo: true, region: 'asia-southeast1' }, 'Bangladesh: Singapore by default');
     assert.equal(JSON.parse(fs.readFileSync(path.join(TENANTS, `${ID}.json`), 'utf8')).company.color, '#aa0000');
     assert.deepEqual(fs.readFileSync(path.join(TENANTS, ID, 'logo.png')), png);
     fs.rmSync(path.join(TENANTS, ID), { recursive: true, force: true });
     const bad = await P.fetchBrand(ID, 'https://saas-control.web.app', { fetchFn: async () => ({ ok: true, json: async () => ({ color: 'red;x', logo: 'data:image/png;base64,PHN2Zz4=' }) }), log: () => {} });
-    assert.deepEqual(bad, { color: '#aa0000', logo: false }, 'not a PNG: left out; a bad colour is ignored');
+    assert.deepEqual(bad, { color: '#aa0000', logo: false, region: 'asia-southeast1' }, 'not a PNG: left out; a bad colour is ignored');
     assert.ok(!fs.existsSync(path.join(TENANTS, ID, 'logo.png')));
     assert.equal(await P.fetchBrand(ID, '', { log: () => {} }), null, 'no platform: the short name is used');
     assert.equal(await P.fetchBrand(ID, 'https://x.web.app', { fetchFn: async () => ({ ok: false }), log: () => {} }), null);

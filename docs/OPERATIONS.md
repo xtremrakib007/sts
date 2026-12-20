@@ -1246,3 +1246,26 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - **without the Sales App**, the Sales App keeps only staff accounts, products and zones;
   - **without WhatsApp**, no WhatsApp message is sent.
 - **Details for the operator:** `saas/README.md`, stage 10.
+
+## 61. Security (ERP → 🔒 Security)
+
+- **Security page (Director and owner):** ERP → 🔒 Security.
+  - Sign-ins of the last 180 days: who, when, which app (Sales App, Android, ERP), the internet address and the device.
+  - Failed sign-ins of the last 90 days, with a warning when one address or one account fails 10 times within an hour.
+  - Whether the password rule was applied.
+- **Security policy (owner only, saved in `config/security`):**
+  - **Sign out when idle:** off, or after 5 minutes to 8 hours with no use. The time is shared by all open tabs. A warning shows a minute before. Web only: the Android app is not signed out.
+  - **Two-step sign-in:** requires an authenticator code from the owner and admins, even when the plan does not require it.
+  - **Minimum password length:** 8 to 64 characters. The apps check it, and the server sets it as the Firebase password policy (`securityPolicyApply`), so older apps cannot get round it.
+  - **Office internet addresses for the ERP:** up to 50 addresses or ranges (for example `203.0.113.0/24`). Leave the list empty to allow everyone.
+    - The ERP then opens only from those addresses; the Sales App is not affected.
+    - **➕ Add this address** adds the one you are on, and the page warns before you lock yourself out.
+    - This is a screen-level check: it stops ERP use from elsewhere, but it is not a network firewall on the data.
+- **Server:** `securityApi` records sign-ins (`signins`) and failed sign-ins (`signinFails`; email addresses partly hidden, at most 30 an hour from one address). `securityLogCleanup` removes old records every night.
+- **Browser headers (Firebase Hosting):** HSTS, no MIME sniffing, a strict referrer policy and a permissions policy on every page. The app and the ERP can't be put inside another site's frame; `/customer` still can, because the shop frames it.
+- **App Check (off until a key is set):**
+  1. In Google Cloud → reCAPTCHA, create a **website key** for the app's domains.
+  2. In GitHub → Settings → Secrets and variables → Actions → **Variables**, add `APPCHECK_SITE_KEY` with the key. The next deploy turns App Check on in the Sales App (web) and the ERP.
+  3. In Firebase → App Check, register the web app with that key and **watch** the requests for a week ("monitor").
+  4. Only then **enforce** for Firestore and Storage. The Android app does not send App Check yet (Play Integrity is not set up), so enforcing would block it: keep it on "monitor" while the Android app is in use.
+- **SaaS companies:** each company's App Check key goes in `tenants.json` as `security.appCheckSiteKey`. The company chooses where its data is kept at sign-up (Singapore, Mumbai, Tokyo, Sydney, Belgium, Frankfurt, London, Dammam or Iowa). The cloud functions still run in `us-central1`.

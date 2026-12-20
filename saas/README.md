@@ -306,3 +306,12 @@ A company buys **any one, any mix, or all** of five products. It is always its o
 - Repository variable needed: `SAAS_CONSOLE_PROJECT` (already set for the console). The platform's address comes from it.
 
 `tests/saas-packages.test.js` covers the prices, the sign-up, the platform, the apps and the wiring.
+
+## Security and data region (stage 11)
+
+- **Data region:** the sign-up page asks where the company's data is kept, and suggests the region nearest its country.
+  - `provision.js` creates Firestore and the Storage bucket there. A company made by hand takes `--region <id>`, for example `--region europe-west3`; without it the region nearest the country is used.
+  - The list is `REGIONS` in `saas/provision.js` (the same as `DATA_REGIONS` in `billing.js`). EU countries default to Belgium (`europe-west1`).
+  - The region can't be changed once the database exists.
+- **App Check:** put the company's reCAPTCHA website key in `tenants.json` as `"security": { "appCheckSiteKey": "..." }`. `deploy.js` builds the apps with it. Without a key, App Check stays off for that company.
+- **The security policy** (idle sign-out, two-step sign-in, password length, office addresses) is set by each company's owner in ERP → 🔒 Security. See docs/OPERATIONS.md §61.

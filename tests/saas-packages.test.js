@@ -104,7 +104,7 @@ test('platform: a package sign-up is billed as a package and set up with its pro
   assert.match(decodeURIComponent(bill.body), /Sales App \+ WhatsApp automation \(2 products, 10% off\) \(monthly\) — Kedai Maju Sdn Bhd/);
   assert.deepEqual(w.dispatched()[0].plan, 'sales+whatsapp', 'the set-up gets the package');
   assert.deepEqual(w.docs.get('brands/kedai').color, '#aa0000');
-  assert.deepEqual(await w.h.brand('kedai'), { status: 200, json: { color: '#aa0000', logo: PNG } });
+  assert.deepEqual(await w.h.brand('kedai'), { status: 200, json: { color: '#aa0000', logo: PNG, region: '' } });
   assert.equal((await w.h.brand('nobody')).status, 404);
   assert.equal((await w.h.brand('../x')).status, 404);
   // A bad logo is refused before anything is made

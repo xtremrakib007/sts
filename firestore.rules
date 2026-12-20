@@ -56,9 +56,13 @@ service cloud.firestore {
     // that sign-in's auth_time. Until then they have no admin powers. A new
     // sign-in has a new auth_time, so it needs a new code. Off (the default,
     // and always for a company without a plan) → no code needed.
+    // Sign-in codes: required by the platform (the plan) or by the company's
+    // own policy (config/security, ERP → 🔒 Security).
     function _otpRequired() {
-      return exists(/databases/$(database)/documents/config/subscription)
-        && get(/databases/$(database)/documents/config/subscription).data.get('adminOtp', false) == true;
+      return (exists(/databases/$(database)/documents/config/subscription)
+          && get(/databases/$(database)/documents/config/subscription).data.get('adminOtp', false) == true)
+        || (exists(/databases/$(database)/documents/config/security)
+          && get(/databases/$(database)/documents/config/security).data.get('adminOtp', false) == true);
     }
     function _otpOk() {
       return request.auth != null
@@ -981,13 +985,40 @@ service cloud.firestore {
     // CONFIG / SETTINGS
     // ─────────────────────────────────────────────────────────────────────────
 
+    function _secPolicyOk(d) {
+      return d.keys().hasOnly(['idleMinutes', 'adminOtp', 'minPasswordLength', 'ipAllow', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && d.idleMinutes in [0, 5, 10, 15, 30, 60, 120, 240, 480]
+        && d.adminOtp is bool
+        && d.minPasswordLength is int && d.minPasswordLength >= 8 && d.minPasswordLength <= 64
+        && d.ipAllow is list && d.ipAllow.size() <= 50
+        && d.updatedBy == request.auth.uid && d.updatedAt is string;
+    }
+    // Sign-in records, failed attempts and the password policy's result: the
+    // server writes them (functions securityApi); admins and the owner read them.
+    match /signins/{id} {
+      allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
+    match /signinFails/{id} {
+      allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
+    match /securityStatus/{id} {
+      allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+      allow write: if false;
+    }
+
     match /config/{docId} {
       // config/webPush holds only the public Web Push key: anyone signed in
       // (also ERP-only staff) needs it to turn on browser notifications.
       allow read:  if isSignedIn() && (docId == 'webPush' || _isAdminOrSub(ud()) || _isFieldUser(ud()));
       // config/subscription is the company's plan (SaaS): only the platform
       // (Admin SDK, saas/plan.js) writes it, never the company itself.
-      allow write: if isSignedIn() && _isOwner(ud()) && docId != 'subscription';
+      allow write: if isSignedIn() && _isOwner(ud()) && !(docId in ['subscription', 'security']);
+      // config/security: the security policy (js/security.js), the owner only, checked.
+      // Everyone signed in reads it (idle sign-out, the password length).
+      allow read: if isSignedIn() && docId == 'security';
+      allow write: if isSignedIn() && docId == 'security' && (_isOwner(ud()) || isStsbERPAdmin()) && _secPolicyOk(request.resource.data);
       // config/featureAccess: who gets the temperature check / free goods
       // (js/feature-access.js). Read by everyone signed in; set by admins.
       // config/subscription (the plan, and whether sign-in codes are on) is

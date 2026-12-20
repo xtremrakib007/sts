@@ -74,7 +74,7 @@ jobs:
       - name: Build the site
         if: env.SKIP != '1'
         env:
-          CSP: "default-src 'self'; connect-src 'self' https://api.github.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+          CSP: "default-src 'self'; connect-src 'self' https://api.github.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
         run: |
           d="$RUNNER_TEMP/platform"
           mkdir -p "$d/site/console"
@@ -99,7 +99,10 @@ jobs:
           node -e '
             const pay = process.env.PAYMENTS === "1";
             const cfg = { hosting: { public: "site", trailingSlash: true,
-              headers: [{ source: "**", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Content-Security-Policy", value: process.env.CSP }] },
+              headers: [{ source: "**", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Content-Security-Policy", value: process.env.CSP },
+                          { key: "Strict-Transport-Security", value: "max-age=31536000" }, { key: "X-Content-Type-Options", value: "nosniff" },
+                          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, { key: "X-Frame-Options", value: "DENY" },
+                          { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(), payment=()" }] },
                         { source: "/console/**", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
               rewrites: pay ? [{ source: "/api/**", function: "api" }] : [] } };
             if (pay) { cfg.functions = { source: "functions" }; cfg.firestore = { rules: "firestore.rules" }; }

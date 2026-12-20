@@ -239,7 +239,8 @@ async function saveUser() {
   const jobTitle=(document.getElementById('uJobTitle')?.value||'').trim().slice(0,60);
   const deviceLock=document.getElementById('uDeviceLock')?.checked!==false;
   if(!name||!email||!pwd){showToast('Name, email and password required','error');return;}
-  if(pwd.length<6){showToast('Password must be at least 6 characters','error');return;}
+  // The company's password length (ERP → 🔒 Security, js/security.js).
+  {const why=window.Security?Security.passwordProblem(window.__SEC_POLICY,pwd):(pwd.length<6?'At least 6 characters':'');if(why){showToast('Password: '+why,'error');return;}}
 
   // Determine zoneId: owner picks from dropdown; zone admin assigns their own zone
   const uZoneSel=document.getElementById('uZone');

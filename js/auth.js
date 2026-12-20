@@ -231,10 +231,17 @@ async function doLogin() {
       'auth/network-request-failed':'Network error. Check your internet connection and try again.',
     };
     showToast(msgs[err.code]||('Login failed: '+err.message),'error');
+    // A wrong password is recorded for the owner (ERP → 🔒 Security), the email masked.
+    if(['auth/wrong-password','auth/invalid-credential','auth/user-not-found','auth/too-many-requests'].includes(err.code))_secReportFail(e);
   }
 }
+// ─── Security (js/security.js): the server's securityApi ───
+function _secUrl(path){const pid=window.__SF?.auth?.app?.options?.projectId;return pid?`https://us-central1-${pid}.cloudfunctions.net/securityApi${path}`:'';}
+function _secApp(){return window.Capacitor?.isNativePlatform?.()?'android':'sales';}
+function _secReportFail(email){const u=_secUrl('/failed');if(!u||!email)return;fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(email).slice(0,200),app:_secApp()})}).catch(()=>{});}
 
 async function doLogout() {
+  if(window.__secIdleStop){window.__secIdleStop();window.__secIdleStop=null;}
   _clearDeviceGate();
   stopCamera();
   stopLocationTracking();
@@ -324,7 +331,7 @@ async function doChangePassword() {
   const newPwd=document.getElementById('cpNew').value;
   const confirm=document.getElementById('cpConfirm').value;
   if(!current){showToast('Enter your current password','warn');return;}
-  if(!newPwd||newPwd.length<6){showToast('New password must be at least 6 characters','warn');return;}
+  {const why=window.Security?Security.passwordProblem(window.__SEC_POLICY,newPwd):(!newPwd||newPwd.length<6?'At least 6 characters':'');if(why){showToast('New password: '+why,'warn');return;}}
   if(newPwd!==confirm){showToast('New passwords do not match','error');return;}
   if(newPwd===current){showToast('New password must be different from current password','warn');return;}
   const btn=document.querySelector('#mChangePwd .btn-primary');

@@ -686,6 +686,8 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/qrcode.js"></script>
 <script defer src="/vendor/countries.js"></script>
 <script defer src="/vendor/plan.js"></script>
+<script defer src="/vendor/security.js"></script>
+<script src="/appcheck-config.js"></script>
 <script defer src="/vendor/invoice-template.js"></script>
 <script defer src="/vendor/advance-core.js"></script>
 <script defer src="/vendor/product-import.js"></script>
@@ -749,6 +751,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/write-excel-file.js"></script>
 <script type="module">
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getStorage, ref as _stRef, uploadBytes as _stUpload, getDownloadURL as _stUrl, deleteObject as _stDel, getBytes as _stBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getMessaging, getToken, onMessage, isSupported as _msgSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
@@ -889,7 +892,7 @@ window.selectTenant = function(tenantId) {
   // Initialize Firebase for this tenant (shared project, tenant-scoped collections)
   try {
     const existing = getApps().find(a => a.name === tenantId);
-    const fbApp = existing || initializeApp(SHARED_CONFIG, tenantId);
+    const fbApp = existing || _withAppCheck(initializeApp(SHARED_CONFIG, tenantId));
     _auth = getAuth(fbApp);
     _db = getFirestore(fbApp);
     // Listen to auth state
@@ -898,6 +901,7 @@ window.selectTenant = function(tenantId) {
         const r = await resolvePortalProfile(user, _selectedLoginRole);
         if (!r.ok) { await denyPortalLogin(r.error); return; }
         if (!(await _adminOtpGate(user, r.profile))) return;
+        if (!(await _secGate(user))) return;
         _user = { uid: user.uid, ...r.profile };
         _appRole = _selectedLoginRole;
         showApp();
@@ -948,10 +952,70 @@ async function resolvePortalProfile(user, app) {
 }
 // The owner and admins confirm each sign-in with an authenticator code
 // (/vendor/admin-otp.js); without it the rules give them no admin powers.
+// ─── Security (/vendor/security.js; ERP → 🔒 Security) ───
+// Firebase App Check: on when the build set a site key (/appcheck-config.js).
+function _withAppCheck(app) {
+  const key = window.STSB_APPCHECK_KEY;
+  if (key && !window.Capacitor?.isNativePlatform?.()) {
+    try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key), isTokenAutoRefreshEnabled: true }); }
+    catch (e) { console.warn('[appcheck]', e.message); }
+  }
+  return app;
+}
+const _secUrl = (path) => `https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/securityApi${path}`;
+// A wrong password is recorded for the owner (the email masked).
+function _secReportFail(email, code) {
+  if (!email || !['auth/wrong-password', 'auth/invalid-credential', 'auth/user-not-found', 'auth/too-many-requests'].includes(code)) return;
+  fetch(_secUrl('/failed'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: String(email).slice(0, 200), app: 'erp' }) }).catch(() => {});
+}
+/**
+ * After sign-in: the server records it with its address and says whether the
+ * ERP may open from there (the office addresses); then idle sign-out.
+ * Returns false when the ERP must not open (the person is signed out).
+ */
+async function _secGate(user) {
+  let policy = null;
+  try { const d = await getDoc(doc(_db, 'config', 'security')); policy = d.exists() ? d.data() : null; } catch (e) { /* not set */ }
+  window.__SEC_POLICY = policy;
+  const P = window.Security ? window.Security.of(policy) : null;
+  let r = null;
+  try {
+    const t = await user.getIdToken();
+    const res = await fetch(_secUrl('/signin'), { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ app: 'erp' }) });
+    r = res.ok ? await res.json() : null;
+  } catch (e) { r = null; }
+  window.__SEC_IP = (r && r.ip) || '';
+  // Office addresses set but the server could not be asked: closed, not open.
+  if (P && P.ipAllow.length && !(r && r.allowed === true)) {
+    const el = document.createElement('div');
+    el.id = 'secBlocked';
+    el.style.cssText = 'position:fixed;inset:0;z-index:10001;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px';
+    el.innerHTML = `<div style="max-width:420px;text-align:center"><div style="font-size:46px;margin-bottom:10px">🏢</div>
+      <div style="font-size:19px;font-weight:800;margin-bottom:8px">The ERP opens only from the office</div>
+      <div style="font-size:14px;color:var(--tx2);line-height:1.6">Your company allows the ERP only from its own network${r && r.ip ? ` (you are on ${_esc(r.ip)})` : ''}. Connect to the office network or VPN and sign in again.</div></div>`;
+    document.body.appendChild(el);
+    try { await signOut(_auth); } catch (e) { /* already out */ }
+    return false;
+  }
+  if (P && P.idleMinutes > 0 && !window.__secIdleStop) {
+    window.__secIdleStop = window.Security.idleWatch({
+      minutes: P.idleMinutes,
+      onWarn: () => showToast('No activity: you will be signed out in a minute', 'warn'),
+      onIdle: async () => { try { await signOut(_auth); } catch (e) { /* ignore */ } location.reload(); },
+    });
+  }
+  return true;
+}
+
+async function _otpPolicy() {
+  const [s, p] = await Promise.all([getDoc(doc(_db, 'config', 'subscription')), getDoc(doc(_db, 'config', 'security')).catch(() => null)]);
+  return { adminOtp: window.Security ? window.Security.otpRequired(s.exists() ? s.data() : null, p && p.exists() ? p.data() : null) : (s.exists() && s.data().adminOtp === true) };
+}
 async function _adminOtpGate(user, profile) {
   if (!window.AdminOtp || !AdminOtp.needs(profile.role)) return true;
   // Optional, per company: only when turned on (config/subscription.adminOtp).
-  const on = await AdminOtp.isOn(async () => { const s = await getDoc(doc(_db, 'config', 'subscription')); return s.exists() ? s.data() : null; });
+  // Required by the plan or by the company's own policy (config/security).
+  const on = await AdminOtp.isOn(_otpPolicy);
   if (on === false) return true;
   const ok = await AdminOtp.gate({ user, role: profile.role, projectId: SHARED_CONFIG.projectId, issuer: 'STSB',
     signOut: () => signOut(_auth) });
@@ -1002,7 +1066,7 @@ window.doLogin = async function() {
   if (!_auth) {
     try {
       const existing = getApps().find(a => a.name === 'tenant_stsb');
-      const fbApp = existing || initializeApp(SHARED_CONFIG, 'tenant_stsb');
+      const fbApp = existing || _withAppCheck(initializeApp(SHARED_CONFIG, 'tenant_stsb'));
       _auth = getAuth(fbApp);
       _db = getFirestore(fbApp);
       onAuthStateChanged(_auth, async (user) => {
@@ -1010,6 +1074,7 @@ window.doLogin = async function() {
           const r = await resolvePortalProfile(user, 'erp');
           if (!r.ok) { await denyPortalLogin(r.error); return; }
           if (!(await _adminOtpGate(user, r.profile))) return;
+          if (!(await _secGate(user))) return;
           _user = { uid: user.uid, ...r.profile };
           _appRole = 'erp';
           showApp();
@@ -1026,10 +1091,12 @@ window.doLogin = async function() {
     await signInWithEmailAndPassword(_auth, email, pwd);
   } catch(ex) {
     err.textContent = ex.message.replace('Firebase: ','');
+    _secReportFail(email, ex.code);
   }
 };
 
 window.doLogout = async () => {
+  if (window.__secIdleStop) { window.__secIdleStop(); window.__secIdleStop = null; }
   if (_auth) await signOut(_auth);
 };
 
@@ -1053,7 +1120,7 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'mustSell', 'quietOutlets', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1432,6 +1499,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="approvalHistory" onclick="goPage('approvalHistory')"><span class="ico">🗂️</span> Approval History</div>
       <div class="sb-item" data-page="approvalDelays" onclick="goPage('approvalDelays')"><span class="ico">⏱️</span> Approval Delays</div>
       <div class="sb-item" data-page="accessReview" onclick="goPage('accessReview')"><span class="ico">🔑</span> Who has access</div>
+      <div class="sb-item" data-page="security" onclick="goPage('security')"><span class="ico">🔒</span> Security</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
@@ -1479,6 +1547,7 @@ const pageConfig = {
   approvalHistory:{title:'Approval History', icon:'🗂️'},
   approvalDelays:{title:'Approval Delays', icon:'⏱️'},
   accessReview:   {title:'Who has access', icon:'🔑'},
+  security:       {title:'Security', icon:'🔒'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1629,6 +1698,7 @@ window.goPage = function(page) {
     approvalHistory: () => window.approvalHistoryPage(),
     approvalDelays: () => window.approvalDelaysPage(),
     accessReview: () => window.accessReviewPage(),
+    security: () => window.securityPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -6827,6 +6897,112 @@ window.accessReviewPage = async function(reload) {
   _arRender();
 };
 window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
+
+// ── 🔒 Security (/vendor/security.js; functions securityApi) ──
+// The company's policy (config/security, the owner edits it), sign-ins with
+// their address, failed attempts, and what is switched on.
+window.securityPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const S = window.Security;
+  if (!S) { mc.innerHTML = '<div style="padding:30px;color:var(--tx3)">Loading…</div>'; return; }
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Reading the security settings…</div>';
+  let pol, sub, ins, fails, status;
+  try {
+    [pol, sub, ins, fails, status] = await Promise.all([
+      getDoc(doc(_db, 'config', 'security')),
+      getDoc(doc(_db, 'config', 'subscription')).catch(_soft(() => null, 'Plan')),
+      getDocs(query(collection(_db, 'signins'), orderBy('at', 'desc'), limit(150))).catch(_soft(() => ({ docs: [] }), 'Sign-ins')),
+      getDocs(query(collection(_db, 'signinFails'), orderBy('at', 'desc'), limit(300))).catch(_soft(() => ({ docs: [] }), 'Failed sign-ins')),
+      getDoc(doc(_db, 'securityStatus', 'auth')).catch(_soft(() => null, 'Password policy')),
+    ]);
+  } catch (e) { mc.innerHTML = _errBox(e); return; }
+  const raw = pol.exists() ? pol.data() : null;
+  const P = S.of(raw);
+  const plan = sub && sub.exists() ? sub.data() : null;
+  const otpByPlan = !!(plan && plan.adminOtp === true);
+  const st = status && status.exists() ? status.data() : null;
+  const signins = ins.docs.map(d => d.data());
+  const failed = fails.docs.map(d => d.data());
+  const sus = S.suspicious(failed.map(f => ({ at: Date.parse(f.at) || 0, ip: f.ip, email: f.email })), Date.now());
+  const canEdit = _user && (_user.role === 'super_admin' || _user.isOwner === true);
+  const myIp = window.__SEC_IP || '';
+  const when = (iso) => { const t = Date.parse(iso); return t ? new Date(t).toLocaleString() : '—'; };
+  const appName = { erp: 'ERP', sales: 'Sales App (web)', android: 'Android app' };
+  const card = (ico, title, value, note, ok) => `<div class="card" style="padding:14px"><div style="font-size:12px;color:var(--tx3)">${ico} ${_esc(title)}</div>
+    <div style="font-size:16px;font-weight:800;margin:4px 0;color:${ok ? 'var(--grn)' : 'var(--tx)'}">${_esc(value)}</div><div style="font-size:11.5px;color:var(--tx3)">${note}</div></div>`;
+  const otpOn = otpByPlan || P.adminOtp;
+  const cards = [
+    card('🔐', 'Two-step sign-in (owner and admins)', otpOn ? 'Required' : 'Off', otpByPlan ? 'Required by your plan' : P.adminOtp ? 'Required by your policy' : 'Turn it on below', otpOn),
+    card('⏳', 'Idle sign-out', P.idleMinutes ? `${P.idleMinutes} minutes` : 'Never', 'ERP and Sales App in a browser', P.idleMinutes > 0),
+    card('🔑', 'Password length', `${P.minPasswordLength}+ characters`, st ? (st.applied ? 'Also enforced by Firebase sign-in' : 'Checked by the apps (Firebase: ' + _esc((st.error || '').slice(0, 60)) + ')') : 'Checked by the apps', P.minPasswordLength >= 10),
+    card('🏢', 'ERP from', P.ipAllow.length ? `${P.ipAllow.length} office address${P.ipAllow.length > 1 ? 'es' : ''}` : 'Anywhere', P.ipAllow.length ? 'Other places are refused' : 'Add your office network below', P.ipAllow.length > 0),
+    card('🛡️', 'App Check', window.STSB_APPCHECK_KEY ? 'On (this site)' : 'Not set up', window.STSB_APPCHECK_KEY ? 'Enforce it in Firebase console → App Check' : 'docs/OPERATIONS.md §61', !!window.STSB_APPCHECK_KEY),
+    card('🔒', 'Connections', 'HTTPS only', 'HSTS, no framing by other sites, no content sniffing', true),
+  ].join('');
+  const warn = (sus.ips.length || sus.emails.length) ? `<div class="card" style="padding:12px;border-color:#fca5a5;background:#fef2f2;margin-bottom:12px"><b>⚠️ Many failed sign-ins in the last hour</b>
+    <div style="font-size:12.5px;margin-top:4px">${[...sus.emails.map(x => `${_esc(x.key)}: ${x.n} tries`), ...sus.ips.map(x => `from ${_esc(x.key)}: ${x.n} tries`)].join(' · ')}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:4px">Firebase slows down repeated tries by itself. If it is one of your people, reset their password; if not, add your office addresses below.</div></div>` : '';
+  const insRows = signins.slice(0, 100).map(x => `<tr><td style="font-size:12px;white-space:nowrap">${_esc(when(x.at))}</td><td style="font-size:12px">${_esc(x.name || x.email || x.uid)}<div style="font-size:11px;color:var(--tx3)">${_esc(x.role || '')}</div></td>
+    <td style="font-size:12px">${_esc(appName[x.app] || x.app)}</td><td style="font-size:12px;font-family:monospace">${_esc(x.ip || '')}</td><td style="font-size:12px">${_esc(x.device || '')}</td>
+    <td style="font-size:12px">${x.allowed === false ? '<span style="color:var(--red);font-weight:700">Refused</span>' : '✓'}</td></tr>`).join('');
+  const failRows = failed.slice(0, 100).map(x => `<tr><td style="font-size:12px;white-space:nowrap">${_esc(when(x.at))}</td><td style="font-size:12px">${_esc(x.email)}</td><td style="font-size:12px">${_esc(appName[x.app] || x.app)}</td>
+    <td style="font-size:12px;font-family:monospace">${_esc(x.ip || '')}</td><td style="font-size:12px">${_esc(x.device || '')}</td></tr>`).join('');
+  const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${_esc(label)}</option>`;
+  const form = canEdit ? `<div class="card" style="padding:16px;margin-top:14px"><div style="font-weight:800;margin-bottom:10px">Your company's policy</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+      <label class="flbl">Sign out after no use<select id="secIdle" class="finp">${S.IDLE_CHOICES.map(m => opt(m, P.idleMinutes, m ? (m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`) : 'Never')).join('')}</select></label>
+      <label class="flbl">Shortest password<input id="secLen" class="finp" type="number" min="8" max="64" value="${P.minPasswordLength}"></label>
+      <label class="flbl" style="display:flex;gap:8px;align-items:center;margin-top:18px"><input id="secOtp" type="checkbox" ${P.adminOtp || otpByPlan ? 'checked' : ''} ${otpByPlan ? 'disabled' : ''}> Owner and admins confirm each sign-in with an authenticator app</label>
+    </div>
+    <label class="flbl" style="margin-top:12px;display:block">ERP only from these addresses <span style="color:var(--tx3);font-weight:400">(one per line: 203.0.113.7 or a range 203.0.113.0/24; empty = anywhere)</span>
+      <textarea id="secIps" class="finp" rows="4" style="font-family:monospace" oninput="secCheckIps()">${_esc(P.ipAllow.join('\n'))}</textarea></label>
+    <div style="font-size:12px;color:var(--tx3);margin-top:4px">Your address now: <b style="font-family:monospace">${_esc(myIp || 'unknown')}</b>${myIp ? ` <button class="btn btn-ghost btn-sm" onclick="secAddMyIp()">＋ Add it</button>` : ''}</div>
+    <div id="secIpWarn" style="font-size:12.5px;color:var(--red);margin-top:4px"></div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:8px">Turning sign-in codes on: the owner and admins are asked to set up an authenticator app at their next sign-in (and must sign in again now to keep admin powers).</div>
+    <div style="margin-top:12px"><button class="btn btn-primary" id="secSave" onclick="secSave()">Save policy</button></div></div>`
+    : `<div class="card" style="padding:12px;margin-top:14px;font-size:13px;color:var(--tx3)">Only the owner changes the security policy.</div>`;
+  mc.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px">${cards}</div>${warn}
+    <div class="card" style="padding:0;overflow:auto"><div style="padding:12px 14px;font-weight:800">Recent sign-ins</div>
+      <table class="tbl"><thead><tr><th>When</th><th>Who</th><th>App</th><th>Address</th><th>Device</th><th></th></tr></thead><tbody>${insRows || '<tr><td colspan="6" style="color:var(--tx3);font-size:12px">None yet</td></tr>'}</tbody></table></div>
+    <div class="card" style="padding:0;overflow:auto;margin-top:12px"><div style="padding:12px 14px;font-weight:800">Failed sign-ins</div>
+      <table class="tbl"><thead><tr><th>When</th><th>Email</th><th>App</th><th>Address</th><th>Device</th></tr></thead><tbody>${failRows || '<tr><td colspan="5" style="color:var(--tx3);font-size:12px">None</td></tr>'}</tbody></table></div>
+    ${form}
+    <div style="font-size:12px;color:var(--tx3);margin-top:10px">Sign-ins are kept 180 days, failed attempts 90. Who has which role: <a href="#" onclick="goPage('accessReview');return false">🔑 Who has access</a>. Every change: <a href="#" onclick="goPage('auditTrail');return false">🛡️ Audit Trail</a>.</div>`;
+  if (canEdit) secCheckIps();
+};
+window.secCheckIps = function() {
+  const el = document.getElementById('secIps');
+  const w = document.getElementById('secIpWarn');
+  if (!el || !w || !window.Security) return;
+  const lines = el.value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+  const bad = lines.filter(x => !window.Security.cidr(x));
+  w.textContent = bad.length ? `Not an address: ${bad.slice(0, 3).join(', ')}` : window.Security.lockoutWarning(lines, window.__SEC_IP || '');
+};
+window.secAddMyIp = function() {
+  const el = document.getElementById('secIps');
+  if (!el || !window.__SEC_IP) return;
+  const lines = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+  if (!lines.includes(window.__SEC_IP)) lines.push(window.__SEC_IP);
+  el.value = lines.join('\n');
+  secCheckIps();
+};
+window.secSave = async function() {
+  const S = window.Security;
+  let v;
+  try {
+    v = S.check({ idleMinutes: document.getElementById('secIdle').value, minPasswordLength: document.getElementById('secLen').value,
+      adminOtp: document.getElementById('secOtp').checked && !document.getElementById('secOtp').disabled, ipAllow: document.getElementById('secIps').value });
+  } catch (e) { showToast(e.message, 'error'); return; }
+  const lock = S.lockoutWarning(v.ipAllow, window.__SEC_IP || '');
+  if (lock && !confirm(lock + '\n\nSave anyway?')) return;
+  const btn = document.getElementById('secSave');
+  if (btn) btn.disabled = true;
+  try {
+    await setDoc(doc(_db, 'config', 'security'), { ...v, updatedBy: _auth.currentUser.uid, updatedByName: _user?.name || _auth.currentUser.email || '', updatedAt: new Date().toISOString() });
+    showToast('Security policy saved', 'success');
+    securityPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+};
 
 // ── Cash forecast (/vendor/cash-forecast.js) ──
 // 13 weeks ahead: open invoices (moved by how late each customer pays), open

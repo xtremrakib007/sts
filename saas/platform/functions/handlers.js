@@ -150,7 +150,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     // its checkout completes (card saved, trial started); without a trial, when the first payment arrives.
     const now = q.provider === 'billplz' && trialDays > 0;
     await db.set(`signups/${s.id}`, { ...fields, ip: ipKey, status: now ? 'setting_up' : 'payment', at: new Date().toISOString() });
-    await db.set(`brands/${s.id}`, { color: s.color || '', logo, at: new Date().toISOString() });
+    await db.set(`brands/${s.id}`, { color: s.color || '', logo, region: s.region || '', at: new Date().toISOString() });
     if (now) {
       await db.set(`companies/${s.id}`, company);
       await setUp(s, { due: trialEnd, pay_url: pay.url }, trialEnd);
@@ -237,7 +237,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   async function brand(id) {
     if (!/^[a-z][a-z0-9-]{2,19}$/.test(String(id || ''))) return { status: 404, json: { error: 'Not found' } };
     const b = await db.get(`brands/${id}`);
-    return b ? { status: 200, json: { color: b.color || '', logo: b.logo || '' } } : { status: 404, json: { error: 'Not found' } };
+    return b ? { status: 200, json: { color: b.color || '', logo: b.logo || '', region: b.region || '' } } : { status: 404, json: { error: 'Not found' } };
   }
 
   return { signup, brand, billplzCallback, renewals, stripeWebhook, workflow, rspos, posReady, label };

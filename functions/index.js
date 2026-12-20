@@ -4482,8 +4482,9 @@ async function _otpRole(uid) {
 // Sign-in codes are optional, per company: config/subscription.adminOtp
 // (saas/plan.js --admin-otp on). Off by default and for Sairah (no plan).
 async function _otpOn() {
-  const s = await db().doc('config/subscription').get();
-  return s.exists && s.get('adminOtp') === true;
+  // Required by the platform (the plan) or by the company's own policy (ERP → 🔒 Security).
+  const [s, p] = await Promise.all([db().doc('config/subscription').get(), db().doc('config/security').get()]);
+  return require('./security').otpRequired(s.exists ? s.data() : null, p.exists ? p.data() : null);
 }
 async function _otpMark(uid, authTime) {
   const user = await admin.auth().getUser(uid);
@@ -5351,7 +5352,7 @@ async function _accessSnapshot(reason) {
   const staff = AR.build(A, E, auths, O);
   await db().doc(`${_AR_COL()}/latest`).set({
     staff, reason, at: FieldValue.serverTimestamp(), builtAt: new Date().toISOString(),
-    twoStepRequired: sub.exists && sub.get('adminOtp') === true,
+    twoStepRequired: await _otpOn(),
   });
   return staff.length;
 }
@@ -5433,5 +5434,112 @@ exports.directorWeeklySummary = functions.pubsub.schedule('0 8 * * 1').timeZone(
   if (!to.length) return null;
   await _sendPush(await _aaTokens(to), msg.title, msg.body, msg.data);
   console.log(`[director] weekly summary to ${to.length}: ${msg.body}`);
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// SECURITY (ERP → 🔒 Security; functions/security.js = js/security.js)
+// config/security: the company's policy (idle sign-out, sign-in codes,
+// password length, office addresses for the ERP).
+//   POST …/securityApi/signin  (Bearer ID token) {app}: records the sign-in with
+//        its address in signins/, and says whether the ERP may open from there.
+//   POST …/securityApi/failed  {email, app}: a failed sign-in, kept in signinFails/
+//        with the email masked; at most 30 an hour per address.
+// Only the server writes signins/ and signinFails/; admins read them.
+// ─────────────────────────────────────────────────────────────
+const SEC = require('./security');
+const _secPolicy = async () => { const s = await db().doc('config/security').get(); return SEC.of(s.exists ? s.data() : null); };
+const _clientIp = (req) => String(req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim().slice(0, 64);
+exports.securityApi = functions.https.onRequest(async (req, res) => {
+  // Token-based (no cookies), so any origin may call it: the Sales App also runs in the Android app.
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+  const route = req.path.replace(/\/+$/, '');
+  const ip = _clientIp(req);
+  const app = ['erp', 'sales', 'android'].includes((req.body || {}).app) ? req.body.app : 'sales';
+  const nowIso = new Date().toISOString();
+  try {
+    if (route === '/failed') {
+      const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
+      if (!email) { res.status(400).json({ error: 'email' }); return; }
+      const hour = nowIso.slice(0, 13);
+      const rate = db().doc(`signinFailRate/${(ip || 'unknown').replace(/[^0-9a-fA-F]/g, '_')}_${hour.replace(/\D/g, '')}`);
+      const n = await db().runTransaction(async (tx) => {
+        const s = await tx.get(rate);
+        const c = (s.exists ? s.get('n') : 0) + 1;
+        tx.set(rate, { n: c, at: nowIso });
+        return c;
+      });
+      if (n > 30) { res.status(429).json({ ok: false }); return; }
+      await db().collection('signinFails').add({ email: SEC.maskEmail(email), emailKey: crypto.createHash('sha256').update(email).digest('hex').slice(0, 24), ip, app, device: SEC.device(req.get('user-agent')), at: nowIso });
+      res.json({ ok: true });
+      return;
+    }
+    if (route === '/signin') {
+      const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+      if (!m) { res.status(401).json({ error: 'Sign in first.' }); return; }
+      let tok;
+      try { tok = await admin.auth().verifyIdToken(m[1], true); } catch (e) { res.status(401).json({ error: 'Sign in again.' }); return; }
+      const [policy, u] = await Promise.all([_secPolicy(), db().doc(`users/${tok.uid}`).get()]);
+      const allowed = app !== 'erp' || SEC.ipAllowed(policy, ip);
+      // One record per sign-in session (auth_time), not per page load.
+      await db().doc(`signins/${tok.uid}_${tok.auth_time}_${app}`).set({
+        uid: tok.uid, name: (u.exists && u.get('name')) || tok.name || '', role: (u.exists && u.get('role')) || '', email: SEC.maskEmail(tok.email || ''),
+        app, ip, device: SEC.device(req.get('user-agent')), allowed, at: nowIso, authAt: new Date(tok.auth_time * 1000).toISOString(),
+      }, { merge: true });
+      res.json({ ok: true, allowed, ip, idleMinutes: policy.idleMinutes });
+      return;
+    }
+    res.status(404).json({ error: 'Not found' });
+  } catch (e) {
+    console.error('[securityApi]', e);
+    res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
+// The password length also goes into Firebase Auth's own password policy, so
+// no new password can be shorter, whatever app sets it. The result is kept in
+// securityStatus/auth for the Security page (needs Identity Platform; without
+// it the apps still check the length themselves).
+exports.securityPolicyApply = functions.firestore.document('config/security').onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  const p = SEC.of(ch.after.data());
+  const was = ch.before.exists ? SEC.of(ch.before.data()) : null;
+  if (was && was.minPasswordLength === p.minPasswordLength) return null;
+  let result;
+  try {
+    await admin.auth().projectConfigManager().updateProjectConfig({
+      passwordPolicyConfig: { enforcementState: 'ENFORCE', forceUpgradeOnSignin: false, constraints: { minLength: p.minPasswordLength } },
+    });
+    result = { applied: true, minLength: p.minPasswordLength };
+  } catch (e) {
+    console.warn('[security] password policy', e.message);
+    result = { applied: false, minLength: p.minPasswordLength, error: String(e.message || e).slice(0, 200) };
+  }
+  await db().doc('securityStatus/auth').set({ ...result, at: new Date().toISOString() });
+  return null;
+});
+
+// Sign-in records are kept 180 days, failed attempts 90, the hourly counters a day.
+exports.securityLogCleanup = functions.pubsub.schedule('40 3 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const day = 86400e3;
+  const cut = (days) => new Date(Date.now() - days * day).toISOString();
+  let n = 0;
+  for (const [col, days] of [['signins', 180], ['signinFails', 90], ['signinFailRate', 1]]) {
+    for (;;) {
+      const q = await db().collection(col).where('at', '<', cut(days)).limit(400).get();
+      if (q.empty) break;
+      const b = db().batch();
+      q.docs.forEach((d) => b.delete(d.ref));
+      await b.commit();
+      n += q.size;
+      if (q.size < 400) break;
+    }
+  }
+  console.log(`[security] ${n} old records removed`);
   return null;
 });

@@ -82,7 +82,7 @@ test('the platform command: profile changes, Firestore document, checks', () => 
 
 test('wired in: rules, server limit, Sales App and ERP', () => {
   assert.equal(read('functions/plan.js'), read('js/plan.js'), 'the functions use an exact copy');
-  assert.match(read('firestore.rules'), /allow write: if isSignedIn\(\) && _isOwner\(ud\(\)\) && docId != 'subscription';/);
+  assert.match(read('firestore.rules'), /allow write: if isSignedIn\(\) && _isOwner\(ud\(\)\) && !\(docId in \['subscription', 'security'\]\);/);
   const fn = read('functions/index.js');
   assert.match(fn, /exports\.enforceStaffLimit = functions\.firestore\.document\('users\/\{uid\}'\)\s*\.onWrite/);
   assert.match(fn, /status: 'over_limit'/);
