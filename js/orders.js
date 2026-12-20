@@ -306,11 +306,11 @@ function _ocDayName(d){
 
 function _ocOutletCard(o){
   const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
-  const photo=o.signboardPhoto||o.coverPhoto||'';
+  const photo=o.signboardPhoto||o.coverPhoto||'', which=o.signboardPhoto?'sign':'cover';
   const wk=isAdmin()&&_weekVisits?_weekVisits.counts[o.id]:null;
   const sub=[o.category||o.type||'',o.area||'',km!=null?(km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'):''].filter(Boolean).map(escH).join(' · ');
-  return`<div class="ocp-card" onclick="ocPickOutlet('${escH(o.id)}')">
-    <div class="ocp-thumb">${photo?`<img src="${escH(photo)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
+  return`<div class="ocp-card">
+    <div class="ocp-thumb"${photo?` onclick="openOutletPhoto('${escH(o.id)}','${which}')" role="button" aria-label="View photo" style="cursor:zoom-in"`:''}>${photo?`<img src="${escH(photo)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
     <div class="ocp-info"><div class="ocp-name">${escH(o.name||'')}</div>
       <div class="ocp-sub">${sub||'&nbsp;'}</div>
       <div class="ocp-sub">${_ocState(o)}${isAdmin()&&_weekVisits?` <span class="bdg ${wk&&wk.visits?'bdg-gry':'bdg-ylw'}" style="font-size:10px" title="Check-ins this week (one per rep per day)">👣 ${escH(RouteAccess.countLabel(wk?wk.visits:0))}</span>`:''}</div></div>
@@ -331,14 +331,28 @@ function _ocPickCss(){
 .ocp-route .ocp-rn{font-weight:700;font-size:14px}
 .ocp-route .ocp-rs{font-size:11px;color:var(--tx3)}
 .ocp-bar{height:5px;border-radius:3px;background:var(--s2);overflow:hidden;margin-top:4px}.ocp-bar>div{height:100%;background:var(--acc)}
-.ocp-card{display:flex;align-items:center;gap:10px;background:var(--s1);border:1px solid var(--bdr);border-radius:14px;padding:10px;margin-bottom:8px;cursor:pointer}
+.ocp-card{display:flex;align-items:center;gap:10px;background:var(--s1);border:1px solid var(--bdr);border-radius:14px;padding:10px;margin-bottom:8px}
 .ocp-thumb{width:44px;height:44px;border-radius:10px;overflow:hidden;background:var(--s2);display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
 .ocp-thumb img{width:100%;height:100%;object-fit:cover}
 .ocp-info{flex:1;min-width:0}.ocp-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ocp-sub{font-size:11px;color:var(--tx3);margin-top:2px}
 .ocp-act{display:flex;gap:6px;flex-shrink:0}
 .ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}
-.ol-card.olx.oc-temp{border:1.5px dashed var(--blu)}`;
+.oct-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.oct{background:var(--s1);border:1px solid var(--bdr);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.oct.oc-temp{border:1.5px dashed var(--blu)}
+.oct-ph{height:86px;background:var(--s2);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px;color:var(--tx3);position:relative;overflow:hidden}
+.oct-ph.has{cursor:zoom-in}
+.oct-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.oct-km{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:8px}
+.oct-b{padding:8px 8px 8px;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.oct-n{font-weight:800;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.oct-tags{display:flex;flex-wrap:wrap;gap:4px}
+.oct-s{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oct-act{display:flex;gap:4px;margin-top:auto;padding-top:4px}
+.oct-act button{flex:1;min-width:0;height:32px;padding:0;border-radius:9px;border:1.5px solid var(--bdr);background:var(--s1);font-size:14px;cursor:pointer}
+.oct-act button.ord{flex:2.2;font-size:12px;font-weight:700;color:#6366f1;border-color:rgba(99,102,241,.35);background:rgba(99,102,241,.06)}
+.oct-act button.off{opacity:.45}`;
   document.head.appendChild(st);
 }
 
@@ -430,25 +444,28 @@ function _ocViewSeg(on){
     <button class="${on==='routes'?'on':''}" onclick="_ocPick.mode='routes';_ocPick.route=null;_ocRenderPick()">🗺️ All routes</button>
   </div>`;
 }
+// A small outlet tile, two to a row on a phone. Only 📦 Order starts the
+// order; tapping the photo opens it full screen (openOutletPhoto, js/outlets.js).
 function _ocTodayCard(x){
   const o=x.outlet, id=escH(o.id);
   const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
-  const sign=o.signboardPhoto||'', cover=o.coverPhoto||o.interiorPhoto||sign, th=sign||cover;
-  const route=(x.route&&x.route.name)||(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'—';
-  const info=(ico,cls,label,val)=>`<div class="olx-info"><div class="olx-ico ${cls}">${ico}</div><div class="olx-iv"><div class="olx-lbl">${label}</div><div class="olx-val">${val}</div></div></div>`;
-  return`<div class="ol-card olx${x.temp?' oc-temp':''}" onclick="ocPickOutlet('${id}')">
-    <div class="olx-cover${cover?' has':''}">${cover?`<img src="${escH(cover)}" alt="" loading="lazy">`:''}</div>
-    <div class="olx-head">
-      <div class="olx-thumb">${th?`<img src="${escH(th)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
-      <div class="olx-title"><div class="ol-name">${escH(o.name||'')}</div>
-        <div class="olx-meta">${x.temp?'<span class="bdg bdg-blu" style="font-size:10px">⏳ Today only</span>':'<span class="bdg bdg-grn" style="font-size:10px">📅 Today\'s route</span>'}${_ocState(o)}${km!=null?`<span class="ol-dist">📍 ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'}</span>`:''}</div></div>
+  const cover=o.coverPhoto||o.interiorPhoto||'', sign=o.signboardPhoto||'', photo=cover||sign;
+  const route=(x.route&&x.route.name)||(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'';
+  return`<div class="oct${x.temp?' oc-temp':''}">
+    <div class="oct-ph${photo?' has':''}"${photo?` onclick="openOutletPhoto('${id}','${cover?'cover':'sign'}')" role="button" aria-label="View photo"`:''}>
+      ${photo?`<img src="${escH(photo)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}
+      ${km!=null?`<span class="oct-km">📍 ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'}</span>`:''}
     </div>
-    <div class="olx-grid">${info('▦','gray','Category',escH(o.category||o.type||'—'))}${info('📍','red','Route',escH(route))}</div>
-    <div class="olx-actions" onclick="event.stopPropagation()">
-      <button class="olx-btn ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
-      <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
-      <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
-      <button class="olx-btn more" onclick="viewOutlet('${id}')" title="Outlet details" aria-label="Outlet details">ℹ️</button>
+    <div class="oct-b">
+      <div class="oct-n">${escH(o.name||'')}</div>
+      <div class="oct-tags">${x.temp?'<span class="bdg bdg-blu" style="font-size:10px">⏳ Today only</span>':'<span class="bdg bdg-grn" style="font-size:10px">📅 Today</span>'}${_ocState(o)}</div>
+      <div class="oct-s">${escH([route,o.category||o.type||''].filter(Boolean).join(' · ')||'—')}</div>
+      <div class="oct-act">
+        <button class="ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
+        <button class="${o.phone?'':'off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}" title="WhatsApp" aria-label="WhatsApp">💬</button>
+        <button class="${o.lat&&o.lng?'':'off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}" title="Directions" aria-label="Directions">🧭</button>
+        <button onclick="viewOutlet('${id}')" title="Outlet details" aria-label="Outlet details">ℹ️</button>
+      </div>
     </div>
   </div>`;
 }
@@ -467,7 +484,7 @@ function _ocTodayHtml(list){
     `<div class="ocp-h">📅 Today's outlets · ${escH(day)} · ${d}/${n} visited</div>
     <div class="ocp-bar" style="margin:-4px 0 12px"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>
     ${chips.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:var(--tx3)">Added for today: ${chips.join('')}</div>`:''}
-    <div class="ol-grid">${rows.map(_ocTodayCard).join('')}</div>
+    <div class="oct-grid">${rows.map(_ocTodayCard).join('')}</div>
     <div style="font-size:12px;color:var(--tx3);margin-top:12px;text-align:center">Routes or outlets you open from "All routes" are added here for today only.</div>`;
 }
 

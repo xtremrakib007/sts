@@ -254,8 +254,9 @@ test('New Order opens on today\'s outlets for sales reps', () => {
   assert.match(js, /else if\(_ocPick\.mode!=='routes'&&\(list=_ocTodayList\(v\)\.filter\(x=>ok\(x\.outlet\)\)\)\.length\)\{\n    html=_ocTodayHtml\(list\);/);
   assert.match(js, /if\(!_ocRestricted\(\)\|\|!v\)return\[\];/, 'admins keep the route cards');
   assert.ok(js.includes('RouteAccess.todayList(v,{routeIds:[...g.routeIds,...a.routeIds],outletIds:[...g.outletIds,...a.outletIds,...visited]})'));
-  assert.ok(js.includes('<div class="ol-grid">${rows.map(_ocTodayCard).join(\'\')}</div>'), 'outlet cards like the outlet list');
-  assert.ok(js.includes('class="ol-card olx${x.temp?\' oc-temp\':\'\'}"'));
+  assert.ok(js.includes('<div class="oct-grid">${rows.map(_ocTodayCard).join(\'\')}</div>'), 'small outlet tiles');
+  assert.ok(js.includes('.oct-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}'), 'two to a row on a phone');
+  assert.ok(js.includes('<div class="oct${x.temp?\' oc-temp\':\'\'}">'), 'tapping the tile itself does not start an order');
   // Opening a route or an outlet adds it for today
   assert.match(js, /onclick="ocOpenRoute\('\$\{escH\(c\.route\.id\)\}'\)"/);
   assert.match(js, /if\(c&&!c\.planned\)_ocAddToday\(\{routeId:id\}\);/);
@@ -263,4 +264,16 @@ test('New Order opens on today\'s outlets for sales reps', () => {
   assert.match(js, /RouteAccess\.addToday\(_ocAddedSaved\(\),todayStr\(\),add\)/);
   assert.match(js, /RouteAccess\.addedFor\(_ocAddedSaved\(\),todayStr\(\)\)/, 'read back for today only');
   assert.ok(js.includes("_ocViewSeg('today')") && js.includes("_ocViewSeg('routes')"), 'switch between today and all routes');
+});
+
+test('New Order: only the Order button starts an order; a photo opens full screen', () => {
+  const js = read('js/orders.js');
+  const tile = js.slice(js.indexOf('function _ocTodayCard('), js.indexOf('function _ocTodayHtml('));
+  const row = js.slice(js.indexOf('function _ocOutletCard('), js.indexOf('function _ocPickCss('));
+  for (const [name, src] of [['today tile', tile], ['route outlet row', row]]) {
+    assert.equal((src.match(/ocPickOutlet\(/g) || []).length, 1, name + ': one way to order');
+    assert.match(src, /<button[^>]*onclick="ocPickOutlet\(/, name + ': on the Order button');
+    assert.match(src, /onclick="openOutletPhoto\(/, name + ': photo opens full screen');
+  }
+  assert.ok(/^function openOutletPhoto\(id,which\)\{/m.test(read('js/outlets.js')), 'the photo viewer of the Outlets page');
 });
