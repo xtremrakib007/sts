@@ -93,7 +93,8 @@ test('wiring: triggers per kind, hourly reminders, old duplicate pushes gone, se
   assert.match(fn, /if \(cur\.exists && cur\.data\(\)\.status === 'waiting'\) return false;/, 'told once per time it waits');
   // Every kind matches a collection the matrix and the inbox know
   const AM = require('../functions/approval-matrix.js');
-  assert.deepEqual(Object.keys(AA.KINDS).sort(), Object.keys(AM.KINDS).sort());
+  assert.deepEqual(Object.keys(AA.KINDS).filter((k) => !AA.KINDS[k].matrix).sort(), Object.keys(AM.KINDS).sort());
+  for (const k of Object.values(AA.KINDS)) if (k.matrix) assert.ok(AM.KINDS[k.matrix], 'a kind decided under another kind\'s rules names a real one');
   const p = read('public/portal/index.html');
   assert.match(p, /\$\{canEdit \? await _apAlertsCard\(\) : ''\}/, 'only the owner and super admins see the settings');
   assert.match(p, /setDoc\(doc\(_db, C\('config'\), 'approvalAlerts'\)/);

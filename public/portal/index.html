@@ -712,6 +712,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/access-review.js"></script>
 <script defer src="/vendor/access-conflicts.js"></script>
 <script defer src="/vendor/cash-forecast.js"></script>
+<script defer src="/vendor/payment-run.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -1036,9 +1037,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1382,6 +1383,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="transfers" onclick="goPage('transfers')"><span class="ico">↔️</span> Transfers</div>
       <div class="sb-item" data-page="suppliers" onclick="goPage('suppliers')"><span class="ico">🏭</span> Suppliers</div>
       <div class="sb-item" data-page="purchaseBills" onclick="goPage('purchaseBills')"><span class="ico">📑</span> Supplier Bills &amp; Payments</div>
+      <div class="sb-item" data-page="paymentRun" onclick="goPage('paymentRun')"><span class="ico">💸</span> Payment run</div>
       <div class="sb-item" data-page="supplierPrices" onclick="goPage('supplierPrices')"><span class="ico">💹</span> Supplier Prices</div>
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
@@ -1443,6 +1445,7 @@ const pageConfig = {
   businessOverview:{title:'Business Overview', icon:'📊'},
   syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
   purchaseBills:  {title:'Supplier Bills & Payments', icon:'📑'},
+  paymentRun:     {title:'Payment run', icon:'💸'},
   supplierPrices: {title:'Supplier Prices', icon:'💹'},
   stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
   expenses:       {title:'Expenses',        icon:'🧾'},
@@ -1602,7 +1605,7 @@ window.goPage = function(page) {
     approvalHistory: () => window.approvalHistoryPage(),
     accessReview: () => window.accessReviewPage(),
     syncMonitor: () => window.syncMonitor(),
-    purchaseBills: () => window.purchaseBills(), supplierPrices: () => window.supplierPricesPage(),
+    purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
@@ -4889,6 +4892,171 @@ async function _saveSupplierPayment(supplierId, billId) {
   } catch (e) { btn.disabled = false; showToast('Error: ' + e.message, 'error'); }
 }
 
+// ── Supplier payment run (/vendor/payment-run.js) ──
+// Pay suppliers in one weekly batch: the page suggests the bills (overdue
+// first, then due soon) that fit before cash would go under the forecast's
+// minimum; Finance adjusts and submits; one approval under the supplier-
+// payment rules; the server then records a payment per bill (payRunPost).
+const _prCanCreate = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role);
+window.paymentRunPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const PR = window.PaymentRun, CF = window.CashForecast;
+  const st = window.__prState = window.__prState || { tab: _prCanCreate() ? 'new' : 'runs', payDate: _localDate(), upTo: PR.addDays(_localDate(), PR.DEFAULT_HORIZON), method: 'transfer', note: '', chosen: null, held: [] };
+  if (reload || !window.__prData) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading bills and the cash forecast…</div>';
+    try {
+      const none = () => ({ docs: [] });
+      const [runs, sups, F] = await Promise.all([
+        getDocs(query(collection(_db, C('pay_runs')), orderBy('createdAt', 'desc'), limit(60))).catch(_soft(none, 'Payment runs')),
+        _suppliersList(),
+        CF ? _cfoLoad().catch(_soft(() => null, 'Cash forecast')) : null,
+      ]);
+      const bills = F ? F.raw.bills : (await getDocs(collection(_db, C('purchase_invoices')))).docs.map(d => ({ id: d.id, v: d.data() }));
+      // The forecast without the open bills: what is left to pay them from.
+      const F0 = F ? CF.build({ ...F.raw, bills: bills.map(({ id, v }) => ({ id, v: { ...v, balance: 0 } })), plan: F.plan }) : null;
+      window.__prData = { runs: runs.docs.map(d => ({ id: d.id, ...d.data() })), suppliers: Object.fromEntries(sups.map(s => [s.id, s])), bills, F0, minBalance: F ? F.plan.minBalance : 0 };
+      st.chosen = null;
+    } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+  }
+  _prRender();
+};
+window.prSet = function(k, v) { const st = window.__prState; st[k] = v; if (['payDate', 'upTo'].includes(k)) st.chosen = null; _prRender(); };
+function _prCands() {
+  const PR = window.PaymentRun, D = window.__prData, st = window.__prState;
+  const busy = new Set(D.runs.filter(r => r.status === 'submitted').flatMap(r => (r.lines || []).map(l => l.billId)));
+  return PR.candidates(D.bills, { payDate: st.payDate, upTo: st.upTo, busy });
+}
+function _prRender() {
+  const mc = document.getElementById('mainContent');
+  const PR = window.PaymentRun, D = window.__prData, st = window.__prState;
+  const canCreate = _prCanCreate();
+  const tabs = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${[...(canCreate ? [['new', '✨ New run']] : []), ['runs', `📜 Runs (${D.runs.length})`]]
+    .map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="prSet('tab','${k}')">${l}</button>`).join('')}</div>`;
+  let body = '';
+  if (st.tab === 'new' && canCreate) {
+    const cands = _prCands(), held = new Set(st.held);
+    const room = PR.room(D.F0, st.payDate);
+    if (!st.chosen) {
+      const s = PR.suggest(cands, { room, held });
+      st.chosen = Object.fromEntries(s.picked.map(id => [id, cands.find(c => c.billId === id).balance]));
+    }
+    const lines = PR.linesFrom(cands, st.chosen), tot = PR.total(lines);
+    const low = PR.lowest(D.F0, st.payDate), after = low === null ? null : Math.round((low - tot) * 100) / 100;
+    const short = room !== null && tot > room + 0.005;
+    const bySup = {}; cands.forEach(c => { (bySup[c.supplierId] = bySup[c.supplierId] || []).push(c); });
+    const rows = cands.map(c => {
+      const on = st.chosen[c.billId] !== undefined, isHeld = held.has(c.supplierId);
+      return `<tr style="${c.busy || isHeld ? 'opacity:.5' : ''}">
+        <td><input type="checkbox"${on ? ' checked' : ''}${c.busy || isHeld ? ' disabled' : ''} onchange="prTick('${_esc(c.billId)}',this.checked)"></td>
+        <td>${_esc(c.supplierName)} <button class="btn btn-ghost" style="padding:1px 6px;font-size:10px" title="${isHeld ? 'Pay this supplier again' : 'Leave all of this supplier\'s bills out of this run'}" onclick="prHold('${_esc(c.supplierId)}')">${isHeld ? '▶ Unhold' : '⏸ Hold'}</button></td>
+        <td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(c.billNo)}${c.busy ? '<div style="font-size:10px;color:var(--ylw)">in a run that waits</div>' : ''}</td>
+        <td style="font-size:12px;color:${c.overdue ? 'var(--red)' : c.dueNow ? 'var(--ylw)' : 'var(--tx3)'}">${_esc(c.due)}${c.overdue ? ` · ${c.daysLate} d late` : ''}</td>
+        <td style="text-align:right">${fmt(c.balance)}</td>
+        <td style="text-align:right">${on ? `<input class="finp" type="number" min="0.01" step="0.01" max="${c.balance}" value="${Number(st.chosen[c.billId]).toFixed(2)}" style="width:110px;text-align:right" onchange="prAmount('${_esc(c.billId)}',this.value)">` : ''}</td></tr>`;
+    }).join('');
+    body = `<div class="card" style="padding:14px;margin-bottom:12px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fgrp"><label class="flbl">Pay date</label><input class="finp" type="date" min="${_esc(_localDate())}" value="${_esc(st.payDate)}" onchange="prSet('payDate',this.value)"></div>
+        <div class="fgrp"><label class="flbl">Pay bills due up to</label><input class="finp" type="date" value="${_esc(st.upTo)}" onchange="prSet('upTo',this.value)"></div>
+        <div class="fgrp"><label class="flbl">Paid by</label><select class="finp" onchange="window.__prState.method=this.value">${Object.entries(PR.METHODS).map(([k, l]) => `<option value="${k}"${st.method === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="fgrp" style="flex:1;min-width:200px"><label class="flbl">Note (optional)</label><input class="finp" maxlength="200" value="${_esc(st.note)}" onchange="window.__prState.note=this.value" placeholder="e.g. Week 52 payments"></div>
+        <button class="btn btn-ghost" onclick="prSuggest()">✨ Suggest again</button>
+      </div></div>
+      <div class="kpi-grid" style="margin-bottom:12px">
+        <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-val" style="font-size:20px">${fmt(tot)}</div><div class="kpi-lbl">This run</div><div class="kpi-delta" style="font-size:11px">${lines.length} bill${lines.length === 1 ? '' : 's'} · ${new Set(lines.map(l => l.supplierId)).size} supplier(s)</div></div>
+        <div class="kpi" style="--kpi-color:${short ? 'var(--red)' : 'var(--acc)'}"><div class="kpi-val" style="font-size:20px">${room === null ? '—' : fmt(room)}</div><div class="kpi-lbl">Room to pay</div><div class="kpi-delta" style="font-size:11px">${room === null ? 'no cash forecast' : `keeps cash above ${fmt(D.minBalance)} for 13 weeks`}</div></div>
+        <div class="kpi" style="--kpi-color:${after !== null && after < D.minBalance ? 'var(--red)' : 'var(--acc)'}"><div class="kpi-val" style="font-size:20px">${after === null ? '—' : fmt(after)}</div><div class="kpi-lbl">Lowest cash after this run</div><div class="kpi-delta" style="font-size:11px">next 13 weeks, other old bills not paid</div></div>
+        <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-val" style="font-size:20px">${fmt(PR.total(cands.filter(c => c.overdue).map(c => ({ amount: c.balance }))))}</div><div class="kpi-lbl">Overdue now</div><div class="kpi-delta" style="font-size:11px">${cands.filter(c => c.overdue).length} bill(s)</div></div>
+      </div>
+      ${short ? `<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:4px solid var(--red);font-size:13px">⚠️ This run is <b>${fmt(tot - room)}</b> more than the room: cash would go under the minimum in the next 13 weeks (Cash forecast). Untick some bills or pay part.</div>` : ''}
+      <div class="card"><div class="twrap"><table><thead><tr><th></th><th>Supplier</th><th>Bill</th><th>Due</th><th style="text-align:right">Owed</th><th style="text-align:right">Pay</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:24px">No approved bills are waiting to be paid 🎉</td></tr>'}</tbody></table></div></div>
+      <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" id="prSubmit" onclick="prSubmit()"${lines.length ? '' : ' disabled'}>📤 Submit run of ${fmt(tot)}</button>
+        <span style="font-size:12px;color:var(--tx3)">Approval: ${_esc(_apWho('supplier_payment', tot) || 'per the Approval Rules')}. Once approved, the payments are recorded on the pay date.</span></div>`;
+  } else {
+    const badge = r => r.status === 'paid' ? '<span class="badge badge-green">Paid</span>' : r.status === 'void' ? '<span class="badge badge-red">Turned down</span>'
+      : r.status === 'cancelled' ? '<span class="badge badge-gray">Cancelled</span>' : r.approval && r.approval.status === 'pending' ? '<span class="badge badge-yellow">⏳ Waiting for approval</span>' : '<span class="badge badge-yellow">Recording…</span>';
+    body = `<div class="card"><div class="twrap"><table><thead><tr><th>Run</th><th>Pay date</th><th>Status</th><th style="text-align:right">Bills</th><th style="text-align:right">Total</th><th>Asked by</th><th>Decided by</th><th></th></tr></thead><tbody>
+      ${D.runs.map(r => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(r.no)}</strong>${r.note ? `<div style="font-size:11px;color:var(--tx3)">${_esc(r.note)}</div>` : ''}</td><td style="font-size:12px">${_esc(r.payDate)}</td>
+        <td>${badge(r)}${r.postError ? `<div style="font-size:10px;color:var(--red)">${_esc(r.postError)}</div>` : ''}${(r.skipped || []).length ? `<div style="font-size:10px;color:var(--ylw)">${r.skipped.length} skipped: ${_esc(r.skipped.map(s => s.billNo + ' (' + s.why + ')').join(', '))}</div>` : ''}</td>
+        <td style="text-align:right">${r.count}</td><td style="text-align:right">${fmt(r.status === 'paid' ? r.paidTotal : r.total)}</td>
+        <td style="font-size:12px">${_esc(r.createdByName)}</td><td style="font-size:12px">${r.approval ? _esc(r.approval.decidedByName || '—') : '<span style="color:var(--tx3)">no approval needed</span>'}${r.approval && r.approval.note ? `<div style="font-size:11px;color:var(--tx3)">“${_esc(r.approval.note)}”</div>` : ''}</td>
+        <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="prBankFile('${_esc(r.id)}')">🏦 Bank file</button>
+          <button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="prAdvice('${_esc(r.id)}')">🧾 Advices</button>
+          ${canCreate && r.status === 'submitted' && r.approval && r.approval.status === 'pending' ? `<button class="btn btn-ghost" style="padding:2px 8px;font-size:11px;color:var(--red)" onclick="prCancel('${_esc(r.id)}')">Cancel</button>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:24px">No payment runs yet.</td></tr>'}
+      </tbody></table></div></div>`;
+  }
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">💸 Supplier payment run</div><div class="page-sub">Pay suppliers in one weekly batch, within what cash allows</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="paymentRunPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="goPage('cashForecast')">💧 Cash forecast</button></div></div>${tabs}${body}`;
+}
+window.prSuggest = function() { const st = window.__prState; st.chosen = null; st.held = []; _prRender(); };
+window.prTick = function(id, on) {
+  const st = window.__prState, c = _prCands().find(x => x.billId === id);
+  if (!c) return;
+  if (on) st.chosen[id] = c.balance; else delete st.chosen[id];
+  _prRender();
+};
+window.prAmount = function(id, v) {
+  const st = window.__prState, c = _prCands().find(x => x.billId === id), a = Math.round((parseFloat(v) || 0) * 100) / 100;
+  if (!c) return;
+  if (!(a > 0)) delete st.chosen[id]; else st.chosen[id] = Math.min(a, c.balance);
+  if (a > c.balance + 0.005) showToast(`Bill ${c.billNo} owes ${fmt(c.balance)}: paying that`, 'warn');
+  _prRender();
+};
+window.prHold = function(supplierId) {
+  const st = window.__prState, held = new Set(st.held);
+  if (held.has(supplierId)) held.delete(supplierId);
+  else { held.add(supplierId); _prCands().filter(c => c.supplierId === supplierId).forEach(c => delete st.chosen[c.billId]); }
+  st.held = [...held]; _prRender();
+};
+window.prSubmit = async function() {
+  const PR = window.PaymentRun, st = window.__prState, cands = _prCands();
+  const lines = PR.linesFrom(cands, st.chosen);
+  const run = { no: PR.runNo(new Date()), payDate: st.payDate, method: st.method, note: st.note, lines };
+  const err = PR.runError(run, Object.fromEntries(cands.map(c => [c.billId, c.balance])), _localDate());
+  if (err) return showToast(err, 'warn');
+  { const pc = await _pcDateProblem(st.payDate); if (pc) return showToast(pc, 'warn'); }
+  const tot = PR.total(lines), room = PR.room(window.__prData.F0, st.payDate);
+  if (!confirm(`Submit ${run.no}: ${lines.length} bill(s), ${fmt(tot)}, paid ${st.payDate}?${room !== null && tot > room + 0.005 ? `\n\n⚠️ ${fmt(tot - room)} more than the room: cash goes under the minimum.` : ''}`)) return;
+  const btn = document.getElementById('prSubmit'); if (btn) btn.disabled = true;
+  try {
+    const approval = await _apNeeds('supplier_payment', tot);
+    await addDoc(collection(_db, C('pay_runs')), PR.runDoc(run, { uid: uid(), name: _user?.name || '' }, new Date().toISOString(), approval));
+    showToast(approval ? `${run.no} submitted — waiting for approval (${_apWho('supplier_payment', tot)})` : `${run.no} submitted — the payments are being recorded`, approval ? 'warn' : 'success');
+    st.tab = 'runs'; st.chosen = null; st.held = []; st.note = '';
+    setTimeout(() => paymentRunPage(true), approval ? 0 : 3000);
+  } catch (e) { if (btn) btn.disabled = false; showToast(e.code === 'permission-denied' ? 'Not allowed: check the pay date is in an open month and your role can pay suppliers.' : 'Could not submit: ' + e.message, 'error'); }
+};
+window.prCancel = async function(id) {
+  if (!confirm('Cancel this payment run? Nothing has been paid; its bills can go in a new run.')) return;
+  try {
+    await updateDoc(doc(_db, C('pay_runs'), id), { status: 'cancelled', cancelledBy: uid(), cancelledByName: String(_user?.name || '').slice(0, 80), cancelledAt: new Date().toISOString() });
+    showToast('Run cancelled', 'info'); paymentRunPage(true);
+  } catch (e) { showToast('Could not cancel: ' + e.message, 'error'); }
+};
+function _prRun(id) { return (window.__prData.runs || []).find(r => r.id === id); }
+// Paid runs: what was really paid (a bill paid meanwhile is left out).
+function _prLines(r) {
+  if (r.status !== 'paid' || !Array.isArray(r.payments)) return r.lines || [];
+  const by = Object.fromEntries((r.lines || []).map(l => [l.billId, l]));
+  return r.payments.map(p => ({ ...(by[p.billId] || {}), billId: p.billId, billNo: p.billNo || (by[p.billId] || {}).billNo, amount: p.amount }));
+}
+window.prBankFile = function(id) {
+  const PR = window.PaymentRun, r = _prRun(id); if (!r) return;
+  const f = PR.bankFile(r, PR.bySupplier(_prLines(r), window.__prData.suppliers));
+  if (f.missing.length) showToast(`No bank details for: ${f.missing.join(', ')}. Add them on the supplier, or pay those by hand.`, 'warn');
+  _downloadCsv(`${r.no}-bank-upload.csv`, f.head, f.rows);
+};
+window.prAdvice = async function(id) {
+  const PR = window.PaymentRun, r = _prRun(id); if (!r) return;
+  const co = await getDoc(doc(_db, C('config'), 'company')).then(s => s.exists() ? s.data() : {}).catch(() => ({}));
+  const w = window.open('', '_blank');
+  if (!w) return showToast('Allow pop-ups to print the advices', 'warn');
+  w.document.write(PR.adviceHtml(r, PR.bySupplier(_prLines(r), window.__prData.suppliers), { name: co.name || _tenant?.name || '', address: co.address || '' }, fmt));
+  w.document.close(); setTimeout(() => w.print(), 400);
+};
+
 // Return goods to a supplier: stock goes out, the bill is reduced (debit note)
 window.returnToSupplier = async function(billId) {
   const [b, inv] = await Promise.all([getDoc(doc(_db, C('purchase_invoices'), billId)), getDocs(collection(_db, C('inventory')))]);
@@ -7476,7 +7644,7 @@ window._apDecide = async function(key, id, ok) {
     const patch = { 'approval.status': ok ? 'approved' : 'rejected', 'approval.decidedBy': uid(), 'approval.decidedByName': _user?.name || _user?.email || '',
       'approval.decidedAt': new Date().toISOString(), 'approval.note': note.slice(0, 200) };
     // A bill or expense turned down is cancelled, like a void.
-    if (!ok && ['bill', 'expense'].includes(key)) patch.status = 'void';
+    if (!ok && ['bill', 'expense', 'payRun'].includes(key)) patch.status = 'void';
     window.__apDeciding = true;
     await updateDoc(doc(_db, C(s.col), id), patch);
     showToast(ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');

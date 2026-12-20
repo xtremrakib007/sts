@@ -61,6 +61,9 @@
         amount: num(d.estimatedValue), what: [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.createdAt, decidedBy: d.approvedBy, decidedByName: d.approvedByName,
         decidedAt: d.decidedAt, note: d.decisionNote } : null) },
+    // A supplier payment run: one decision (under the supplier-payment rules) for many bills.
+    pay_run: { col: 'pay_runs', label: 'Supplier payment run', icon: '💸', page: 'paymentRun', where: ['approval.status', 'in', decided], extra: true,
+      row: finance((d) => num(d.total), (d) => [d.no, d.count && `${d.count} bill(s)`, d.payDate && `pay ${d.payDate}`]) },
     // Not under the Approval Rules, but a decision the auditors look for:
     // a closed month reopened (functions/period-close.js), with the reason.
     books_reopen: { col: 'period_close_log', label: 'Books reopened', icon: '🔓', page: 'monthClose', where: ['action', '==', 'reopen'], extra: true,

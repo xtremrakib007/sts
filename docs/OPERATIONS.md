@@ -1004,3 +1004,21 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Director dashboard:** a 💧 card with the lowest point and a bar per week.
 - **Excel:** the 13 weeks with every line.
 - Logic: `functions/cash-forecast.js` (tests: `tests/cash-forecast.test.js`).
+
+## 49. Supplier payment run (ERP → Payment run)
+
+- **What it is:** pay suppliers in one weekly batch instead of bill by bill.
+- **New run:**
+  - choose the pay date, "pay bills due up to" (default a week after the pay date) and how it is paid;
+  - the page ticks the bills to pay: overdue first (oldest due date first), then the ones due by that date, as long as they fit in the **room to pay**;
+  - **room to pay:** the lowest weekly cash balance from the pay date on in the cash forecast (§48), without the old unpaid bills, minus the minimum. Paying now lowers every later week by the same amount;
+  - tick bills on or off, change an amount to pay part of a bill, or **⏸ Hold** a supplier for this run. **✨ Suggest again** starts over;
+  - bills already in a run that waits for approval can't be picked again; bills waiting for approval themselves are not listed;
+  - **📤 Submit run** (Finance, the Head of Accounts, an Accounts Assistant or an ERP admin). The pay date must be in an open month.
+- **Approval:** one decision for the whole run under the Approval Rules for supplier payments, on the run's total. It shows in the Approvals Inbox, and the approvers get the usual push. Turned down: the run is void. Finance can cancel a run while it waits. No approval needed under the rules: it is recorded at once.
+- **Recorded by the server** (`payRunPost`): one supplier payment per bill, dated the pay date, with the run number as reference, so the books, supplier statements and bills update together. A bill is never paid more than it still owes then: one paid or voided meanwhile is skipped (shown on the run).
+- **Runs tab:** every run with its status, who asked and who decided. Each run has:
+  - **🏦 Bank file:** CSV, one row per supplier (name, bank, account, amount, date, reference, email, bills) for the bank's bulk payment upload. Suppliers without bank details are named; add them on the supplier;
+  - **🧾 Advices:** a printable payment advice per supplier listing the bills paid.
+- **Approval History** lists decided runs; the payments the run records are not listed again.
+- Stored in `stsb_pay_runs`; logic: `functions/payment-run.js` (tests: `tests/payment-run.test.js`).

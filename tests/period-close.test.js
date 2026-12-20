@@ -142,7 +142,7 @@ test('ERP: the page, its place for finance and directors, and the form checks', 
   for (const role of ['finance', 'head_of_accounts', 'accounts_assistant', 'director']) {
     assert.match(roles, new RegExp(`${role}: \\{ mode: '\\w+', pages: \\[[^\\]]*'monthClose'`), role);
   }
-  assert.equal((html.match(/await _pcDateProblem\(/g) || []).length, 6, 'bills, supplier payments, expenses, day close, journal, bank statement lines');
+  assert.equal((html.match(/await _pcDateProblem\(/g) || []).length, 7, 'bills, supplier payments, payment runs, expenses, day close, journal, bank statement lines');
   assert.match(read('build.js'), /'functions\/period-close\.js': 'vendor\/period-close\.js'/);
 });
 

@@ -44,6 +44,15 @@ const KINDS = {
     what: (d) => [d.supplierName, d.billNo && `bill ${d.billNo}`, d.method].filter(Boolean).join(' · '),
     decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
   },
+  // A supplier payment run: one decision for the run's total, under the
+  // supplier-payment rules (matrix).
+  pay_run: {
+    col: 'pay_runs', label: 'Supplier payment run', icon: '💸', page: 'paymentRun', matrix: 'supplier_payment',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.total), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.no, d.count ? `${d.count} bill(s)` : '', d.suppliers ? `${d.suppliers} supplier(s)` : '', d.payDate && `pay ${d.payDate}`].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
   expense: {
     col: 'expenses', label: 'Expense', icon: '🧾', page: 'expenses',
     phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
@@ -122,7 +131,7 @@ function change(kind, before, after) {
  */
 function recipients(cfg, kind, d, staff) {
   const k = KINDS[kind];
-  const roles = AM.approvers(cfg, kind, k.amount(d));
+  const roles = AM.approvers(cfg, k.matrix || kind, k.amount(d));
   const by = str(k.by(d));
   const list = (staff || []).filter((p) => p && p.uid && p.uid !== by);
   const named = list.filter((p) => roles.includes(AM.roleOf(p)));

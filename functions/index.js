@@ -3960,6 +3960,48 @@ exports.supplierPaymentApproved = functions.firestore.document(`${erp.erpCol('su
 });
 
 // ═══════════════════════════════════════════════════════════════
+// SUPPLIER PAYMENT RUN (functions/payment-run.js): once a run is approved
+// (or needs no approval) one supplier payment per bill is recorded, never
+// more than the bill still owes, and the bills updated, in one transaction.
+// The payments carry the run's approval, so the books post them at once.
+// ═══════════════════════════════════════════════════════════════
+const PR = require('./payment-run');
+exports.payRunPost = functions.firestore.document(`${erp.erpCol('pay_runs')}/{id}`).onWrite(async (ch, ctx) => {
+  if (!ch.after.exists || !PR.readyToPost(ch.after.data())) return null;
+  // Our own note of a failure is not a reason to try again (the next decision or edit is).
+  if (ch.before.exists && (ch.before.data().postError || '') !== (ch.after.data().postError || '')) return null;
+  const bills = db().collection(erp.erpCol('purchase_invoices'));
+  const pays = db().collection(erp.erpCol('supplier_payments'));
+  try {
+    await db().runTransaction(async (tx) => {
+      const run = (await tx.get(ch.after.ref)).data() || {};
+      if (!PR.readyToPost(run)) return;
+      const ids = [...new Set((run.lines || []).map((l) => l.billId).filter(Boolean))];
+      const snaps = ids.length ? await tx.getAll(...ids.map((id) => bills.doc(id))) : [];
+      const now = Object.fromEntries(snaps.filter((d) => d.exists).map((d) => [d.id, d.data()]));
+      const plan = PR.postPlan(run, now);
+      const nowIso = new Date().toISOString();
+      const paid = {};
+      const out = plan.payments.map((p, i) => {
+        const ref = pays.doc(`${ctx.params.id}_${i + 1}`);
+        tx.set(ref, PR.paymentDoc(run, p, ctx.params.id, nowIso));
+        paid[p.billId] = (paid[p.billId] || 0) + p.amount;
+        return { billId: p.billId, billNo: p.billNo, payId: ref.id, amount: p.amount };
+      });
+      for (const [id, amt] of Object.entries(paid)) {
+        const b = now[id];
+        tx.update(bills.doc(id), { ...AM.billState(b, (Number(b.paidAmount) || 0) + amt, Number(b.returnedAmount) || 0), updatedAt: nowIso });
+      }
+      tx.update(ch.after.ref, { status: 'paid', postedAt: nowIso, payments: out, paidTotal: plan.paidTotal, skipped: plan.skipped });
+    });
+  } catch (e) {
+    console.error('[payment run]', ctx.params.id, e.message);
+    await ch.after.ref.update({ postError: String(e.message).slice(0, 200) }).catch(() => {});
+  }
+  return null;
+});
+
+// ═══════════════════════════════════════════════════════════════
 // FIXED ASSETS (functions/fixed-assets.js): one depreciation record per
 // asset and finished month (stsb_asset_depreciation/{assetId}_{YYYY-MM}),
 // caught up when an asset is saved and on the 1st of every month. Months
@@ -4587,6 +4629,7 @@ function _aaTrigger(kind) {
 }
 exports.approvalAlertBill = _aaTrigger('supplier_bill');
 exports.approvalAlertSupplierPay = _aaTrigger('supplier_payment');
+exports.approvalAlertPayRun = _aaTrigger('pay_run');
 exports.approvalAlertExpense = _aaTrigger('expense');
 exports.approvalAlertJournal = _aaTrigger('journal');
 exports.approvalAlertWriteOff = _aaTrigger('write_off');

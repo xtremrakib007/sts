@@ -1920,3 +1920,37 @@ describe('Cash forecast plan and weekly snapshots', () => {
     await assertFails(deleteDoc(doc(as('director'), 'stsb_cash_snaps/2026-12-14')));
   });
 });
+
+describe('Supplier payment runs', () => {
+  const run = (by, extra = {}) => ({ no: 'PR-261221-0900', payDate: '2026-12-21', method: 'transfer', note: '',
+    lines: [{ billId: 'b1', billNo: 'B1', supplierId: 's1', supplierName: 'Dairy', due: '2026-12-01', amount: 500 }], total: 500, count: 1, suppliers: 1,
+    status: 'submitted', approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now' }, createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  test('Finance submits; the approver decides; Finance can cancel while it waits', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/hoa'), { role: 'head_of_accounts', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
+    });
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_pay_runs/r1'), run('finance')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r2'), run('finance', { status: 'paid' })), 'only submitted');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r3'), run('finance', { lines: [] , count: 0 })), 'at least one bill');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r4'), run('finance', { createdBy: 'someone' })), 'in their own name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r5'), run('finance', { method: 'crypto' })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r6'), run('finance', { postedAt: 'x' })), 'server fields');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_pay_runs/r7'), run('rep')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_pay_runs/r1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_pay_runs/r1')));
+    // Nobody approves their own; the Head of Accounts may
+    const decide = (who, status) => updateDoc(doc(as(who), 'stsb_pay_runs/r1'), { 'approval.status': status, 'approval.decidedBy': who, 'approval.decidedByName': who, 'approval.decidedAt': 'now', 'approval.note': status === 'rejected' ? 'no' : '' });
+    await assertFails(decide('finance', 'approved'), 'not their own');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_pay_runs/r1'), { total: 1 }), 'no other changes');
+    await assertSucceeds(decide('hoa', 'approved'));
+    await assertFails(deleteDoc(doc(as('finance'), 'stsb_pay_runs/r1')));
+    // A run that waits can be cancelled; a decided one cannot
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_pay_runs/c1'), run('finance')));
+    const cancel = (id) => updateDoc(doc(as('finance'), `stsb_pay_runs/${id}`), { status: 'cancelled', cancelledBy: 'finance', cancelledByName: 'f', cancelledAt: 'now' });
+    await assertSucceeds(cancel('c1'));
+    await assertFails(cancel('r1'), 'already approved');
+  });
+});
