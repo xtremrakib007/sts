@@ -96,6 +96,8 @@ async function saveAdvanceRequest() {
     await addDoc(collection(db(), ADV_COL), {
       uid: CU.uid, staffName: CU.name || '', staffRole: CU.role || '', zoneId: CU.zoneId || null,
       type, amount, instalments, reason: reason.slice(0, 500), status: 'pending', requestedAt: new Date().toISOString(),
+      // Chain of command: line manager → HR Manager → Director (js/approval-matrix.js).
+      ...(window.ApprovalMatrix ? { atRole: ApprovalMatrix.startRole('advance', CU.role || ''), steps: [] } : {}),
     });
     closeM('mAdvance');
     showToast('Advance request sent ✅', 'success');

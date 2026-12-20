@@ -4652,6 +4652,16 @@ function _aaTrigger(kind) {
   return functions.firestore.document(`${erp.erpCol(AA.KINDS[kind].col)}/{id}`).onWrite(async (ch, ctx) => {
     const before = ch.before.exists ? ch.before.data() : null;
     const after = ch.after.exists ? ch.after.data() : null;
+    // HR: a request from an older app gets its first step here (the
+    // requester's line manager); that update makes it wait.
+    if (AA.KINDS[kind].start && after && !before && !after.atRole) {
+      try {
+        const u = after.uid ? await db().doc(`users/${after.uid}`).get() : null;
+        const at = AA.startStep(kind, after, (u && u.exists && u.data().role) || after.staffRole);
+        if (at) await ch.after.ref.update({ atRole: at, steps: [] });
+      } catch (e) { console.error(`[hr chain] start ${kind} ${ctx.params.id}`, e.message); }
+      return null;
+    }
     const what = AA.change(kind, before, after);
     if (!what) return null;
     try { await _aaRun(kind, ctx.params.id, after, what); }
@@ -4668,6 +4678,11 @@ exports.approvalAlertCreditLimit = _aaTrigger('credit_limit');
 exports.approvalAlertWriteOff = _aaTrigger('write_off');
 exports.approvalAlertDiscount = _aaTrigger('discount');
 exports.approvalAlertStock = _aaTrigger('stock');
+// HR chain of command (leave, claims, overtime, staff advances).
+exports.approvalAlertLeave = _aaTrigger('leave');
+exports.approvalAlertClaim = _aaTrigger('claim');
+exports.approvalAlertOvertime = _aaTrigger('overtime');
+exports.approvalAlertAdvance = _aaTrigger('advance');
 
 // Chain of command for Sales App discounts (orders.discount.atRole; the
 // Sales App decides them: js/discount-chain.js). Each time a discount

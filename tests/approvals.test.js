@@ -30,7 +30,10 @@ test('rows from each kind of record: what, for whom, how much, who asked, why, s
   assert.equal(it('writeOff', { customer: 'B', amount: 80 }).detail, 'outlet balance');
   assert.equal(it('cashShort', { byName: 'Ali', diff: -12.5, date: '2026-12-16' }).amount, 12.5);
   assert.equal(it('cash', { byName: 'Ali', declared: 340 }).amount, 340);
-  assert.equal(it('leave', { staffName: 'Mei', type: 'Annual', from: '2026-12-20', to: '2026-12-22', days: 3 }).detail, 'Annual · 2026-12-20 → 2026-12-22 · 3 day(s)');
+  const lv = it('leave', { staffName: 'Mei', type: 'Annual', from: '2026-12-20', to: '2026-12-22', days: 3 });
+  assert.equal(lv.detail, 'Annual · 2026-12-20 → 2026-12-22');
+  assert.equal(lv.amount, 3);
+  assert.equal(lv.unit, 'day(s)');
   assert.equal(it('stock', { name: 'Ice cream 1L', estimatedValue: 99.456, requestedByName: 'WM', reason: 'Damaged' }).amount, 99.46);
   assert.equal(it('stockTake', { no: 'ST-1', warehouseName: 'Main', lines: [1, 2] }).title, 'ST-1 · Main');
   assert.equal(it('vanCount', { vanId: 'VAN-2', countedByName: 'Driver D' }).who, 'Driver D');

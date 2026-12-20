@@ -34,6 +34,11 @@
       decidedBy: a.decidedBy, decidedByName: a.decidedByName, decidedAt: a.decidedAt, note: a.note, steps: a.steps };
   };
   const decided = ['approved', 'rejected'];
+  // An HR request someone decided (records HR entered themselves have no asker step but still count).
+  const hrRow = (d, statuses, amount, what) => (statuses.includes(d.status) && d.decidedBy ? {
+    outcome: d.status === 'rejected' ? 'rejected' : 'approved', amount, what,
+    askedBy: d.uid, askedByName: d.staffName, askedAt: d.createdAt || d.requestedAt, decidedBy: d.decidedBy, decidedByName: d.decidedByName,
+    decidedAt: d.decidedAt, note: d.adminNote || d.note, steps: d.steps } : null);
 
   // Each kind: its ERP collection, the query for decided records, and how
   // to read one into a row (null: not a decision under the rules).
@@ -63,6 +68,16 @@
         amount: num(d.estimatedValue), what: [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.createdAt, decidedBy: d.approvedBy, decidedByName: d.approvedByName,
         decidedAt: d.decidedAt, note: d.decisionNote, steps: d.steps } : null) },
+    // HR (chain of command: line manager → HR Manager → Director → Owner).
+    // amount: days (leave), hours (overtime) or RM. Paid / paid-out ones were approved.
+    leave: { col: 'hr_leave', hr: true, label: 'Leave', icon: '🌴', page: 'hrLeave', where: ['status', 'in', ['approved', 'rejected']], unit: 'day(s)',
+      row: (d) => hrRow(d, ['approved', 'rejected'], num(d.days), [d.staffName, d.type && `${d.type} leave`, d.from && (d.to && d.to !== d.from ? `${d.from} → ${d.to}` : d.from)]) },
+    claim: { col: 'hr_claims', hr: true, label: 'Expense claim', icon: '🧾', page: 'hrClaims', where: ['status', 'in', ['approved', 'rejected', 'paid']],
+      row: (d) => (d.kind === 'overtime' ? null : hrRow(d, ['approved', 'rejected', 'paid'], num(d.amount), [d.staffName, d.claimType || 'Claim', d.date])) },
+    overtime: { col: 'hr_claims', hr: true, label: 'Overtime', icon: '⏱️', page: 'hrClaims', where: ['status', 'in', ['approved', 'rejected', 'paid']], unit: 'h',
+      row: (d) => (d.kind !== 'overtime' ? null : hrRow(d, ['approved', 'rejected', 'paid'], num(d.hours), [d.staffName, d.dayType && `${d.dayType} day`, d.date])) },
+    advance: { col: 'staff_advances', hr: true, label: 'Staff advance', icon: '💵', page: 'staffAdvances', where: ['status', 'in', ['approved', 'active', 'settled', 'rejected']],
+      row: (d) => hrRow(d, ['approved', 'active', 'settled', 'rejected'], num(d.amount), [d.staffName, d.type && `${d.type} advance`, d.instalments && `over ${d.instalments} month(s)`]) },
     // A supplier payment run: one decision (under the supplier-payment rules) for many bills.
     pay_run: { col: 'pay_runs', label: 'Supplier payment run', icon: '💸', page: 'paymentRun', where: ['approval.status', 'in', decided], extra: true,
       row: finance((d) => num(d.total), (d) => [d.no, d.count && `${d.count} bill(s)`, d.payDate && `pay ${d.payDate}`]) },

@@ -1125,3 +1125,25 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - Finance: posts and matches bank statements, makes payment runs and approves within its limit. Budgets and the cash plan are read-only;
   - Head of Accounts: closes the month, sets budgets and the cash plan, approves within its limit.
 - Settings: `stsb_config/approvals` (`{kind: {limits: {role: amount}}}`, `alerts.escalateAfter`); logic: `functions/approval-matrix.js` (copy: `js/approval-matrix.js`; Sales App: `js/discount-chain.js`); tests: `tests/approval-matrix.test.js`, `tests/chain-of-command.test.js`, emulator `rules.test.js`.
+
+## 55. HR chain of command (Sales App → My HR → Team, ERP → Approvals, Leave, Claims, Staff Advances)
+
+- **What it is:** leave, expense claims, overtime and staff advances climb the chain one step at a time, like §54:
+  - **Staff → their line manager → HR Manager → Director → Owner.**
+- **The line manager** (first step) depends on who asks:
+  - a rep, delivery man, driver, DIC or cashier: their zone's Regional Manager;
+  - a storeman: the Warehouse Manager;
+  - Finance or an Accounts Assistant: the Head of Accounts;
+  - a Regional Manager: the Head of Sales;
+  - anyone else: the HR Manager. The HR Manager's own requests go to the Director, and the Director's go to the Owner.
+- **Limits** (ERP → Approval Rules):
+  - one limit for all line managers, then the HR Manager and the Director;
+  - leave in days, overtime in hours, claims and advances in RM;
+  - defaults keep today's behaviour: the line manager finalises leave, claims and overtime. For advances the line manager checks and passes up, and the HR Manager finalises.
+- **Who decides where:**
+  - Regional Managers: Sales App → My HR → Team (their zone, including advances at their step); **Approve → HR Manager** when it is above their limit;
+  - the Head of Sales, Warehouse Manager, Head of Accounts, HR Manager and Director: ERP → Approvals (only what waits at their step), or the Leave / Claims / Staff Advances pages;
+  - an advance approved without a repayment plan (by the Director, or by a line manager within their limit) shows **Set plan** in Staff Advances: HR sets the plan, then pays out.
+- **Alerts:** each step tells only the people at that step (a Regional Manager only for their zone). When nobody holds a role, the request moves up on its own. A request sent from an older app gets its first step from the server.
+- **Requests from before the chain** (no step) keep the old rules: the zone's admin or Regional Manager, or HR, decides them once.
+- Logic: `functions/approval-matrix.js` (chain `hr`, `LINE_MANAGER`); rules `_hr*` in `firestore.rules`; alerts `approvalAlertLeave`, `approvalAlertClaim`, `approvalAlertOvertime`, `approvalAlertAdvance`; tests: `tests/hr-chain.test.js`, emulator `rules.test.js`.

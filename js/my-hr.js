@@ -13,6 +13,10 @@ let _hrTab = 'leave';
 let _hrMe = { emp: null, policy: null, leave: [], claims: [], slips: [], cfg: {} };
 let _hrReceipt = '';
 
+// Chain of command (js/approval-matrix.js, chain 'hr'): a request starts
+// with the requester's line manager, then HR Manager → Director → Owner.
+const _hrFirstStep = (kind) => (window.ApprovalMatrix ? { atRole: ApprovalMatrix.startRole(kind, (CU && CU.role) || ''), steps: [] } : {});
+const _hrRoleName = (r) => ({ sub_admin: 'Regional Manager', head_of_sales: 'Head of Sales', warehouse_manager: 'Warehouse Manager', head_of_accounts: 'Head of Accounts', hr_manager: 'HR Manager', director: 'Director', super_admin: 'Owner' })[r] || r;
 const _hrDates = (r) => `${fmtD(r.from)}${r.to && r.to !== r.from ? ' – ' + fmtD(r.to) : ''}${r.half ? ` (${r.half === 'am' ? 'morning' : 'afternoon'})` : ''}`;
 
 async function loadMyHr() {
@@ -109,6 +113,7 @@ async function saveLeaveRequest() {
     await addDoc(collection(db(), HR_COL.leave), {
       ...req, days: HrLeave.countDays(req, _hrMe.policy), reason: reason.slice(0, 500),
       staffName: CU.name || '', zoneId: CU.zoneId || null, status: 'pending', createdAt: new Date().toISOString(),
+      ..._hrFirstStep('leave'),
     });
     closeM('mLeave');
     showToast('Leave request sent ✅', 'success');
@@ -199,7 +204,7 @@ async function saveClaim() {
   try {
     if (kind !== 'overtime') data.receiptUrl = await _uploadReceipt();
     const { addDoc, collection } = window.__SF;
-    await addDoc(collection(db(), HR_COL.claims), data);
+    await addDoc(collection(db(), HR_COL.claims), { ...data, ..._hrFirstStep(kind === 'overtime' ? 'overtime' : 'claim') });
     closeM('mClaim');
     showToast(kind === 'overtime' ? 'Overtime sent ✅' : 'Claim sent ✅', 'success');
     _hrTab = 'claims'; loadMyHr();
@@ -249,12 +254,36 @@ function saveMySlip() {
 }
 
 // ── Team (admins and sub admins) ──
+// Chain of command: only what waits at my step (a Regional Manager: their
+// zone); requests from before the chain as before. Above my limit,
+// Approve passes it up.
+let _hrTeamRows = {};
+const _hrKindOf = (which, r) => (which === 'leave' ? 'leave' : which === 'advance' ? 'advance' : r.kind === 'overtime' ? 'overtime' : 'claim');
+const _hrAmountOf = (kind, r) => Number(kind === 'leave' ? r.days : kind === 'overtime' ? r.hours : r.amount) || 0;
+const _hrItem = (kind, r) => ({ amount: _hrAmountOf(kind, r), requestedBy: r.uid, atRole: r.atRole || '', zoneId: r.zoneId || '' });
+function _hrTeamMine(which, r) {
+  if (!r.atRole) return true;
+  const cfg = window._dcCfg || {};
+  return !!window.ApprovalMatrix && ApprovalMatrix.mayApprove(cfg, _hrKindOf(which, r), _hrItem(_hrKindOf(which, r), r), { ...discountPerson(), zoneId: CU.zoneId || '' });
+}
+function _hrTeamNext(which, r) {
+  if (!r.atRole || !window.ApprovalMatrix) return '';
+  const kind = _hrKindOf(which, r), item = _hrItem(kind, r);
+  return ApprovalMatrix.finalises(window._dcCfg || {}, kind, item, discountPerson()) ? '' : ApprovalMatrix.nextRole(kind, r.atRole);
+}
 async function _hrTeam(box) {
   const { collection, query, where, getDocs } = window.__SF;
+  if (typeof discountChainCfg === 'function') window._dcCfg = await discountChainCfg();
   const zone = isOwner() ? [] : CU.zoneId ? [where('zoneId', '==', CU.zoneId)] : [];
-  const pending = (c) => getDocs(query(collection(db(), c), where('status', '==', 'pending'), ...zone)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((e) => { noteLoadFail(e, c); return []; });
-  const [lv, cl] = await Promise.all([pending(HR_COL.leave), pending(HR_COL.claims)]);
-  const btns = (which, id) => `<div style="display:flex;gap:7px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','rejected')">Reject</button><button class="btn btn-primary btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','approved')">Approve</button></div>`;
+  const pending = (c, extra = []) => getDocs(query(collection(db(), c), where('status', '==', 'pending'), ...zone, ...extra)).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((e) => { noteLoadFail(e, c); return []; });
+  const [lv0, cl0, adv0] = await Promise.all([pending(HR_COL.leave), pending(HR_COL.claims),
+    // Advances: a Regional Manager sees those at their step (admins decide them in the ERP).
+    CU.role === 'sub_admin' && CU.zoneId ? pending('stsb_staff_advances', [where('atRole', '==', 'sub_admin')]) : Promise.resolve([])]);
+  const lv = lv0.filter((r) => _hrTeamMine('leave', r)), cl = cl0.filter((r) => _hrTeamMine('claims', r)), adv = adv0.filter((r) => _hrTeamMine('advance', r));
+  _hrTeamRows = { leave: lv, claims: cl, advance: adv };
+  const trail = (r) => (r.steps || []).length ? `<div style="font-size:11px;color:var(--tx3);margin-top:3px">🪜 Passed up by ${(r.steps || []).map((x) => escH(x.name || _hrRoleName(x.role))).join(' → ')}</div>` : '';
+  const btns = (which, id) => { const r = (_hrTeamRows[which] || []).find((x) => x.id === id) || {}; const next = _hrTeamNext(which, r);
+    return `${trail(r)}<div style="display:flex;gap:7px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','rejected')">Reject</button><button class="btn btn-primary btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','approved')">${next ? `Approve → ${escH(_hrRoleName(next))}` : 'Approve'}</button></div>`; };
   box.innerHTML = `<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Requests from your team waiting for approval. Payroll is run in the ERP.</div>
     <div style="font-weight:700;margin:8px 0">🌴 Leave (${lv.length})</div>
     ${lv.map((r) => `<div class="card" style="padding:12px;margin-bottom:8px"><div style="font-weight:700">${escH(r.staffName || '')}</div>
@@ -264,15 +293,33 @@ async function _hrTeam(box) {
     ${cl.map((c) => `<div class="card" style="padding:12px;margin-bottom:8px"><div style="font-weight:700">${escH(c.staffName || '')}</div>
       <div style="font-size:12px;color:var(--tx2)">${c.kind === 'overtime' ? `Overtime ${c.hours} h · ${escH(HrPayroll.OT_DAY[c.dayType] || '')}` : `${escH(c.claimType || 'Claim')} · ${fmt(c.amount)}`} · ${fmtD(c.date)}</div>
       ${c.description ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">${escH(c.description)}</div>` : ''}
-      ${c.receiptUrl ? `<a href="${escH(c.receiptUrl)}" target="_blank" rel="noopener" style="font-size:12px">📎 Receipt</a>` : ''}${btns('claims', c.id)}</div>`).join('') || '<div style="color:var(--tx3);font-size:12px;padding:6px 0">Nothing waiting</div>'}`;
+      ${c.receiptUrl ? `<a href="${escH(c.receiptUrl)}" target="_blank" rel="noopener" style="font-size:12px">📎 Receipt</a>` : ''}${btns('claims', c.id)}</div>`).join('') || '<div style="color:var(--tx3);font-size:12px;padding:6px 0">Nothing waiting</div>'}
+    ${adv0.length || CU.role === 'sub_admin' ? `<div style="font-weight:700;margin:14px 0 8px">💵 Advances (${adv.length})</div>
+    ${adv.map((a) => `<div class="card" style="padding:12px;margin-bottom:8px"><div style="font-weight:700">${escH(a.staffName || '')}</div>
+      <div style="font-size:12px;color:var(--tx2)">${fmt(a.amount)} · repay over ${a.instalments} month(s)</div>
+      ${a.reason ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">“${escH(a.reason)}”</div>` : ''}${btns('advance', a.id)}</div>`).join('') || '<div style="color:var(--tx3);font-size:12px;padding:6px 0">Nothing waiting</div>'}` : ''}`;
 }
 
 async function decideTeamHr(which, id, status) {
   let note = '';
   if (status === 'rejected') { note = prompt('Reason (the employee sees it):'); if (note === null) return; }
+  const col = which === 'leave' ? HR_COL.leave : which === 'advance' ? 'stsb_staff_advances' : HR_COL.claims;
+  const r = (_hrTeamRows[which] || []).find((x) => x.id === id) || {};
   try {
     const { updateDoc, doc } = window.__SF;
-    await updateDoc(doc(db(), which === 'leave' ? HR_COL.leave : HR_COL.claims, id), { status, note: note || '', decidedAt: new Date().toISOString(), decidedBy: CU.uid, decidedByName: CU.name || '' });
+    const nowIso = new Date().toISOString();
+    const next = status === 'approved' ? _hrTeamNext(which, r) : '';
+    if (next) {
+      const kind = _hrKindOf(which, r);
+      const n = ApprovalMatrix.decide(window._dcCfg || {}, kind, { atRole: r.atRole, steps: r.steps || [] }, _hrAmountOf(kind, r), discountPerson(), true, '', nowIso);
+      await updateDoc(doc(db(), col, id), { atRole: n.atRole, steps: n.steps, updatedAt: nowIso });
+      showToast(`Above your limit · passed up to ${_hrRoleName(n.atRole)}`, 'success');
+      loadMyHr();
+      return;
+    }
+    const patch = { status, note: note || '', decidedAt: nowIso, decidedBy: CU.uid, decidedByName: CU.name || '' };
+    if (which === 'advance') { patch.adminNote = note || ''; delete patch.note; }
+    await updateDoc(doc(db(), col, id), patch);
     showToast(status === 'approved' ? 'Approved ✅' : 'Rejected', 'success');
     loadMyHr();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }

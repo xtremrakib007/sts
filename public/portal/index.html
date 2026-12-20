@@ -6290,7 +6290,8 @@ window.approvalHistoryPage = async function(reload) {
     try {
       const failed = [];
       const [pairs, users] = await Promise.all([
-        Promise.all(Object.entries(H.KINDS).map(([kind, k]) =>
+        // HR decisions: read by those who see HR (the ERP, the Director, HR).
+        Promise.all(Object.entries(H.KINDS).filter(([, k]) => !k.hr || ['erp', 'director', 'hr'].includes(_appRole)).map(([kind, k]) =>
           getDocs(query(collection(_db, C(k.col)), where(k.where[0], k.where[1], k.where[2])))
             .then(snap => [kind, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
             .catch(e => { failed.push(k.label); console.warn('[approval history]', kind, e.code || e.message); return [kind, []]; }))),
@@ -7866,7 +7867,7 @@ async function _apCfg(force) {
   return cfg;
 }
 const _apMe = () => ({ uid: uid(), role: _user?.role || '', isOwner: _user?.isOwner === true, status: _user?.status || 'active', name: _user?.name || '', email: _user?.email || '' });
-const _apRole = (r) => r === 'super_admin' ? 'Owner' : window.StaffRoles ? window.StaffRoles.label(r) : r;
+const _apRole = (r) => r === 'super_admin' ? 'Owner' : r === 'manager' ? 'Line manager' : r === 'staff' ? 'Staff' : window.StaffRoles ? window.StaffRoles.label(r) : r;
 /** The approval to save on a new finance entry, or null when it posts at once (within the person's own limit). */
 async function _apNeeds(kind, amount) {
   const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
@@ -7896,6 +7897,7 @@ function _apBadge(d) {
 window._apDecide = async function(key, id, ok) {
   const A = window.Approvals, AM = window.ApprovalMatrix;
   const s = A.SOURCES.find(x => x.key === key);
+  if (s && s.hr) return _hrInboxDecide(s, id, ok);
   if (!s || !s.inbox) return;
   try {
     const ref = doc(_db, C(s.col), id);
@@ -7931,6 +7933,60 @@ window._apDecide = async function(key, id, ok) {
   approvalsPage();
 };
 
+// ── HR chain of command (chain 'hr': line manager → HR Manager → Director
+// → Owner) for leave, claims, overtime and staff advances. One decision at
+// the person's step: final (within the step's limit, or a "no"), else
+// passed one step up. Requests from before the chain (no atRole) return
+// null: their page decides them as before. extra: more fields for a final
+// decision (leave: the days counted; advances: the repayment plan).
+window._hrChain = async function(colName, kind, id, d, ok, note, extra) {
+  const AM = window.ApprovalMatrix;
+  if (!d || !d.atRole) return null;
+  const cfg = await _apCfg(true), me = _apMe();
+  const amount = Number(d[AM.KINDS[kind].field]) || 0;
+  const item = { amount, requestedBy: d.uid, atRole: d.atRole, zoneId: d.zoneId || '' };
+  if (d.status !== 'pending') throw new Error('Already decided');
+  if (!AM.mayApprove(cfg, kind, item, me)) throw new Error(`It waits for ${_apRole(d.atRole)}, not you`);
+  const nowIso = new Date().toISOString();
+  const final = !ok || AM.finalises(cfg, kind, item, me);
+  let patch;
+  if (final) patch = { status: ok ? 'approved' : 'rejected', note: note || '', decidedAt: nowIso, decidedBy: uid(), decidedByName: _user?.name || _user?.email || '', ...(extra || {}) };
+  else {
+    const n = AM.decide(cfg, kind, { atRole: d.atRole, steps: d.steps || [] }, amount, me, true, note, nowIso);
+    patch = { atRole: n.atRole, steps: n.steps, updatedAt: nowIso };
+  }
+  window.__apDeciding = true;
+  try { await updateDoc(doc(_db, C(colName), id), patch); }
+  finally { window.__apDeciding = false; }
+  return { final, next: final ? '' : patch.atRole, status: patch.status || 'pending' };
+};
+/** Would my "approve" pass this HR request up (the step's limit is below it)? → the next role, or ''. */
+window._hrPassesTo = async function(kind, d) {
+  const AM = window.ApprovalMatrix;
+  if (!d || !d.atRole) return '';
+  const cfg = await _apCfg(), me = _apMe();
+  const item = { amount: Number(d[AM.KINDS[kind].field]) || 0, requestedBy: d.uid, atRole: d.atRole, zoneId: d.zoneId || '' };
+  return AM.mayApprove(cfg, kind, item, me) && !AM.finalises(cfg, kind, item, me) ? AM.nextRole(kind, d.atRole) : '';
+};
+async function _hrInboxDecide(s, id, ok) {
+  try {
+    const snap = await getDoc(doc(_db, C(s.col), id));
+    if (!snap.exists()) return showToast('It is gone', 'warn');
+    const d = snap.data();
+    const kind = s.kindOf ? s.kindOf(d) : s.matrix;
+    if (!d.atRole) { goPage(s.page); return; }
+    const next = ok ? await _hrPassesTo(kind, d) : '';
+    let note = '';
+    if (!ok) { note = (prompt('Why is it turned down? (the person who asked sees this)') || '').trim(); if (!note) return; }
+    else if (next) { note = prompt(`Above your limit. Approve and pass it up to ${_apRole(next)}?\n\nA note for them (optional):`, ''); if (note === null) return; note = note.trim(); }
+    else if (!confirm(kind === 'advance' ? 'Approve this advance? HR then sets the repayment plan and pays it out.' : 'Approve it?')) return;
+    const extra = !ok && kind === 'advance' ? { adminNote: note } : null;
+    const r = await _hrChain(s.col, kind, id, d, ok, note.slice(0, 200), extra);
+    showToast(r && !r.final ? `Passed up to ${_apRole(r.next)} ✓` : ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'the chain of command does not let you decide this one now' : e.message), 'error'); }
+  approvalsPage();
+}
+
 // The Approval Rules page: the chains and each role's limit. The owner and
 // super admins change them; the Director and the heads see them.
 window.approvalRulesPage = async function() {
@@ -7940,8 +7996,8 @@ window.approvalRulesPage = async function() {
     const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
     const canEdit = _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role);
     const chains = Object.entries(AM.CHAINS).map(([k, c]) => `<div style="margin:3px 0"><strong>${_esc(AM.CHAIN_LABELS[k])}:</strong> ${c.map(r => _esc(_apRole(r))).join(' → ')}</div>`).join('');
-    const box = (kind, role, v) => `<label style="display:inline-flex;flex-direction:column;gap:2px;margin:4px 14px 4px 0;font-size:12px">${_esc(_apRole(role))}
-      <input class="finp" type="number" min="0" step="0.01" style="width:140px" id="ap_${kind}_${role}" value="${v >= 0 ? v : ''}" placeholder="no limit"${canEdit ? '' : ' disabled'}></label>`;
+    const box = (kind, role, v) => `<label style="display:inline-flex;flex-direction:column;gap:2px;margin:4px 14px 4px 0;font-size:12px">${_esc(_apRole(role))}${AM.KINDS[kind].unit ? ` (${_esc(AM.KINDS[kind].unit)})` : ''}
+      <input class="finp" type="number" min="0" step="${AM.KINDS[kind].unit ? '0.5' : '0.01'}" style="width:140px" id="ap_${kind}_${role}" value="${v >= 0 ? v : ''}" placeholder="no limit"${canEdit ? '' : ' disabled'}></label>`;
     const cards = Object.entries(AM.KINDS).map(([kind, k]) => {
       const l = AM.limits(cfg, kind);
       return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${k.icon} ${_esc(k.label)} <span class="badge badge-gray">${_esc(AM.CHAIN_LABELS[k.chain])} chain</span></div>
@@ -7952,7 +8008,7 @@ window.approvalRulesPage = async function() {
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">Approval Rules: chain of command</div><div class="page-sub">Every request goes to the person right above whoever asked, one step at a time. Nobody is skipped, every step is kept, a "no" at any step ends it, and nobody decides their own request. The owner may decide at any step. The database checks these rules too.</div></div>
         ${canEdit ? '<div class="srch-bar"><button class="btn btn-primary" onclick="saveApprovalRules()">💾 Save rules</button></div>' : ''}</div>
       <div class="card" style="padding:14px;margin-bottom:12px;font-size:13px"><div style="font-weight:700;margin-bottom:6px">🪜 The chains</div>${chains}
-        <div style="font-size:11px;color:var(--tx3);margin-top:6px">If nobody holds a role, the request moves to the next one up by itself (the step is kept). Regional Managers decide the discounts of their own zone, in the Sales App.</div></div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">If nobody holds a role, the request moves to the next one up by itself (the step is kept). Regional Managers decide the discounts of their own zone, in the Sales App. HR requests start with the requester's line manager (a rep's Regional Manager, a storeman's Warehouse Manager, Finance's Head of Accounts, a Regional Manager's Head of Sales; anyone else: the HR Manager); all line managers share one limit.</div></div>
       ${canEdit ? '' : '<div class="alert alert-blue" style="margin-bottom:12px">Only the owner or a super admin can change these rules.</div>'}
       ${canEdit ? await _apAlertsCard() : ''}
       ${cards}`;
@@ -8018,8 +8074,17 @@ async function _approvalsLoad(quiet) {
   const A = window.Approvals;
   if (!A) return { items: [], failed: [] };
   const failed = [];
-  const pairs = await Promise.all(A.sourcesFor(_apCanOpen, _appRole).map(s =>
-    getDocs(query(collection(_db, s.root ? s.col : C(s.col)), where(s.where[0], s.where[1], s.where[2]), limit(300)))
+  // HR requests reach every step of their chain: those who cannot open the
+  // HR pages read only what waits at their own role.
+  const myRole = window.ApprovalMatrix ? window.ApprovalMatrix.roleOf(_apMe()) : '';
+  const hrAll = ['super_admin', 'hr_manager', 'director'].includes(myRole) || _appRole === 'erp';
+  const hrStep = !hrAll && window.ApprovalMatrix && window.ApprovalMatrix.LINE_MANAGERS.includes(myRole);
+  const srcs = A.sourcesFor(_apCanOpen, _appRole).filter(s => !s.hr || hrAll);
+  for (const s of A.SOURCES) if (s.hr && !srcs.includes(s) && (hrAll || hrStep)) srcs.push(s);
+  const pairs = await Promise.all(srcs.map(s =>
+    getDocs(s.hr && !hrAll
+      ? query(collection(_db, C(s.col)), where('status', '==', 'pending'), where('atRole', '==', myRole), limit(300))
+      : query(collection(_db, s.root ? s.col : C(s.col)), where(s.where[0], s.where[1], s.where[2]), limit(300)))
       .then(snap => [s.key, snap.docs.map(d => ({ id: d.id, data: d.data() }))])
       .catch(e => { failed.push(s.label); if (quiet) console.warn('[approvals]', s.key, e.code || e.message); else _soft(null, s.label)(e); return [s.key, []]; })));
   // Under the Approval Rules: is it this person's to decide, or someone else's?
@@ -8048,7 +8113,7 @@ window.approvalsPage = async function() {
     const now = Date.now(), S = A.summary(items, now);
     const shown = st.key ? items.filter(i => i.key === st.key) : items;
     const otherRows = others.map(i => `<tr><td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td><td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
-        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td><td style="font-size:12px">${A.ownRequest(i, uid()) ? 'You asked · ' : ''}waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))}${i.steps.length ? `<div style="font-size:10px;color:var(--tx3)">${_esc(_apTrail(i.steps))}</div>` : ''}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? (i.unit ? `${i.amount} ${_esc(i.unit)}` : fmt(i.amount)) : '—'}</td><td style="font-size:12px">${A.ownRequest(i, uid()) ? 'You asked · ' : ''}waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))}${i.steps.length ? `<div style="font-size:10px;color:var(--tx3)">${_esc(_apTrail(i.steps))}</div>` : ''}</td>
         <td style="font-size:12px;white-space:nowrap;color:var(--tx3)">${_esc(A.age(i.atMs, now) || '—')}</td></tr>`).join('');
     const chips = A.SOURCES.filter(s => S.per[s.key]).map(s => `<button class="btn ${st.key === s.key ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="__apState.key=${st.key === s.key ? "''" : `'${s.key}'`};approvalsPage()">${s.icon} ${_esc(s.label)} · ${S.per[s.key]}</button>`).join(' ');
     const rows = shown.map(i => {
@@ -8057,7 +8122,7 @@ window.approvalsPage = async function() {
       return `<tr>
         <td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td>
         <td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}${i.steps.length ? `<div style="font-size:10px;color:var(--tx3)">🪜 ${_esc(_apTrail(i.steps))}</div>` : ''}</td>
-        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? (i.unit ? `${i.amount} ${_esc(i.unit)}` : fmt(i.amount)) : '—'}</td>
         <td style="font-size:12px;max-width:280px">${i.why ? `“${_esc(i.why)}”` : '<span style="color:var(--tx3)">—</span>'}${i.who ? `<div style="font-size:10px;color:var(--tx3)">${_esc(i.who)}${own ? ' (you — another admin decides)' : ''}</div>` : ''}</td>
         <td style="font-size:12px;white-space:nowrap;color:${late ? 'var(--red)' : 'var(--tx3)'}">${_esc(A.age(i.atMs, now) || '—')}</td>
         <td style="white-space:nowrap">${i.inbox ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="_apDecide('${i.key}','${_esc(i.id)}',true)">${i.final ? '✓ Approve' : `✓ Approve → ${_esc(_apRole(i.next))}`}</button><button class="btn btn-ghost" style="padding:3px 10px;font-size:11px;margin-left:4px" onclick="_apDecide('${i.key}','${_esc(i.id)}',false)">✖ Turn down</button>`
@@ -11170,7 +11235,9 @@ async function staffAdvances() {
         live.map(a => { const t = advanceTotals(a); const n = (a.schedule || []).length; const done = (a.schedule || []).filter(e => e.status === 'deducted').length;
           return `<tr><td>${staffCell(a)}</td><td>${_esc(typeL(a))}</td><td>${fmt(t.principal)}</td><td>${fmt(t.repaid)}</td><td><strong style="color:var(--red)">${fmt(t.balance)}</strong></td>
           <td style="font-size:11px">${done}/${n} from ${_esc(_ymLabel(a.startMonth))}</td><td>${statusCell(a)}</td>
-          <td style="white-space:nowrap">${a.status === 'approved'
+          <td style="white-space:nowrap">${a.status === 'approved' && !(a.schedule || []).length
+            ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:11px" onclick="openAdvPlan('${_esc(a.id)}')">Set plan</button>`
+            : a.status === 'approved'
             ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:11px" onclick="openAdvPayout('${_esc(a.id)}')">Pay out</button>`
             : `<button class="btn btn-ghost" style="padding:4px 10px;font-size:11px" onclick="openAdvRepay('${_esc(a.id)}')">+ Repayment</button>`}
             <button class="btn btn-ghost" style="padding:4px 10px;font-size:11px" onclick="openAdvDetail('${_esc(a.id)}')">View</button></td></tr>`; }).join('')
@@ -11234,8 +11301,9 @@ const _advPlanFields = (amount, n, start) => `
   </div>
   <div id="advPlan" style="margin:-4px 0 12px"></div>`;
 
-window.openAdvReview = function(id) {
+window.openAdvReview = async function(id) {
   const a = _advFind(id); if (!a) return;
+  const next = a.atRole ? await _hrPassesTo('advance', a) : '';
   _stockModal('mAdv', `💵 Advance request — ${_esc(a.staffName)}`, `
     <div style="font-size:13px;margin-bottom:12px">${_esc((window.ADVANCE_TYPES || {})[a.type] || 'Advance')} of <strong>${fmt(a.amount)}</strong>, repay over ${a.instalments} month${a.instalments > 1 ? 's' : ''}
       <div style="color:var(--tx3);margin-top:4px">“${_esc(a.reason)}”</div></div>
@@ -11243,14 +11311,35 @@ window.openAdvReview = function(id) {
     <div class="fgrp"><label class="flbl">Note to staff (required when rejecting)</label><input class="finp" id="advNote"></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mAdv')">Close</button>
      <button class="btn btn-ghost" style="color:var(--red)" onclick="decideAdvance('${_esc(a.id)}',false)">Reject</button>
-     <button class="btn btn-primary" onclick="decideAdvance('${_esc(a.id)}',true)">Approve</button>`, true);
+     <button class="btn btn-primary" onclick="decideAdvance('${_esc(a.id)}',true)">${next ? `Approve → ${_esc(_apRole(next))}` : 'Approve'}</button>`, true);
+  if (a.atRole) document.getElementById('advNote').insertAdjacentHTML('afterend', `<div style="font-size:11px;color:var(--tx3);margin-top:6px">🪜 Waiting for ${_esc(_apRole(a.atRole))}${(a.steps || []).length ? ` · ${_esc(_apTrail(a.steps))}` : ''}${next ? ` · above your limit: approving passes it to ${_esc(_apRole(next))} (the plan is set by whoever approves it finally)` : ''}</div>`);
   _advPlanPreview();
 };
 
 window.decideAdvance = async function(id, approve) {
   const note = document.getElementById('advNote').value.trim();
   const by = _advBy(), at = new Date().toISOString();
+  const a = _advFind(id);
   try {
+    // Chain of command: a request at a step (atRole) is decided at that
+    // step; above its limit, approving passes it up (the plan is set by
+    // whoever approves it finally, or by HR afterwards).
+    if (a && a.atRole && a.status === 'pending') {
+      if (!approve && !note) { showToast('Add a note saying why it was rejected', 'error'); return; }
+      let extra = { adminNote: note };
+      if (approve && !(await _hrPassesTo('advance', a))) {
+        const amount = Math.round((parseFloat(document.getElementById('advAmt').value) || 0) * 100) / 100;
+        const n = parseInt(document.getElementById('advN').value, 10) || 1;
+        const start = document.getElementById('advStart').value;
+        if (!(amount > 0) || !start) { showToast('Enter the amount and first deduction month', 'error'); return; }
+        if (amount > Number(a.amount)) { showToast('The amount approved cannot be more than was asked', 'error'); return; }
+        extra = { ...extra, approvedAmount: amount, startMonth: start, schedule: advanceSchedule(amount, n, start), repayments: [], repaid: 0, balance: amount };
+      }
+      const r = await _hrChain('staff_advances', 'advance', id, a, approve, note, extra);
+      showToast(r && !r.final ? `Passed up to ${_apRole(r.next)} ✓` : approve ? 'Approved — pay it out next' : 'Request rejected', 'success');
+      closeModal('mAdv'); staffAdvances(); updateBadges();
+      return;
+    }
     if (!approve) {
       if (!note) { showToast('Add a note saying why it was rejected', 'error'); return; }
       await _advSave(id, { status: 'rejected', adminNote: note, decidedBy: by.uid, decidedByName: by.name, decidedAt: at }, 'Request rejected');
@@ -11262,6 +11351,29 @@ window.decideAdvance = async function(id, approve) {
       await _advSave(id, { status: 'approved', approvedAmount: amount, startMonth: start, schedule: advanceSchedule(amount, n, start),
         repayments: [], repaid: 0, balance: amount, adminNote: note, decidedBy: by.uid, decidedByName: by.name, decidedAt: at }, 'Approved — pay it out next');
     }
+    closeModal('mAdv');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// Approved up the chain (the Director, or a line manager within their
+// limit) without a repayment plan: HR sets it before paying out.
+window.openAdvPlan = function(id) {
+  const a = _advFind(id); if (!a) return;
+  _stockModal('mAdv', `🗓️ Repayment plan — ${_esc(a.staffName)}`, `
+    <div style="font-size:13px;margin-bottom:12px">Approved by ${_esc(a.decidedByName || '')}. Set how it is repaid.</div>
+    ${_advPlanFields(a.amount, a.instalments, addMonths(_ym(), 1))}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mAdv')">Close</button><button class="btn btn-primary" onclick="saveAdvPlan('${_esc(a.id)}')">Save plan</button>`, true);
+  _advPlanPreview();
+};
+window.saveAdvPlan = async function(id) {
+  const a = _advFind(id); if (!a) return;
+  const amount = Math.round((parseFloat(document.getElementById('advAmt').value) || 0) * 100) / 100;
+  const n = parseInt(document.getElementById('advN').value, 10) || 1;
+  const start = document.getElementById('advStart').value;
+  if (!(amount > 0) || !start) { showToast('Enter the amount and first deduction month', 'error'); return; }
+  if (amount > Number(a.amount)) { showToast('The plan cannot be for more than was approved', 'error'); return; }
+  try {
+    await _advSave(id, { approvedAmount: amount, startMonth: start, schedule: advanceSchedule(amount, n, start), repayments: [], repaid: 0, balance: amount }, 'Plan saved — pay it out next');
     closeModal('mAdv');
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
