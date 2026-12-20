@@ -4665,6 +4665,80 @@ exports.budgetAlerts = functions.pubsub.schedule('every 3 hours').timeZone(LOC.t
 });
 
 // ─────────────────────────────────────────────────────────────
+// Who has access (functions/access-review.js, ERP → Who has access).
+// stsb_access_review/latest: every staff member with their role, job title,
+// status, last sign-in (Firebase Auth), last activity and whether an
+// authenticator is set up (otpSecrets, which no app can read). Built every
+// morning and when the page asks (stsb_access_review/request).
+// The owner switches an account off or on with stsb_access_switch/{uid}
+// { on, reason, by, requestedAt }: the server sets the status in users and
+// stsb_users (stamped updatedBy, so audit_trail records who), blocks or
+// allows sign-in, and signs the person out everywhere when switched off.
+// ─────────────────────────────────────────────────────────────
+const AR = require('./access-review');
+const _AR_COL = () => erp.erpCol('access_review');
+async function _accessAuth(uids) {
+  const out = {};
+  for (let i = 0; i < uids.length; i += 100) {
+    const r = await admin.auth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })));
+    r.users.forEach((x) => {
+      out[x.uid] = { lastSignIn: x.metadata.lastSignInTime || '', created: x.metadata.creationTime || '', disabled: x.disabled === true };
+    });
+  }
+  return out;
+}
+async function _accessSnapshot(reason) {
+  const [u, s, o, sub] = await Promise.all([
+    db().collection('users').get(), db().collection(erp.erpCol('users')).get(),
+    db().collection('otpSecrets').get(), db().doc('config/subscription').get(),
+  ]);
+  const A = {}, E = {}, O = {};
+  u.docs.forEach((d) => { A[d.id] = d.data(); });
+  s.docs.forEach((d) => { E[d.id] = d.data(); });
+  o.docs.forEach((d) => { const v = d.data(); if (v.enabled && v.secret) O[d.id] = true; });
+  const auths = await _accessAuth([...new Set([...Object.keys(A), ...Object.keys(E)])]);
+  const staff = AR.build(A, E, auths, O);
+  await db().doc(`${_AR_COL()}/latest`).set({
+    staff, reason, at: FieldValue.serverTimestamp(), builtAt: new Date().toISOString(),
+    twoStepRequired: sub.exists && sub.get('adminOtp') === true,
+  });
+  return staff.length;
+}
+exports.accessReviewDaily = functions.pubsub.schedule('10 6 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _accessSnapshot('daily'); } catch (e) { console.error('[access review]', e.message); }
+  return null;
+});
+exports.accessReviewNow = functions.firestore.document(`${erp.erpCol('access_review')}/request`).onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  const cur = await db().doc(`${_AR_COL()}/latest`).get();
+  const at = cur.exists && cur.get('at') ? cur.get('at').toMillis() : 0;
+  if (Date.now() - at < 60 * 1000) return null; // built in the last minute
+  await _accessSnapshot('asked');
+  return null;
+});
+exports.accessSwitch = functions.firestore.document(`${erp.erpCol('access_switch')}/{uid}`).onWrite(async (ch, ctx) => {
+  if (!ch.after.exists) return null;
+  const a = ch.after.data(), b = ch.before.exists ? ch.before.data() : {};
+  if (!a.requestedAt || a.requestedAt === b.requestedAt) return null; // our own result, or nothing new
+  const uid = ctx.params.uid;
+  const [u, s] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`${erp.erpCol('users')}/${uid}`).get()]);
+  const target = { uid, ...(u.exists ? u.data() : {}), ...(s.exists ? s.data() : {}) };
+  // firestore.rules let only the owner ask; the server rechecks the target.
+  const problem = !u.exists && !s.exists ? 'No such staff member.'
+    : AR.switchProblem(target, { uid: a.by }) || (u.exists && AR.isOwner(u.data()) ? 'The owner account cannot be switched off.' : '');
+  if (problem) { await ch.after.ref.update({ error: problem, doneAt: new Date().toISOString() }); return null; }
+  const on = a.on === true;
+  const stamp = { status: on ? 'active' : 'disabled', updatedBy: a.by, [on ? 'switchedOnAt' : 'switchedOffAt']: new Date().toISOString() };
+  if (u.exists) await u.ref.update(stamp);
+  if (s.exists) await s.ref.update(stamp);
+  await admin.auth().updateUser(uid, { disabled: !on }).catch((e) => console.error('[access switch]', e.message));
+  if (!on) await admin.auth().revokeRefreshTokens(uid).catch(() => {});
+  await ch.after.ref.update({ error: FieldValue.delete(), doneAt: new Date().toISOString() });
+  await _accessSnapshot('switch').catch((e) => console.error('[access review]', e.message));
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // Director Dashboard: the Monday summary (functions/director-dash.js).
 // Every Monday at 08:00 a push to the Directors and the owner: last week's
 // sales against the week before, payments collected, what is overdue, cash

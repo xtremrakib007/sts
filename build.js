@@ -164,6 +164,7 @@ const VENDOR_FILES = {
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/period-close.js': 'vendor/period-close.js',
   'functions/budget.js': 'vendor/budget.js',
+  'functions/access-review.js': 'vendor/access-review.js',
   'js/chat-attach.js': 'vendor/chat-attach.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',
   'js/staff-chat-core.js': 'vendor/staff-chat-core.js',

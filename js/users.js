@@ -297,7 +297,7 @@ async function toggleUser(uid,currentStatus) {
   if(target?.isOwner){showToast('The Owner account cannot be disabled','error');return;}
   if(target?.role==='admin'&&!isStrictAdmin()){showToast('Only the Owner/Admin can disable another admin','error');return;}
   const newStatus=currentStatus==='active'?'disabled':'active';
-  await window.__SF.updateDoc(rootDocRef('users',uid),{status:newStatus});
+  await window.__SF.updateDoc(rootDocRef('users',uid),{status:newStatus,updatedBy:CU.uid});
   showToast(`User ${newStatus==='active'?'enabled':'disabled'}`,'info');
   loadUsers();
 }

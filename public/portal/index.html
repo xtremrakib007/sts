@@ -709,6 +709,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/budget.js"></script>
+<script defer src="/vendor/access-review.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -1033,7 +1034,7 @@ const MODE_PAGES = {
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1401,6 +1402,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
       <div class="sb-item" data-page="approvalRules" onclick="goPage('approvalRules')"><span class="ico">⚖️</span> Approval Rules</div>
       <div class="sb-item" data-page="approvalHistory" onclick="goPage('approvalHistory')"><span class="ico">🗂️</span> Approval History</div>
+      <div class="sb-item" data-page="accessReview" onclick="goPage('accessReview')"><span class="ico">🔑</span> Who has access</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
@@ -1444,6 +1446,7 @@ const pageConfig = {
   approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
   directorDash:   {title:'Director Dashboard', icon:'🎩'},
   approvalHistory:{title:'Approval History', icon:'🗂️'},
+  accessReview:   {title:'Who has access', icon:'🔑'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1589,6 +1592,7 @@ window.goPage = function(page) {
     businessOverview: () => window.businessOverview(),
     directorDash: () => window.directorDashPage(),
     approvalHistory: () => window.approvalHistoryPage(),
+    accessReview: () => window.accessReviewPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -5976,6 +5980,165 @@ window.bvSave = async function() {
     showToast(`Budgets for ${st.year} saved ✓`, 'success');
     st.view = 'month'; budgetsPage();
   } catch (e) { btn.disabled = false; showToast(e.code === 'permission-denied' ? 'Not allowed: Finance or the Head of Accounts sets budgets.' : 'Could not save: ' + e.message, 'error'); }
+};
+
+// ── Who has access (/vendor/access-review.js) ──
+// Every staff member: role and job title, the ERP pages they open, what they
+// may approve and up to what amount, last sign-in and two-step sign-in. The
+// list is built by the server (stsb_access_review/latest); changes to roles
+// and access come from audit_trail. The owner switches accounts off here.
+const _arOwner = () => _appRole === 'erp' && (_user?.role === 'super_admin' || (_user?.role === 'admin' && _user?.isOwner === true));
+const _arWhen = (t) => t ? new Date(t).toLocaleString(LOC.locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+window.accessReviewPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const AR = window.AccessReview;
+  const st = window.__arState = window.__arState || { q: '', show: '', open: '' };
+  if (!window.__arData || reload) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Reading who has access…</div>';
+    try {
+      const [latest, cfg, log] = await Promise.all([
+        getDoc(doc(_db, C('access_review'), 'latest')),
+        getDoc(doc(_db, C('config'), 'approvals')).catch(_soft(() => null, 'Approval Rules')),
+        getDocs(query(collection(_db, 'audit_trail'), where('kind', 'in', ['user', 'erp_user']), orderBy('at', 'desc'), limit(200)))
+          .catch(_soft(() => ({ docs: [] }), 'Access changes')),
+      ]);
+      window.__arData = {
+        latest: latest.exists() ? latest.data() : null,
+        cfg: cfg && cfg.exists() ? cfg.data() : {},
+        log: log.docs.map(d => d.data()),
+      };
+    } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+  }
+  _arRender();
+};
+window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
+function _arRender() {
+  const mc = document.getElementById('mainContent');
+  const AR = window.AccessReview, AM = window.ApprovalMatrix, D = window.__arData, st = window.__arState;
+  const now = Date.now();
+  const staff = (D.latest && D.latest.staff) || [];
+  const modes = { limited: LIMITED_MODES, pages: MODE_PAGES };
+  const S = AR.summary(staff, now);
+  const q = st.q.trim().toLowerCase();
+  const rows = staff.filter(p => (!q || [p.name, p.email, p.jobTitle, p.role, _apRole(p.role)].join(' ').toLowerCase().includes(q))
+    && (!st.show || (st.show === 'inactive' ? AR.inactive(p, now) : st.show === 'off' ? AR.isOff(p) : st.show === 'twostep' ? !AR.isOff(p) && AR.twoStep(p) === 'off' : st.show === 'on' ? !AR.isOff(p) : true)));
+  const tile = (lbl, val, sub, color, show) => `<div class="kpi" style="--kpi-color:${color};cursor:pointer" onclick="arSet('show','${show}')"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const pageName = (id) => (pageConfig[id] && pageConfig[id].title) || id;
+  const pagesCell = (p) => {
+    if (AR.isOff(p)) return '<span style="color:var(--tx3)">None (switched off)</span>';
+    const pg = AR.pagesFor(p.role, modes);
+    if (pg === 'all') return '<b>All ERP pages</b>';
+    if (!pg.length) return '<span style="color:var(--tx3)">No ERP pages (Sales App only)</span>';
+    return st.open === p.uid ? pg.map(pageName).map(_esc).join(', ') : `${pg.length} pages <a href="#" onclick="arSet('open','${_esc(p.uid)}');return false">show</a>`;
+  };
+  const approveCell = (p) => {
+    const L = AM ? AR.approvalLimits(D.cfg, p, AM) : [];
+    if (!L.length) return '<span style="color:var(--tx3)">Nothing</span>';
+    return L.map(l => `<div style="white-space:nowrap">${l.icon} ${_esc(l.label)}: <b>${_esc(AR.limitText(l, n => 'RM ' + fmt(n)))}</b></div>`).join('');
+  };
+  const twoCell = (p) => { const t = AR.twoStep(p); return t === 'on' ? '<span class="badge badge-green">✓ On</span>' : t === 'off' ? `<span class="badge badge-red">✖ Not set up</span>` : '<span style="color:var(--tx3)">Not needed</span>'; };
+  const lastCell = (p) => {
+    const last = AR.lastActive(p);
+    const d = last ? AR.daysSince(last, now) : null;
+    const flag = AR.inactive(p, now) ? ` <span class="badge badge-red">${last ? `${d} days` : 'never signed in'}</span>` : '';
+    return `${last ? _esc(_arWhen(last)) : '<span style="color:var(--tx3)">Never</span>'}${flag}${p.lastSignIn && p.lastSeen ? `<div style="font-size:11px;color:var(--tx3)">signed in ${_esc(_arWhen(p.lastSignIn))}</div>` : ''}`;
+  };
+  const statusCell = (p) => AR.isOff(p) ? `<span class="badge badge-red">Off</span>${p.signInBlocked ? '<div style="font-size:11px;color:var(--tx3)">sign-in blocked</div>' : ''}`
+    : `<span class="badge badge-green">On</span>${p.signInBlocked ? '<div style="font-size:11px;color:var(--red)">sign-in blocked</div>' : ''}`;
+  const actCell = (p) => {
+    if (!_arOwner()) return '';
+    if (AR.switchProblem(p, { uid: uid() })) return '';
+    return AR.isOff(p) || p.signInBlocked
+      ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="arSwitch('${_esc(p.uid)}', true)">✅ Switch on</button>`
+      : `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px;color:var(--red)" onclick="arSwitch('${_esc(p.uid)}', false)">🚫 Switch off</button>`;
+  };
+  const names = Object.fromEntries(staff.map(p => [p.uid, p.name]));
+  const log = (D.log || []).slice(0, 100);
+  const logRows = log.map(e => {
+    const who = names[e.docId] || (e.ref && e.ref !== e.docId ? e.ref : e.docId);
+    const by = e.byName || names[e.by] || (e.by ? e.by : 'Unknown (not recorded)');
+    const at = e.at && e.at.toDate ? e.at.toDate().toISOString() : e.eventTime;
+    return `<tr><td style="white-space:nowrap;font-size:12px">${_esc(_arWhen(at))}</td><td>${_esc(who)}</td><td style="font-size:12px">${_esc(AR.changeText(e, _apRole))}</td><td style="font-size:12px">${_esc(by)}${e.byRole ? ` <span style="color:var(--tx3)">(${_esc(_apRole(e.byRole))})</span>` : ''}</td><td style="font-size:12px;color:var(--tx3)">${e.kind === 'erp_user' ? 'ERP profile' : 'Staff profile'}</td></tr>`;
+  }).join('');
+  const shows = [['', 'Everyone'], ['on', 'Switched on'], ['inactive', `Not used ${AR.INACTIVE_DAYS}+ days`], ['twostep', 'Two-step not set up'], ['off', 'Switched off']];
+  const asOf = D.latest ? (D.latest.at && D.latest.at.toDate ? D.latest.at.toDate().toISOString() : D.latest.builtAt) : '';
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">🔑 Who has access</div><div class="page-sub">Every staff member: what they can open and approve, when they last signed in${asOf ? ` · list as of ${_esc(_arWhen(asOf))}` : ''}</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="arRebuild()">🔄 Update the list</button><button class="btn btn-ghost" onclick="accessReviewPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="arExport('xlsx')">📥 Excel</button><button class="btn btn-ghost" onclick="arExport('csv')">CSV</button></div></div>
+    ${D.latest ? '' : `<div class="card" style="padding:14px;margin-bottom:12px;border-left:4px solid var(--ylw)">The list has not been built yet. Press <b>🔄 Update the list</b>; it takes a few seconds. After that the server builds it every morning.</div>`}
+    <div class="kpi-grid" style="margin-bottom:12px">
+      ${tile('Staff accounts', S.total, `${S.active} on · ${S.off} off`, 'var(--blu)', '')}
+      ${tile(`Not used ${AR.INACTIVE_DAYS}+ days`, S.inactive, S.inactive ? 'switch off if they left' : 'none', S.inactive ? 'var(--red)' : 'var(--acc)', 'inactive')}
+      ${tile('Two-step not set up', S.twoStepMissing, D.latest && D.latest.twoStepRequired ? 'required for admins' : 'optional (off for the company)', S.twoStepMissing ? 'var(--ylw)' : 'var(--acc)', 'twostep')}
+      ${tile('Owners', S.owners, 'see and change everything', 'var(--pur)', 'on')}
+    </div>
+    <div class="card" style="padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <input class="finp" placeholder="Search name, email, role…" value="${_esc(st.q)}" style="max-width:260px" oninput="__arState.q=this.value;clearTimeout(window.__arT);window.__arT=setTimeout(_arRender,250)">
+      <select class="finp" style="max-width:220px" onchange="arSet('show',this.value)">${shows.map(([v, l]) => `<option value="${v}"${st.show === v ? ' selected' : ''}>${_esc(l)}</option>`).join('')}</select>
+      <span style="font-size:12px;color:var(--tx3)">${rows.length} shown</span>
+    </div>
+    <div class="card twrap" style="margin-bottom:14px"><table><thead><tr><th>Staff</th><th>Role</th><th>ERP pages</th><th>Can approve</th><th>Last sign-in</th><th>Two-step</th><th>Status</th>${_arOwner() ? '<th></th>' : ''}</tr></thead><tbody>
+      ${rows.map(p => `<tr${AR.inactive(p, now) ? ' style="background:rgba(239,68,68,.06)"' : ''}>
+        <td><b>${_esc(p.name)}</b>${p.isOwner ? ' 👑' : ''}<div style="font-size:11px;color:var(--tx3)">${_esc(p.email)}${p.zoneName ? ` · ${_esc(p.zoneName)}` : ''}</div></td>
+        <td>${_esc(_apRole(p.role))}${p.jobTitle ? `<div style="font-size:11px;color:var(--tx3)">${_esc(p.jobTitle)}</div>` : ''}${p.appRole ? `<div style="font-size:11px;color:var(--tx3)">Sales App: ${_esc(_apRole(p.appRole))}</div>` : ''}</td>
+        <td style="font-size:12px;max-width:280px">${pagesCell(p)}</td>
+        <td style="font-size:12px">${approveCell(p)}</td>
+        <td style="font-size:12px">${lastCell(p)}</td>
+        <td>${twoCell(p)}</td>
+        <td>${statusCell(p)}</td>
+        ${_arOwner() ? `<td>${actCell(p)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:20px">Nobody matches.</td></tr>`}
+    </tbody></table></div>
+    <div class="card" style="padding:12px 14px">
+      <div style="font-weight:700;margin-bottom:8px">📜 Changes to roles and access</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Recorded by the server whenever someone's role, status, owner flag, zone or job title changes: who changed it and when. Nobody can edit this list.</div>
+      <div class="twrap"><table><thead><tr><th>When</th><th>Staff member</th><th>Change</th><th>Changed by</th><th>Where</th></tr></thead><tbody>
+        ${logRows || '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:16px">No changes recorded yet.</td></tr>'}
+      </tbody></table></div>
+    </div>`;
+}
+// Ask the server for a fresh list (the Director too: their only write here).
+window.arRebuild = async function() {
+  window.__apDeciding = true;
+  try {
+    await setDoc(doc(_db, C('access_review'), 'request'), { requestedAt: new Date().toISOString(), by: uid() });
+    showToast('Updating the list…', 'info');
+    setTimeout(() => accessReviewPage(true), 6000);
+  } catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: only the Director and the owner.' : 'Could not ask: ' + e.message, 'error'); }
+  finally { window.__apDeciding = false; }
+};
+// The owner switches an account off (signed out everywhere, sign-in blocked) or back on.
+window.arSwitch = async function(id, on) {
+  const AR = window.AccessReview;
+  const p = ((window.__arData.latest && window.__arData.latest.staff) || []).find(x => x.uid === id);
+  const problem = AR.switchProblem(p, { uid: uid() });
+  if (problem) { showToast(problem, 'error'); return; }
+  let reason = '';
+  if (!on) {
+    reason = prompt(`Switch off ${p.name}?\n\nThey are signed out on every phone and computer and cannot sign in again until switched back on.\n\nReason (optional):`, AR.inactive(p, Date.now()) ? `Not used for ${AR.INACTIVE_DAYS}+ days` : '');
+    if (reason === null) return;
+  } else if (!confirm(`Switch ${p.name} back on? They can sign in again with their current role.`)) return;
+  try {
+    await setDoc(doc(_db, C('access_switch'), id), { on, reason: String(reason || '').slice(0, 200), by: uid(), byName: String(_user?.name || '').slice(0, 80), requestedAt: new Date().toISOString() });
+    showToast(on ? `Switching ${p.name} on…` : `Switching ${p.name} off…`, 'info');
+    setTimeout(() => accessReviewPage(true), 6000);
+  } catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: only the owner switches accounts.' : 'Could not switch: ' + e.message, 'error'); }
+};
+window.arExport = async function(kind) {
+  const AR = window.AccessReview, D = window.__arData, now = Date.now();
+  const modes = { limited: LIMITED_MODES, pages: MODE_PAGES };
+  const header = ['Name', 'Email', 'Role', 'Job title', 'Status', 'ERP pages', 'Can approve', 'Last sign-in', `Not used ${AR.INACTIVE_DAYS}+ days`, 'Two-step'];
+  const body = ((D.latest && D.latest.staff) || []).map(p => {
+    const pg = AR.pagesFor(p.role, modes);
+    return [p.name, p.email, _apRole(p.role), p.jobTitle, AR.isOff(p) ? 'Off' : 'On',
+      AR.isOff(p) ? '' : pg === 'all' ? 'All' : pg.map(id => (pageConfig[id] && pageConfig[id].title) || id).join(', '),
+      window.ApprovalMatrix ? AR.approvalLimits(D.cfg, p, window.ApprovalMatrix).map(l => `${l.label}: ${AR.limitText(l)}`).join('; ') : '',
+      AR.lastActive(p), AR.inactive(p, now) ? 'Yes' : '', AR.twoStep(p)].map(v => typeof v === 'string' ? _xlSafe(v) : v);
+  });
+  const name = `who-has-access-${_localDate()}`;
+  if (kind === 'csv' || typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, body);
+  const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: [{ width: 22 }, { width: 26 }, { width: 18 }, { width: 18 }, { width: 8 }, { width: 50 }, { width: 50 }, { width: 22 }, { width: 10 }, { width: 10 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
 };
 
 // ── Director Dashboard (/vendor/director-dash.js) ──
