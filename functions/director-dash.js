@@ -127,7 +127,8 @@
   }
 
   /**
-   * The Monday push. w: weekly(), m: money(), wait: { count, overDay },
+   * The Monday push. w: weekly(), m: money(), wait: { count, overDay } or
+   * the Approval Delays line ({ text }),
    * low: how many items are at or below their reorder level.
    */
   function digest(w, m, wait, low, fmt) {
@@ -138,7 +139,8 @@
       `collected ${f(w.collected)}`,
       `overdue ${f(w.overdue)}`,
       `cash + bank ${f(r2(m.cash + m.bank))}`,
-      wait && wait.count ? `${wait.count} waiting for approval${wait.overDay ? ` (${wait.overDay} over a day)` : ''}` : 'nothing waiting for approval',
+      // wait.text: the Approval Delays line (functions/approval-delays.js digestLine).
+      wait && wait.text ? wait.text : wait && wait.count ? `${wait.count} waiting for approval${wait.overDay ? ` (${wait.overDay} over a day)` : ''}` : 'nothing waiting for approval',
       low ? `${low} item${low === 1 ? '' : 's'} low on stock` : '',
     ].filter(Boolean);
     return {

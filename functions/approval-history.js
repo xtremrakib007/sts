@@ -108,6 +108,10 @@
       waitHours: askedMs && decidedMs && decidedMs >= askedMs ? r2((decidedMs - askedMs) / 3600e3) : null,
       note: str(x.note),
       // Chain of command: who passed it up on the way (oldest first).
+      // Approval Delays (functions/approval-delays.js): each step with its
+      // time, and the step it was decided at.
+      steps: (Array.isArray(x.steps) ? x.steps : []).filter(Boolean).map((s) => ({ role: str(s.role), by: str(s.by), name: str(s.name), at: str(s.at), auto: s.auto || '' })),
+      finalRole: str(ap(d).atRole || d.discountAtRole || (d.discount && typeof d.discount === 'object' && d.discount.atRole) || d.atRole),
       via: (Array.isArray(x.steps) ? x.steps : []).map((s) => (s && s.auto ? `${str(s.role)} (${s.auto === 'nobody' ? 'nobody in the role' : 'waited too long'})` : str(s && s.name) || str(s && s.role))).filter(Boolean).join(' → '),
     };
   }

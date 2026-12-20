@@ -1168,3 +1168,19 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - one person can stand in for one absent person per role at a time.
 - **How it is enforced:** stored in `stsb_acting/{standInUid}_{role}` (Malaysia-time window `startMs`–`endMs`), and `firestore.rules` (`_acting`, `_actingIn`) check it on every decision.
 - Logic: `functions/acting.js` (copy: `js/acting.js`; ERP: `/vendor/acting.js`); tests: `tests/acting.test.js`, emulator `rules.test.js`.
+
+## 57. Approval delays (ERP → Approval Delays, Director Dashboard, Monday summary)
+
+Where approvals get stuck. Module: `functions/approval-delays.js` (served as `/vendor/approval-delays.js`).
+
+- **Who sees it:** the Director, Finance, the Head of Accounts and ERP admins (same as Approval History).
+- **How a step is timed:** from when the request reached that role (asked, or passed up from the step below) to when that role passed it up or decided. Each step is kept on the record (`approval.steps`, `steps`, `discountSteps`), and the step it was decided at is the record's `atRole` (`discountAtRole` for orders). Records decided before the chain of command show as one step.
+- **The page:**
+  - Average wait, the slowest step, what waits now, and how many passed up on their own (nobody in the role / waited too long) or were decided by a stand-in.
+  - Waiting now, by step: how many, how many over a day, the oldest and how long it has waited at that step.
+  - By chain (Finance, Sales, Warehouse, HR): this month against last month.
+  - By step and by person, slowest first. Export to Excel (two sheets).
+  - Period: this month, last month or the last 90 days.
+- **Director Dashboard:** the ⏱️ Approvals card (average wait this month, the longest waiting, the slowest step).
+- **Monday summary:** the approvals part now reads "12 waiting for approval, oldest 3 days at Head of Accounts · approvals took 7 h on average". It uses the server's alert records (`stsb_approval_alerts`): `firstAt` (new; kept across steps) to `decidedAt` for those decided in the last 7 days. Requests that started waiting before this release use their last step's `sentAt` instead.
+- Nothing new to set up: no new collection, rules or scheduled function.
