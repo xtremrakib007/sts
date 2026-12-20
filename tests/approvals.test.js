@@ -94,7 +94,8 @@ test('wired in: ERP page, sidebars, roles, badge, push alerts', () => {
   const idx = read('functions/index.js');
   assert.match(idx, /async function _approvalAlert\(title, body, notifId\)/);
   assert.match(idx, /_approvalAlert\(`🚫 Void asked/);
-  assert.match(idx, /_approvalAlert\(`✂️ Write-off asked/);
+  // Write-offs: told by the Approval Rules (functions/approval-alerts.js)
+  assert.match(idx, /exports\.approvalAlertWriteOff = _aaTrigger\('write_off'\);/);
 });
 
 test('under the Approval Rules: mine to decide, or waiting for someone else', () => {

@@ -739,3 +739,11 @@ How it is enforced:
 Limits: ERP super admins can still change orders and stock directly, so for discounts and stock the rules mainly govern who else may approve. An Accounts Assistant cannot make supplier returns against approved bills.
 
 **Fixed:** Finance, HR Manager, Support and Warehouse Manager users were turned away at ERP sign-in; they now get their own pages.
+
+**Approval alerts** (ERP → Approval Rules → 🔔 Alerts; the owner or a super admin sets them, saved in `stsb_config/approvalAlerts`):
+
+- When a bill, supplier payment, expense, journal, write-off, discount or stock adjustment starts waiting, everyone whose role the rules name for its amount gets a push on their phone and in the ERP (tap → Approvals). The person who asked is never told to approve their own; if nobody else is named, the owner is told.
+- **WhatsApp** (off by default): the same people also get a WhatsApp at the mobile number on their user, through the WhatsApp sender (ERP → Settings → WhatsApp).
+- **Reminders:** while it still waits, they are reminded every 24 hours, at most 3 times (both can be changed; 0 = no reminders). The server checks every hour.
+- **Decided:** the person who asked gets a push: ✅ approved, or ❌ turned down with the note.
+- Server: `approvalAlert*` triggers (one per kind) and `approvalAlertReminders` (hourly); progress per item in `stsb_approval_alerts` (server only). Logic: `functions/approval-alerts.js`.
