@@ -1643,3 +1643,17 @@ describe('roles and the Approval Rules (stsb_config/approvals)', () => {
     await assertSucceeds(updateDoc(doc(as('owner'), 'users/rep2'), { role: 'head_of_sales', jobTitle: 'Sales Director' }));
   });
 });
+
+describe('Director Dashboard: what the Director reads', () => {
+  test('batches (expiry) and the Monday summary switch: read, never written', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'stsb_batches/b1'), { invId: 'i1', name: 'Milk', batchNo: 'M1', expiryDate: '2026-12-25', qty: 5 });
+      await setDoc(doc(ctx.firestore(), 'stsb_config/directorDigest'), { weekly: true });
+    });
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_batches/b1')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_config/directorDigest')));
+    await assertFails(setDoc(doc(as('director'), 'stsb_config/directorDigest'), { weekly: false }), 'the owner or a super admin changes it');
+    await assertFails(getDoc(doc(as('hos'), 'stsb_config/directorDigest')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_batches/b1')));
+  });
+});

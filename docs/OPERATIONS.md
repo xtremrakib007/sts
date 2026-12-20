@@ -747,3 +747,16 @@ Limits: ERP super admins can still change orders and stock directly, so for disc
 - **Reminders:** while it still waits, they are reminded every 24 hours, at most 3 times (both can be changed; 0 = no reminders). The server checks every hour.
 - **Decided:** the person who asked gets a push: ✅ approved, or ❌ turned down with the note.
 - Server: `approvalAlert*` triggers (one per kind) and `approvalAlertReminders` (hourly); progress per item in `stsb_approval_alerts` (server only). Logic: `functions/approval-alerts.js`.
+
+## 38. Director Dashboard
+
+ERP → **🎩 Director Dashboard** (`directorDash`). It is the Director's home page; ERP admins have it in the sidebar too. Every figure opens the page with the detail.
+
+- **Today:** net sales (against yesterday), payments collected, orders placed (with how many wait to be confirmed or delivered), and how many items wait for approval (red when any waited over a day).
+- **This month:** net sales (against the same days last month), gross margin, expenses, profit after expenses (rough: gross profit − expenses).
+- **Money:** cash + bank from the books (accounts 1000 and 1010, plus payments not sorted yet in 1090), what customers owe (the overdue part in red), what we owe suppliers, stock value.
+- **Cards:** what waits for approval per kind with the oldest wait; low stock; batches expired or expiring within 30 days; top 5 reps and outlets this month.
+- Sales, margin and the top lists use the Business Overview's calculations (`js/mgmt-dashboard.js`); money, waiting times, expiry and the weekly figures are in `functions/director-dash.js`.
+
+**Monday summary:** every Monday at 08:00 (`directorWeeklySummary`) the Directors and the owner get a push. It covers last week's sales (Monday to Sunday) against the week before, payments collected, overdue, cash + bank, how many approvals wait (and how many over a day), and how many items are low on stock. The owner or a super admin switches it off on the dashboard (`stsb_config/directorDigest.weekly`).
+
