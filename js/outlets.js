@@ -28,6 +28,29 @@ function outletDue(o,orders,cols){
 // opt: { due: number|null (null = not known), km: number|null, rep, route,
 //        tags: badges after the due, actions: buttons, onCard: js run when the
 //        card itself is tapped ('' = nothing), temp: dashed "today only" border }
+// Late payer alert (functions/late-payers.js): the server's record of the
+// outlets paying later than usual (stsb_pay_habits, one per outlet, written
+// every morning). Read once in 30 minutes; nothing shows if it can't be read.
+let _payHabits={},_payHabitsAt=0;
+async function loadPayHabits(force){
+  if(!force&&_payHabitsAt&&Date.now()-_payHabitsAt<30*60e3)return _payHabits;
+  try{
+    const {getDocs,query,collection,where}=window.__SF;
+    const snap=await getDocs(query(collection(db(),'stsb_pay_habits'),where('level','in',['slipping','watch'])));
+    _payHabits=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));_payHabitsAt=Date.now();
+  }catch(e){console.warn('[pay habits]',e.code||e.message);_payHabitsAt=Date.now();}
+  return _payHabits;
+}
+const _phDays=n=>`${n} day${n===1?'':'s'}`;
+function payHabitText(h){
+  if(!h||h.recent==null)return '';
+  return `${h.usual>0?`Usually pays ${_phDays(h.usual)} late`:'Usually pays on time'}, lately ${_phDays(h.recent)}`;
+}
+function payHabitBadge(id){
+  const h=_payHabits[id];
+  if(!h||!['slipping','watch'].includes(h.level))return '';
+  return `<span class="olx-status due" title="${escH(payHabitText(h))}">${h.level==='slipping'?'⚠️ Paying late':'👀 Paying a bit late'}</span>`;
+}
 function outletCardHtml(o,opt={}){
   const id=escH(o.id);
   const cover=o.coverPhoto||o.interiorPhoto||'', sign=o.signboardPhoto||'';
@@ -44,7 +67,7 @@ function outletCardHtml(o,opt={}){
       <div class="olx-thumb"${photo(small,sign?'sign':'cover')}>${small?`<img src="${escH(small)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
       <div class="olx-title">
         <div class="ol-name">${escH(o.name||'')}</div>
-        <div class="olx-meta">${due==null?'':`<span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>`}${opt.tags||''}${o.lat&&o.lng?'':'<span class="olx-nopin">No location</span>'}</div>
+        <div class="olx-meta">${due==null?'':`<span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>`}${opt.tags||''}${payHabitBadge(o.id)}${o.lat&&o.lng?'':'<span class="olx-nopin">No location</span>'}</div>
       </div>
     </div>
     <div class="olx-grid">
@@ -91,6 +114,7 @@ function outletRelocate(){ _outletLocErr=false; _outletLocate(true); loadOutlets
 
 async function loadOutlets() {
   await loadCachedData();
+  await loadPayHabits();
   const addBtn=document.getElementById('addOutletBtn');
   if(addBtn)addBtn.style.display=isDeliveryMan()?'none':'';
   const srch=(document.getElementById('outSrch')?.value||'').toLowerCase();

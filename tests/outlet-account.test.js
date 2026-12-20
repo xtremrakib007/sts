@@ -110,7 +110,7 @@ test('credit term: the app and the server use the same rule', () => {
   const idx = read('functions/index.js');
   assert.match(idx, /const OA = require\('\.\/outlet-account'\)/);
   assert.match(idx, /const overdue = OA\.overdue\(\{[\s\S]*?excludeOrderId: order\.id, today: LOC\.dayStr\(new Date\(\)\)/);
-  assert.match(idx, /ctl\.creditCheck\(\{ outlet, outstanding, orderTotal: order\.total, overdue \}\)/);
+  assert.match(idx, /ctl\.creditCheck\(\{ outlet, outstanding, orderTotal: order\.total, overdue(?:, slipping)? \}\)/);
   const ord = read('js/orders.js');
   assert.match(ord, /const late=OutletAccount\.overdue\(\{orders,collections:cols,outlet,today:todayStr\(\)\}\);/);
   assert.match(ord, /overdue: OutletAccount\.overdue\(\{ orders, collections: colD\.map/, 'the order screen shows overdue bills');

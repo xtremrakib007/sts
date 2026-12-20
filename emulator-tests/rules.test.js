@@ -1954,3 +1954,22 @@ describe('Supplier payment runs', () => {
     await assertFails(cancel('r1'), 'already approved');
   });
 });
+
+describe('Late payer alert', () => {
+  test('reps and sales heads read pay habits; nobody writes them; settings only by an ERP admin', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/hos'), { role: 'head_of_sales', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/owner'), { role: 'admin', isOwner: true, status: 'active' });
+      await setDoc(doc(d, 'stsb_pay_habits/out1'), { outletId: 'out1', level: 'slipping', usual: 5, recent: 27, hold: true });
+      await setDoc(doc(d, 'stsb_config/latePayers'), { on: true, extraDays: 14 });
+    });
+    for (const who of ['rep', 'admin', 'hos', 'finance']) await assertSucceeds(getDoc(doc(as(who), 'stsb_pay_habits/out1')), who);
+    await assertFails(getDoc(doc(as('driver'), 'stsb_pay_habits/out1')));
+    for (const who of ['rep', 'owner', 'finance']) await assertFails(setDoc(doc(as(who), 'stsb_pay_habits/out1'), { level: 'ok', hold: false }), who);
+    for (const who of ['finance', 'hos']) await assertSucceeds(getDoc(doc(as(who), 'stsb_config/latePayers')), who);
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/latePayers')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_config/latePayers'), { on: false }));
+  });
+});
