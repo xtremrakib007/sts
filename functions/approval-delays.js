@@ -19,7 +19,7 @@
 
   /** The chain each decision kind of the Approval History goes up. */
   const CHAIN_OF = {
-    supplier_bill: 'finance', supplier_payment: 'finance', expense: 'finance', journal: 'finance', credit_limit: 'finance', write_off: 'finance',
+    supplier_bill: 'finance', supplier_payment: 'finance', expense: 'finance', journal: 'finance', credit_limit: 'finance', purchase_order: 'finance', write_off: 'finance',
     discount: 'sales', stock: 'warehouse', leave: 'hr', claim: 'hr', overtime: 'hr', advance: 'hr',
   };
   const CHAINS = ['finance', 'sales', 'warehouse', 'hr'];

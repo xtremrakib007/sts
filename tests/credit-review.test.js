@@ -121,7 +121,7 @@ test('wiring: server, rules, approvals, portal', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_credit_changes\/\{changeId\} \{[\s\S]*?_apCreateOk\('credit_limit', request\.resource\.data\.increase\)[\s\S]*?allow delete: if false;/);
   assert.match(rules, /from\.creditLimit == get\(\/databases\/\$\(database\)\/documents\/outlets\//);
-  assert.match(rules, /_apFinanceKind\(kind\) \{ return kind in \[[^\]]*'credit_limit'\]/);
+  assert.match(rules, /_apFinanceKind\(kind\) \{ return kind in \[[^\]]*'credit_limit'[^\]]*\]/);
   assert.match(rules, /configId in \['latePayers', 'promises', 'creditReview'\]/);
   assert.ok(require('../js/approvals.js').SOURCES.find((s) => s.key === 'creditChange' && s.matrix === 'credit_limit'));
   assert.ok(require('../functions/approval-alerts.js').KINDS.credit_limit);

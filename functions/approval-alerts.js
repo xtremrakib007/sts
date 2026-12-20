@@ -89,6 +89,14 @@ const KINDS = {
     what: (d) => [d.outletName, d.to && d.to.paymentType === 'cash' ? 'to cash' : d.to && `limit ${num(d.from && d.from.creditLimit).toFixed(2)} → ${num(d.to.creditLimit).toFixed(2)}`].filter(Boolean).join(' · '),
     decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
   },
+  // A purchase order to a supplier (functions/three-way-match.js): placed once approved.
+  purchase_order: {
+    at: 'approval', col: 'hq_orders', label: 'Purchase order', icon: '🛒', page: 'hqOrders',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.total), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.ref, d.supplier, Array.isArray(d.items) ? `${d.items.length} item(s)` : ''].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
   // A write-off waits once the server has checked it (checkedAt).
   write_off: {
     at: 'top', col: 'writeoffs', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs',

@@ -1459,7 +1459,7 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/stsb_config/approvals)
         ? get(/databases/$(database)/documents/stsb_config/approvals).data : {};
     }
-    function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit']; }
+    function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit', 'purchase_order']; }
     // Finance entries: posted at once within the person's limit, else they wait.
     function _chArea(kind) {
       return kind == 'discount' ? 'sales' : (kind == 'stock' ? 'warehouse' : (kind in ['leave', 'claim', 'overtime', 'advance'] ? 'hr' : 'finance'));
@@ -1570,7 +1570,9 @@ service cloud.firestore {
             && n.decidedBy == request.auth.uid
             && (n.status == 'approved' ? _chFinal(kind, me, at, amt) : (n.get('note', '') is string && n.get('note', '').size() > 0))
             && (request.resource.data.get('status', '') == resource.data.get('status', '')
-                || (n.status == 'rejected' && request.resource.data.status == 'void')))
+                || (n.status == 'rejected' && request.resource.data.status == 'void')
+                // A purchase order is placed once approved, cancelled once turned down.
+                || (kind == 'purchase_order' && request.resource.data.get('status', '') == (n.status == 'approved' ? 'ordered' : 'cancelled'))))
           || (n.get('status', '') == 'pending' && !_chFinal(kind, me, at, amt)
             && !n.keys().hasAny(['decidedBy', 'decidedByName', 'decidedAt', 'note'])
             && _chPassed(kind, at, n.get('atRole', ''), o.get('steps', []), n.get('steps', []))
@@ -2305,10 +2307,32 @@ service cloud.firestore {
     match /stsb_purchase_invoices/{billId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_bill', request.resource.data.get('total', null))
-        && _booksOpen(request.resource.data.get('date', null));
-      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk())
-        || _apDecision('supplier_bill', resource.data.get('total', 0));
+        && _booksOpen(request.resource.data.get('date', null)) && _mhCreateOk();
+      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk() && _mhSame())
+        || _apDecision('supplier_bill', resource.data.get('total', 0))
+        || _mhRelease();
       allow delete: if false;
+    }
+    // Three-way match (functions/three-way-match.js: keep in step). The
+    // server checks a bill against its purchase order and the goods received
+    // (billMatchCheck) and keeps match / matchHold. A new bill may only ask
+    // to be held; nobody else changes the check, except the Head of Accounts,
+    // a Director or the owner approving the difference (match.released, in
+    // their own name), never on a bill they entered.
+    function _mhCreateOk() {
+      return !('match' in request.resource.data) && request.resource.data.get('matchHold', true) == true;
+    }
+    function _mhSame() {
+      return request.resource.data.get('match', null) == resource.data.get('match', null)
+        && request.resource.data.get('matchHold', false) == resource.data.get('matchHold', false);
+    }
+    function _mhRelease() {
+      let o = resource.data; let n = request.resource.data;
+      return o.get('matchHold', false) == true && n.get('matchHold', true) == false
+        && _chRole() in ['head_of_accounts', 'director', 'super_admin'] && o.get('createdBy', '') != request.auth.uid
+        && n.diff(o).affectedKeys().hasOnly(['match', 'matchHold', 'updatedAt'])
+        && o.get('match', null) != null && n.match.diff(o.match).affectedKeys().hasOnly(['released'])
+        && n.match.released.get('by', '') == request.auth.uid && n.match.released.get('note', '') is string;
     }
     // A payment waiting for approval is spread over the bills by the server
     // once approved (supplierPaymentApproved).
@@ -2460,9 +2484,47 @@ service cloud.firestore {
       allow create, delete: if isStsbFinanceAdmin() && !isStsbAcctAsst();
       allow update: if false;
     }
+    // Purchase orders: placed once approved under the Approval Rules
+    // (purchase_order, finance chain, on the total). A draft is free to edit;
+    // placing it is direct within the person's limit, else it waits
+    // (pending_approval) with the person right above. Once decided the
+    // approval stays and the total can only go down; a cancelled order stays
+    // cancelled.
+    function _poStatusOk(o, n) {
+      return o.get('status', 'ordered') == 'cancelled' ? n.get('status', '') == 'cancelled'
+        : (o.get('status', 'ordered') == 'pending_approval' ? n.get('status', '') in ['pending_approval', 'cancelled']
+          : n.get('status', '') in ['ordered', 'partially_received', 'received', 'closed', 'cancelled']);
+    }
+    function _poPlaceOk(n) {
+      return n.get('total', null) is number
+        && ((n.get('status', '') == 'draft' && n.get('approval', null) == null)
+          || (n.get('status', '') == 'ordered' && n.get('approval', null) == null && _apCreateOk('purchase_order', n.total))
+          || (n.get('status', '') == 'pending_approval' && n.get('approval', null) != null && _apCreateOk('purchase_order', n.total)));
+    }
+    function _poUpdateOk() {
+      let o = resource.data; let n = request.resource.data;
+      return o.get('status', 'ordered') == 'draft' ? _poPlaceOk(n)
+        : (n.get('approval', null) == o.get('approval', null) && n.get('total', 0) <= o.get('total', 0) && _poStatusOk(o, n));
+    }
+    function _poDecision() {
+      let n = request.resource.data;
+      return _apDecision('purchase_order', resource.data.get('total', 0))
+        && (n.approval.status == 'pending' ? n.get('status', '') == 'pending_approval'
+          : n.get('status', '') == (n.approval.status == 'approved' ? 'ordered' : 'cancelled'));
+    }
     match /stsb_hq_orders/{orderId} {
       allow read: if isStsbERPAdmin() || isStsbDirector();
-      allow create, update, delete: if isStsbERPAdmin();
+      // The Warehouse Manager raises orders too (drafts, placing, cancelling one still waiting).
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr()) && _poPlaceOk(request.resource.data);
+      allow update: if _poDecision();
+      allow update: if (isStsbERPAdmin() && _poUpdateOk())
+        || (isStsbWarehouseMgr() && resource.data.get('status', 'ordered') == 'draft' && _poPlaceOk(request.resource.data))
+        || (isStsbWarehouseMgr() && resource.data.get('status', '') == 'pending_approval' && request.resource.data.get('status', '') == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'updatedAt']));
+      // Finance records the bill for received goods: only the notes' bill links change.
+      allow update: if isStsbFinance() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grns', 'updatedAt'])
+        && request.resource.data.grns is list && request.resource.data.grns.size() == resource.data.get('grns', []).size();
+      allow delete: if (isStsbERPAdmin() || isStsbWarehouseMgr()) && resource.data.get('status', 'ordered') in ['draft', 'cancelled'];
       // Warehouse Manager receives goods (goods-received notes) on placed orders
       allow read: if isStsbWarehouseMgr();
       // Finance reads them for supplier prices (js/supplier-prices.js)
@@ -2896,8 +2958,12 @@ service cloud.firestore {
         || (configId == 'directorDigest' && isStsbDirector())
         // Late payer alert settings (ERP → Receivables).
         || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()))
-        || (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()));
+        || (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()))
+        // Three-way match tolerance (ERP → Supplier Bills).
+        || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr()));
       allow create, update, delete: if isStsbERPAdmin();
+      // The Head of Accounts sets the three-way match tolerance.
+      allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');
     }
 
     // ─────────────────────────────────────────────────────────────────────────

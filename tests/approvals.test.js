@@ -9,7 +9,7 @@ const r = (id, data) => ({ id, data });
 
 test('every approval waiting in the ERP has a source, a page that decides it and a query', () => {
   const keys = A.SOURCES.map((s) => s.key);
-  assert.deepEqual(keys, ['discount', 'stock', 'stockTake', 'payment', 'void', 'writeOff', 'advance', 'leave', 'claim', 'freeGoods', 'cash', 'cashShort', 'vanCount', 'bill', 'supplierPay', 'payRun', 'expense', 'journal', 'creditChange']);
+  assert.deepEqual(keys, ['discount', 'stock', 'stockTake', 'payment', 'void', 'writeOff', 'advance', 'leave', 'claim', 'freeGoods', 'cash', 'cashShort', 'vanCount', 'bill', 'supplierPay', 'payRun', 'expense', 'journal', 'creditChange', 'purchaseOrder']);
   const erp = read('public/portal/index.html');
   const router = erp.slice(erp.indexOf('dashboard, inventory, salesOrders'), erp.indexOf('dashboard, inventory, salesOrders') + 6000);
   for (const s of A.SOURCES) {

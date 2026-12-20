@@ -2271,3 +2271,69 @@ describe('acting approvers: a stand-in decides at an absent person\'s step', () 
       discount: { type: 'multi', amount: 300, status: 'approved', requestedBy: 'rep', atRole: 'head_of_sales', steps: [{ role: 'sub_admin', by: 'sub', name: 'sub', at: 'now' }], decidedBy: 'finance', decidedByName: 'finance for hos', decidedAt: 'now' } }));
   });
 });
+
+describe('Purchase orders and the three-way match', () => {
+  const items = [{ product: 'Milo', qty: 10, unitCost: 20 }];
+  const po = (extra = {}) => ({ ref: 'ORD-1', supplier: 'ABC', items, total: 200, createdBy: 'wm', ...extra });
+  const pend = (by, atRole) => ({ status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole, steps: [] });
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [u, role] of [['finance', 'finance'], ['hoa', 'head_of_accounts'], ['director', 'director'], ['wm', 'warehouse_manager'], ['aa', 'accounts_assistant']]) {
+      await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    }
+    await setDoc(doc(d, 'stsb_config/approvals'), { purchase_order: { limits: { finance: 1000, head_of_accounts: 5000, director: -1 } } });
+  });
+  test('placing an order follows the Approval Rules; a decided approval stays', async () => {
+    await seed();
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_hq_orders/d1'), po({ status: 'draft' })), 'a draft');
+    await assertFails(setDoc(doc(as('wm'), 'stsb_hq_orders/p0'), po({ status: 'ordered' })), 'the Warehouse Manager cannot place it alone');
+    await assertFails(setDoc(doc(as('wm'), 'stsb_hq_orders/p0'), po({ status: 'pending_approval', approval: pend('wm', 'head_of_accounts') })), 'it starts with Finance');
+    await assertFails(setDoc(doc(as('wm'), 'stsb_hq_orders/p0'), po({ status: 'pending_approval', total: 'x', approval: pend('wm', 'finance') })), 'a number total');
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_hq_orders/p1'), po({ status: 'pending_approval', approval: pend('wm', 'finance') })));
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_hq_orders/d1'), { status: 'pending_approval', approval: pend('wm', 'finance') }), 'a draft sent for approval');
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_hq_orders/p1'), { status: 'ordered' }), 'not placed before it is approved');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_hq_orders/p1'), { status: 'ordered' }), 'not even by the ERP admin: the decision does it');
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_hq_orders/p2'), po({ status: 'ordered', createdBy: 'owner' })), 'the owner places it at once');
+    const decide = (who, status, st) => updateDoc(doc(as(who), 'stsb_hq_orders/p1'), { status: st, 'approval.status': status, 'approval.decidedBy': who, 'approval.decidedByName': who, 'approval.decidedAt': 'now', 'approval.note': '' });
+    await assertFails(decide('hoa', 'approved', 'ordered'), 'waits for Finance');
+    await assertFails(decide('finance', 'approved', 'received'), 'approved means ordered');
+    await assertSucceeds(decide('finance', 'approved', 'ordered'));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_hq_orders/p1'), { total: 900 }), 'the total cannot go up after approval');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_hq_orders/p1'), { approval: null }), 'the approval stays');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_hq_orders/p1'), { status: 'partially_received', receivedAt: 'now', receivedBy: 'wm', grns: [{ at: 'now', lines: [], billId: '' }], items }), 'goods received');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_hq_orders/p1'), { grns: [{ at: 'now', lines: [], billId: 'b1' }] }), 'Finance links the bill');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_hq_orders/p1'), { grns: [] }), 'not dropping notes');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_hq_orders/p1'), { status: 'closed' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_hq_orders/p1')), 'placed orders are kept');
+    // Over Finance's limit: passed up, then turned down = cancelled for good.
+    await assertSucceeds(setDoc(doc(as('wm'), 'stsb_hq_orders/p3'), po({ status: 'pending_approval', total: 3000, items: [{ product: 'Milo', qty: 150, unitCost: 20 }], approval: pend('wm', 'finance') })));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_hq_orders/p3'), { status: 'ordered', 'approval.status': 'approved', 'approval.decidedBy': 'finance', 'approval.decidedByName': 'f', 'approval.decidedAt': 'now', 'approval.note': '' }), 'over Finance\'s limit');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_hq_orders/p3'), { 'approval.atRole': 'head_of_accounts', 'approval.steps': [{ role: 'finance', by: 'finance', name: 'f', at: 'now' }] }));
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_hq_orders/p3'), { status: 'cancelled', 'approval.status': 'rejected', 'approval.decidedBy': 'hoa', 'approval.decidedByName': 'h', 'approval.decidedAt': 'now', 'approval.note': 'too much' }));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_hq_orders/p3'), { status: 'ordered' }), 'cancelled stays cancelled');
+    await assertSucceeds(deleteDoc(doc(as('wm'), 'stsb_hq_orders/p3')), 'a cancelled order can be removed');
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_config/threeWayMatch')));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_config/threeWayMatch'), { pricePct: 3, amount: 5, requirePo: false }));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_config/threeWayMatch'), { pricePct: 50 }));
+  });
+  test('a held bill: only the server checks it; the Head of Accounts or a Director approves the difference', async () => {
+    await seed();
+    const bill = (extra = {}) => ({ billNo: 'B-1', supplierId: 's1', supplierName: 'ABC', total: 240, balance: 240, status: 'unpaid', date: '2026-12-01', hqOrderId: 'p1', createdBy: 'finance', ...extra });
+    await assertFails(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b0'), bill({ matchHold: false })), 'cannot say it is not held');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b0'), bill({ match: { status: 'matched' } })), 'cannot write the check');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), bill({ matchHold: true })));
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'stsb_purchase_invoices/b1'), { match: { status: 'mismatch', billed: 240, expected: 220, issues: ['x'] } }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), { matchHold: false }), 'Finance cannot release it');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), { notes: 'x', match: { status: 'matched' } }), 'nor change the check');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), { notes: 'asked for a credit note' }), 'other edits are fine');
+    const release = (who) => updateDoc(doc(as(who), 'stsb_purchase_invoices/b1'), { matchHold: false, 'match.released': { by: who, byName: who, at: 'now', note: 'agreed' }, updatedAt: 'now' });
+    await assertFails(release('finance'));
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/b1'), { matchHold: false, 'match.released': { by: 'director', note: 'x' } }), 'in their own name');
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/b1'), { matchHold: false, 'match.status': 'matched', 'match.released': { by: 'hoa', note: 'x' } }), 'only the release');
+    await assertSucceeds(release('hoa'));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_purchase_invoices/b2'), bill({ billNo: 'B-2', matchHold: true, createdBy: 'hoa' })));
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'stsb_purchase_invoices/b2'), { match: { status: 'mismatch' } }));
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/b2'), { matchHold: false, 'match.released': { by: 'hoa', byName: 'hoa', at: 'now', note: 'x' } }), 'not on a bill they entered');
+    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_purchase_invoices/b2'), { matchHold: false, 'match.released': { by: 'director', byName: 'd', at: 'now', note: 'x' } }), 'a Director can');
+  });
+});

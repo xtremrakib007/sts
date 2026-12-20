@@ -709,6 +709,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
+<script defer src="/vendor/three-way-match.js"></script>
 <script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/access-review.js"></script>
@@ -842,7 +843,7 @@ function badgeStatus(s) {
     void:'badge-gray', assigned:'badge-blue', in_transit:'badge-blue', failed:'badge-red', rescheduled:'badge-orange',
     partially_delivered:'badge-orange', pending_approval:'badge-yellow', posted:'badge-green',
     approved:'badge-green', rejected:'badge-red', processing:'badge-blue',
-    dispatched:'badge-blue', delivered:'badge-green', cancelled:'badge-gray',
+    dispatched:'badge-blue', delivered:'badge-green', cancelled:'badge-gray', closed:'badge-gray',
     paid:'badge-green', unpaid:'badge-yellow', overdue:'badge-red', partial:'badge-orange', issued:'badge-blue', written_off:'badge-gray',
     accepted:'badge-green', active:'badge-green', inactive:'badge-gray',
     suspended:'badge-red', low:'badge-yellow', out:'badge-red',
@@ -1046,17 +1047,17 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
-  assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
+  assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
+  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
 };
 const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', accounts: 'approvals', assistant: 'purchaseBills', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
@@ -4791,15 +4792,57 @@ window.invCancelDecide = async function(id, approve) {
 };
 
 // ── Purchasing: approve POs, supplier bills, payments, returns (/vendor/payables.js) ──
+// Placing a purchase order: within the person's limit under the Approval
+// Rules (purchase_order, finance chain, on the total) it goes out at once;
+// above it waits (pending_approval) for the person right above, and is
+// placed once approved (ERP → Approvals).
+async function _poPlaceFields(total) {
+  const approval = await _apNeeds('purchase_order', total);
+  return approval ? { status: 'pending_approval', approval } : { status: 'ordered', approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString() };
+}
 window.approveHQOrder = async function(id) {
   const s = await getDoc(doc(_db, C('hq_orders'), id));
   const v = s.data() || {};
-  const own = v.createdBy === uid() ? '\n\nYou made this order; approving it is recorded under your name.' : '';
-  if (!confirm(`Approve and place purchase order ${v.ref || id} with ${v.supplier || 'the supplier'}?${own}`)) return;
+  const total = window.ThreeWayMatch.total(v.items);
+  const noPrice = (v.items || []).filter(it => !(_n(it.unitCost) > 0)).length;
+  const own = v.createdBy === uid() ? '\n\nYou made this order; placing it is recorded under your name.' : '';
+  const approval = await _apNeeds('purchase_order', total);
+  if (!confirm(`${approval ? 'Send for approval' : 'Place'} purchase order ${v.ref || id} with ${v.supplier || 'the supplier'} (${fmt(total)})?${noPrice ? `\n\n${noPrice} item(s) have no price: the bill for them is checked against the received cost.` : ''}${approval ? `\n\nIt waits for ${_apWho('purchase_order', total)} and is placed once approved.` : ''}${own}`)) return;
   try {
-    await updateDoc(s.ref, { status: 'ordered', approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString(), updatedAt: ts() });
-    showToast('Purchase order approved ✓', 'success'); hqOrders();
-  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+    await updateDoc(s.ref, { total, ...(await _poPlaceFields(total)), updatedAt: ts() });
+    showToast(approval ? `Waiting for approval (${_apWho('purchase_order', total)})` : 'Purchase order placed ✓', approval ? 'warn' : 'success'); hqOrders();
+  } catch (e) { showToast('Error: ' + (e.code === 'permission-denied' ? 'the Approval Rules do not let you place this order yourself' : e.message), 'error'); }
+};
+window.poCancel = async function(id) {
+  if (!confirm('Cancel this purchase order?')) return;
+  try { await updateDoc(doc(_db, C('hq_orders'), id), { status: 'cancelled', cancelledBy: uid(), cancelledAt: new Date().toISOString(), updatedAt: ts() }); showToast('Cancelled', 'info'); hqOrders(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// A part-delivered order the supplier will not complete: close what is left.
+window.poClose = async function(id) {
+  if (!confirm('Close this order? What has not arrived is no longer expected (the received goods can still be billed).')) return;
+  try { await updateDoc(doc(_db, C('hq_orders'), id), { status: 'closed', closedBy: uid(), closedAt: new Date().toISOString(), updatedAt: ts() }); showToast('Order closed', 'info'); hqOrders(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+async function _poCompany() {
+  const s = await getDoc(doc(_db, C('config'), 'company')).catch(() => null);
+  const c = s && s.exists() ? s.data() : {};
+  return { name: c.name || _tenant?.name || '', address: c.address || '', phone: c.phone || '' };
+}
+window.poPrint = async function(id) {
+  const s = await getDoc(doc(_db, C('hq_orders'), id));
+  const w = window.open('', '_blank');
+  if (!w) return showToast('Allow pop-ups to print the order', 'warn');
+  w.document.write(window.ThreeWayMatch.orderHtml(s.data() || {}, await _poCompany(), fmt));
+  w.document.close(); setTimeout(() => w.print(), 300);
+};
+window.poWhatsApp = async function(id) {
+  const s = await getDoc(doc(_db, C('hq_orders'), id));
+  const v = s.data() || {};
+  const sup = (await _suppliersList()).find(x => x.name === v.supplier) || {};
+  const phone = String(sup.phone || '').replace(/\D/g, '').replace(/^0/, '60');
+  const text = window.ThreeWayMatch.orderText(v, (await _poCompany()).name, fmt);
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
 };
 async function _suppliersList() {
   const s = await getDocs(collection(_db, C('suppliers'))).catch(_soft(() => ({ docs: [] })));
@@ -4821,13 +4864,25 @@ window.newBill = async function(prefill) {
     <div class="frow"><div class="fgrp"><label class="flbl">Bill date</label><input class="finp" id="blDate" type="date" value="${today}" onchange="_billDue()"></div>
       <div class="fgrp"><label class="flbl">Due date</label><input class="finp" id="blDue" type="date"></div></div>
     ${(p.lines || []).length ? `<div class="twrap" style="margin-bottom:8px"><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit cost</th><th style="text-align:right">Amount</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${_esc(l.name)}</td><td style="text-align:right">${_qty(l.qty)}</td><td style="text-align:right">${fmt(l.unitCost)}</td><td style="text-align:right">${fmt(l.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="frow"><div class="fgrp"><label class="flbl">Bill total *</label><input class="finp" id="blTotal" type="number" min="0" step="0.01" value="${p.total ? p.total.toFixed(2) : ''}"></div>
-      <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="blNotes" maxlength="200"></div></div>
-    <div style="font-size:11px;color:var(--tx3)">Use the total on the supplier's invoice (including tax and delivery). It can differ from the received value.</div>`,
+    <div class="frow"><div class="fgrp"><label class="flbl">Bill total *</label><input class="finp" id="blTotal" type="number" min="0" step="0.01" value="${p.total ? p.total.toFixed(2) : ''}" oninput="_billMatchPreview()"></div>
+      ${p.hqOrderId ? `<div class="fgrp"><label class="flbl">Of which tax + delivery</label><input class="finp" id="blExtras" type="number" min="0" step="0.01" value="" oninput="_billMatchPreview()"></div>` : ''}</div>
+    <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="blNotes" maxlength="200"></div>
+    <div id="blMatch"></div>
+    <div style="font-size:11px;color:var(--tx3)">Use the total on the supplier's invoice (including tax and delivery).${p.hqOrderId ? ' It is checked against the order and the goods received: past the tolerance the bill is held until the Head of Accounts or a Director approves the difference.' : ''}</div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mBill')">Cancel</button><button class="btn btn-primary" id="blSave">Save bill</button>`, true);
   window._billPrefill = p;
   _billDue();
+  if (p.hqOrderId && window.ThreeWayMatch) { window.__blCfg = await _twmCfg(); _billMatchPreview(); }
   document.getElementById('blSave').onclick = saveBill;
+};
+// What the server's check will say (functions/three-way-match.js), as the total is typed.
+window._billMatchPreview = function() {
+  const p = window._billPrefill || {}, el = document.getElementById('blMatch');
+  if (!el || !p.po || !window.ThreeWayMatch) return;
+  const r = window.ThreeWayMatch.check(p.po, { total: parseFloat(document.getElementById('blTotal').value) || 0, extras: parseFloat(document.getElementById('blExtras')?.value) || 0, lines: p.lines || [] }, window.__blCfg);
+  el.innerHTML = r.status === 'matched'
+    ? `<div class="alert alert-green" style="margin:6px 0">✔ Matches the order and the goods received (${fmt(r.expected)} at the order's prices).</div>`
+    : `<div class="alert alert-red" style="margin:6px 0">⛔ Will be held: ${r.issues.map(i => _esc(i.text)).join(' · ')}</div>`;
 };
 window._billDue = function() {
   const o = document.getElementById('blSup')?.selectedOptions[0];
@@ -4853,6 +4908,8 @@ async function saveBill() {
       const hq = p.hqOrderId ? await tx.get(doc(_db, C('hq_orders'), p.hqOrderId)) : null;
       tx.set(ref, { billNo, supplierId, supplierName, hqOrderId: p.hqOrderId || '', hqRef: p.hqRef || '', date: document.getElementById('blDate').value || _localDate(),
         dueDate: document.getElementById('blDue').value || '', total, lines: p.lines || [], notes: document.getElementById('blNotes').value.trim(),
+        // Three-way match: held until the server has checked it (billMatchCheck).
+        ...(p.hqOrderId ? { matchHold: true, extras: Math.max(0, Math.round((parseFloat(document.getElementById('blExtras')?.value) || 0) * 100) / 100) } : {}),
         status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString(),
         ...(approval ? { approval } : {}) });
       if (hq && hq.exists()) {
@@ -4870,7 +4927,7 @@ window.billFromPO = async function(hqId) {
   const grns = (v.grns || []).filter(g => !g.billId);
   const lines = grns.flatMap(g => Array.isArray(g.lines) ? g.lines : []);
   const total = lines.reduce((t, l) => t + _n(l.amount), 0);
-  newBill({ hqOrderId: hqId, hqRef: v.ref || hqId.slice(-8), supplierName: v.supplier || '', lines, total, grnIdx: grns.map(g => g.at) });
+  newBill({ hqOrderId: hqId, hqRef: v.ref || hqId.slice(-8), supplierName: v.supplier || '', lines, total, grnIdx: grns.map(g => g.at), po: v });
 };
 
 // Pay a supplier: oldest bills first (or one bill)
@@ -4879,8 +4936,9 @@ window.paySupplier = async function(supplierId, billId) {
   const all = bills.docs.map(d => ({ id: d.id, ...d.data() }));
   const one = billId ? all.find(b => b.id === billId) : null;
   const sid = supplierId || (one && one.supplierId) || '';
-  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void' && window.Payables.counts(b)).reduce((t, b) => t + _n(b.balance), 0) : 0;
+  const owed = sid ? all.filter(b => b.supplierId === sid && b.status !== 'void' && window.Payables.counts(b) && !b.matchHold).reduce((t, b) => t + _n(b.balance), 0) : 0;
   if (one && !window.Payables.counts(one)) return showToast('This bill is waiting for approval (or was turned down): it cannot be paid yet', 'warn');
+  if (one && one.matchHold) return showToast('This bill is held: it does not match the purchase order and the goods received. Check it first.', 'warn');
   _stockModal('mSupPay', '💳 Pay supplier', `
     <div class="frow"><div class="fgrp"><label class="flbl">Supplier *</label><select class="finp" id="spSup"${one ? ' disabled' : ''} onchange="paySupplier(this.value)"><option value="">Choose…</option>${sups.map(x => `<option value="${_esc(x.id)}"${x.id === sid ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div>
       <div class="fgrp"><label class="flbl">Amount *</label><input class="finp" id="spAmt" type="number" min="0" step="0.01" value="${one ? _n(one.balance).toFixed(2) : owed ? owed.toFixed(2) : ''}"></div></div>
@@ -5372,28 +5430,90 @@ function _pbRender() {
   const sups = {}; bills.forEach(x => { sups[x.supplierId] = x.supplierName; });
   const q = st.q.trim().toLowerCase();
   const list = bills.filter(x => (!st.sup || x.supplierId === st.sup)
-      && (st.status === 'all' || (st.status === 'waiting' ? !ok(x) : st.status === 'open' ? x.status !== 'void' && ok(x) && _n(x.balance) > 0.005 : ok(x) && x.status === st.status))
+      && (st.status === 'all' || (st.status === 'waiting' ? !ok(x) : st.status === 'held' ? !!x.matchHold && x.status !== 'void' : st.status === 'open' ? x.status !== 'void' && ok(x) && _n(x.balance) > 0.005 : ok(x) && x.status === st.status))
       && (!q || [x.billNo, x.supplierName, x.hqRef].some(y => String(y || '').toLowerCase().includes(q))))
     .sort((a, c) => String(a.dueDate || a.date).localeCompare(String(c.dueDate || c.date)));
   const B = window.Receivables.BUCKETS;
   const rows = list.map(x => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(x.billNo)}</strong>${x.hqRef ? `<div style="font-size:10px;color:var(--tx3)">PO ${_esc(x.hqRef)}</div>` : ''}</td>
     <td>${_esc(x.supplierName)}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:11px;color:${x.status !== 'paid' && x.dueDate < today ? 'var(--red)' : 'var(--tx3)'}">${_esc(x.dueDate || '—')}</td>
-    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${ok(x) ? badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status) : _apBadge(x)}</td>
-    <td style="white-space:nowrap">${x.status !== 'void' && ok(x) && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
+    <td style="text-align:right">${fmt(x.total)}</td><td style="text-align:right;color:var(--ylw)">${fmt(x.balance)}</td><td>${ok(x) ? badgeStatus(x.status === 'unpaid' ? 'unpaid' : x.status) : _apBadge(x)}${_twmBadge(x)}</td>
+    <td style="white-space:nowrap">${x.matchHold && x.status !== 'void' ? `<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="twmOpen('${x.id}')">🔎 Check</button>` : ''}${x.status !== 'void' && ok(x) && !x.matchHold && _n(x.balance) > 0.005 ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="paySupplier('','${x.id}')">💳 Pay</button><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="returnToSupplier('${x.id}')">↩️ Return</button>` : ''}
       <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="supplierStatement('${_esc(x.supplierId)}')">📄</button></td></tr>`).join('');
   const opt = (pairs, cur) => pairs.map(([k, n]) => `<option value="${_esc(k)}"${cur === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
   mc.innerHTML = `<div class="pbar"><div><div class="page-title">Supplier Bills &amp; Payments</div><div class="page-sub">We owe ${fmt(A.total.all)} on ${A.total.count} bill(s) · ${fmt(A.total.d30 + A.total.d60 + A.total.d90 + A.total.d90p)} overdue</div></div>
-      <div class="srch-bar"><button class="btn btn-ghost" onclick="paySupplier('')">💳 Pay supplier</button><button class="btn btn-primary" onclick="newBill()">+ New bill</button></div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="twmSettings()" title="Three-way match tolerance">⚖️ Matching</button><button class="btn btn-ghost" onclick="paySupplier('')">💳 Pay supplier</button><button class="btn btn-primary" onclick="newBill()">+ New bill</button></div></div>
+    ${(() => { const held = bills.filter(x => x.matchHold && x.status !== 'void'); return held.length ? `<div class="alert alert-red" style="margin-bottom:12px;cursor:pointer" onclick="pbSet('status','held')">⛔ <strong>${held.length} bill(s) held</strong> (${fmt(held.reduce((t, x) => t + _n(x.balance), 0))}): they do not match the purchase order and the goods received. They are not paid until the Head of Accounts or a Director approves the difference.</div>` : ''; })()}
     <div class="kpi-grid" style="margin-bottom:12px">${B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('')}</div>
     <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px">
       <select class="finp" style="width:auto;min-width:170px" onchange="pbSet('sup',this.value)"><option value="">🏭 All suppliers</option>${opt(Object.entries(sups).sort((a, c) => String(a[1]).localeCompare(String(c[1]))), st.sup)}</select>
-      <select class="finp" style="width:auto" onchange="pbSet('status',this.value)">${opt([['open', 'Still owed'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['waiting', 'Waiting for approval / turned down'], ['all', 'All bills']], st.status)}</select>
+      <select class="finp" style="width:auto" onchange="pbSet('status',this.value)">${opt([['open', 'Still owed'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['waiting', 'Waiting for approval / turned down'], ['held', '⛔ Held: does not match the order'], ['all', 'All bills']], st.status)}</select>
       <input class="finp" style="width:auto;flex:1;min-width:150px" placeholder="Bill no., supplier or PO" value="${_esc(st.q)}" onchange="pbSet('q',this.value)"></div>
     <div class="card"><div class="twrap"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Date</th><th>Due</th><th style="text-align:right">Total</th><th style="text-align:right">Balance</th><th>Status</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">No bills here. Record one with + New bill, or 🧾 Bill on a received purchase order.</td></tr>'}</tbody></table></div></div>
     ${waitPays.length ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">💸 Payments waiting for approval or turned down</div><div class="twrap"><table><thead><tr><th>Supplier</th><th>Date</th><th>Method / ref</th><th style="text-align:right">Amount</th><th>Status</th></tr></thead><tbody>
       ${waitPays.map(x => `<tr><td>${_esc(x.supplierName)}${x.billNo ? `<div style="font-size:10px;color:var(--tx3)">bill ${_esc(x.billNo)}</div>` : ''}</td><td style="font-size:11px">${_esc(x.date)}</td><td style="font-size:12px">${_esc([x.method, x.ref].filter(Boolean).join(' · '))}</td><td style="text-align:right">${fmt(x.amount)}</td><td>${_apBadge(x)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
 }
+
+// ── Three-way match (/vendor/three-way-match.js) ──
+// The server checks each bill for a purchase order against the order and
+// the goods received (billMatchCheck). A held bill is not paid until the
+// Head of Accounts or a Director approves the difference (not whoever
+// entered the bill).
+async function _twmCfg() {
+  const s = await getDoc(doc(_db, C('config'), 'threeWayMatch')).catch(() => null);
+  return window.ThreeWayMatch.settings(s && s.exists() ? s.data() : {});
+}
+function _twmBadge(x) {
+  const m = x.match;
+  if (x.matchHold) return ` <span class="badge badge-red" title="${_esc((m && m.issues || []).join(' · ') || 'Being checked against the order')}">⛔ ${m ? 'Held' : 'Checking…'}</span>`;
+  if (!m) return '';
+  if (m.released) return ` <span class="badge badge-orange" title="${_esc(`Difference approved by ${m.released.byName || ''}${m.released.note ? ': ' + m.released.note : ''}`)}">✔ Difference approved</span>`;
+  if (m.status === 'matched') return ` <span class="badge badge-green" title="Matches the order and the goods received">✔ Matched</span>`;
+  return '';
+}
+const _twmCanRelease = x => window.ThreeWayMatch.mayRelease(window.ApprovalMatrix.roleOf(_apMe()), x, uid());
+window.twmOpen = function(id) {
+  const x = (window.__pbBills || []).find(b => b.id === id);
+  if (!x) return;
+  const m = x.match || {};
+  const can = _twmCanRelease(x);
+  _stockModal('mTwm', `🔎 Bill ${_esc(x.billNo)} · ${_esc(x.supplierName)}`, `
+    ${x.hqRef ? `<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Purchase order <strong>${_esc(x.hqRef)}</strong></div>` : ''}
+    ${m.status ? `<div class="kpi-grid" style="margin-bottom:10px">
+      <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-val" style="font-size:18px">${fmt(m.expected)}</div><div class="kpi-lbl">Received at the order's prices</div></div>
+      <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-val" style="font-size:18px">${fmt(m.billed)}</div><div class="kpi-lbl">Billed (less tax / delivery)</div></div>
+      <div class="kpi" style="--kpi-color:${m.diff > 0 ? 'var(--red)' : 'var(--acc)'}"><div class="kpi-val" style="font-size:18px">${m.diff > 0 ? '+' : ''}${fmt(m.diff)}</div><div class="kpi-lbl">Difference${m.diffPct !== null && m.diffPct !== undefined ? ` (${m.diffPct}%)` : ''}</div></div></div>
+      <div style="font-weight:700;margin-bottom:4px">What does not match</div>
+      <ul style="margin:0 0 10px 18px;font-size:13px">${(m.issues || []).map(i => `<li>${_esc(i)}</li>`).join('') || '<li>Nothing</li>'}</ul>` : '<div style="font-size:13px;color:var(--tx3);margin-bottom:10px">The server is still checking this bill (a few seconds). Refresh the page.</div>'}
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Ask the supplier for a credit note, record a return, or correct the bill. If the difference is agreed, approve it: the bill can then be paid.</div>
+    ${can ? `<div class="fgrp"><label class="flbl">Why is the difference fine? *</label><input class="finp" id="twmNote" maxlength="200" placeholder="e.g. price rise agreed by phone on 12 Dec"></div>`
+      : `<div style="font-size:12px;color:var(--ylw)">${x.createdBy === uid() ? 'You entered this bill: someone else approves the difference.' : 'The Head of Accounts or a Director approves the difference.'}</div>`}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mTwm')">Close</button>${can && m.status ? `<button class="btn btn-primary" onclick="twmRelease('${id}')">✔ Approve the difference</button>` : ''}`, true);
+};
+window.twmRelease = async function(id) {
+  const note = (document.getElementById('twmNote')?.value || '').trim();
+  if (!note) return showToast('Say why the difference is fine', 'warn');
+  try {
+    await updateDoc(doc(_db, C('purchase_invoices'), id), { matchHold: false, 'match.released': { by: uid(), byName: _user?.name || _user?.email || '', at: new Date().toISOString(), note: note.slice(0, 200) }, updatedAt: new Date().toISOString() });
+    closeModal('mTwm'); showToast('Difference approved: the bill can be paid ✓', 'success'); purchaseBills();
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'only the Head of Accounts or a Director approves it, and not on a bill they entered' : e.message), 'error'); }
+};
+window.twmSettings = async function() {
+  const c = await _twmCfg();
+  const can = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || _user?.role === 'head_of_accounts';
+  _stockModal('mTwmCfg', '⚖️ Three-way match', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Each bill for a purchase order is checked against the order and the goods received. Past these limits it is held until the Head of Accounts or a Director approves the difference.</div>
+    <div class="frow"><div class="fgrp"><label class="flbl">Tolerance (%)</label><input class="finp" id="twmPct" type="number" min="0" max="50" step="0.5" value="${c.pricePct}"${can ? '' : ' disabled'}></div>
+      <div class="fgrp"><label class="flbl">…or at least (amount)</label><input class="finp" id="twmAmt" type="number" min="0" step="1" value="${c.amount}"${can ? '' : ' disabled'}></div></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="twmReq"${c.requirePo ? ' checked' : ''}${can ? '' : ' disabled'}> Every supplier bill needs a purchase order (hold bills without one)</label>
+    <div style="font-size:11px;color:var(--tx3);margin-top:8px">A unit cost more than the tolerance above the order's price, more goods received than ordered, or a bill (less tax and delivery) above the received value by more than the tolerance holds the bill.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mTwmCfg')">Close</button>${can ? '<button class="btn btn-primary" onclick="twmSaveSettings()">Save</button>' : ''}`);
+};
+window.twmSaveSettings = async function() {
+  const v = window.ThreeWayMatch.settings({ pricePct: parseFloat(document.getElementById('twmPct').value), amount: parseFloat(document.getElementById('twmAmt').value), requirePo: document.getElementById('twmReq').checked });
+  try { await setDoc(doc(_db, C('config'), 'threeWayMatch'), { ...v, updatedBy: uid(), updatedAt: new Date().toISOString() }); closeModal('mTwmCfg'); showToast('Saved ✓', 'success'); }
+  catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
 
 // Stock value by category, and goods close to expiry
 window.stockValue = async function() {
@@ -7223,6 +7343,16 @@ window.directorDashPage = async function() {
         + `<div style="font-size:12px;margin-top:6px">${o ? `Longest waiting: <b style="color:${o.oldestHours >= 24 ? 'var(--red)' : 'inherit'}">${h(o.oldestHours)}</b> at ${_esc(o.label)}${o.oldest ? ` (${_esc(o.oldest.label)} · ${_esc(o.oldest.title)})` : ''}` : '<span style="color:var(--tx3)">Nothing waits.</span>'}</div>`
         + (sl ? `<div style="font-size:12px;margin-top:4px">Slowest step: ${_esc(sl.label)} (${_esc(sl.chainLabel)}) · ${h(sl.avgHours)}</div>` : ''), 'approvalDelays');
     })();
+    // Purchasing (three-way match): money still to come on orders, late orders, bills held.
+    const POD = await (async () => {
+      if (!window.ThreeWayMatch) return null;
+      const T = window.ThreeWayMatch;
+      const [os, hb] = await Promise.all([getDocs(collection(_db, C('hq_orders'))), getDocs(query(collection(_db, C('purchase_invoices')), where('matchHold', '==', true)))]);
+      return T.summary(T.orderRows(os.docs.map(d => ({ id: d.id, ...d.data() })), today), hb.docs.map(d => d.data()).filter(b => b.status !== 'void'));
+    })().catch(_soft(() => null, 'Purchase orders'));
+    const poCard = !POD || (!POD.open && !POD.held && !POD.waiting) ? '' : card(`🛒 Purchasing · ${fmt(POD.openValue)} to come`,
+      `<div style="font-size:12px;color:var(--tx2)">${POD.open} open order(s)${POD.late ? ` · <span style="color:var(--red)">${POD.late} late</span>` : ''}${POD.waiting ? ` · ${POD.waiting} waiting for approval (${fmt(POD.waitingValue)})` : ''}</div>`
+      + `<div style="font-size:12px;margin-top:6px">${POD.held ? `<span style="color:var(--red)">⛔ ${POD.held} bill(s) held (${fmt(POD.heldValue)}): they do not match the order</span>` : '<span style="color:var(--acc)">✔ No bills held</span>'}${POD.notBilled > 0.005 ? ` · ${fmt(POD.notBilled)} received, not billed` : ''}</div>`, 'hqOrders');
     const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
       + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
@@ -7256,6 +7386,7 @@ window.directorDashPage = async function() {
         ${crCard}
         ${cfoCard}
         ${adCard}
+        ${poCard}
         ${cfCard}
         ${bvCard}
         ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,
@@ -8022,7 +8153,7 @@ window._apDecide = async function(key, id, ok) {
     const final = AM.finalises(cfg, s.matrix, item, me);
     let note = '';
     if (!ok) { note = (prompt('Why is it turned down? (the person who asked sees this)') || '').trim(); if (!note) return; }
-    else if (final) { if (!confirm('Approve it? It posts to the books now.')) return; }
+    else if (final) { if (!confirm(key === 'purchaseOrder' ? 'Approve it? The order is placed with the supplier.' : 'Approve it? It posts to the books now.')) return; }
     else {
       const lim = AM.limitOf(cfg, s.matrix, AM.roleOf(me));
       note = prompt(`${fmt(it.amount)} is over your limit${lim > 0 ? ' of ' + fmt(lim) : ''}. Approve and pass it up to ${_apRole(AM.nextRole(s.matrix, it.atRole))}?\n\nA note for them (optional):`, '');
@@ -8036,6 +8167,8 @@ window._apDecide = async function(key, id, ok) {
       : { 'approval.status': n.status, 'approval.decidedBy': n.decidedBy, 'approval.decidedByName': n.decidedByName, 'approval.decidedAt': n.decidedAt, 'approval.note': n.note || '' };
     // A bill or expense turned down is cancelled, like a void.
     if (!ok && ['bill', 'expense', 'payRun', 'creditChange'].includes(key)) patch.status = 'void';
+    // A purchase order is placed once approved; turned down, it is cancelled.
+    if (key === 'purchaseOrder' && n.status !== 'pending') patch.status = ok ? 'ordered' : 'cancelled';
     window.__apDeciding = true;
     await updateDoc(ref, patch);
     showToast(n.status === 'pending' ? `Passed up to ${_apRole(n.atRole)} ✓` : ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');
@@ -13097,32 +13230,61 @@ async function hqOrders() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const snap = await getDocs(query(collection(_db, C('hq_orders')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
-    let rows='';
-    snap.forEach(d=>{
-      const v=d.data();
-      rows+=`<tr>
-        <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.ref||d.id.slice(-8)}</strong></td>
-        <td>${v.supplier||'—'}</td>
-        <td>${(v.items||[]).length} item(s)</td>
-        <td><span class="badge badge-gray">${v.priority||'normal'}</span></td>
-        <td>${badgeStatus(v.status||'ordered')}</td>
-        <td style="font-size:11px;color:var(--tx3)">${v.expectedDelivery||fmtDate(v.createdAt)}</td>
-        <td style="white-space:nowrap">
-          ${v.status==='draft'?`<button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="viewHQDraft('${d.id}')">👁 View</button><button class="btn btn-primary" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="approveHQOrder('${d.id}')">✅ Place order</button>`:''}
-          ${['ordered','partially_received'].includes(v.status||'ordered')?`<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="openGRN('${d.id}')">📥 Receive Goods</button>`:''}
-          ${['received','partially_received'].includes(v.status)&&(v.grns||[]).some(g=>!g.billId)?`<button class="btn btn-blue" style="padding:4px 9px;font-size:11px;margin-left:4px" title="Record the supplier's invoice for what was received" onclick="billFromPO('${d.id}')">🧾 Bill</button>`:''}${v.approvedByName?`<div style="font-size:10px;color:var(--tx3)">Approved by ${_esc(v.approvedByName)}</div>`:''}
-          <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="deleteRecord('hq_orders','${d.id}','hqOrders')">🗑</button>
-        </td>
+    const T = window.ThreeWayMatch, today = _localDate();
+    const [snap, held] = await Promise.all([
+      getDocs(query(collection(_db, C('hq_orders')), orderBy('createdAt','desc'))).catch(_soft(()=>({docs:[]}))),
+      // Bills held by the three-way match (Finance and Directors read bills).
+      getDocs(query(collection(_db, C('purchase_invoices')), where('matchHold', '==', true))).then(q => q.docs.map(d => d.data()).filter(b => b.status !== 'void')).catch(() => null),
+    ]);
+    const pos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const rows = T.orderRows(pos, today), S = T.summary(rows, held || []), scores = T.supplierScores(pos);
+    const st = window.__poState = window.__poState || { show: 'open' };
+    const byId = Object.fromEntries(pos.map(o => [o.id, o]));
+    const shown = rows.filter(r => st.show === 'all' || (st.show === 'open' ? !['received', 'closed', 'cancelled'].includes(r.status) || r.notBilled > 0.005 : st.show === 'late' ? r.late : st.show === 'notBilled' ? r.notBilled > 0.005 : r.status === 'pending_approval'));
+    const canPlace = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || _user?.role === 'warehouse_manager';
+    const canBill = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role);
+    const btn = (cls, label, on, title) => `<button class="btn ${cls}" style="padding:4px 9px;font-size:11px;margin:1px 2px"${title ? ` title="${title}"` : ''} onclick="${on}">${label}</button>`;
+    const tile = (lbl, val, sub, color, show) => `<div class="kpi" style="--kpi-color:${color};cursor:pointer" onclick="window.__poState.show='${show}';hqOrders()"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+    const body = shown.map(r => {
+      const v = byId[r.id] || {};
+      const acts = [
+        v.status === 'draft' ? btn('btn-ghost', '👁 View', `viewHQDraft('${r.id}')`) + (canPlace ? btn('btn-primary', '✅ Place order', `approveHQOrder('${r.id}')`) : '') : '',
+        v.status === 'pending_approval' && canPlace ? btn('btn-ghost', '✖ Cancel', `poCancel('${r.id}')`) : '',
+        canPlace && ['ordered', 'partially_received'].includes(r.status) ? btn('btn-primary', '📥 Receive Goods', `openGRN('${r.id}')`) : '',
+        r.status === 'partially_received' && canPlace ? btn('btn-ghost', '🔒 Close', `poClose('${r.id}')`, 'The rest will not come') : '',
+        canBill && ['received', 'partially_received', 'closed'].includes(r.status) && (v.grns || []).some(g => !g.billId) ? btn('btn-blue', '🧾 Bill', `billFromPO('${r.id}')`, "Record the supplier's invoice for what was received") : '',
+        !['draft', 'pending_approval', 'cancelled'].includes(r.status) ? btn('btn-ghost', '🖨', `poPrint('${r.id}')`, 'Print or save as PDF') + btn('btn-ghost', '💬', `poWhatsApp('${r.id}')`, 'Send on WhatsApp') : '',
+        ['draft', 'cancelled'].includes(r.status) && canPlace ? btn('btn-danger', '🗑', `deleteRecord('hq_orders','${r.id}','hqOrders')`) : '',
+      ].join('');
+      return `<tr>
+        <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${_esc(r.ref)}</strong></td>
+        <td>${_esc(r.supplier || '—')}<div style="font-size:10px;color:var(--tx3)">${(v.items || []).length} item(s)</div></td>
+        <td style="text-align:right">${r.priced ? fmt(r.ordered) : '<span style="color:var(--tx3);font-size:11px">no prices</span>'}</td>
+        <td>${v.status === 'pending_approval' ? _apBadge(v) : badgeStatus(r.status)}${v.approval && v.approval.status === 'rejected' ? `<div style="font-size:10px;color:var(--red)">Turned down${v.approval.note ? ': ' + _esc(v.approval.note) : ''}</div>` : ''}</td>
+        <td style="font-size:11px;color:${r.late ? 'var(--red)' : 'var(--tx3)'}">${_esc(r.expected || '—')}${r.late ? `<div>${r.daysLate} day(s) late</div>` : ''}</td>
+        <td style="text-align:right;font-size:12px">${r.received ? fmt(r.received) : '—'}${r.notBilled > 0.005 ? `<div style="font-size:10px;color:var(--ylw)">${fmt(r.notBilled)} not billed</div>` : ''}</td>
+        <td style="white-space:nowrap">${acts}${(v.approval && v.approval.decidedByName) || v.approvedByName ? `<div style="font-size:10px;color:var(--tx3)">Approved by ${_esc((v.approval && v.approval.status === 'approved' && v.approval.decidedByName) || v.approvedByName || '')}</div>` : ''}</td>
       </tr>`;
-    });
+    }).join('');
+    const pct = n => n === null || n === undefined ? '—' : `<span style="color:${n >= 90 ? 'var(--acc)' : n >= 70 ? 'var(--ylw)' : 'var(--red)'}">${n}%</span>`;
     mc.innerHTML = `
       <div class="pbar">
-        <div><div class="page-title">HQ Orders</div><div class="page-sub">${snap.size} purchase orders to suppliers</div></div>
-        <button class="btn btn-primary" onclick="openHQOrderModal()">+ New HQ Order</button>
+        <div><div class="page-title">HQ Orders</div><div class="page-sub">Purchase orders to suppliers: approved, received, then billed and matched</div></div>
+        <div class="srch-bar"><select class="finp" style="width:auto" onchange="window.__poState.show=this.value;hqOrders()">${[['open', 'Open (to receive or bill)'], ['pending', 'Waiting for approval'], ['late', 'Late'], ['notBilled', 'Received, not billed'], ['all', 'All orders']].map(([k, n]) => `<option value="${k}"${st.show === k ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        ${canPlace ? '<button class="btn btn-primary" onclick="openHQOrderModal()">+ New HQ Order</button>' : ''}</div>
       </div>
-      <div class="card"><div class="twrap"><table><thead><tr><th>Ref</th><th>Supplier</th><th>Items</th><th>Priority</th><th>Status</th><th>Expected</th><th>Actions</th></tr></thead>
-      <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No HQ orders yet</td></tr>'}</tbody></table></div></div>`;
+      <div class="kpi-grid" style="margin-bottom:12px">
+        ${tile('Still to come', fmt(S.openValue), `${S.open} open order(s)`, 'var(--blu)', 'open')}
+        ${tile('Late', String(S.late), S.late ? 'past the expected date' : 'none late', S.late ? 'var(--red)' : 'var(--acc)', 'late')}
+        ${tile('Waiting for approval', String(S.waiting), S.waiting ? fmt(S.waitingValue) : '', 'var(--ylw)', 'pending')}
+        ${tile('Received, not billed', fmt(S.notBilled), `${S.notBilledCount} order(s)${held === null ? '' : ` · ${S.held} bill(s) held`}`, S.held ? 'var(--red)' : 'var(--pur)', 'notBilled')}
+      </div>
+      <div class="card"><div class="twrap"><table><thead><tr><th>Ref</th><th>Supplier</th><th style="text-align:right">Ordered</th><th>Status</th><th>Expected</th><th style="text-align:right">Received</th><th>Actions</th></tr></thead>
+      <tbody>${body||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No orders here</td></tr>'}</tbody></table></div></div>
+      ${scores.length ? `<div class="card" style="padding:14px;margin-top:14px"><div style="font-weight:700;margin-bottom:8px">🏭 Supplier record <span style="font-weight:400;font-size:12px;color:var(--tx3)">(orders with goods received; worst first)</span></div>
+        <div class="twrap"><table><thead><tr><th>Supplier</th><th style="text-align:right">Orders</th><th style="text-align:right">On time</th><th style="text-align:right">In full</th><th style="text-align:right">Days to deliver</th></tr></thead><tbody>
+        ${scores.map(x => `<tr><td>${_esc(x.supplier)}</td><td style="text-align:right">${x.orders}</td><td style="text-align:right">${pct(x.onTimePct)}</td><td style="text-align:right">${pct(x.inFullPct)}</td><td style="text-align:right">${x.leadDays === null ? '—' : x.leadDays}</td></tr>`).join('')}
+        </tbody></table></div><div style="font-size:11px;color:var(--tx3);margin-top:6px">On time: the first delivery on or before the expected date. In full: everything ordered in the first delivery.</div></div>` : ''}`;
   } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
 }
 
@@ -13196,6 +13358,7 @@ window.createReorderDrafts = async function() {
         ref: 'ORD-' + String(count).padStart(4, '0'), supplier: d.supplier || '', items: d.items, priority: 'normal', status: 'draft',
         expectedDelivery: _localDate(new Date(Date.now() + window.__ro.leadDays * 86400e3)),
         notes: `Drafted from reorder suggestions (${window.__ro.days} days of sales, ${window.__ro.leadDays}+${window.__ro.coverDays} days cover)`,
+        total: window.ThreeWayMatch ? window.ThreeWayMatch.total(d.items) : 0,
         source: 'reorder', createdAt: ts(), createdBy: uid(),
       });
     }
@@ -13236,7 +13399,7 @@ window.openHQOrderModal = async function() {
         <button style="background:none;border:none;font-size:20px;color:var(--tx3);cursor:pointer" onclick="document.getElementById('hqoForm').remove()">✕</button>
       </div>
       <div class="fgrp"><label class="flbl">Order Ref</label><input class="finp" id="hqoRef" value="ORD-${String(count+1).padStart(4,'0')}" readonly style="opacity:.7"></div>
-      <div class="fgrp"><label class="flbl">Supplier *</label><input class="finp" id="hqoSupplier" placeholder="Supplier name"></div>
+      <div class="fgrp"><label class="flbl">Supplier *</label><input class="finp" id="hqoSupplier" placeholder="Supplier name" list="hqoSupList"><datalist id="hqoSupList">${(await _suppliersList()).map(x => `<option value="${_esc(x.name)}">`).join('')}</datalist></div>
       <div class="frow">
         <div class="fgrp"><label class="flbl">Expected Delivery</label><input class="finp" id="hqoDelivery" type="date" value="${_localDate()}"></div>
         <div class="fgrp"><label class="flbl">Priority</label>
@@ -13260,11 +13423,12 @@ window.addHQOLine = function() {
   const container = document.getElementById('hqoLines');
   if (!container) return;
   const div = document.createElement('div');
-  div.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:end;';
+  div.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:end;';
   div.innerHTML = `
     <div><label class="flbl">Product</label><input class="finp" placeholder="Product name"></div>
     <div><label class="flbl">Qty</label><input class="finp" type="number" value="1" min="1"></div>
     <div><label class="flbl">Unit</label><select class="finp"><option>pcs</option><option>kg</option><option>box</option><option>carton</option></select></div>
+    <div><label class="flbl">Unit price</label><input class="finp" type="number" min="0" step="0.01" placeholder="agreed"></div>
     <button class="btn btn-danger" style="padding:8px 10px;font-size:12px" onclick="this.parentElement.remove()">✕</button>`;
   container.appendChild(div);
 };
@@ -13276,19 +13440,22 @@ window.saveHQOrder = async function() {
   document.querySelectorAll('#hqoLines > div').forEach(row => {
     const inputs = row.querySelectorAll('input,select');
     const prod = inputs[0]?.value?.trim();
-    if (prod) items.push({ product: prod, qty: parseFloat(inputs[1]?.value)||0, unit: inputs[2]?.value });
+    if (prod) items.push({ product: prod, qty: parseFloat(inputs[1]?.value)||0, unit: inputs[2]?.value, unitCost: Math.max(0, parseFloat(inputs[3]?.value) || 0) });
   });
   if (items.length === 0) { showToast('Add at least one item','error'); return; }
+  // Approval Rules (purchase_order): placed now within my limit, else it waits.
+  const total = window.ThreeWayMatch.total(items);
+  const place = await _poPlaceFields(total);
   const data = {
     ref: document.getElementById('hqoRef')?.value,
     supplier, expectedDelivery: document.getElementById('hqoDelivery')?.value,
     priority: document.getElementById('hqoPriority')?.value,
     notes: document.getElementById('hqoNotes')?.value,
-    items, status: 'ordered', createdAt: ts(), createdBy: uid()
+    items, total, ...place, createdAt: ts(), createdBy: uid()
   };
   try {
     await addDoc(collection(_db, C('hq_orders')), data);
-    showToast('HQ Order placed ✓','success');
+    showToast(place.approval ? `Waiting for approval (${_apWho('purchase_order', total)}) — placed once approved` : 'HQ Order placed ✓', place.approval ? 'warn' : 'success');
     document.getElementById('hqoForm')?.remove();
     hqOrders();
   } catch(e) { showToast('Error: '+e.message,'error'); }
