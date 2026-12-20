@@ -1231,3 +1231,18 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
 - **The link in each alert** is for one person, one request and one step. It works once and expires after two days. The server keeps a record of each tap (`stsb_quick_tokens`, server only).
 - **8 am summary (Mon–Sat):** each approver with something waiting gets "📥 N waiting for you" with the age of the oldest.
 - **Settings:** ERP → Approvals → **📱 Phone approvals** (ERP admin): turn the button on or off, change the amount, turn the morning summary on or off. Saved in `stsb_config/quickApprove`.
+
+## 60. Selling the system as packages (SaaS)
+
+- **What a company can buy:** any one, any mix, or all of five products: Sales App, ERP (with HR & payroll), Website, POS (RsPOS) and WhatsApp automation.
+  - The more products, the bigger the discount: 10 % for 2, up to 25 % for all 5.
+  - Staff accounts beyond what the products include are charged per seat.
+- **Sign-up page:** the company picks its products and the number of staff, then gives its registered name, short name, brand colour and logo, and pays (Billplz in Malaysia, Stripe elsewhere).
+- **What it gets:** its own private copy (own Firebase projects), branded with its registered name, colour and logo:
+  - the website project only if it bought the website;
+  - the Android app only if it bought the Sales App.
+- **Inside the apps** only what it bought is shown:
+  - **without the ERP**, the ERP opens as the back office of the website, POS or WhatsApp (products, stock, orders, settings, inbox);
+  - **without the Sales App**, the Sales App keeps only staff accounts, products and zones;
+  - **without WhatsApp**, no WhatsApp message is sent.
+- **Details for the operator:** `saas/README.md`, stage 10.

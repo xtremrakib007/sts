@@ -1210,7 +1210,8 @@ async function _applyPlan() {
     return true;
   };
   if (n && n.kind === 'suspended') return block(n.title, n.text, payBtn);
-  if (!window.Plan.has(plan, 'erp')) return block('The ERP is not in your plan', 'Your company\'s plan includes the Sales App only. Ask your system provider to add the ERP.');
+  // Without the ERP it still opens as the back office of the website, POS or WhatsApp (Plan.ERP_CORE).
+  if (!window.Plan.erpOpens(plan)) return block('The ERP is not in your plan', 'Your company\'s plan includes the Sales App only. Ask your system provider to add the ERP.');
   if (n && n.kind === 'due') {
     const bar = document.createElement('div');
     bar.id = 'planNotice';
@@ -1243,6 +1244,7 @@ const _RSPOS_SSO_ROLES = ['sales_rep', 'sub_admin', 'admin', 'super_admin'];
 async function _rsposNavItem() {
   const nav = document.getElementById('sbNav');
   if (!nav || nav.querySelector('[data-rspos-open]') || !_user || !_RSPOS_SSO_ROLES.includes(_user.role)) return;
+  if (window.Plan && window.__PLAN && !window.Plan.has(window.__PLAN, 'pos')) return; // RsPOS not in the plan
   try {
     const d = await getDoc(doc(_db, C('config'), 'rsposLink'));
     const c = d.exists() ? d.data() : {};

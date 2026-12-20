@@ -55,7 +55,7 @@ test('a new company profile: valid id, names, domains, country, projects', () =>
 
 test('provision: both projects set up in order, settings saved; a second run creates nothing', () => {
   cleanup();
-  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD' });
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'business' });
   try {
     const { run, calls } = fakeCloud();
     const t = P.provision(ID, { run, billing: '0X0X0X-0X0X0X-0X0X0X', log: () => {} });
@@ -212,6 +212,51 @@ test('Sairah\'s workflows: same triggers, secrets and checks; deploy through saa
 
 // ── Stage 3: which companies are deployed on every merge ──
 const TN = require('../saas/tenants.js');
+test('a package without the website: no shop project, no shop deploy; without the Sales App: no Android app', () => {
+  cleanup();
+  const t0 = P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'erp+whatsapp:30', color: '#1E40AF' });
+  try {
+    assert.deepEqual([t0.modules, t0.products, t0.plan.userLimit, t0.company.color], [['erp', 'hr', 'whatsapp'], ['erp', 'whatsapp'], 30, '#1e40af']);
+    assert.equal(t0.firebase.shop, undefined, 'no shop project in the profile');
+    assert.equal(P.hasShop(t0), false);
+    const { run, calls } = fakeCloud();
+    const t = P.provision(ID, { run, billing: 'B', log: () => {} });
+    assert.ok(!calls.some((c) => c.includes(`${ID}-shop`)), 'nothing made for a website');
+    assert.ok(calls.some((c) => c.includes(`projects create ${ID}-app`)));
+    assert.throws(() => D.deploy(ID, { dryRun: true, only: 'shop', log: () => {} }), /no website in its plan/);
+    const deployCalls = [];
+    D.deploy(ID, { dryRun: true, run: (c, a) => { deployCalls.push([c, ...a].join(' ')); return ''; }, log: () => {} });
+    assert.ok(!deployCalls.some((c) => c.includes(`${ID}-shop`)), 'no shop deploy');
+    assert.equal(t.status, 'ready');
+    const live = { ...JSON.parse(fs.readFileSync(path.join(TENANTS, `${ID}.json`), 'utf8')), status: 'live' };
+    fs.writeFileSync(path.join(TENANTS, `${ID}.json`), JSON.stringify(live));
+    assert.ok(TN.deployable('all').includes(ID) && TN.deployable('app').includes(ID), 'deployed without a shop');
+    assert.ok(!TN.deployable('shop').includes(ID) && !TN.deployable('apk').includes(ID), 'no shop, no Android Sales App');
+  } finally { cleanup(); }
+  assert.throws(() => P.newTenant(ID, { name: 'R Ltd', short: 'R', plan: 'crm+erp' }), /products joined by \+/);
+  cleanup();
+});
+
+test('the brand from the sign-up: colour into the profile, the logo for the pictures', async () => {
+  cleanup();
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'sales' });
+  const png = Buffer.concat([Buffer.from([0x89]), Buffer.from('PNG\r\n\x1a\n'), Buffer.alloc(40)]);
+  try {
+    const got = [];
+    const r = await P.fetchBrand(ID, 'https://saas-control.web.app', { fetchFn: async (u) => { got.push(u); return { ok: true, json: async () => ({ color: '#AA0000', logo: 'data:image/png;base64,' + png.toString('base64') }) }; }, log: () => {} });
+    assert.deepEqual(got, [`https://saas-control.web.app/api/brand/${ID}`]);
+    assert.deepEqual(r, { color: '#aa0000', logo: true });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(TENANTS, `${ID}.json`), 'utf8')).company.color, '#aa0000');
+    assert.deepEqual(fs.readFileSync(path.join(TENANTS, ID, 'logo.png')), png);
+    fs.rmSync(path.join(TENANTS, ID), { recursive: true, force: true });
+    const bad = await P.fetchBrand(ID, 'https://saas-control.web.app', { fetchFn: async () => ({ ok: true, json: async () => ({ color: 'red;x', logo: 'data:image/png;base64,PHN2Zz4=' }) }), log: () => {} });
+    assert.deepEqual(bad, { color: '#aa0000', logo: false }, 'not a PNG: left out; a bad colour is ignored');
+    assert.ok(!fs.existsSync(path.join(TENANTS, ID, 'logo.png')));
+    assert.equal(await P.fetchBrand(ID, '', { log: () => {} }), null, 'no platform: the short name is used');
+    assert.equal(await P.fetchBrand(ID, 'https://x.web.app', { fetchFn: async () => ({ ok: false }), log: () => {} }), null);
+  } finally { cleanup(); fs.rmSync(path.join(TENANTS, ID), { recursive: true, force: true }); }
+});
+
 test('deployable: only live companies with their settings; never Sairah, the demo or paused ones', () => {
   const ids = ['zzlive-a', 'zzlive-b', 'zzpaused', 'zznoshop'];
   const write = (id, status, shop = true) => {

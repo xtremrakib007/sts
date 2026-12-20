@@ -118,7 +118,11 @@ async function bootApp() {
 
     // ★ Restore last page or default based on role
     const lastPg = sessionStorage.getItem('stfm_lastPage');
-    if(CU.role==='delivery_man') {
+    if(window.Plan && window.__PLAN && !Plan.has(window.__PLAN,'sales')) {
+      // No Sales App in the plan: its admin pages only (staff, products, zones); the rest is in the ERP.
+      goPage(lastPg && Plan.appPageAllowed(window.__PLAN,lastPg) ? lastPg : (isAdmin() ? 'users' : 'staffChat'));
+      if (Plan.erpOpens(window.__PLAN) && isAdmin()) _planBackOfficeBar();
+    } else if(CU.role==='delivery_man') {
       goPage('delivery');
     } else if(lastPg && lastPg!=='dashboard') {
       goPage(lastPg);
@@ -708,6 +712,15 @@ async function _loadPlan() {
     const d = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'subscription'));
     window.__PLAN = Plan.of(d.exists() ? d.data() : null);
   } catch (e) { window.__PLAN = Plan.of(null); }
+}
+/** No Sales App in the plan: a bar that sends admins to the ERP / back office. */
+function _planBackOfficeBar() {
+  if (document.getElementById('planBackOffice')) return;
+  const el = document.createElement('div');
+  el.id = 'planBackOffice';
+  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:8000;background:var(--card,#fff);border:1px solid var(--bdr,#ddd);border-radius:12px;padding:10px 12px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.12)';
+  el.innerHTML = `<span style="flex:1">Your plan runs from the ERP. Here: staff accounts, products and zones.</span><a class="btn btn-primary" href="/portal/" style="text-decoration:none;white-space:nowrap">Open the ERP →</a>`;
+  document.body.appendChild(el);
 }
 /** Locked (payment overdue) → a full-screen notice; payment due → a bar for admins. */
 function _planBlocked() {

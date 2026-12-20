@@ -2762,7 +2762,7 @@
         ALL_TILES.forEach(t => {
             if (!t.roles.includes(role)) return;
             // Not in the company's plan (js/plan.js)
-            if (t.module && window.Plan && window.__PLAN && !Plan.has(window.__PLAN, t.module)) return;
+            if (window.Plan && window.__PLAN && ((t.module && !Plan.has(window.__PLAN, t.module)) || !Plan.appPageAllowed(window.__PLAN, t.page))) return;
             if (t.hiddenId) {
                 const el = document.getElementById(t.hiddenId);
                 if (el && el.style.display === 'none') return;

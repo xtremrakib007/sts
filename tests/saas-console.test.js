@@ -36,12 +36,13 @@ test('rows: Sairah (company #1) first, then locked, payment due; numbers from th
 test('buttons: the workflow and its inputs, checked', () => {
   const d = C.dispatch('o/r', 'plan', { id: 'due-co', status: 'due', due: '2026-12-01', users: '25', modules: ['erp', 'hr'], message: 'Inv 7' });
   assert.equal(d.path, '/repos/o/r/actions/workflows/saas-set-plan.yml/dispatches');
-  assert.deepEqual(d.body, { ref: 'main', inputs: { id: 'due-co', status: 'due', due: '2026-12-01', users: '25', modules: 'sales,erp,hr', message: 'Inv 7' } });
+  assert.deepEqual(d.body, { ref: 'main', inputs: { id: 'due-co', status: 'due', due: '2026-12-01', users: '25', modules: 'erp,hr', message: 'Inv 7' } });
   assert.deepEqual(C.inputs('plan', { id: 'x-co', status: 'active', users: '', modules: '' }), { id: 'x-co', status: 'active' }, 'blank = keep');
   assert.throws(() => C.inputs('plan', { id: 'x-co', status: 'due' }), /due date/);
   assert.throws(() => C.inputs('plan', { id: 'x-co', users: '2.5' }), /whole number/);
   assert.throws(() => C.inputs('plan', { id: 'X Co' }), /lower-case/);
   assert.throws(() => C.inputs('plan', { id: 'x-co', modules: 'erp,crm' }), /Unknown module/);
+  assert.throws(() => C.inputs('plan', { id: 'x-co', modules: ',' }), /at least one/);
   assert.deepEqual(C.inputs('deploy', { id: 'x-co', part: 'app' }), { id: 'x-co', part: 'app' });
   assert.deepEqual(C.inputs('apk', { id: 'x-co' }), { only: 'x-co' });
   assert.deepEqual(C.inputs('create', { id: 'rahman', name: 'Rahman Traders Ltd', short: 'rtl', country: 'bd', domain: 'Rahman.com.bd' }), { id: 'rahman', name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', domain: 'rahman.com.bd' });
@@ -79,7 +80,7 @@ test('daily numbers: plan, active staff, orders and standing from each company\'
     return o.json ? null : '';
   };
   const s = ST.companyStatus({ ...demo, id: 'demo' }, run, '2026-12-10');
-  assert.deepEqual([s.plan.status, s.plan.userLimit, s.plan.modules.join(), s.staff, s.orders, s.standing], ['due', 5, 'sales,erp', 2, 42, 'suspended']);
+  assert.deepEqual([s.plan.status, s.plan.userLimit, s.plan.modules.join(), s.staff, s.orders, s.standing], ['due', 5, 'erp', 2, 42, 'suspended']);
   assert.equal(s.lockDay, '2026-12-08');
   const noPlan = (c, a) => (c === 'gcloud' ? 'T' : a.join(' ').includes('/users?') ? { documents: [] } : null);
   const none = ST.companyStatus({ ...demo, id: 'demo' }, noPlan, '2026-12-10');

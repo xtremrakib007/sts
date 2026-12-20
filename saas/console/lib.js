@@ -17,7 +17,8 @@
     sairahBackend: 'firebase-backend-deploy.yml',
     sairahApk: 'android-apk.yml',
   };
-  const MODULES = ['sales', 'erp', 'hr', 'shop'];
+  // Any mix: a company may have bought one product or all five (js/plan.js PRODUCTS).
+  const MODULES = ['sales', 'erp', 'hr', 'shop', 'pos', 'whatsapp'];
   const ID = /^[a-z][a-z0-9-]{2,19}$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -124,7 +125,8 @@
       if (v.modules) {
         const m = (Array.isArray(v.modules) ? v.modules : String(v.modules).split(',')).map((x) => x.trim()).filter(Boolean);
         if (m.some((x) => !MODULES.includes(x))) throw new Error('Unknown module');
-        out.modules = [...new Set(['sales', ...m])].join(',');
+        if (!m.length) throw new Error('Keep at least one product');
+        out.modules = [...new Set(m)].join(',');
       }
       if (v.message) out.message = String(v.message).slice(0, 200);
       return out;

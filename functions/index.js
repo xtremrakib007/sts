@@ -119,6 +119,17 @@ async function _sendPush(tokens, title, body, data = {}, opts = {}) {
 // root and zone copies of the same change queue one message only.
 // ─────────────────────────────────────────────────────────────
 const wa = require('./whatsapp');
+// WhatsApp automation is a product of its own (SaaS, js/plan.js 'whatsapp').
+// No config/subscription (Sairah) → on. Read at most every 5 minutes.
+const _waPlan = require('./plan');
+let _waOnCache = { at: 0, on: true };
+async function _waOn() {
+  if (Date.now() - _waOnCache.at < 300000) return _waOnCache.on;
+  let on = true;
+  try { const s = await db().doc('config/subscription').get(); on = _waPlan.has(_waPlan.of(s.exists ? s.data() : null), 'whatsapp'); } catch (e) { on = true; }
+  _waOnCache = { at: Date.now(), on };
+  return on;
+}
 // What the server decided for the last orders (ERP → Settings → WhatsApp),
 // so a missing message shows why: switched off, no mobile number, …
 async function _waTrace(orderId, order, event, result, phone) {
@@ -163,6 +174,7 @@ async function _queueWhatsApp(orderId, before, after, zoneId) {
     const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || (co && co.exists && co.data().name) || 'ST Fresh Mart';
     const plan = wa.outboxPlan({ cfg, event, orderId, order: after, outlet, company });
     if (!plan.doc) { await _waTrace(orderId, after, event, plan.reason, plan.phone); return; }
+    if (!(await _waOn())) { await _waTrace(orderId, after, event, 'not_in_plan', plan.doc.to); return; }
     await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(plan.doc);
     await _waTrace(orderId, after, event, 'queued', plan.doc.to);
   } catch (e) {
@@ -204,6 +216,7 @@ async function _queueStaffAlerts(orderId, order) {
     const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
     const plan = wa.staffAlertPlan({ cfg: cfgSnap.exists ? cfgSnap.data() : {}, orderId, order });
     if (!plan.length) return; // alerts off or no valid number
+    if (!(await _waOn())) return; // WhatsApp not in the plan
     const results = await Promise.all(plan.map(({ id, doc }) => db().doc(`waOutbox/${id}`).create(doc).then(() => 'queued', (e) => {
       if (e.code === 6 || /already exists/i.test(e.message || '')) return 'duplicate'; // the other copy queued it
       throw e;
@@ -1716,6 +1729,7 @@ async function _sendPaymentReminders(cfg, reason) {
   }
   let sent = 0, already = 0;
   const list = [];
+  if (!(await _waOn())) r.send = []; // WhatsApp not in the plan
   for (const m of r.send) {
     try {
       await db().doc(`waOutbox/${m.id}`).create(m.doc);
@@ -1939,6 +1953,7 @@ async function _sendBackInStock(sdb, restocked) {
     for (let i = 0; i < skus.length; i += 30) {
       const q = await sdb.collection('stockAlerts').where('sku', 'in', skus.slice(i, i + 30)).where('status', '==', 'waiting').limit(300).get();
       const alerts = q.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (!(await _waOn())) break; // WhatsApp not in the plan: the alerts keep waiting
       for (const m of wa.backInStockDocs({ cfg, alerts, names: restocked, now })) {
         await db().doc(`waOutbox/${m.id}`).create(m.doc).catch((e) => { if (e.code !== 6) throw e; });
         await sdb.doc(`stockAlerts/${m.alertId}`).update({ status: 'sent', sentAt: now });
@@ -4182,8 +4197,8 @@ const WA_CFG = () => db().doc(`${erp.erpCol('config')}/whatsapp`);
 const _pk = (p) => wa.normPhone(p) || String(p || '').replace(/\D/g, '');
 const WA_CONV = (p) => db().doc(`waConversations/${_pk(p)}`);
 const WA_CONTACT = (p) => db().doc(`waContacts/${_pk(p)}`);
-const _waOut = (id, doc) => db().doc(`waOutbox/${String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 200)}`).create({ status: 'pending', attempts: 0, createdAt: new Date().toISOString(), ...doc })
-  .then(() => true, (e) => { if (e.code === 6) return false; throw e; });
+const _waOut = async (id, doc) => (!(await _waOn()) ? false : db().doc(`waOutbox/${String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 200)}`).create({ status: 'pending', attempts: 0, createdAt: new Date().toISOString(), ...doc })
+  .then(() => true, (e) => { if (e.code === 6) return false; throw e; }));
 
 // Tell wa-sender whether to send (it pauses while the Cloud API sends).
 exports.waSenderMode = functions.firestore.document(`${erp.erpCol('config')}/whatsapp`).onWrite(async (ch) => {
@@ -4226,6 +4241,8 @@ async function _cloudSend(ref, cfg) {
 exports.waOutboxSend = functions.firestore.document('waOutbox/{id}').onCreate(async (snap) => {
   const m = snap.data();
   if (m.status !== 'pending') return null;
+  // Not in the plan: never sent (shop sign-in codes are part of the website, so they still go).
+  if (!snap.id.startsWith('login_') && !(await _waOn())) return snap.ref.update({ status: 'not_in_plan' });
   const contact = m.to ? (await WA_CONTACT(m.to).get()).data() : null;
   if (m.event !== 'consent' && !wac.allowed(m.event, contact, m.outletConsent ? { waPromoConsent: true } : null)) return snap.ref.update({ status: 'opted_out' });
   const cfg = (await WA_CFG().get()).data() || {};
@@ -4614,6 +4631,7 @@ async function _aaTokens(uids) {
 
 // One WhatsApp per person and message (create() refuses a repeat).
 async function _aaWhatsApp(uids, staff, text, key) {
+  if (!(await _waOn())) return; // WhatsApp not in the plan
   const nowIso = new Date().toISOString();
   for (const id of uids) {
     const p = staff.find((x) => x.uid === id) || {};

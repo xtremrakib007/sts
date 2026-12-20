@@ -267,3 +267,42 @@ All nine SaaS stages are done. Possible next steps:
 - translate the admin pages and the ERP;
 - more country payroll packs;
 - a per-shop RsPOS API in place of the shared Datastore access (see stage 9).
+
+## Packages: any of five products (stage 10)
+A company buys **any one, any mix, or all** of five products. It is always its own private copy under its registered name.
+
+| Product | What it switches on (`modules`) | Included staff |
+|---|---|---|
+| 📱 **Sales App** (`sales`) | Field sales: orders, outlets, routes, collection, deliveries, attendance; the company's own Android app | 10 |
+| 🏢 **ERP** (`erp`) | `erp` + `hr`: stock, invoices, purchasing, accounts, approvals, HR & payroll, reports | 10 |
+| 🛒 **Website** (`shop`) | The online shop on its own domain (its own `<id>-shop` project) | 3 |
+| 🧾 **POS** (`pos`) | RsPOS tills for the shop counter, linked to the ERP's stock (stage 8–9) | 5 |
+| 💬 **WhatsApp automation** (`whatsapp`) | Order updates, payment reminders, back-in-stock, campaigns, the shared inbox and approval alerts (official WhatsApp Business API) | 2 |
+
+**Prices** are in `saas/prices.json → products` (per currency, monthly and yearly; placeholders: change them before going live).
+- **Bundle discount** (`bundles`): 2 products 10 % off, 3 → 15 %, 4 → 20 %, all 5 → 25 %.
+- **Staff:** the products' included staff add up. Each staff account above that costs `seat` a month.
+- The ready-made plans (Starter, Pro, Business) still work for existing companies.
+
+**Package ids** are the products joined by `+`, with `:<staff>` when more staff were bought: `sales+erp+whatsapp`, `erp+pos:40`. You can use them anywhere a plan is asked for:
+- the sign-up;
+- "SaaS: new company" (`plan`);
+- `node saas/provision.js new <id> --plan …`.
+
+**What each mix gets:**
+- **No Sales App:** the Sales App keeps only its admin pages (staff accounts, products, zones, logs), with a bar to the ERP. No Android app is built (`deployable --part apk`).
+- **No ERP:** the ERP opens as the **back office** of the website, POS and WhatsApp (`Plan.ERP_CORE`): dashboard, products, stock levels, orders, settings, shop chats, the WhatsApp inbox and campaigns, the audit trail and who-has-access. Accounts, purchasing, HR and the rest stay closed. With the Sales App alone the ERP stays closed.
+- **No website:** no `<id>-shop` project is created or deployed. Shop pages and settings are hidden.
+- **No POS:** no RsPOS shop, and no "Open RsPOS".
+- **No WhatsApp:** the server queues no WhatsApp message. Anything queued is marked `not_in_plan` and never sent. Website sign-in codes still go, as part of the website.
+
+**Changing products later:** in the owner console (Plan & payment → modules), or `node saas/plan.js <id> --modules erp,hr,shop,whatsapp`. Adding the website: run "SaaS: new company" again for the id (it makes the shop project), merge, then deploy.
+
+**Branding by the registered name:** the sign-up asks for the registered (legal) name, the short name, a brand colour and an optional logo (PNG up to 300 KB).
+- The name goes on the apps, invoices, the website and the Android app name (`saas/rebrand.js`).
+- "SaaS: new company" fetches the colour and logo from the platform (`GET /api/brand/<id>`) and makes every picture with `saas/icons.js`: icons, favicon, Android launcher icons and splash. Without a logo, the short name on the brand colour is used.
+- The pictures are added to the company's pull request.
+- **A deploy refuses a company without its own pictures**, so no company ever shows Sairah's logo.
+- Repository variable needed: `SAAS_CONSOLE_PROJECT` (already set for the console). The platform's address comes from it.
+
+`tests/saas-packages.test.js` covers the prices, the sign-up, the platform, the apps and the wiring.

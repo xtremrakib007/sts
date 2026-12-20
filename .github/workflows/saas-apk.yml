@@ -49,7 +49,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          args=(deployable --part app)
+          args=(deployable --part apk)  # companies with the Sales App
           [ -n "$ONLY" ] && args+=(--only "$ONLY")
           ids=$(node saas/tenants.js "${args[@]}")
           echo "Companies: $ids"

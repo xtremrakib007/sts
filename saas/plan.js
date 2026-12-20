@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ═══════════════ SaaS stage 4: a company's plan ═══════════════
 //   node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7]
-//                          [--users 30] [--modules sales,erp,hr,shop] [--message "…"]
+//                          [--users 30] [--modules sales,erp,hr,shop,pos,whatsapp] [--message "…"]
 //                          [--pay-url https://…] [--admin-otp on|off] [--dry-run]
 //
 // Changes the company's profile (saas/tenants/<id>.json → modules, plan) and
@@ -73,7 +73,9 @@ function change(t, o = {}) {
     const m = String(o.modules).split(',').map((x) => x.trim()).filter(Boolean);
     const bad = m.filter((x) => !Plan.MODULES[x]);
     if (bad.length) throw new Error(`Unknown module(s): ${bad.join(', ')} (use ${Object.keys(Plan.MODULES).join(', ')})`);
-    n.modules = [...new Set(['sales', ...m])];
+    if (!m.length) throw new Error('--modules: at least one');
+    n.modules = [...new Set(m)];
+    n.products = Plan.productsOf(n.modules);
   }
   if (o.message != null) n.plan.message = String(o.message);
   if (o.adminOtp != null) {
@@ -118,7 +120,7 @@ if (require.main === module) {
     if (a.startsWith('--')) { const eq = a.indexOf('='); const k = eq > 0 ? a.slice(2, eq) : a.slice(2); const v = eq > 0 ? a.slice(eq + 1) : null; opts[k.replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v != null ? v : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true); }
     else pos.push(a);
   }
-  if (!pos[0]) { console.log('Usage: node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7] [--users 30] [--modules sales,erp,hr,shop] [--message "…"] [--pay-url https://…] [--dry-run]'); process.exit(0); }
+  if (!pos[0]) { console.log('Usage: node saas/plan.js <id> [--status active|due|suspended] [--due YYYY-MM-DD] [--grace 7] [--users 30] [--modules sales,erp,hr,shop,pos,whatsapp] [--message "…"] [--pay-url https://…] [--dry-run]'); process.exit(0); }
   try { setPlan(pos[0], opts, { dryRun: !!opts.dryRun }); }
   catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

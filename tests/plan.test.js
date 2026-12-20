@@ -12,7 +12,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 test('no plan document (Sairah): everything included, no limit, never locked', () => {
   const p = Plan.of(null);
-  assert.deepEqual(p.modules, ['sales', 'erp', 'hr', 'shop']);
+  assert.deepEqual(p.modules, ['sales', 'erp', 'hr', 'shop', 'pos', 'whatsapp']);
   assert.equal(p.userLimit, Infinity);
   assert.deepEqual(Plan.standing(p, '2030-01-01'), { state: 'active' });
   assert.equal(Plan.notice(p, '2030-01-01', true), null);
@@ -20,12 +20,14 @@ test('no plan document (Sairah): everything included, no limit, never locked', (
   assert.ok(Plan.appPageAllowed(p, 'myhr') && Plan.erpPageAllowed(p, 'hrPayroll'));
 });
 
-test('modules: pages of a module not in the plan are closed; sales is always in', () => {
+test('modules: pages of a module not in the plan are closed; any product may be bought alone', () => {
   const p = Plan.of({ modules: ['erp'], userLimit: 10 });
-  assert.deepEqual(p.modules, ['sales', 'erp']);
-  assert.ok(!Plan.has(p, 'hr') && !Plan.has(p, 'shop'));
+  assert.deepEqual(p.modules, ['erp'], 'the ERP alone, without the Sales App');
+  assert.ok(!Plan.has(p, 'hr') && !Plan.has(p, 'shop') && !Plan.has(p, 'sales'));
   assert.ok(!Plan.appPageAllowed(p, 'myhr'));
-  assert.ok(Plan.appPageAllowed(p, 'orders'));
+  assert.ok(!Plan.appPageAllowed(p, 'orders') && !Plan.appPageAllowed(p, 'newOrder'), 'no field sales');
+  assert.ok(Plan.appPageAllowed(p, 'users') && Plan.appPageAllowed(p, 'products'), 'staff accounts and products stay');
+  assert.ok(Plan.appPageAllowed(Plan.of({ modules: ['sales'] }), 'orders'));
   assert.ok(!Plan.erpPageAllowed(p, 'hrPayroll') && !Plan.erpPageAllowed(p, 'hrCashPay'));
   assert.ok(Plan.erpPageAllowed(p, 'invoices'));
 });
@@ -58,7 +60,9 @@ test('payment: due shows admins a notice; after the due date + grace the app loc
 test('the platform command: profile changes, Firestore document, checks', () => {
   const t = JSON.parse(read('saas/tenants/demo.json'));
   const n = SP.change(t, { status: 'due', due: '2026-12-01', users: 12, modules: 'erp,hr', message: 'Inv 7' });
-  assert.deepEqual(n.modules, ['sales', 'erp', 'hr']);
+  assert.deepEqual(n.modules, ['erp', 'hr']);
+  assert.deepEqual(n.products, ['erp']);
+  assert.throws(() => SP.change(t, { modules: ',' }), /at least one/);
   assert.deepEqual([n.plan.status, n.plan.dueDate, n.plan.userLimit, n.plan.message], ['due', '2026-12-01', 12, 'Inv 7']);
   const paid = SP.change(n, { status: 'active' });
   assert.equal(paid.plan.dueDate, undefined, 'paying clears the due date');

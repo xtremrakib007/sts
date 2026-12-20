@@ -3,6 +3,7 @@
 // by .github/workflows/saas-platform.yml — never to a company's or Sairah's project.
 //
 //   /api/signup   the sign-up page posts here
+//   /api/brand/<id>  GET: the sign-up's colour and logo (the set-up workflow makes the pictures from them)
 //   /api/billplz  Billplz's callback (Malaysia)
 //   /api/stripe   Stripe's webhook (every other country)
 //   billingDaily  each morning: new Billplz bills for periods ending within 7 days
@@ -40,8 +41,10 @@ exports.api = functions.runWith({ secrets: SECRETS, timeoutSeconds: 60 }).https.
   const h = handlers();
   const send = (r) => (r.json ? res.status(r.status).json(r.json) : res.status(r.status).send(r.text || ''));
   try {
-    if (req.method !== 'POST') return res.status(405).send('POST only');
     const route = req.path.replace(/^\/api/, '');
+    const brandId = /^\/brand\/([a-z0-9-]{1,20})$/.exec(route);
+    if (req.method === 'GET' && brandId) return send(await h.brand(brandId[1]));
+    if (req.method !== 'POST') return res.status(405).send('POST only');
     if (route === '/signup') return send(await h.signup(req.body, req.ip));
     if (route === '/billplz') return send(await h.billplzCallback(req.body || {}));
     if (route === '/stripe') return send(await h.stripeWebhook(req.rawBody ? req.rawBody.toString('utf8') : '', req.get('stripe-signature') || ''));
@@ -49,7 +52,7 @@ exports.api = functions.runWith({ secrets: SECRETS, timeoutSeconds: 60 }).https.
   } catch (e) {
     console.error(e);
     // Form mistakes go back to the page; anything else is logged only.
-    const userError = /^(Company id|Enter|Short name|Choose|Domain|Unknown plan|No price|Monthly or yearly|Malaysia pays)/.test(e.message || '');
+    const userError = /^(Company id|Enter|Short name|Choose|Domain|Unknown plan|No price|Monthly or yearly|Malaysia pays|Staff|Logo)/.test(e.message || '');
     return res.status(userError ? 400 : 500).json({ error: userError ? e.message : 'Something went wrong — please try again later' });
   }
 });

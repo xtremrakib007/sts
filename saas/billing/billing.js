@@ -1,7 +1,8 @@
 // ═══════════════ SaaS stage 6: self sign-up and payments — the rules ═══════════════
 // Pure functions, used by the platform functions (saas/platform/functions)
 // and tested in tests/saas-billing.test.js:
-//   quote()                 the price of a plan for a country and period
+//   quote()                 the price of a plan, or of a package, for a country and period
+//   parsePackage()          "sales+erp+whatsapp:25" → the products and the staff asked for
 //   provider()              Billplz (Malaysia, MYR) or Stripe (everyone else)
 //   billplzVerify()         a Billplz callback / redirect is genuine (X-Signature)
 //   stripeVerify()          a Stripe webhook is genuine (Stripe-Signature)
@@ -22,9 +23,75 @@
   /** Which payment provider a country uses. */
   const provider = (country) => (String(country).toUpperCase() === 'MY' ? 'billplz' : 'stripe');
 
+  // ───────── Packages: any of the five products ─────────
+  const PRODUCT_ORDER = ['sales', 'erp', 'shop', 'pos', 'whatsapp'];
+  const PRODUCT_MODULES = { sales: ['sales'], erp: ['erp', 'hr'], shop: ['shop'], pos: ['pos'], whatsapp: ['whatsapp'] };
+  /**
+   * A package id: the products joined by "+", in a fixed order, and optionally
+   * ":<staff>" (staff accounts wanted). "erp+sales" and "sales+erp" are the same.
+   * Returns null for a plan id ("pro") or anything else.
+   */
+  function parsePackage(id) {
+    const m = /^([a-z+]+)(?::(\d{1,4}))?$/.exec(String(id || '').trim().toLowerCase());
+    if (!m) return null;
+    const parts = m[1].split('+').filter(Boolean);
+    if (!parts.length || parts.some((p) => !PRODUCT_ORDER.includes(p))) return null;
+    const products = PRODUCT_ORDER.filter((p) => parts.includes(p));
+    return { products, id: products.join('+'), staff: m[2] ? Number(m[2]) : 0 };
+  }
+  /** The bundle discount in percent for n products (prices.bundles: { "2": 10, … }; the highest key at or below n). */
+  function bundlePct(prices, n) {
+    const b = prices.bundles || {};
+    const k = Object.keys(b).map(Number).filter((x) => x <= n).sort((a, c) => c - a)[0];
+    return k ? Math.max(0, Math.min(90, Number(b[k]) || 0)) : 0;
+  }
+  const round2 = (x) => Math.round(x * 100) / 100;
+  /**
+   * The price of a package: the products' prices, less the bundle discount,
+   * plus a seat for each staff account above the users the products include.
+   */
+  function quotePackage(prices, pkg, country, period, opts = {}) {
+    const p = typeof pkg === 'string' ? parsePackage(pkg) : pkg;
+    if (!p || !p.products.length) throw new Error('Choose at least one product');
+    if (!['month', 'year'].includes(period)) throw new Error('Monthly or yearly');
+    const all = prices.products || {};
+    const c = String(country || '').toUpperCase();
+    let currency = (prices.currencies || {})[c] || 'USD';
+    if (p.products.some((x) => !(all[x] && all[x].prices && all[x].prices[currency]))) currency = 'USD';
+    if (c === 'MY' && currency !== 'MYR') throw new Error('Malaysia pays in MYR');
+    const lines = p.products.map((x) => {
+      const amount = Number(all[x] && all[x].prices && all[x].prices[currency] && all[x].prices[currency][period]);
+      if (!(amount > 0)) throw new Error(`No price for ${x}`);
+      return { product: x, name: all[x].name || x, amount, users: Number(all[x].users) || 0 };
+    });
+    const list = round2(lines.reduce((a, l) => a + l.amount, 0));
+    const discountPct = bundlePct(prices, lines.length);
+    const discount = round2(list * discountPct / 100);
+    const included = lines.reduce((a, l) => a + l.users, 0);
+    const staffWanted = Number(opts.staff != null ? opts.staff : p.staff) || 0;
+    const max = Number(prices.maxStaff) || 2000;
+    if (staffWanted && (!Number.isInteger(staffWanted) || staffWanted < 1 || staffWanted > max)) throw new Error(`Staff: 1–${max}`);
+    const userLimit = Math.max(included, staffWanted);
+    const extra = userLimit - included;
+    const seat = Number(((prices.seat || {})[currency] || {})[period]) || 0;
+    if (extra > 0 && !(seat > 0)) throw new Error('No price for extra staff in this currency');
+    const seats = round2(extra * seat);
+    const amount = round2(list - discount + seats);
+    const pos = p.products.includes('pos') ? { name: all.pos.name, plan: ((prices.addons || {}).pos || {}).plan || 'business', amount: lines.find((l) => l.product === 'pos').amount, currency: posCurrency(currency) } : null;
+    return {
+      planId: p.id + (extra > 0 ? `:${userLimit}` : ''), package: true, products: p.products,
+      name: lines.map((l) => l.name).join(' + '),
+      modules: [...new Set(p.products.flatMap((x) => PRODUCT_MODULES[x]))],
+      userLimit, included, extraStaff: extra, seat, seats, lines, list, discountPct, discount,
+      currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos,
+    };
+  }
+
   /** The plan, its price and currency (smallest unit too) for a country and period.
-   *  opts.pos: RsPOS added to the plan (prices.addons.pos), billed together. */
+   *  opts.pos: RsPOS added to the plan (prices.addons.pos), billed together.
+   *  A package id ("sales+erp", "erp+whatsapp:40") is priced by quotePackage. */
   function quote(prices, planId, country, period, opts = {}) {
+    if (!(prices.plans || {})[planId] && parsePackage(planId)) return quotePackage(prices, planId, country, period, opts);
     const plan = (prices.plans || {})[planId];
     if (!plan) throw new Error('Unknown plan');
     if (!['month', 'year'].includes(period)) throw new Error('Monthly or yearly');
@@ -138,12 +205,23 @@
     const phone = String(v.phone || '').replace(/[^\d+]/g, '').slice(0, 20);
     const domain = String(v.domain || '').trim().toLowerCase();
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new Error('Domain like rahman.com.bd');
+    const color = /^#[0-9a-f]{6}$/i.test(String(v.color || '')) ? String(v.color).toLowerCase() : '';
+    const period = v.period === 'year' ? 'year' : 'month';
+    // The package builder sends the products picked (and the staff wanted); older pages send a plan id.
+    const products = Array.isArray(v.products) ? v.products : (typeof v.products === 'string' && v.products ? v.products.split(/[,+]/) : null);
+    if (products) {
+      const p = parsePackage(products.map((x) => String(x).trim()).join('+'));
+      if (!p) throw new Error('Choose at least one product');
+      const staff = v.staff == null || v.staff === '' ? 0 : Number(v.staff);
+      const q = quotePackage(prices, p, country, period, { staff });
+      return { id, name, short, country, email, phone, domain, color, plan: q.planId, period: q.period, pos: !!q.pos, products: q.products, quote: q };
+    }
     const pos = v.pos === true || v.pos === 'true' || v.pos === 'on';
-    const q = quote(prices, String(v.plan || ''), country, v.period === 'year' ? 'year' : 'month', { pos });
-    return { id, name, short, country, email, phone, domain, plan: q.planId, period: q.period, pos, quote: q };
+    const q = quote(prices, String(v.plan || ''), country, period, { pos });
+    return { id, name, short, country, email, phone, domain, color, plan: q.planId, period: q.period, pos, quote: q };
   }
 
-  const api = { COUNTRIES, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
+  const api = { COUNTRIES, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
   root.SaasBilling = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

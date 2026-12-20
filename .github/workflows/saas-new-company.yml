@@ -36,7 +36,7 @@ on:
         description: Company's web domain, e.g. rahman.com.bd (only for a new profile)
         required: false
       plan:
-        description: Plan from saas/prices.json — starter, pro or business (only for a new profile)
+        description: Plan from saas/prices.json (starter, pro, business) or a package of products joined by + (sales, erp, shop, pos, whatsapp), e.g. sales+erp+whatsapp, or erp+pos:40 for 40 staff (only for a new profile)
         required: false
         default: pro
       email:
@@ -96,6 +96,19 @@ jobs:
             echo "Using the existing saas/tenants/$ID.json"
           fi
 
+      - name: Brand (registered name, colour and logo) and the company's pictures
+        env:
+          ID: ${{ inputs.id }}
+          SAAS_PLATFORM_URL: ${{ vars.SAAS_CONSOLE_PROJECT != '' && format('https://{0}.web.app', vars.SAAS_CONSOLE_PROJECT) || '' }}
+        run: |
+          # The colour and logo given at sign-up (none for a company added by hand: its short name is used).
+          node saas/provision.js brand "$ID"
+          if [ ! -d "saas/tenants/$ID/files" ]; then
+            npm install --no-save --no-audit --no-fund playwright@1.49.1
+            npx playwright install --with-deps chromium
+            node saas/icons.js "$ID"
+          fi
+
       - name: Sign in as the platform service account
         env:
           SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
@@ -121,6 +134,7 @@ jobs:
           branch="saas/new-$ID-${{ github.run_number }}"
           git checkout -b "$branch"
           git add "saas/tenants/$ID.json"
+          [ -d "saas/tenants/$ID" ] && git add "saas/tenants/$ID"
           git commit -m "SaaS: $ID's Firebase projects are set up"
           git push -u origin "$branch"
-          gh pr create --title "SaaS: new company $ID" --body "The projects $ID-app and $ID-shop are set up; this adds saas/tenants/$ID.json with their settings. Merge it, then run Actions → \"SaaS: deploy company\" for $ID." --base main --head "$branch"
+          gh pr create --title "SaaS: new company $ID" --body "The company's projects are set up ($ID-app, and $ID-shop when it has the website); this adds saas/tenants/$ID.json with their settings and its pictures (registered name, colour, logo). Merge it, then run Actions → \"SaaS: deploy company\" for $ID." --base main --head "$branch"
