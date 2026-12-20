@@ -2413,6 +2413,28 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Budgets (ERP → Budget vs Actual; functions/budget.js): one doc per year,
+    // lines { account: [12 monthly amounts] }. Set by Finance, the Head of
+    // Accounts or an ERP admin (an Accounts Assistant only reads them).
+    match /stsb_budgets/{year} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create, update: if (isStsbERPAdmin() || stsbActive('finance') || stsbActive('head_of_accounts'))
+        && year.matches('^20[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['year', 'lines', 'alertAt', 'whatsapp', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.year == year
+        && request.resource.data.lines is map && request.resource.data.lines.size() <= 200
+        && request.resource.data.get('alertAt', 90) is number
+        && request.resource.data.get('alertAt', 90) >= 50 && request.resource.data.get('alertAt', 90) <= 100
+        && request.resource.data.get('whatsapp', false) is bool
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    // Which budget alerts went out (written by the server, once each).
+    match /stsb_budget_alerts/{alertId} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow write: if false;
+    }
+
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
       // staff member's My HR screen; the rest is ERP only.

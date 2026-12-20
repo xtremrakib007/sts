@@ -4618,6 +4618,52 @@ exports.approvalAlertReminders = functions.pubsub.schedule('every 60 minutes').t
   return null;
 });
 
+// ═══════════════ BUDGET VS ACTUAL (functions/budget.js) ═══════════════
+// Every 3 hours: this month's spending per cost account against its budget
+// (stsb_budgets/{year}). When an account passes the alert level (90 % unless
+// set) and again when it passes 100 %, Finance, the Head of Accounts, the
+// Directors and the owner get a push (and a WhatsApp if switched on) — once
+// each: stsb_budget_alerts/{month}_{account}_{near|over} is created first.
+const BUD = require('./budget');
+async function _monthNet(m) {
+  const status = await _JMONTHS().doc('_status').get();
+  if (status.exists && status.data().status === 'done') {
+    const snap = await _JMONTHS().where('month', '==', m).get();
+    const net = {};
+    for (const d of snap.docs) for (const [a, c] of Object.entries(d.data().net || {})) net[a] = (net[a] || 0) + (Number(c) || 0);
+    return net;
+  }
+  const snap = await _JOURNAL().where('date', '>=', m + '-00').where('date', '<=', m + '-99').get();
+  return (acc.monthTotals(snap.docs.map((d) => d.data())).months[m] || {}).net || {};
+}
+async function _budgetCheck(today) {
+  const m = today.slice(0, 7);
+  const bs = await db().doc(`${erp.erpCol('budgets')}/${m.slice(0, 4)}`).get();
+  if (!bs.exists) return 0;
+  const b = bs.data();
+  const cmp = BUD.compare(b, m, await _monthNet(m), (a) => acc.nameOf(Number(a)), { chart: acc.CHART });
+  const due = BUD.alertsDue(cmp, m, BUD.alertAtOf(b), []);
+  if (!due.length) return 0;
+  const staff = await _aaStaff();
+  const uids = BUD.recipients(staff);
+  let sent = 0;
+  for (const a of due) {
+    // Claim it first: a second run (or a retry) finds it there and sends nothing.
+    const fresh = await db().doc(`${erp.erpCol('budget_alerts')}/${a.key}`).create({ month: m, account: a.row.account, kind: a.kind,
+      budget: a.row.budget, actual: a.row.actual, pct: a.row.pct, told: uids.length, at: new Date().toISOString() }).then(() => true, (e) => { if (e.code !== 6) throw e; return false; });
+    if (!fresh || !uids.length) continue;
+    const msg = BUD.alertMessage(a, m, _aaMoney);
+    await _sendPush(await _aaTokens(uids), msg.title, msg.body, msg.data);
+    if (b.whatsapp === true) await _aaWhatsApp(uids, staff, `${msg.title}\n${msg.body}`, `budget_${a.key}`);
+    sent++;
+  }
+  return sent;
+}
+exports.budgetAlerts = functions.pubsub.schedule('every 3 hours').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _budgetCheck(_todayLocal()); } catch (e) { console.error('[budget alerts]', e.message); }
+  return null;
+});
+
 // ─────────────────────────────────────────────────────────────
 // Director Dashboard: the Monday summary (functions/director-dash.js).
 // Every Monday at 08:00 a push to the Directors and the owner: last week's
