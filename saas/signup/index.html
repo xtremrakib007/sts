@@ -77,6 +77,7 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
       <label class="f">Web domain <span class="hint">(optional)</span><input name="domain" maxlength="60" placeholder="rahman.com.bd" autocapitalize="off"></label>
       <label class="f">Email<input name="email" type="email" required autocomplete="email"></label>
       <label class="f">Phone<input name="phone" type="tel" autocomplete="tel"></label>
+      <label class="f">Where your data is kept <span class="hint">(fixed once set up)</span><select name="region" id="region"></select></label>
     </div>
 
     <h2>4. Your brand</h2>
@@ -127,6 +128,24 @@ function drawPlans() {
     ? 'You pay through Billplz (FPX online banking or card, in RM).'
     : 'You pay through Stripe by card, in your currency where we have a price for it, otherwise in US dollars.';
   $('#go').textContent = PRICES.trialDays ? `Start the ${PRICES.trialDays}-day free trial` : 'Continue to payment';
+}
+// The data region: the one nearest the country unless chosen (saas/provision.js regionFor).
+const EU = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK', 'NO', 'IS', 'CH'];
+function nearRegion(c) {
+  if (c === 'IN') return 'asia-south1';
+  if (EU.includes(c)) return 'europe-west1';
+  if (c === 'GB') return 'europe-west2';
+  if (c === 'US' || c === 'CA') return 'us-central1';
+  if (c === 'AU' || c === 'NZ') return 'australia-southeast1';
+  if (['SA', 'AE', 'QA', 'KW', 'BH', 'OM'].includes(c)) return 'me-central2';
+  if (c === 'JP' || c === 'KR') return 'asia-northeast1';
+  return 'asia-southeast1';
+}
+let regionPicked = false;
+function drawRegion() {
+  const sel = $('#region');
+  const cur = regionPicked ? sel.value : nearRegion(country());
+  sel.innerHTML = Object.entries(SaasBilling.DATA_REGIONS).map(([k, v]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
 }
 function drawTotal() {
   const list = picked();
@@ -223,6 +242,10 @@ $('#f').addEventListener('submit', async (e) => {
   $('#trial').textContent = PRICES.trialDays ? `Try it free for ${PRICES.trialDays} days.` : '';
   drawPlans();
   drawBrand();
+  drawRegion();
+  $('#region').addEventListener('change', () => { regionPicked = true; });
+  $('#country').addEventListener('change', drawRegion);
+  $('#countryOther').addEventListener('input', drawRegion);
 })();
 </script>
 </body>

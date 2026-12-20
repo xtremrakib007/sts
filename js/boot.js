@@ -15,8 +15,11 @@ async function bootApp() {
     window.__adminOtpOn = false;
     if (typeof AdminOtp !== 'undefined' && AdminOtp.needs(CU.role)
         && (window.__adminOtpOn = await AdminOtp.isOn(async () => {
-          const s = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'subscription'));
-          return s.exists() ? s.data() : null;
+          // Required by the plan or by the company's own policy (config/security).
+          const SF = window.__SF;
+          const [s, p] = await Promise.all([SF.getDoc(SF.doc(SF.db, 'config', 'subscription')), SF.getDoc(SF.doc(SF.db, 'config', 'security')).catch(() => null)]);
+          const sub = s.exists() ? s.data() : null, pol = p && p.exists() ? p.data() : null;
+          return { adminOtp: window.Security ? Security.otpRequired(sub, pol) : !!(sub && sub.adminOtp === true) };
         })) !== false) {
       const SF = window.__SF;
       const ok = await AdminOtp.gate({ user: SF.auth.currentUser, role: CU.role,
@@ -60,6 +63,8 @@ async function bootApp() {
     //   No config/subscription (Sairah) → everything, unlimited.
     await _loadPlan();
     if (_planBlocked()) return;
+    // ★ The company's security policy (js/security.js): sign-in record, idle sign-out.
+    _secStart();
 
     // ★ DEVICE APPROVAL GATE — enforce inside bootApp for sales_rep
     if (CU.role === 'sales_rep') {
@@ -712,6 +717,30 @@ async function _loadPlan() {
     const d = await window.__SF.getDoc(window.__SF.doc(window.__SF.db, 'config', 'subscription'));
     window.__PLAN = Plan.of(d.exists() ? d.data() : null);
   } catch (e) { window.__PLAN = Plan.of(null); }
+}
+/**
+ * The security policy (config/security, ERP → 🔒 Security): kept in
+ * window.__SEC_POLICY for the password checks; the sign-in is recorded by the
+ * server with its address; idle sign-out in a browser (not the Android app,
+ * where field staff keep it open all day).
+ */
+async function _secStart() {
+  const SF = window.__SF;
+  try { const d = await SF.getDoc(SF.doc(SF.db, 'config', 'security')); window.__SEC_POLICY = d.exists() ? d.data() : null; }
+  catch (e) { window.__SEC_POLICY = null; }
+  try {
+    const u = typeof _secUrl === 'function' ? _secUrl('/signin') : '';
+    const t = u && await SF.auth.currentUser.getIdToken();
+    if (u && t) fetch(u, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ app: _secApp() }) }).catch(() => {});
+  } catch (e) { /* the record is best effort */ }
+  if (!window.Security || window.Capacitor?.isNativePlatform?.() || window.__secIdleStop) return;
+  const P = Security.of(window.__SEC_POLICY);
+  if (!(P.idleMinutes > 0)) return;
+  window.__secIdleStop = Security.idleWatch({
+    minutes: P.idleMinutes,
+    onWarn: () => showToast('No activity: you will be signed out in a minute', 'warn'),
+    onIdle: () => { showToast(`Signed out after ${P.idleMinutes} minutes without use`, 'warn'); doLogout(); },
+  });
 }
 /** No Sales App in the plan: a bar that sends admins to the ERP / back office. */
 function _planBackOfficeBar() {

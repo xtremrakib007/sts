@@ -204,7 +204,10 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
         // Never ship a company's app with Sairah's logo: make its pictures first (node saas/icons.js <id>).
         if (r.warnings.some((w) => /No pictures/.test(w))) throw new Error(`${id} has no pictures yet: run node saas/icons.js ${id} (or "SaaS: new company" again) and merge them`);
       } else log(`  $ node saas/rebrand.js ${id} ${dir}`);
-      sh('npm ci && npm ci --prefix functions && npm run build', dir);
+      // App Check: the company's own reCAPTCHA Enterprise site key, when it has one (profile security.appCheckSiteKey).
+      const acKey = String((t.security && t.security.appCheckSiteKey) || '');
+      if (acKey && !/^[A-Za-z0-9_-]{20,64}$/.test(acKey)) throw new Error(`${id}: security.appCheckSiteKey is not a site key`);
+      sh('npm ci && npm ci --prefix functions && npm run build', dir, acKey ? { APPCHECK_SITE_KEY: acKey } : undefined);
     }
     const failed = [];
     for (const step of appSteps(pid, parts)) {

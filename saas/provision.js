@@ -24,7 +24,28 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const TENANTS = path.join(__dirname, 'tenants');
+// Where a company's data is kept (Firestore and Storage): chosen at sign-up
+// or with --region; by country when not chosen. Fixed once the project is made.
 const REGION = 'asia-southeast1';
+const REGIONS = {
+  'asia-southeast1': 'Singapore', 'asia-south1': 'India (Mumbai)', 'europe-west1': 'European Union (Belgium)',
+  'europe-west3': 'European Union (Frankfurt)', 'europe-west2': 'United Kingdom (London)', 'us-central1': 'United States (Iowa)',
+  'australia-southeast1': 'Australia (Sydney)', 'me-central2': 'Saudi Arabia (Dammam)', 'asia-northeast1': 'Japan (Tokyo)',
+};
+const EU = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK', 'NO', 'IS', 'CH'];
+/** The region for a country when none was chosen. */
+function regionFor(country) {
+  const c = String(country || '').toUpperCase();
+  if (c === 'IN') return 'asia-south1';
+  if (EU.includes(c)) return 'europe-west1';
+  if (c === 'GB') return 'europe-west2';
+  if (c === 'US' || c === 'CA') return 'us-central1';
+  if (c === 'AU' || c === 'NZ') return 'australia-southeast1';
+  if (c === 'SA' || c === 'AE' || c === 'QA' || c === 'KW' || c === 'BH' || c === 'OM') return 'me-central2';
+  if (c === 'JP' || c === 'KR') return 'asia-northeast1';
+  return REGION;
+}
+const regionOf = (t) => (REGIONS[t.dataRegion] ? t.dataRegion : REGION);
 const FIREBASE = ['npx', '--yes', 'firebase-tools@13.29.1'];
 const APIS = [
   'firebase.googleapis.com', 'firestore.googleapis.com', 'cloudfunctions.googleapis.com', 'cloudbuild.googleapis.com',
@@ -78,6 +99,8 @@ function newTenant(id, o) {
     // No Android Sales App without the Sales App; no website project without the website.
     if (!t.modules.includes('shop')) delete t.firebase.shop;
   }
+  if (o.region && !REGIONS[o.region]) throw new Error(`--region is one of ${Object.keys(REGIONS).join(', ')}`);
+  t.dataRegion = o.region || regionFor(t.locale.country);
   if (o.color) { if (!/^#[0-9a-f]{6}$/i.test(o.color)) throw new Error('--color is like #16a34a'); t.company.color = o.color.toLowerCase(); }
   if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); t.plan.status = 'active'; t.plan.dueDate = o.due; }
   if (o.payUrl) { if (!/^https:\/\//.test(o.payUrl)) throw new Error('--pay-url must start with https://'); t.plan.payUrl = o.payUrl; }
@@ -144,7 +167,7 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
   }
   step('Firestore');
   if (!run('gcloud', ['firestore', 'databases', 'describe', '--database=(default)', `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
-    run('gcloud', ['firestore', 'databases', 'create', `--location=${REGION}`, `--project=${pid}`]);
+    run('gcloud', ['firestore', 'databases', 'create', `--location=${regionOf(t)}`, `--project=${pid}`]);
   }
   step('Auth (email + password)');
   rest(run, 'POST', `https://identitytoolkit.googleapis.com/v2/projects/${pid}/identityPlatform:initializeAuth`);
@@ -153,7 +176,7 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
   step('Storage');
   const bucket = `${pid}.firebasestorage.app`;
   if (!run('gcloud', ['storage', 'buckets', 'describe', `gs://${bucket}`, `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
-    run('gcloud', ['storage', 'buckets', 'create', `gs://${bucket}`, `--location=${REGION}`, `--project=${pid}`, '--uniform-bucket-level-access']);
+    run('gcloud', ['storage', 'buckets', 'create', `gs://${bucket}`, `--location=${regionOf(t)}`, `--project=${pid}`, '--uniform-bucket-level-access']);
   }
   rest(run, 'POST', `https://firebasestorage.googleapis.com/v1beta/projects/${pid}/buckets/${bucket}:addFirebase`, {});
 
@@ -213,7 +236,10 @@ async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.
   let b = null;
   try { const r = await fetchFn(`${base}/api/brand/${id}`); b = r.ok ? await r.json() : null; } catch (e) { b = null; }
   if (!b) { log('• brand: none saved at sign-up'); return null; }
-  if (/^#[0-9a-f]{6}$/i.test(b.color || '')) { t.company.color = b.color.toLowerCase(); fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n'); }
+  if (/^#[0-9a-f]{6}$/i.test(b.color || '')) t.company.color = b.color.toLowerCase();
+  // The data region chosen at sign-up, only while the projects are not made yet.
+  if (REGIONS[b.region] && t.status === 'setup') t.dataRegion = b.region;
+  fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
   const m = /^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/.exec(String(b.logo || ''));
   let logo = false;
   if (m) {
@@ -224,11 +250,11 @@ async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.
       logo = true;
     } else log('• brand: the logo is not a PNG up to 300 KB; left out');
   }
-  log(`• brand: colour ${t.company.color || 'default'}${logo ? ', logo' : ''}`);
-  return { color: t.company.color || '', logo };
+  log(`• brand: colour ${t.company.color || 'default'}${logo ? ', logo' : ''}; data in ${REGIONS[regionOf(t)]}`);
+  return { color: t.company.color || '', logo, region: regionOf(t) };
 }
 
-module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand };
+module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
 
 // ───────── Command line ─────────
 if (require.main === module) {
@@ -252,7 +278,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

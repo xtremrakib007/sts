@@ -52,7 +52,7 @@ exports.api = functions.runWith({ secrets: SECRETS, timeoutSeconds: 60 }).https.
   } catch (e) {
     console.error(e);
     // Form mistakes go back to the page; anything else is logged only.
-    const userError = /^(Company id|Enter|Short name|Choose|Domain|Unknown plan|No price|Monthly or yearly|Malaysia pays|Staff|Logo)/.test(e.message || '');
+    const userError = /^(Company id|Enter|Short name|Choose|Domain|Unknown plan|No price|Monthly or yearly|Malaysia pays|Staff|Logo|Choose where)/.test(e.message || '');
     return res.status(userError ? 400 : 500).json({ error: userError ? e.message : 'Something went wrong — please try again later' });
   }
 });

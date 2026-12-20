@@ -16,6 +16,12 @@
   const ID = /^[a-z][a-z0-9-]{2,19}$/;
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const COUNTRIES = ['MY', 'BD', 'IN', 'SG', 'NP', 'PK', 'TH'];
+  // Where the company's data is kept (saas/provision.js REGIONS, the same list).
+  const DATA_REGIONS = {
+    'asia-southeast1': 'Singapore', 'asia-south1': 'India (Mumbai)', 'europe-west1': 'European Union (Belgium)',
+    'europe-west3': 'European Union (Frankfurt)', 'europe-west2': 'United Kingdom (London)', 'us-central1': 'United States (Iowa)',
+    'australia-southeast1': 'Australia (Sydney)', 'me-central2': 'Saudi Arabia (Dammam)', 'asia-northeast1': 'Japan (Tokyo)',
+  };
 
   /** The currency an RsPOS shop keeps its books in (RsPOS: MYR, SGD, IDR or USD). */
   const posCurrency = (currency) => (['MYR', 'SGD', 'IDR', 'USD'].includes(currency) ? currency : 'USD');
@@ -206,6 +212,8 @@
     const domain = String(v.domain || '').trim().toLowerCase();
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new Error('Domain like rahman.com.bd');
     const color = /^#[0-9a-f]{6}$/i.test(String(v.color || '')) ? String(v.color).toLowerCase() : '';
+    const region = String(v.region || '');
+    if (region && !DATA_REGIONS[region]) throw new Error('Choose where your data is kept');
     const period = v.period === 'year' ? 'year' : 'month';
     // The package builder sends the products picked (and the staff wanted); older pages send a plan id.
     const products = Array.isArray(v.products) ? v.products : (typeof v.products === 'string' && v.products ? v.products.split(/[,+]/) : null);
@@ -214,14 +222,14 @@
       if (!p) throw new Error('Choose at least one product');
       const staff = v.staff == null || v.staff === '' ? 0 : Number(v.staff);
       const q = quotePackage(prices, p, country, period, { staff });
-      return { id, name, short, country, email, phone, domain, color, plan: q.planId, period: q.period, pos: !!q.pos, products: q.products, quote: q };
+      return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos: !!q.pos, products: q.products, quote: q };
     }
     const pos = v.pos === true || v.pos === 'true' || v.pos === 'on';
     const q = quote(prices, String(v.plan || ''), country, period, { pos });
-    return { id, name, short, country, email, phone, domain, color, plan: q.planId, period: q.period, pos, quote: q };
+    return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos, quote: q };
   }
 
-  const api = { COUNTRIES, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
+  const api = { COUNTRIES, DATA_REGIONS, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
   root.SaasBilling = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

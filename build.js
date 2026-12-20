@@ -20,6 +20,7 @@ const JS_FILES = [
   'node_modules/qrcode-generator/qrcode.js', // global qrcode() for invoice QR codes
   'js/countries.js',                       // Money, dates, time zone, phones by country (tests/countries.test.js)
   'js/plan.js',                            // SaaS: the company's plan (tests/plan.test.js)
+  'js/security.js',                        // The security policy (tests/security.test.js)
   'js/i18n.js',                            // Languages: English text → the user's language (tests/i18n.test.js)
   'js/i18n/ms.js',                         // Bahasa Melayu
   'js/i18n/bn.js',                         // Bengali
@@ -115,6 +116,7 @@ const COPY_FILES = [
   'manifest.json',
   'sw.js',
   'firebase-messaging-sw.js',
+  'appcheck-config.js',
   'fcm-client.js',
   'icon-192.png',
   'icon-512.png',
@@ -144,6 +146,7 @@ const VENDOR_FILES = {
   'js/admin-otp.js': 'vendor/admin-otp.js',
   'js/countries.js': 'vendor/countries.js',
   'js/plan.js': 'vendor/plan.js',
+  'js/security.js': 'vendor/security.js',
   'js/receivables.js': 'vendor/receivables.js',
   'js/mgmt-dashboard.js': 'vendor/mgmt-dashboard.js',
   'js/shelf-check.js': 'vendor/shelf-check.js',
@@ -241,7 +244,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|security|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so
@@ -330,6 +333,15 @@ async function build() {
   fs.mkdirSync(path.join('www', 'portal'), { recursive: true });
   fs.copyFileSync(path.join('public', 'portal', 'index.html'), path.join('www', 'portal', 'index.html'));
   console.log('   📋 www/portal/index.html');
+
+  // Firebase App Check: the site key from APPCHECK_SITE_KEY (a repository or company
+  // setting) into appcheck-config.js. Not set: the file stays empty and App Check off.
+  const acKey = String(process.env.APPCHECK_SITE_KEY || '').trim();
+  if (acKey) {
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(acKey)) throw new Error('APPCHECK_SITE_KEY is not a reCAPTCHA Enterprise site key');
+    for (const dir of TARGET_DIRS) fs.writeFileSync(path.join(dir, 'appcheck-config.js'), `window.STSB_APPCHECK_KEY = ${JSON.stringify(acKey)};\n`);
+    console.log('   🛡️  App Check site key set');
+  }
 
   // Remove stale source maps so previous builds cannot leak original source code.
   for (const dir of TARGET_DIRS) {

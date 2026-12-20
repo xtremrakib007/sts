@@ -2337,3 +2337,42 @@ describe('Purchase orders and the three-way match', () => {
     await assertSucceeds(updateDoc(doc(as('director'), 'stsb_purchase_invoices/b2'), { matchHold: false, 'match.released': { by: 'director', byName: 'd', at: 'now', note: 'x' } }), 'a Director can');
   });
 });
+
+describe('Security policy (config/security) and sign-in records', () => {
+  const pol = (uid, extra = {}) => ({ idleMinutes: 30, adminOtp: false, minPasswordLength: 10, ipAllow: ['203.0.113.0/24'],
+    updatedBy: uid, updatedByName: uid, updatedAt: '2026-12-20T02:00:00.000Z', ...extra });
+  test('the owner sets the policy; staff read it; nothing odd gets in', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'config/security'), pol('owner')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'config/security')), 'the apps read the idle time and password length');
+    await assertFails(setDoc(doc(as('rep'), 'config/security'), pol('rep')));
+    await assertFails(setDoc(doc(as('admin'), 'config/security'), pol('admin')), 'a zone admin is not the owner');
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('sa')), 'in someone else\'s name');
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('owner', { idleMinutes: 7 })), 'only the listed idle times');
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('owner', { minPasswordLength: 6 })), 'at least 8');
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('owner', { adminOtp: 'yes' })));
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('owner', { ipAllow: Array(51).fill('1.1.1.1') })), 'at most 50 addresses');
+    await assertFails(setDoc(doc(as('owner'), 'config/security'), pol('owner', { modules: ['pos'] })), 'not the plan');
+    await assertFails(setDoc(doc(as('owner'), 'config/subscription'), { status: 'active' }), 'the plan stays the platform\'s');
+  });
+  test('two-step sign-in turned on by the company\'s own policy', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'config/subscription'), { status: 'active', adminOtp: false }));
+    await assertSucceeds(getDoc(doc(asNoOtp('admin'), 'orders/o1')), 'off');
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'config/security'), pol('owner', { adminOtp: true })));
+    await assertFails(getDoc(doc(asNoOtp('admin'), 'orders/o1')), 'on: a code is needed');
+    await assertSucceeds(getDoc(doc(as('admin'), 'orders/o1')), 'with the code');
+  });
+  test('admins read sign-ins and failed attempts; nobody writes them in the app', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'signins/rep_1_sales'), { uid: 'rep', app: 'sales' });
+      await setDoc(doc(c.firestore(), 'signinFails/f1'), { email: 'r***@x.com', app: 'erp' });
+      await setDoc(doc(c.firestore(), 'securityStatus/auth'), { ok: true });
+    });
+    for (const p of ['signins/rep_1_sales', 'signinFails/f1', 'securityStatus/auth']) {
+      await assertSucceeds(getDoc(doc(as('owner'), p)), p);
+      await assertSucceeds(getDoc(doc(as('admin'), p)), p);
+      await assertFails(getDoc(doc(as('rep'), p)), p);
+      await assertFails(setDoc(doc(as('owner'), p), { ok: 1 }), 'the server writes ' + p);
+    }
+    await assertFails(addDoc(collection(anon(), 'signinFails'), { email: 'x' }), 'failed attempts go through the server, rate-limited');
+  });
+});
