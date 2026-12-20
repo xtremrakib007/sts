@@ -15,9 +15,12 @@ const pending = (h) => !!(h && h.status === 'pending');
 // Why a credit hold was made: over the limit, bills past the credit term, or both.
 const late = (h) => num(h && h.overdueDays) > 0;
 const over = (h) => num(h && h.exceededBy) > 0;
-const creditTitle = (h) => (late(h) && !over(h) ? '💳 Overdue Bills: Approval Needed' : '💳 Credit Limit Approval Needed');
+const slip = (h) => !!(h && h.slipping);
+const creditTitle = (h) => (over(h) ? '💳 Credit Limit Approval Needed' : late(h) ? '💳 Overdue Bills: Approval Needed'
+  : slip(h) ? '💳 Late Payer: Approval Needed' : '💳 Credit Limit Approval Needed');
 const creditWhy = (h) => [over(h) ? `${rm(h.exceededBy)} over the credit limit` : '',
-  late(h) ? `${rm(h.overdueAmount)} overdue (${num(h.overdueDays)} days)` : ''].filter(Boolean).join(', ');
+  late(h) ? `${rm(h.overdueAmount)} overdue (${num(h.overdueDays)} days)` : '',
+  slip(h) ? `paying later than usual (${num(h.recentLate)} days vs ${num(h.usualLate)})` : ''].filter(Boolean).join(', ');
 
 function orderCreated(o, id) {
   const who = o.createdByName || o.repName || 'A rep';

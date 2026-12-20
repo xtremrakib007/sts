@@ -568,7 +568,10 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
 async function _creditHold(order, zid) {
   const outlet = await _loadOutlet(order.outletId, zid);
   if (outlet.paymentType !== 'credit') return null;
-  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null) return null;
+  // Paying later than usual, with "hold credit orders" on (late payer alert).
+  const habit = order.outletId ? await db().doc(`${erp.erpCol('pay_habits')}/${order.outletId}`).get().catch(() => null) : null;
+  const slipping = habit && habit.exists && habit.data().hold === true ? habit.data() : null;
+  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping) return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
   if (role === 'admin' || role === 'sub_admin') return null;
@@ -589,7 +592,7 @@ async function _creditHold(order, zid) {
     creditNotes: cns.docs.map(d => d.data()),
     outlet, excludeOrderId: order.id, today: LOC.dayStr(new Date()),
   });
-  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue });
+  return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue, slipping });
 }
 
 // Prices: a salesman's new order must use the catalog prices (zone
@@ -4658,6 +4661,68 @@ exports.approvalAlertReminders = functions.pubsub.schedule('every 60 minutes').t
     } catch (e) { console.error('[approval alerts] reminder', rec.id, e.message); }
   }
   console.log(`[approval alerts] reminders sent: ${sent}`);
+  return null;
+});
+
+// ═══════════════ LATE PAYER ALERT (functions/late-payers.js) ═══════════════
+// Every morning: each outlet's usual and recent days late from the ERP
+// invoices, kept in stsb_pay_habits/{outletId} for the Sales App badge and
+// the credit hold. The rep hears once when an outlet starts slipping; the Head
+// of Sales gets a summary. Saving the settings re-checks (without pushes).
+const LP = require('./late-payers');
+async function _latePayersRun(tell) {
+  const [cfgSnap, invSnap, prevSnap] = await Promise.all([
+    db().doc(`${erp.erpCol('config')}/latePayers`).get(),
+    db().collection(erp.erpCol('invoices')).get(),
+    db().collection(erp.erpCol('pay_habits')).get(),
+  ]);
+  const cfg = LP.settings(cfgSnap.exists ? cfgSnap.data() : {});
+  const col = db().collection(erp.erpCol('pay_habits'));
+  const prev = Object.fromEntries(prevSnap.docs.map((d) => [d.id, d.data()]));
+  if (!cfg.on) {
+    for (let i = 0; i < prevSnap.docs.length; i += 400) { const b = db().batch(); prevSnap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
+    return { outlets: 0, slipping: 0, told: 0 };
+  }
+  const today = _todayLocal();
+  const nowIso = new Date().toISOString();
+  const list = LP.analyse(invSnap.docs.map((d) => ({ id: d.id, v: d.data() })), { today, extraDays: cfg.extraDays }).filter((h) => h.outletId);
+  const keep = new Set(list.map((h) => h.outletId));
+  const writes = [
+    ...list.map((h) => (b) => b.set(col.doc(h.outletId), LP.habitDoc(h, cfg, prev[h.outletId], today, nowIso))),
+    ...Object.keys(prev).filter((id) => !keep.has(id)).map((id) => (b) => b.delete(col.doc(id))),
+  ];
+  for (let i = 0; i < writes.length; i += 400) { const b = db().batch(); writes.slice(i, i + 400).forEach((w) => w(b)); await b.commit(); }
+  let told = 0;
+  if (tell) {
+    if (cfg.tellRep) {
+      for (const h of LP.newlySlipping(list, prev)) {
+        if (!h.repId) continue;
+        const msg = LP.repMessage(h, _aaMoney);
+        try { await _sendPush(await _getTokenForUid(h.repId), msg.title, msg.body, msg.data); told++; }
+        catch (e) { console.warn('[late payers] rep push', h.outletId, e.message); }
+      }
+    }
+    const sum = cfg.tellHead ? LP.headSummary(list, _aaMoney) : null;
+    if (sum) {
+      const none = { docs: [] };
+      const [u, e] = await Promise.all([
+        db().collection('users').where('role', '==', 'head_of_sales').get().catch(() => none),
+        db().collection(erp.erpCol('users')).where('role', '==', 'head_of_sales').get().catch(() => none),
+      ]);
+      const heads = [...new Set([...u.docs, ...e.docs].filter((d) => d.data().status !== 'inactive').map((d) => d.id))];
+      if (heads.length) { await _sendPush(await _aaTokens(heads), sum.title, sum.body, sum.data); told += heads.length; }
+    }
+  }
+  const slipping = list.filter((h) => h.level === 'slipping').length;
+  console.log(`[late payers] ${list.length} outlets, ${slipping} slipping, ${told} told`);
+  return { outlets: list.length, slipping, told };
+}
+exports.latePayersDaily = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('41 7 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _latePayersRun(true); } catch (e) { console.error('[late payers]', e.message); }
+  return null;
+});
+exports.latePayersSettings = functions.firestore.document(`${erp.erpCol('config')}/latePayers`).onWrite(async () => {
+  try { await _latePayersRun(false); } catch (e) { console.error('[late payers] settings', e.message); }
   return null;
 });
 

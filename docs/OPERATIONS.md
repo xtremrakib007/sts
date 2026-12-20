@@ -1022,3 +1022,20 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - **🧾 Advices:** a printable payment advice per supplier listing the bills paid.
 - **Approval History** lists decided runs; the payments the run records are not listed again.
 - Stored in `stsb_pay_runs`; logic: `functions/payment-run.js` (tests: `tests/payment-run.test.js`).
+
+## 50. Late payer alert (Receivables, Sales App)
+
+- **What it is:** catches an outlet that starts paying later than it usually does, before the debt grows.
+- **How it is worked out** (from the ERP invoices):
+  - **usually:** how many days after the due date the outlet paid, on average (by amount), for invoices paid 45 days to 6 months ago. A new outlet with fewer than 2 of those gets the company's average;
+  - **lately:** the average days late of its last 3 invoices that fell due in the last 90 days. Paid ones count the days they took; unpaid overdue ones count the days so far;
+  - **⚠️ paying later than usual:** lately is at least the set number of days (default 14) more than usually, with 2 such invoices or 1 still unpaid. **👀 a bit later:** from half that.
+- **Every morning at 07:41** the server (`latePayersDaily`) checks every outlet that owes or paid lately and keeps one record per outlet (`stsb_pay_habits`):
+  - the rep gets a push the first day an outlet of theirs starts paying later than usual (once, not every day);
+  - the Head of Sales gets one summary: how many outlets, how much is overdue between them, the worst ones and their reps.
+- **Sales App:** the outlet card shows **⚠️ Paying late** (or 👀); the account box on the order screen says "usually pays 5 days late, lately 27".
+- **Hold credit orders** (off by default): a new credit order for such an outlet waits for approval like an over-limit order (title "Late Payer: Approval Needed"), checked by the server too. Admin orders are not held.
+- **ERP → Receivables:** a **Pay habit** column (days late lately vs usually) and **Only paying later than usual**. Not shown with "Add up customer groups".
+- **Settings** (card at the bottom of Receivables, saved in `stsb_config/latePayers`): on/off, days later than usual (3–90), tell the rep, send the Head of Sales a summary, hold credit orders. Only an ERP admin can change them; Finance, the Director and the Head of Sales can see them. Saving checks the outlets again at once (no pushes). Turning it off removes the records and lifts the holds for new orders.
+- Logic: `functions/late-payers.js` (tests: `tests/late-payers.test.js`).
+

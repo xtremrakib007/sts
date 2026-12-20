@@ -713,6 +713,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/access-conflicts.js"></script>
 <script defer src="/vendor/cash-forecast.js"></script>
 <script defer src="/vendor/payment-run.js"></script>
+<script defer src="/vendor/late-payers.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -7926,8 +7927,10 @@ async function receivables() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [snap, outs] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] })))]);
+    const [snap, outs, lpCfg] = await Promise.all([getDocs(collection(_db, C('invoices'))), getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }))),
+      getDoc(doc(_db, C('config'), 'latePayers')).catch(_soft(() => null, 'Late payer settings'))]);
     window.__rcvDocs = snap.docs.map(d => ({ id: d.id, v: d.data() }));
+    window.__lpCfg = lpCfg && lpCfg.exists() ? lpCfg.data() : {};
     // Customer groups (several outlets, one owner): set on the outlet in the Sales App
     window.__rcvGroups = Object.fromEntries(outs.docs.filter(d => d.data().customerGroup).map(d => [d.id, d.data().customerGroup]));
     _rcvRender();
@@ -7935,15 +7938,55 @@ async function receivables() {
 }
 window.receivables = receivables;
 window.rcvSet = function(k, val) { window.__rcvState[k] = val; _rcvRender(); };
+// Late payer alert (/vendor/late-payers.js): who is paying later than usual,
+// worked out here from the same invoices; the server keeps the Sales App copy.
+function _lpByKey() {
+  if (!window.LatePayers) return {};
+  const cfg = window.LatePayers.settings(window.__lpCfg);
+  const list = window.LatePayers.analyse(window.__rcvDocs || [], { today: _localDate(), extraDays: cfg.extraDays });
+  return Object.fromEntries(list.map(h => [h.outletId || 'name:' + h.outletName, h]));
+}
+function _lpBadge(h) {
+  if (!h || h.level === 'ok') return h && h.recent !== null ? `<span style="font-size:11px;color:var(--tx3)">${h.recent} d (usual ${h.usual})</span>` : '<span style="color:var(--tx3)">—</span>';
+  return `<span class="badge ${h.level === 'slipping' ? 'badge-red' : 'badge-yellow'}" title="${_esc(window.LatePayers.habitText(h))}">${h.level === 'slipping' ? '⚠️' : '👀'} ${h.recent} d vs ${h.usual}</span>`;
+}
+function _lpSettingsCard() {
+  if (!window.LatePayers) return '';
+  const c = window.LatePayers.settings(window.__lpCfg), can = _appRole === 'erp', dis = can ? '' : ' disabled';
+  const ck = (k, label) => `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="lp_${k}" ${c[k] ? 'checked' : ''}${dis}> ${label}</label>`;
+  return `<div class="card" style="margin-top:14px;padding:14px"><div style="font-weight:700;margin-bottom:4px">⚠️ Late payer alert</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Every morning the server compares how late each outlet paid lately (last 3 invoices due in 90 days) with how late it usually pays. When it is this many days later than usual, the outlet is marked “paying later than usual” in the Sales App and here.${can ? '' : ' Only an ERP admin can change these settings.'}</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+      ${ck('on', 'On')}
+      <label style="font-size:12px">Days later than usual <input class="finp" id="lp_extraDays" type="number" min="3" max="90" value="${c.extraDays}" style="width:70px"${dis}></label>
+      ${ck('tellRep', 'Tell the rep (push)')}${ck('tellHead', 'Send the Head of Sales a summary')}${ck('holdOrders', 'New credit orders wait for approval')}
+      ${can ? '<button class="btn btn-primary" onclick="lpSave()">Save</button>' : ''}</div>
+    ${window.__lpCfg && window.__lpCfg.updatedByName ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px">Last changed by ${_esc(window.__lpCfg.updatedByName)} ${_esc(fmtDate(window.__lpCfg.updatedAt))}</div>` : ''}</div>`;
+}
+window.lpSave = async function() {
+  const v = (k) => document.getElementById('lp_' + k);
+  const x = { on: v('on').checked, extraDays: Math.round(Number(v('extraDays').value)), tellRep: v('tellRep').checked, tellHead: v('tellHead').checked, holdOrders: v('holdOrders').checked };
+  const err = window.LatePayers.settingsError(x);
+  if (err) return showToast(err, 'warn');
+  try {
+    const d = { ...x, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() };
+    await setDoc(doc(_db, C('config'), 'latePayers'), d);
+    window.__lpCfg = d;
+    showToast('Saved: the outlets are checked again now', 'success'); _rcvRender();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 window.rcvToggle = function(key) { const st = window.__rcvState; st.open = st.open === key ? '' : key; _rcvRender(); };
 function _rcvRender() {
   const mc = document.getElementById('mainContent');
-  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '', byGroup: false };
+  const st = window.__rcvState = window.__rcvState || { rep: '', q: '', open: '', byGroup: false, slipping: false };
+  const lp = st.byGroup ? {} : _lpByKey(), lpOn = !!window.LatePayers && !st.byGroup;
   const groups = window.__rcvGroups || {};
   const all = st.byGroup ? (window.__rcvDocs || []).map(({ id, v }) => groups[v.outletId]
       ? { id, v: { ...v, outletId: 'grp:' + groups[v.outletId], customer: '👥 ' + groups[v.outletId] } } : { id, v }) : (window.__rcvDocs || []);
   const A = window.Receivables.aging(all, { today: _localDate(), rep: st.rep, q: st.q });
+  if (lpOn && st.slipping) A.customers = A.customers.filter(c => lp[c.key] && lp[c.key].level !== 'ok');
   window.__rcvAging = A;
+  const nSlip = Object.values(lp).filter(h => h.level === 'slipping').length;
   const reps = {};
   all.forEach(({ v }) => { if (v.repId) reps[v.repId] = v.repName || 'Rep'; });
   const repOpts = Object.entries(reps).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${_esc(k)}"${st.rep === k ? ' selected' : ''}>${_esc(n)}</option>`).join('');
@@ -7951,20 +7994,22 @@ function _rcvRender() {
   const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
   const rows = A.customers.map(c => {
     const open = st.open === c.key;
-    const inv = open ? `<tr><td colspan="${B.length + 2}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
+    const inv = open ? `<tr><td colspan="${B.length + 2 + (lpOn ? 1 : 0)}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table></td></tr>` : '';
     return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
       ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
-      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td></tr>${inv}`;
+      <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td>${lpOn ? `<td>${_lpBadge(lp[c.key])}</td>` : ''}</tr>${inv}`;
   }).join('');
   mc.innerHTML = `
     <div class="pbar"><div><div class="page-title">Receivables</div><div class="page-sub">${A.total.count} open invoice(s) · ${A.customers.length} customer(s) · Outstanding ${fmt(A.total.all)}</div></div>
       <div class="srch-bar"><input class="srch-inp" placeholder="Customer or invoice no." value="${_esc(st.q)}" onchange="rcvSet('q',this.value)">
       <select class="finp" style="width:auto;min-width:160px" onchange="rcvSet('rep',this.value)"><option value="">💼 All sales reps</option>${repOpts}<option value="-"${st.rep === '-' ? ' selected' : ''}>No sales rep</option></select>
       ${Object.keys(window.__rcvGroups || {}).length ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${st.byGroup ? 'checked' : ''} onchange="rcvSet('byGroup',this.checked)"> Add up customer groups</label>` : ''}
+      ${lpOn ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center" title="Outlets paying later than they usually do"><input type="checkbox" ${st.slipping ? 'checked' : ''} onchange="rcvSet('slipping',this.checked)"> Only paying later than usual${nSlip ? ` (${nSlip})` : ''}</label>` : ''}
       <button class="btn btn-ghost" onclick="rcvExport()">⬇️ Excel</button></div></div>
     <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
-    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="${B.length + 2}" style="text-align:center;color:var(--tx3);padding:30px">Nothing outstanding 🎉</td></tr>`}</tbody></table></div></div>`;
+    <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th>${lpOn ? '<th title="Days late lately vs usually">Pay habit</th>' : ''}</tr></thead>
+    <tbody>${rows || `<tr><td colspan="${B.length + 2 + (lpOn ? 1 : 0)}" style="text-align:center;color:var(--tx3);padding:30px">${st.slipping ? 'Nobody is paying later than usual 🎉' : 'Nothing outstanding 🎉'}</td></tr>`}</tbody></table></div></div>
+    ${['erp', 'finance', 'director', 'saleshead'].includes(_appRole) ? _lpSettingsCard() : ''}`;
 }
 window.rcvExport = async function() {
   const A = window.__rcvAging; if (!A) return;

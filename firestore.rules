@@ -2576,6 +2576,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Late payer alert (functions/late-payers.js): each outlet's usual and
+    // recent days late, written by the server every morning. The Sales App
+    // shows the badge and holds credit orders from it; the ERP reads it too.
+    match /stsb_pay_habits/{outletId} {
+      allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
+        || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+      allow write: if false;
+    }
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
       // staff member's My HR screen; the rest is ERP only.
@@ -2587,7 +2595,9 @@ service cloud.firestore {
         // Posting past records: its progress on the Journal page.
         || (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()))
         // The Monday summary switch (ERP → Director Dashboard).
-        || (configId == 'directorDigest' && isStsbDirector());
+        || (configId == 'directorDigest' && isStsbDirector())
+        // Late payer alert settings (ERP → Receivables).
+        || (configId == 'latePayers' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
       allow create, update, delete: if isStsbERPAdmin();
     }
 
