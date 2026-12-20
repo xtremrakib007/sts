@@ -24,7 +24,8 @@
   function allocate(amount, bills) {
     let left = r2(amount);
     const allocations = [];
-    const open = bills.filter((b) => b.status !== 'void' && counts(b) && num(b.balance) > 0.005)
+    // Held by the three-way match (functions/three-way-match.js): not paid.
+    const open = bills.filter((b) => b.status !== 'void' && counts(b) && !b.matchHold && num(b.balance) > 0.005)
       .sort((a, b) => String(a.dueDate || a.date || '').localeCompare(String(b.dueDate || b.date || '')) || String(a.billNo || '').localeCompare(String(b.billNo || '')));
     for (const b of open) {
       if (left <= 0.005) break;

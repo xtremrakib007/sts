@@ -3947,6 +3947,40 @@ exports.ledgerFromAssets = _ledgerTrigger(`${erp.erpCol('assets')}/{id}`, 'fixed
 exports.ledgerFromDepreciation = _ledgerTrigger(`${erp.erpCol('asset_depreciation')}/{id}`, 'depreciation');
 exports.ledgerFromPosBooks = _ledgerTrigger(`${erp.erpCol('pos_books')}/{id}`, 'pos_day');
 
+// ═══════════════ THREE-WAY MATCH (functions/three-way-match.js) ═══════════════
+// A supplier bill for a purchase order is checked against the order and the
+// goods received on it. Over the tolerance (stsb_config/threeWayMatch) it is
+// held (matchHold): not paid, not in a payment run, until the Head of
+// Accounts or a Director approves the difference in ERP → Supplier Bills.
+// Checked again when the bill's total, tax / delivery or lines change.
+const TWM = require('./three-way-match');
+exports.billMatchCheck = functions.firestore.document(`${erp.erpCol('purchase_invoices')}/{id}`).onWrite(async (ch) => {
+  const b = ch.after.exists ? ch.after.data() : null;
+  if (!b || b.status === 'void') return null;
+  const a = ch.before.exists ? ch.before.data() : null;
+  const same = a && a.total === b.total && a.extras === b.extras && JSON.stringify(a.lines || []) === JSON.stringify(b.lines || []) && a.hqOrderId === b.hqOrderId;
+  if (same && b.match && a.matchHold === b.matchHold) return null;
+  const cfgSnap = await db().doc(`${erp.erpCol('config')}/threeWayMatch`).get();
+  const cfg = TWM.settings(cfgSnap.exists ? cfgSnap.data() : {});
+  // Bills without an order: only checked when every bill needs one.
+  if (!b.hqOrderId && !cfg.requirePo && !b.matchHold) return null;
+  const po = b.hqOrderId ? await db().doc(`${erp.erpCol('hq_orders')}/${b.hqOrderId}`).get() : null;
+  const res = TWM.check(po && po.exists ? po.data() : null, b, cfg);
+  const next = TWM.matchDoc(res, b.match, new Date().toISOString());
+  if (!TWM.changed(b.match, next) && !!b.matchHold === next.matchHold) return null;
+  await ch.after.ref.update({ ...next, updatedAt: new Date().toISOString() });
+  if (next.matchHold && !(b.match && b.match.status === 'mismatch')) {
+    const staff = await _aaStaff();
+    const to = staff.filter((p) => ['head_of_accounts', 'director'].includes(p.role) && (!p.status || p.status === 'active')).map((p) => p.uid);
+    if (to.length) {
+      await _sendPush(await _aaTokens(to), `⛔ Bill held: ${b.supplierName || 'supplier'} ${b.billNo || ''}`.trim(),
+        `${res.issues.map((i) => i.text).join(' · ')}`.slice(0, 180) || 'It does not match the order and the goods received.',
+        { screen: 'purchaseBills', type: 'bill_held', notifId: `held_${ch.after.id}` });
+    }
+  }
+  return null;
+});
+
 // A payment to a supplier that waited for approval (Approval Rules) is
 // spread over the supplier's open bills once approved, in one transaction
 // (as the ERP does for one that needs none); then the books post it.
@@ -4701,6 +4735,7 @@ exports.approvalAlertPayRun = _aaTrigger('pay_run');
 exports.approvalAlertExpense = _aaTrigger('expense');
 exports.approvalAlertJournal = _aaTrigger('journal');
 exports.approvalAlertCreditLimit = _aaTrigger('credit_limit');
+exports.approvalAlertPurchaseOrder = _aaTrigger('purchase_order');
 exports.approvalAlertWriteOff = _aaTrigger('write_off');
 exports.approvalAlertDiscount = _aaTrigger('discount');
 exports.approvalAlertStock = _aaTrigger('stock');

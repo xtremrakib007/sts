@@ -1184,3 +1184,35 @@ Where approvals get stuck. Module: `functions/approval-delays.js` (served as `/v
 - **Director Dashboard:** the ⏱️ Approvals card (average wait this month, the longest waiting, the slowest step).
 - **Monday summary:** the approvals part now reads "12 waiting for approval, oldest 3 days at Head of Accounts · approvals took 7 h on average". It uses the server's alert records (`stsb_approval_alerts`): `firstAt` (new; kept across steps) to `decidedAt` for those decided in the last 7 days. Requests that started waiting before this release use their last step's `sentAt` instead.
 - Nothing new to set up: no new collection, rules or scheduled function.
+
+## 58. Purchase orders and the three-way match (ERP → HQ Orders, Supplier Bills)
+
+Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`). Server: `billMatchCheck` and `approvalAlertPurchaseOrder`.
+
+- **Who raises orders:** the Warehouse Manager and ERP admins. They come from Reorder Suggestions (now also in the Warehouse menu) or by hand. Manual lines now take an agreed unit price, and the supplier name is suggested from the supplier list.
+- **Approval:** a purchase order follows the Approval Rules (kind *Purchase orders*, finance chain, on the order total).
+  - The default is that Finance approves any amount. Set limits in ERP → Approval Rules to pass larger orders up to the Head of Accounts and the Director.
+  - Placing an order within the person's limit sends it at once; owners and super admins always place at once.
+  - Otherwise it waits (`pending_approval`) in ERP → Approvals and is placed (`ordered`) once approved. Turned down, it is cancelled for good.
+  - A Warehouse Manager always needs approval. Once approved, the total cannot go up.
+- **Sending:** 🖨 prints the order (or saves it as PDF). 💬 opens WhatsApp to the supplier's phone with the order as text.
+- **Receiving:** as before (📥 Receive Goods). 🔒 Close a part-delivered order the supplier will not complete.
+- **Billing:** 🧾 Bill on the order. Finance, the Head of Accounts and Accounts Assistants can now do this; enter the invoice total and the tax + delivery in it. The form shows at once whether the bill matches.
+- **The check (server, on every new or changed bill for an order).** The bill is held (`matchHold`) when, past the tolerance:
+  - a received unit cost is above the order's price; or
+  - more was received than ordered; or
+  - an item received was not on the order; or
+  - the bill (less tax and delivery) is above the received quantity × the order's price.
+  
+  Defaults: 2% or RM 5, whichever is more. The Head of Accounts sets these in Supplier Bills → ⚖️ Matching, and can require an order for every bill.
+- **A held bill:**
+  - It is left out of 💳 Pay, payments spread over a supplier's bills (also once a waiting payment is approved), and the payment run.
+  - The Head of Accounts and the Directors get a push.
+  - In Supplier Bills → 🔎 Check, the Head of Accounts or a Director (never whoever entered the bill) approves the difference with a reason. If the total changes later, it is checked again.
+- **Reports (HQ Orders):** still to come, late, waiting for approval, received but not billed, bills held. Also each supplier's record: on time, in full, and days to deliver. The Director Dashboard has a 🛒 Purchasing card.
+- **Older orders and bills** are unchanged. Orders without prices are checked against the received cost.
+- **Rules:**
+  - drafts can be edited; placing follows the rules; a decided approval stays; a cancelled order stays cancelled;
+  - only drafts and cancelled orders can be deleted;
+  - Finance may only link bills to the received notes;
+  - only the server writes the check, and the release is in the releaser's own name.

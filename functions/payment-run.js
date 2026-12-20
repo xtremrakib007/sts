@@ -62,6 +62,8 @@
     for (const { id, v } of bills || []) {
       const bal = balanceOf(v);
       if (bal <= 0.005) continue;
+      // Held by the three-way match (functions/three-way-match.js) until the difference is approved.
+      if (v.matchHold) continue;
       const due = isDay(v.dueDate) ? v.dueDate : isDay(v.date) ? v.date : payDate;
       out.push({
         billId: id, billNo: str(v.billNo) || id, supplierId: str(v.supplierId), supplierName: str(v.supplierName) || '—',

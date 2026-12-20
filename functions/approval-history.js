@@ -53,6 +53,8 @@
       row: finance((d) => num(d.total), (d) => [d.memo, d.ref]) },
     credit_limit: { col: 'credit_changes', label: 'Credit limit change', icon: '💳', page: 'creditReview', where: ['approval.status', 'in', decided],
       row: finance((d) => num(d.increase), (d) => [d.outletName, d.to && (d.to.paymentType === 'cash' ? 'to cash' : `limit ${num(d.from && d.from.creditLimit).toFixed(2)} → ${num(d.to.creditLimit).toFixed(2)}`)]) },
+    purchase_order: { col: 'hq_orders', label: 'Purchase order', icon: '🛒', page: 'hqOrders', where: ['approval.status', 'in', decided],
+      row: finance((d) => num(d.total), (d) => [d.supplier, d.ref]) },
     write_off: { col: 'writeoffs', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs', where: ['status', 'in', decided],
       row: (d) => (decided.includes(d.status) ? { outcome: d.status, amount: num(d.amount), what: [d.customer, d.invoiceNo && `invoice ${d.invoiceNo}`],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.requestedAt, decidedBy: d.decidedBy, decidedByName: d.decidedByName,

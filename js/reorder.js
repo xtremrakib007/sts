@@ -25,7 +25,7 @@
     const d = new Date(Date.parse(date + 'T00:00:00Z') - k * 86400e3);
     return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
   };
-  const OPEN_PO = ['draft', 'ordered', 'partially_received'];
+  const OPEN_PO = ['draft', 'pending_approval', 'ordered', 'partially_received'];
 
   // Units still to arrive per stock item from open HQ orders (lines carry
   // invId when drafted from here; older lines are matched by SKU or name).

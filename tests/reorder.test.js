@@ -65,6 +65,6 @@ test('ERP: Reorder Suggestions page, drafts on HQ Orders, GRN by stock item', ()
   assert.match(html, /priceHistory, reorder,/);
   assert.match(html, /async function reorder\(\)/);
   assert.match(html, /status: 'draft',/);
-  assert.match(html, /v\.status==='draft'\?`<button[^`]*viewHQDraft/);
+  assert.match(html, /v\.status === 'draft' \? btn\('btn-ghost', '👁 View', `viewHQDraft\(/);
   assert.match(html, /const match = \(it\.invId && items\.find\(x => x\.id === it\.invId\)\) \|\| _matchInventory\(items, it\.product\);/);
 });

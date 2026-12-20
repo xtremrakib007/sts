@@ -56,7 +56,7 @@
   const HR_KINDS = ['leave', 'claim', 'overtime', 'advance'];
   /** Roles that decide somewhere in a chain. 'super_admin' is the owner and the ERP super admins. */
   const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager', 'hr_manager'];
-  const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit'];
+  const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit', 'purchase_order'];
 
   // field: the amount the limits are compared with. chain: which chain.
   // defaults: each role's limit when nothing is set (-1: no limit, 0: always
@@ -74,6 +74,8 @@
     stock: { label: 'Stock adjustments', icon: '📦', field: 'estimatedValue', page: 'stockApprovals', chain: 'warehouse', defaults: { warehouse_manager: -1, director: -1 } },
     // Credit review (functions/credit-review.js): the amount is how much the limit goes up (0 for a cut).
     credit_limit: { label: 'Customer credit limit changes', icon: '💳', field: 'increase', page: 'creditReview', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    // Purchase orders to suppliers (functions/three-way-match.js): placed once approved.
+    purchase_order: { label: 'Purchase orders', icon: '🛒', field: 'total', page: 'hqOrders', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
     // HR. Before the chain the zone's managers or HR decided leave, claims
     // and overtime (kept: no limit); advances were HR's (the line manager
     // now checks and passes up).
@@ -299,7 +301,8 @@
   function allocate(amount, bills) {
     let left = r2(amount);
     const allocations = [];
-    const open = bills.filter((b) => b.status !== 'void' && counts(b) && num(b.balance) > 0.005)
+    // A bill held by the three-way match (functions/three-way-match.js) is not paid.
+    const open = bills.filter((b) => b.status !== 'void' && counts(b) && !b.matchHold && num(b.balance) > 0.005)
       .sort((a, b) => String(a.dueDate || a.date || '').localeCompare(String(b.dueDate || b.date || '')) || String(a.billNo || '').localeCompare(String(b.billNo || '')));
     for (const b of open) {
       if (left <= 0.005) break;
