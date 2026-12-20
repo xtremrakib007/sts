@@ -94,6 +94,6 @@ test('discount by product: each discounted line with amount, % and price after; 
   assert.deepEqual(P.discountLines(old).lines.map((l) => [l.name, l.amount, l.value]), [['A', 1, 5]]);
   assert.deepEqual(P.discountLines({ items: [{ pid: 'x', price: 1, qty: 1 }] }).lines, []);
   const js = read('js/orders.js');
-  assert.match(js, /\$\{statusBar\}\$\{discPanel\}\$\{_deliveryTracker\(o\)\}/, 'shown in the order details');
+  assert.match(js, /\$\{statusBar\}\$\{discPanel\}(?:\$\{_signoffPanel\(o\)\})?\$\{_deliveryTracker\(o\)\}/, 'shown in the order details');
   assert.match(js, /Discount by product:/, 'listed in the approval prompt');
 });

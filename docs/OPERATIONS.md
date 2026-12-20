@@ -900,3 +900,39 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - discounts, 🎁 free pieces and 🔔 requests;
   - for outlets with a credit limit, the **credit left after this order** (red with the amount over, when the order goes past the limit).
 - Logic: `js/order-sheet.js`.
+
+## 45. Order review, autosave, outlet sign-off and proforma (Sales App → New Order)
+
+- **Autosave.** Every change to an order is saved on the phone while the rep
+  works: lines, quantities, the rep's discounts, notes and delivery date. If
+  the app closes, the signal drops or the phone dies, nothing is lost.
+  - Picking the outlet again asks: **continue the unfinished order**, or start
+    a new one (which deletes the unfinished one).
+  - New Order lists **📝 Unfinished orders** above the outlets, with
+    **Continue** and **✕**.
+  - One draft per outlet; the newest 5 are kept, each for 2 days. A placed
+    order deletes its draft.
+  - A continued order uses **today's** prices, price list and promotions. A
+    product now out of stock becomes a 🔔 request; one no longer sold is
+    dropped, and the rep is told.
+  - Kept on the phone only (`stfm_oc_drafts_<uid>`), never sent to the server.
+- **Review screen** (🛒 Review). Before **Place Order** the rep sees:
+  - the outlet, lines, cartons and pieces, and the total;
+  - the credit left after the order (red, with the approval warning, when it
+    goes over);
+  - the delivery date and notes, editable right there;
+  - each line, with ✏️ and 🗑, the rep's discount, 🎁 free goods and 🔔
+    requests.
+- **✍️ Outlet sign-off** (optional). The outlet signs with a finger and the
+  rep writes who signed, or the rep photographs the shop's stamp (or both).
+  - It is saved on the order (`signoff: {signature, name, stamp, at, by}`)
+    and shows on the order's details for the office and the driver.
+  - If the order changes after signing, the box says so. Placing the order
+    then asks whether to go ahead without the sign-off.
+- **📄 Send proforma.** A PDF quotation of the order is shared to WhatsApp
+  (or downloaded on a computer) before the order is placed.
+  - It shows: number `PF-<outlet>-<yymmdd>-<hhmm>`, the company and outlet,
+    lines, discount, total, free goods, requests and notes.
+  - Its footer says it is not a tax invoice, and that a discount is subject to
+    approval.
+- Logic: `js/order-draft.js` (tests: `tests/order-draft.test.js`).

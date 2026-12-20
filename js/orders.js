@@ -393,6 +393,7 @@ function _ocRenderPick(){
     }
     html=parts.join('');
   }
+  if(!q&&!_ocPick.route)html=_ocDraftsHtml()+html; // 📝 unfinished orders first
   box.innerHTML=_ocPickTools()+search+html;
 }
 
@@ -585,6 +586,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   ordItems=[];
   ordRequests=[];
   _ocDraft={};
+  _ocDraftArmed=''; _ocSignReset();
   VisitProof.warmUp(); // GPS ready by the time the order is saved
   // Promotions (js/promo-admin.js): the cart adds free goods and promotion prices.
   if(typeof PromoUI!=='undefined')PromoUI.load().then(_ocPromosLoaded);
@@ -619,6 +621,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
       document.getElementById('ocStep2').style.display='flex';
       document.getElementById('ocStep3').style.display='none';
       document.getElementById('ocOutletLabel').textContent=targetOutlet.name;
+      await _ocDraftCheck(preselectedOutletId);
       ocRenderCatalog();
       _ocRenderBanner();
       showToast(`📦 Order for ${targetOutlet.name}`,'info');
@@ -787,9 +790,10 @@ function closeOrderCatalog(){
   document.body.style.overflow='';
 }
 
-function ocGoProducts(){
+async function ocGoProducts(){
   const outletId=document.getElementById('ordOutlet').value;
   if(!outletId){showToast('Select an outlet first','warn');return;}
+  await _ocDraftCheck(outletId);
   const outName=outletName(outletId);
   document.getElementById('ocOutletLabel').textContent=outName;
   document.getElementById('ocStep1').style.display='none';
@@ -1350,6 +1354,7 @@ function ocUpdateCartBtn(){
       S.creditLimit?`<span style="color:${S.overCredit?'var(--red)':'var(--grn)'}">${S.overCredit?`⚠️ ${fmt(-S.creditLeft)} over the credit limit`:`credit left after this order ${fmt(S.creditLeft)}`}</span>`:''].filter(Boolean).join(' · ')}</div>`;
   const go=document.getElementById('ocBarGo');
   if(go)go.disabled=!(lines||reqs);
+  _ocDraftSave();
 }
 
 // ── Quick order sheet (js/order-sheet.js): one compact row per product ──
@@ -1721,7 +1726,8 @@ function ocRenderCart(){
         </div>
       </div>
     </div>`;
-  }).join('')+_ocFreeHtml()+_ocRequestsHtml();
+  }).join('')+_ocFreeHtml()+_ocRequestsHtml()+_ocReviewFoot();
+  list.insertAdjacentHTML('afterbegin',_ocReviewHead());
   ocUpdateCartTotals();
 }
 
@@ -1786,6 +1792,8 @@ function ocUpdateCartTotals(){
     if(discRow)discRow.style.display='none';
   }
   if(totalEl)totalEl.textContent=fmt(finalTotal);
+  if(_ocSign.fp)_ocSignRefresh();
+  _ocDraftSave();
 }
 
 function ocEditItem(i){
@@ -1806,6 +1814,254 @@ function ocRemoveItem(i){
   }
   ocRenderCart();
   ocUpdateCartBtn();
+}
+
+
+// ═══════════════ ORDER DRAFTS, REVIEW, SIGN-OFF, PROFORMA ═══════════════
+// js/order-draft.js. Every change to an order is kept on this phone, one
+// draft per outlet (stfm_oc_drafts_<uid>), so a closed app or a flat phone
+// loses nothing: picking the outlet again offers to continue. Drafts keep
+// quantities and the rep's discounts; prices come from today's catalog.
+let _ocDraftArmed='';   // the outlet whose draft is being kept (checked first)
+let _ocDraftTimer=null;
+let _ocDraftAuto='';    // Continue tapped on the picker: no second question
+const _ocDraftOn=()=>typeof OrderDraft!=='undefined'&&!!(CU&&CU.uid);
+function _ocDraftStore(){try{return OrderDraft.load(localStorage.getItem(OrderDraft.key(CU.uid)));}catch(e){return{drafts:{}};}}
+function _ocDraftWrite(st){try{localStorage.setItem(OrderDraft.key(CU.uid),JSON.stringify(st));}catch(e){console.warn('[draft]',e.message);}}
+function _ocDraftNow(){
+  const id=document.getElementById('ordOutlet')?.value||'';
+  return OrderDraft.make({outletId:id,outletName:outletName(id),items:ordItems,requests:ordRequests,
+    notes:document.getElementById('ordNotes')?.value||'',deliveryDate:document.getElementById('ordDelDate')?.value||'',
+    vanSale:typeof vanSaleChecked==='function'&&vanSaleChecked()});
+}
+function _ocDraftSaveNow(){
+  clearTimeout(_ocDraftTimer);_ocDraftTimer=null;
+  if(!_ocDraftOn())return;
+  const id=document.getElementById('ordOutlet')?.value||'';
+  if(!id||_ocDraftArmed!==id)return;
+  _ocDraftWrite(OrderDraft.put(_ocDraftStore(),id,_ocDraftNow()));
+}
+function _ocDraftSave(){
+  if(!_ocDraftOn())return;
+  clearTimeout(_ocDraftTimer);
+  _ocDraftTimer=setTimeout(_ocDraftSaveNow,300);
+}
+function _ocDraftDrop(id){if(_ocDraftOn()&&id)_ocDraftWrite(OrderDraft.put(_ocDraftStore(),id,null));}
+// The app going to the background (call, camera, home button): save now.
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&_ocDraftTimer)_ocDraftSaveNow();});
+  document.addEventListener('input',e=>{const t=e.target&&e.target.id;if(t==='ordNotes'||t==='ordDelDate')_ocDraftSave();});
+}
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function')window.addEventListener('pagehide',()=>{if(_ocDraftTimer)_ocDraftSaveNow();});
+
+// Entering the products for an outlet: continue its unfinished order?
+async function _ocDraftCheck(id){
+  if(!_ocDraftOn()||!id||_ocDraftArmed===id)return;
+  const d=OrderDraft.forOutlet(_ocDraftStore(),id);
+  const auto=_ocDraftAuto===id; _ocDraftAuto='';
+  if(d&&!ordItems.length&&!ordRequests.length){
+    if(auto||confirm(`📝 Unfinished order for ${d.outletName||outletName(id)}\n${OrderDraft.label(d,fmt)} · saved ${OrderDraft.ago(d.savedAt)}\n\nOK: continue it\nCancel: start a new order (the unfinished one is deleted)`))await _ocDraftApply(d);
+    else _ocDraftDrop(id);
+  }
+  _ocDraftArmed=id;
+}
+async function _ocDraftApply(d){
+  await Promise.resolve(_ocLoadPL(d.outletId)).catch(()=>{});
+  const r=OrderDraft.restore(d,pid=>allProducts.find(p=>p.id===pid)||null,_ocIsOut);
+  ordItems=[];ordRequests=[];_ocDraft={};
+  r.items.forEach(x=>_ocSetItem(x.product,x.ctnQty,x.pcsQty,x.discount||null));
+  r.requests.forEach(x=>{const it=_ocBuildItem(x.product,x.ctnQty,x.pcsQty);if(it)ordRequests.push(_ocRequestLine(it));});
+  const notes=document.getElementById('ordNotes');if(notes&&!notes.value&&d.notes)notes.value=d.notes;
+  const dd=document.getElementById('ordDelDate');if(dd&&!dd.value&&d.deliveryDate&&d.deliveryDate>=todayStr())dd.value=d.deliveryDate;
+  const out=r.requests.filter(x=>(d.lines||[]).some(l=>l.pid===x.product.id)).length;
+  const msg=[`📝 Order continued: ${ordItems.length} line${ordItems.length===1?'':'s'} at today's prices`];
+  if(out)msg.push(`${out} now out of stock — requested`);
+  if(r.gone.length)msg.push(`${r.gone.length} not sold any more`);
+  showToast(msg.join(' · '),out||r.gone.length?'warn':'success');
+  ocUpdateCartBtn();
+}
+// Unfinished orders at the top of the outlet picker.
+function _ocDraftsHtml(){
+  if(!_ocDraftOn())return'';
+  const list=OrderDraft.live(_ocDraftStore());
+  if(!list.length)return'';
+  return`<div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:var(--ylw)">
+    <div style="font-size:12px;font-weight:700;margin-bottom:4px">📝 Unfinished order${list.length===1?'':'s'}</div>
+    ${list.map(d=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--bdr)">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(OrderDraft.label(d,fmt))}</div>
+        <div style="font-size:11px;color:var(--tx3)">saved ${escH(OrderDraft.ago(d.savedAt))}</div></div>
+      <button class="btn btn-primary btn-xs" onclick="ocDraftContinue('${escH(d.outletId)}')">Continue</button>
+      <button class="btn btn-ghost btn-xs" onclick="ocDraftDiscard('${escH(d.outletId)}')" aria-label="Delete">✕</button></div>`).join('')}
+  </div>`;
+}
+async function ocDraftContinue(id){
+  if(!allOutlets.some(o=>o.id===id)){showToast('This outlet is no longer in your list','warn');_ocDraftDrop(id);_ocRenderPick();return;}
+  _ocDraftAuto=id;
+  await ocPickOutlet(id);
+  // Picked (no check-in question in between): straight back to the products.
+  if(document.getElementById('ordOutlet')?.value===id)await ocGoProducts();
+}
+function ocDraftDiscard(id){
+  if(!confirm('Delete this unfinished order?'))return;
+  _ocDraftDrop(id);_ocRenderPick();
+}
+
+// ── Review: the order at a glance, delivery date and notes ──
+function _ocReviewHead(){
+  const id=document.getElementById('ordOutlet')?.value||'';
+  const o=allOutlets.find(x=>x.id===id)||{};
+  const d=_ocAcct&&_ocAcct.outletId===id?_ocAcct.dues:null;
+  const S=OrderSheet.summary({items:ordItems,requests:ordRequests,free:_ocFreeItems(),credit:d?{limit:d.creditLimit,available:d.available}:null});
+  const dd=document.getElementById('ordDelDate')?.value||'';
+  return`<div class="card oc-rv-head">
+    <div style="display:flex;align-items:center;gap:8px"><div style="flex:1;min-width:0"><div style="font-weight:800;font-size:15px">🏪 ${escH(o.name||outletName(id))}</div>
+      <div style="font-size:11px;color:var(--tx3)">${escH([o.route||'',o.phone||''].filter(Boolean).join(' · '))}</div></div>
+      <div style="text-align:right"><div style="font-family:Syne,sans-serif;font-weight:800;font-size:17px;color:var(--acc)">${fmt(S.total)}</div>
+      <div style="font-size:11px;color:var(--tx3)">${S.lines} line${S.lines===1?'':'s'}${S.ctn?` · ${S.ctn} ctn`:''}${S.pcs?`${S.ctn?' +':' ·'} ${S.pcs} pcs`:''}${S.requested?` · 🔔 ${S.requested}`:''}</div></div></div>
+    ${S.creditLimit?`<div style="font-size:12px;margin-top:6px;color:${S.overCredit?'var(--red)':'var(--grn)'}">${S.overCredit?`⚠️ ${fmt(-S.creditLeft)} over the credit limit — the order will wait for approval`:`Credit left after this order: ${fmt(S.creditLeft)}`}</div>`:''}
+    <div class="oc-rv-row"><label>📅 Delivery</label><input type="date" class="finp" min="${todayStr()}" value="${escH(dd)}" onchange="const x=document.getElementById('ordDelDate');if(x)x.value=this.value;_ocDraftSave()"></div>
+    <div class="oc-rv-row"><label>📝 Notes</label><input class="finp" placeholder="For the office or the driver" value="${escH(document.getElementById('ordNotes')?.value||'')}" oninput="const x=document.getElementById('ordNotes');if(x)x.value=this.value;_ocDraftSave()"></div>
+  </div>`;
+}
+function _ocReviewFoot(){
+  if(!ordItems.length)return'';
+  return`<div class="card oc-rv-sign" id="ocSignBox">${_ocSignBoxHtml()}</div>
+    <button class="btn btn-ghost" style="width:100%;margin:2px 0 12px" onclick="ocSendProforma()">📄 Send proforma to the outlet (PDF)</button>`;
+}
+
+// ── The outlet's sign-off: finger signature + name, or a stamp photo ──
+let _ocSign={signature:'',name:'',stamp:'',at:'',fp:''};
+function _ocSignReset(){_ocSign={signature:'',name:'',stamp:'',at:'',fp:''};}
+// What was signed: the lines, quantities and total (a change after signing shows).
+function _ocOrderPrint(){const d=_ocDraftNow();return d?JSON.stringify([d.lines,d.total]):'';}
+function _ocSignBoxHtml(){
+  const s=_ocSign, has=s.signature||s.stamp;
+  if(!has)return`<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-weight:700;font-size:13px">✍️ Outlet sign-off</div>
+    <div style="font-size:11px;color:var(--tx3)">The outlet signs or you photograph their stamp. Kept with the order for delivery.</div></div>
+    <button class="btn btn-primary btn-sm" onclick="ocSignOpen()">Sign</button></div>`;
+  const stale=s.fp&&s.fp!==_ocOrderPrint();
+  return`<div style="display:flex;align-items:center;gap:10px">
+    ${s.signature?`<img src="${s.signature}" alt="Signature" style="height:44px;border-radius:6px;background:#fff;border:1px solid var(--bdr)">`:''}
+    ${s.stamp?`<img src="${s.stamp}" alt="Stamp" style="height:44px;border-radius:6px;border:1px solid var(--bdr)">`:''}
+    <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13px">${stale?'⚠️ Signed before the last change':'✅ Signed'}${s.name?' by '+escH(s.name):''}</div>
+      <div style="font-size:11px;color:${stale?'var(--ylw)':'var(--tx3)'}">${stale?'Ask the outlet to sign again':escH(_ocWhen(s.at))}</div></div>
+    <button class="btn btn-ghost btn-xs" onclick="ocSignOpen()">${stale?'Sign again':'Change'}</button>
+    <button class="btn btn-ghost btn-xs" onclick="_ocSignReset();_ocSignRefresh()" aria-label="Remove sign-off">✕</button></div>`;
+}
+function _ocSignRefresh(){const b=document.getElementById('ocSignBox');if(b)b.innerHTML=_ocSignBoxHtml();}
+// The sign-off for saveOrder: {signoff|null, stale, error}.
+function _ocSignFor(){
+  const s=_ocSign;
+  if(!s.signature&&!s.stamp)return{signoff:null};
+  if(s.fp&&s.fp!==_ocOrderPrint())return{signoff:null,stale:true};
+  const r=OrderDraft.signoff({signature:s.signature,name:s.name,stamp:s.stamp,at:s.at,by:CU.uid});
+  return r.ok?{signoff:r.signoff}:{error:r.error};
+}
+let _ocSigDrawn=false, _ocSigCleared=false;
+function ocSignOpen(){
+  document.getElementById('ocSignSheet')?.remove();
+  const el=document.createElement('div');
+  el.id='ocSignSheet';
+  el.style.cssText='position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.75);display:flex;align-items:flex-end;justify-content:center';
+  el.innerHTML=`<div style="background:var(--s1);border-radius:20px 20px 0 0;width:100%;max-width:520px;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))">
+    <div style="display:flex;align-items:center;margin-bottom:10px"><div style="flex:1;font-family:Syne,sans-serif;font-weight:800;font-size:16px">✍️ Outlet sign-off</div><button class="mcls" onclick="document.getElementById('ocSignSheet').remove()">✕</button></div>
+    <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">${escH(outletName(document.getElementById('ordOutlet')?.value||''))} · ${ordItems.length} line${ordItems.length===1?'':'s'} · <b>${fmt(ordItems.reduce((t,x)=>t+(x._lineTotal??x.price*x.qty)-(x.discount?.amount||0),0))}</b></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><label class="flbl" style="margin:0">Signature</label><button type="button" class="btn btn-ghost btn-xs" onclick="_ocSigClear()">Clear</button></div>
+    <canvas id="ocSig" width="600" height="220" style="width:100%;height:150px;background:#fff;border:1px dashed var(--bdr);border-radius:10px;touch-action:none;margin-top:4px"></canvas>
+    <input class="finp" id="ocSigName" placeholder="Name of who signed" value="${escH(_ocSign.name)}" style="margin-top:8px">
+    <div style="display:flex;align-items:center;gap:10px;margin-top:8px"><label class="btn btn-ghost btn-sm" style="margin:0">📷 Stamp photo<input type="file" accept="image/*" capture="environment" style="display:none" onchange="_ocStampPick(this)"></label>
+      <img id="ocStampPrev" ${_ocSign.stamp?`src="${_ocSign.stamp}"`:'style="display:none"'} style="height:44px;border-radius:6px"><span style="font-size:11px;color:var(--tx3)">optional, or instead of a signature</span></div>
+    <button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="ocSignSave()">Save sign-off</button></div>`;
+  document.body.appendChild(el);
+  _ocSigDrawn=false;_ocSigCleared=false;
+  _ocSigInit();
+  _ocSign._stampDraft=_ocSign.stamp;
+}
+function _ocSigInit(){
+  const c=document.getElementById('ocSig');if(!c)return;
+  const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  g.lineWidth=3;g.lineCap='round';g.lineJoin='round';g.strokeStyle='#111';
+  let down=false;
+  const at=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];};
+  c.addEventListener('pointerdown',e=>{down=true;try{c.setPointerCapture(e.pointerId);}catch(_){}const[x,y]=at(e);g.beginPath();g.moveTo(x,y);});
+  c.addEventListener('pointermove',e=>{if(!down)return;const[x,y]=at(e);g.lineTo(x,y);g.stroke();_ocSigDrawn=true;});
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>c.addEventListener(t,()=>{down=false;}));
+  // Signed before: show it (Save keeps it unless it is cleared or redrawn)
+  if(_ocSign.signature){const im=new Image();im.onload=()=>g.drawImage(im,0,0,c.width,c.height);im.src=_ocSign.signature;}
+}
+function _ocSigClear(){const c=document.getElementById('ocSig');if(!c)return;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);_ocSigDrawn=false;_ocSigCleared=true;}
+function _ocSigData(){
+  const c=document.getElementById('ocSig');if(!c)return'';
+  let d=c.toDataURL('image/jpeg',0.6);
+  if(d.length>OrderDraft.MAX_IMAGE)d=c.toDataURL('image/jpeg',0.35);
+  return d;
+}
+// A stamp photo, shrunk to fit on the order.
+function _ocStampPick(inp){
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{
+    const scale=Math.min(1,480/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    let d=c.toDataURL('image/jpeg',0.6);
+    if(d.length>OrderDraft.MAX_IMAGE)d=c.toDataURL('image/jpeg',0.35);
+    URL.revokeObjectURL(url);
+    if(!OrderDraft.imageOk(d)){showToast('The photo is too large — take it closer to the stamp','warn');return;}
+    _ocSign._stampDraft=d;
+    const p=document.getElementById('ocStampPrev');if(p){p.src=d;p.style.display='';}
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);showToast('Could not read the photo','error');};
+  img.src=url;
+}
+function ocSignSave(){
+  const name=(document.getElementById('ocSigName')?.value||'').trim();
+  const sig=_ocSigDrawn?_ocSigData():_ocSigCleared?'':_ocSign.signature;
+  const stamp=_ocSign._stampDraft||'';
+  const r=OrderDraft.signoff({signature:sig,name,stamp});
+  if(!r.ok){showToast(r.error,'warn');return;}
+  if(!r.signoff){showToast('Ask the outlet to sign, or take a photo of their stamp','warn');return;}
+  _ocSign={signature:r.signoff.signature||'',name:r.signoff.name||'',stamp:r.signoff.stamp||'',at:new Date().toISOString(),fp:_ocOrderPrint()};
+  document.getElementById('ocSignSheet')?.remove();
+  _ocSignRefresh();
+  showToast('✍️ Sign-off saved — it goes with the order','success');
+}
+
+// ── Proforma: the order as a quotation PDF, before it is placed ──
+async function ocSendProforma(){
+  const id=document.getElementById('ordOutlet')?.value||'';
+  if(!id||!ordItems.length){showToast('Add products first','warn');return;}
+  const o=allOutlets.find(x=>x.id===id)||{};
+  const company=await _invoiceCompany().catch(()=>({}));
+  const co={...(typeof INVOICE_DEFAULT_COMPANY!=='undefined'?INVOICE_DEFAULT_COMPANY:{}),...(company||{})};
+  const no=OrderDraft.proformaNo(id,new Date());
+  const fig=OrderDraft.proforma({items:ordItems,free:_ocFreeItems(),requests:ordRequests});
+  const html=OrderDraft.proformaHtml(fig,{company:{name:co.name,address:co.address,phone:co.phone,regNo:co.regNo||co.ssm||''},
+    outlet:{name:o.name||outletName(id),address:o.address||o.area||'',phone:o.phone||''},no,date:todayStr(),
+    deliveryDate:document.getElementById('ordDelDate')?.value||'',rep:CU.name||'',notes:document.getElementById('ordNotes')?.value||'',
+    discountPending:fig.discount>0,fmt});
+  const name=no+'.pdf';
+  const text=`*${co.name||''}*\nProforma ${no}\nOutlet: ${o.name||''}\n*Total: ${fmt(fig.total)}*\nPrices valid until the order is confirmed.`;
+  showToast('Preparing the proforma…','info');
+  try{
+    const pdf=await _pdfFromHtml(html);
+    if(_invNative()){
+      const sh=_invPlugin('Share');
+      if(!sh||!_invPlugin('Filesystem')){_invNeedsUpdate('Sharing');return;}
+      const uri=await _invWriteFile('CACHE',name,pdf);
+      await sh.share({title:name,text,files:[uri],dialogTitle:'Send proforma'});
+      return;
+    }
+    const file=new File([pdf.output('blob')],name,{type:'application/pdf'});
+    if(navigator.canShare?.({files:[file]})){await navigator.share({title:name,text,files:[file]});return;}
+    pdf.save(name);
+    navigator.clipboard?.writeText(text).catch(()=>{});
+    showToast('Proforma downloaded — attach it in WhatsApp (the summary is copied)','success');
+  }catch(e){
+    if(e&&(e.name==='AbortError'||/cancel/i.test(e.message||'')))return;
+    showToast('Could not make the proforma: '+(e.message||e),'error');
+  }
 }
 
 // ── Save Order + ERP Sync + Stock Reservation ────────────────────────────────
@@ -1864,6 +2120,11 @@ async function saveOrder() {
   const gateErr=exempt?'':OrderGate.saveError({mode:OrderGate.modeOf(_visitRules),exempt,fields:channel});
   if(gateErr){showToast(gateErr,'error');return;}
 
+  // The outlet's sign-off from the review screen, if it still matches the order.
+  const sign=_ocSignFor();
+  if(sign.error){showToast(sign.error,'error');return;}
+  if(sign.stale&&!confirm('The order changed after the outlet signed.\n\nPlace it without the sign-off? (Cancel to get it signed again.)'))return;
+
   // Where the phone is: proof the rep was at the outlet (js/visit-proof.js).
   // Taking the location can take a few seconds: a second tap meanwhile must
   // not place the order twice.
@@ -1881,6 +2142,7 @@ async function saveOrder() {
       id:ordId, outletId, items:[...ordItems,...freeItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       ...(promoIds.length?{promoIds}:{}),
       ...(vanSale?{vanSale:true}:{}),
+      ...(sign.signoff?{signoff:sign.signoff}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
       date:orderDate,
@@ -1895,6 +2157,7 @@ async function saveOrder() {
       creditHold:creditHold?{...creditHold,at:new Date().toISOString()}:null,
       createdAt:window.__SF.serverTimestamp()
     });
+    _ocDraftDrop(outletId); _ocDraftArmed=''; _ocSignReset();
     // Checked in here: this visit has an order, so check-out asks no reason.
     if(window.OutletVisits&&OutletVisits.markOrdered)OutletVisits.markOrdered(outletId);
 
@@ -2314,6 +2577,22 @@ function _deliveryCell(o,today){
     (d.reason?`<div style="font-size:10px;color:var(--red);margin-top:3px">${escH(d.reason)}</div>`:'');
 }
 // Which products the salesman asked a discount on (app only, not printed).
+// The outlet's sign-off taken on the review screen (app only, not printed).
+// Local "14:05" (or "20/12 14:05") for a saved ISO time.
+function _ocWhen(iso,withDay){
+  const d=new Date(iso);if(!iso||isNaN(d))return'';
+  const p=x=>String(x).padStart(2,'0');
+  return(withDay?`${p(d.getDate())}/${p(d.getMonth()+1)} `:'')+`${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function _signoffPanel(o){
+  const s=o&&o.signoff;
+  if(!s||!(s.signature||s.stamp))return'';
+  const ok=v=>typeof OrderDraft!=='undefined'?OrderDraft.imageOk(v):/^data:image\//.test(String(v||''));
+  return`<div class="card" style="padding:10px 12px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span style="font-size:12px;font-weight:700">✍️ Signed by the outlet${s.name?': '+escH(s.name):''}</span>
+    ${s.at?`<span style="font-size:11px;color:var(--tx3)">${escH(_ocWhen(s.at,true))}</span>`:''}
+    <span style="margin-left:auto;display:flex;gap:6px">${ok(s.signature)?`<img src="${s.signature}" alt="Signature" style="height:40px;background:#fff;border-radius:6px;border:1px solid var(--bdr)">`:''}${ok(s.stamp)?`<img src="${s.stamp}" alt="Stamp" style="height:40px;border-radius:6px;border:1px solid var(--bdr)">`:''}</span></div>`;
+}
 async function _discountPanel(o){
   if(!(o.discount&&o.discount.amount>0)&&!(o.items||[]).some(it=>it.discount&&it.discount.amount>0))return'';
   const mins=isAdmin()?await loadMinPrices().catch(()=>({})):{};
@@ -2385,7 +2664,7 @@ async function viewOrder(docId) {
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
   const discPanel=await _discountPanel(o);
   const frBar=typeof fieldReturnBar==='function'?fieldReturnBar(o):'';
-  const invoiceHtml=`${statusBar}${discPanel}${_deliveryTracker(o)}${frBar}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
+  const invoiceHtml=`${statusBar}${discPanel}${_signoffPanel(o)}${_deliveryTracker(o)}${frBar}<div id="invoiceContent" style="background:#fff">${sheet}</div>`;
   window.__currentInvoiceSheet=sheet;
   document.getElementById('mOrdDetTitle').textContent='Invoice — '+(o.invoiceNo||o.id||o._docId);
   document.getElementById('mOrdDetBody').innerHTML=invoiceHtml;
@@ -2430,11 +2709,13 @@ function _loadScriptOnce(src) {
 }
 
 // Renders the invoice at A4 width off-screen and returns a jsPDF document.
-async function _invBuildPdf() {
+async function _invBuildPdf() { return _pdfFromHtml(window.__currentInvoiceSheet || ''); }
+// Any A4 sheet (516pt wide, white) as a jsPDF document: invoices, proformas.
+async function _pdfFromHtml(html) {
   await Promise.all([_loadScriptOnce('vendor/html2canvas.js'), _loadScriptOnce('vendor/jspdf.js')]);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1';
-  host.innerHTML = window.__currentInvoiceSheet || '';
+  host.innerHTML = html;
   document.body.appendChild(host);
   try {
     if (document.fonts) await document.fonts.ready.catch(() => {});

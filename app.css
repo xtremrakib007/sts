@@ -327,3 +327,9 @@
 .oc-bar-sub{font-size:11px;font-weight:500;color:var(--tx3);margin-top:2px}
 .oc-bar-sub:empty{display:none}
 @media (max-width:380px){.oc-sh-row{grid-template-columns:minmax(0,1fr) auto}.oc-sh-total{grid-column:1/-1;text-align:left}.oc-sh-in{width:46px}}
+/* New Order review: order at a glance, sign-off (js/orders.js) */
+.oc-rv-head{padding:12px;margin-bottom:12px}
+.oc-rv-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.oc-rv-row label{flex:0 0 84px;font-size:12px;color:var(--tx2);font-weight:600}
+.oc-rv-row .finp{flex:1;margin:0;padding:8px 10px;font-size:13px}
+.oc-rv-sign{padding:12px;margin:4px 0 10px}
