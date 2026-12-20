@@ -1755,3 +1755,56 @@ describe('Budget vs Actual: who sets budgets', () => {
     await assertFails(getDoc(doc(as('rep'), 'stsb_budget_alerts/2026-12_6100_over')));
   });
 });
+
+describe('Who has access', () => {
+  const sw = (uid, extra = {}) => ({ on: false, reason: 'Not used for 30+ days', by: uid, byName: uid, requestedAt: '2026-12-20T02:00:00.000Z', ...extra });
+  test('the Director and the owner read the list; either may ask for a fresh one; nobody writes the list', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'stsb_access_review/latest'), { staff: [] }));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_access_review/latest')));
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_access_review/latest')));
+    await assertFails(getDoc(doc(as('finance'), 'stsb_access_review/latest')));
+    await assertFails(getDoc(doc(as('admin'), 'stsb_access_review/latest')), 'a zone admin is not the owner');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_access_review/latest')));
+    await assertSucceeds(setDoc(doc(as('director'), 'stsb_access_review/request'), { requestedAt: '2026-12-20T02:00:00.000Z', by: 'director' }));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_access_review/request'), { requestedAt: '2026-12-20T02:01:00.000Z', by: 'owner' }));
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_review/request'), { requestedAt: 'x', by: 'owner' }), 'in someone else\'s name');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_access_review/request'), { requestedAt: 'x', by: 'hoa' }));
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_review/latest'), { staff: [] }), 'only the server writes the list');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_review/request'), { requestedAt: 'x', by: 'owner', staff: [] }), 'nothing extra');
+  });
+  test('only the owner switches an account off or on, never their own', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_access_switch/rep'), sw('owner')));
+    await assertSucceeds(setDoc(doc(as('sa'), 'stsb_access_switch/rep'), sw('sa', { on: true, requestedAt: '2026-12-20T03:00:00.000Z' })));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_switch/owner'), sw('owner')), 'not yourself');
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_switch/rep'), sw('director')), 'the Director only looks');
+    await assertFails(setDoc(doc(as('admin'), 'stsb_access_switch/rep'), sw('admin')), 'a zone admin is not the owner');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_switch/rep2'), sw('sa')), 'in someone else\'s name');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_switch/rep2'), sw('owner', { on: 'no' })));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_switch/rep2'), sw('owner', { doneAt: 'x' })), 'the server writes the result');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_access_switch/rep2'), sw('owner', { reason: 'x'.repeat(201) })));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_access_switch/rep')));
+    await assertFails(getDoc(doc(as('director'), 'stsb_access_switch/rep')));
+  });
+  test('the Director reads changes to staff access in the audit trail, and nothing else there', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'audit_trail/e1'), { kind: 'user', docId: 'rep', changes: { role: { from: 'sales_rep', to: 'finance' } } });
+      await setDoc(doc(c.firestore(), 'audit_trail/e2'), { kind: 'invoice', docId: 'i1' });
+    });
+    await assertSucceeds(getDoc(doc(as('director'), 'audit_trail/e1')));
+    await assertFails(getDoc(doc(as('director'), 'audit_trail/e2')));
+    await assertSucceeds(getDocs(query(collection(as('director'), 'audit_trail'), where('kind', 'in', ['user', 'erp_user']))));
+    await assertFails(getDocs(collection(as('director'), 'audit_trail')), 'not the whole trail');
+    await assertSucceeds(getDoc(doc(as('owner'), 'audit_trail/e2')));
+    await assertFails(getDoc(doc(as('hoa'), 'audit_trail/e1')));
+    await assertFails(setDoc(doc(as('owner'), 'audit_trail/e3'), { kind: 'user' }));
+  });
+  test('whoever changes a staff profile stamps their own uid, never someone else\'s', async () => {
+    await assertSucceeds(updateDoc(doc(as('owner'), 'users/rep'), { role: 'finance', updatedBy: 'owner' }));
+    await assertFails(updateDoc(doc(as('owner'), 'users/rep'), { role: 'cashier', updatedBy: 'sa' }), 'blaming someone else');
+    await assertSucceeds(updateDoc(doc(as('admin'), 'users/rep2'), { status: 'disabled', updatedBy: 'admin' }));
+    await assertFails(updateDoc(doc(as('admin'), 'users/rep2'), { status: 'active', updatedBy: 'owner' }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'users/driver'), { jobTitle: 'Senior driver' }), 'no stamp: still allowed (older app versions)');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'users/rep'), { lastSeen: '2026-12-20T02:00:00.000Z' }), 'their own sign-in ping');
+    await assertFails(updateDoc(doc(as('rep'), 'users/rep'), { updatedBy: 'rep' }), 'staff do not stamp their own profile');
+  });
+});

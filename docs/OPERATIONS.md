@@ -798,3 +798,25 @@ ERP → Accounting → **🎯 Budget vs Actual** (`budgets`; for the finance rol
 - **Director Dashboard:** a "Budget this month" card with the five accounts using most of their budget.
 - **Alerts** (`budgetAlerts`, every 3 hours): when an account passes the alert level (90 % unless changed on ✏️ Set budgets, 50–100 %), and again when it passes 100 %, Finance, the Head of Accounts, the Directors and the owner get a push, and a WhatsApp if switched on. Each is sent once per account and month (`stsb_budget_alerts`).
 - Logic: `functions/budget.js`.
+
+## 42. Who has access
+
+ERP → Admin → **🔑 Who has access** (`accessReview`; for the Director and the owner). One list of every staff member, from the Sales App profiles (`users`) and the ERP profiles (`stsb_users`). When someone has both, the ERP profile wins, as it does at ERP sign-in, and a different Sales App role is shown under it.
+
+- **For each person:**
+  - **Role and job title.**
+  - **ERP pages they can open:** all of them for admins, sub-admins and ERP users. For the other roles, the pages of their ERP mode. None for Sales App-only roles.
+  - **What they can approve, and up to what amount,** per kind (supplier bills, payments to suppliers, expenses, journals, write-offs, discounts, stock). This comes from the Approval Rules (§37): for example "Expenses: up to RM 5,000.00" or "Over RM 5,000.00". The owner approves any amount.
+  - **Last sign-in:** the later of their last sign-in (Firebase Auth) and their last activity in the app (`lastSeen`).
+  - **Two-step sign-in:** ✓ when an authenticator app is set up. "Not set up" is shown only for the roles that use it (admins and super admins). The top tile says whether the company requires it (`config/subscription.adminOtp`).
+- **Not used for 30 days or more:** these accounts are flagged in red and counted at the top. An account that was never signed in counts from the day it was made. Owners and accounts already switched off are never flagged.
+- **Switching off** (the owner only, never their own account and never the owner account): 🚫 Switch off, with an optional reason. The server then:
+  - sets the status to `disabled` in `users` and `stsb_users`;
+  - blocks sign-in in Firebase Auth;
+  - signs the person out on every phone and computer.
+
+  ✅ Switch on undoes it, with the role they had before. Requests go to `stsb_access_switch/{uid}`, and the server (`accessSwitch`) carries them out.
+- **Changes to roles and access:** at the bottom of the page. Each change to someone's role, status, owner flag, zone or job title shows who changed it and when, from `audit_trail` (kind `user` / `erp_user`, written only by the server). The Sales App's Disable / Enable and zone moves now stamp who did it (`updatedBy`). The rules refuse a stamp with anyone else's uid.
+- **The list itself:** the server builds it every morning at 06:10 and whenever 🔄 Update the list is pressed (`accessReviewDaily`, `accessReviewNow`, `stsb_access_review/latest`). The "as of" time is shown at the top.
+- **Export:** 📥 Excel or CSV.
+- Logic: `functions/access-review.js`.

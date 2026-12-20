@@ -192,7 +192,12 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isSignedIn() && (
+      // Whoever changes someone's role or access stamps updatedBy with their
+      // own uid (never someone else's), so audit_trail records who did it.
+      allow update: if isSignedIn()
+        && (request.resource.data.get('updatedBy', '') == resource.data.get('updatedBy', '')
+            || request.resource.data.get('updatedBy', '') == request.auth.uid)
+        && (
           _isOwner(ud())
           || (
             request.auth.uid != uid
@@ -1324,7 +1329,9 @@ service cloud.firestore {
     // Server-written audit trail (functions/audit.js): owner and ERP admins
     // read it; no browser can add, change or delete an entry.
     match /audit_trail/{entryId} {
-      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+      allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin()
+        // The Director: changes to staff roles and access (ERP → Who has access).
+        || (isStsbDirector() && resource.data.get('kind', '') in ['user', 'erp_user']));
       allow write: if false;
     }
     match /audit_log/{entryId} {
@@ -2430,6 +2437,35 @@ service cloud.firestore {
       allow delete: if false;
     }
     // Which budget alerts went out (written by the server, once each).
+    // Who has access (functions/access-review.js): the server's list of every
+    // staff member, for the Director and the owner. Either may ask for a fresh
+    // one (request); only the server writes the list.
+    match /stsb_access_review/{docId} {
+      allow read: if isStsbERPAdmin() || isStsbDirector();
+      allow create, update: if (isStsbERPAdmin() || isStsbDirector())
+        && docId == 'request'
+        && request.resource.data.keys().hasOnly(['requestedAt', 'by'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.requestedAt is string;
+      allow delete: if false;
+    }
+    // The owner switches a staff account off or on; the server does it
+    // (accessSwitch: status, sign-in, signed out everywhere) and refuses the
+    // owner account. Nobody switches themselves.
+    match /stsb_access_switch/{uid} {
+      allow read: if isStsbERPAdmin();
+      allow create, update: if isStsbERPAdmin()
+        && uid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['on', 'reason', 'by', 'byName', 'requestedAt'])
+        && request.resource.data.on is bool
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.get('reason', '') is string
+        && request.resource.data.get('reason', '').size() <= 200
+        && request.resource.data.get('byName', '') is string
+        && request.resource.data.requestedAt is string;
+      allow delete: if false;
+    }
+
     match /stsb_budget_alerts/{alertId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow write: if false;

@@ -55,5 +55,6 @@ test('wiring: one named export per watched collection, written once by event id'
   for (const w of A.WATCH) assert.match(fn, new RegExp(`exports\\.auditTrail${w.name} = _auditTrigger\\('${w.name}'\\);`), w.name);
   assert.match(fn, /db\(\)\.doc\(`audit_trail\/\$\{ctx\.eventId\}`\)\.create\(/);
   const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'firestore.rules'), 'utf8');
-  assert.match(rules, /match \/audit_trail\/\{entryId\} \{\n      allow read: if isSignedIn\(\) && \(_isOwner\(ud\(\)\) \|\| isStsbERPAdmin\(\)\);\n      allow write: if false;/);
+  // Owner and ERP admins read it all; the Director only staff role and access changes (Who has access).
+  assert.match(rules, /match \/audit_trail\/\{entryId\} \{\n      allow read: if isSignedIn\(\) && \(_isOwner\(ud\(\)\) \|\| isStsbERPAdmin\(\)\n.*\n        \|\| \(isStsbDirector\(\) && resource\.data\.get\('kind', ''\) in \['user', 'erp_user'\]\)\);\n      allow write: if false;/);
 });

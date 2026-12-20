@@ -807,7 +807,7 @@ async function reassignUserZone(uid, uName) {
     newZoneId=allZones[idx].id;
     newZoneName=allZones[idx].name;
   }
-  await window.__SF.updateDoc(rootDocRef('users',uid),{zoneId:newZoneId,zoneName:newZoneName});
+  await window.__SF.updateDoc(rootDocRef('users',uid),{zoneId:newZoneId,zoneName:newZoneName,updatedBy:CU.uid});
   showToast(`${uName} reassigned to ${newZoneName||'no zone'}`,'success');
   await loadCachedData();
   loadUsers();
