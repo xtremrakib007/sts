@@ -254,9 +254,8 @@ test('New Order opens on today\'s outlets for sales reps', () => {
   assert.match(js, /else if\(_ocPick\.mode!=='routes'&&\(list=_ocTodayList\(v\)\.filter\(x=>ok\(x\.outlet\)\)\)\.length\)\{\n    html=_ocTodayHtml\(list\);/);
   assert.match(js, /if\(!_ocRestricted\(\)\|\|!v\)return\[\];/, 'admins keep the route cards');
   assert.ok(js.includes('RouteAccess.todayList(v,{routeIds:[...g.routeIds,...a.routeIds],outletIds:[...g.outletIds,...a.outletIds,...visited]})'));
-  assert.ok(js.includes('<div class="oct-grid">${rows.map(_ocTodayCard).join(\'\')}</div>'), 'small outlet tiles');
-  assert.ok(js.includes('.oct-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}'), 'two to a row on a phone');
-  assert.ok(js.includes('<div class="oct${x.temp?\' oc-temp\':\'\'}">'), 'tapping the tile itself does not start an order');
+  assert.ok(js.includes('<div class="ol-grid">${rows.map(_ocTodayCard).join(\'\')}</div>'), 'outlet cards');
+  assert.match(js, /return outletCardHtml\(o,\{due:_ocDueOf\(o\.id\),km,temp:x\.temp,onCard:'',/, 'the Outlets page card; tapping it does not start an order');
   // Opening a route or an outlet adds it for today
   assert.match(js, /onclick="ocOpenRoute\('\$\{escH\(c\.route\.id\)\}'\)"/);
   assert.match(js, /if\(c&&!c\.planned\)_ocAddToday\(\{routeId:id\}\);/);
@@ -268,12 +267,42 @@ test('New Order opens on today\'s outlets for sales reps', () => {
 
 test('New Order: only the Order button starts an order; a photo opens full screen', () => {
   const js = read('js/orders.js');
-  const tile = js.slice(js.indexOf('function _ocTodayCard('), js.indexOf('function _ocTodayHtml('));
+  const tile = js.slice(js.indexOf('function _ocTodayCard('), js.indexOf('let _ocDue='));
   const row = js.slice(js.indexOf('function _ocOutletCard('), js.indexOf('function _ocPickCss('));
-  for (const [name, src] of [['today tile', tile], ['route outlet row', row]]) {
+  for (const [name, src] of [['today card', tile], ['route outlet row', row]]) {
     assert.equal((src.match(/ocPickOutlet\(/g) || []).length, 1, name + ': one way to order');
     assert.match(src, /<button[^>]*onclick="ocPickOutlet\(/, name + ': on the Order button');
-    assert.match(src, /onclick="openOutletPhoto\(/, name + ': photo opens full screen');
   }
+  assert.match(row, /onclick="openOutletPhoto\(/, 'route outlet row: photo opens full screen');
+  const card = read('js/outlets.js');
+  const shared = card.slice(card.indexOf('function outletCardHtml('), card.indexOf('function _inOutletZone('));
+  assert.match(shared, /onclick="event\.stopPropagation\(\);openOutletPhoto\('\$\{id\}','\$\{which\}'\)"/, 'card photos open full screen');
+  assert.match(shared, /opt\.onCard\?` onclick="\$\{opt\.onCard\}"`:' style="cursor:default"'/, 'the card is tapped only when asked');
   assert.ok(/^function openOutletPhoto\(id,which\)\{/m.test(read('js/outlets.js')), 'the photo viewer of the Outlets page');
+});
+
+test('one outlet card for the Outlets page and New Order', () => {
+  const outlets = read('js/outlets.js'), js = read('js/orders.js'), css = read('app.css');
+  assert.match(outlets, /return outletCardHtml\(o,\{due:outletDue\(o,orders,cols\),/, 'Outlets page');
+  assert.match(outlets, /onCard:`viewOutlet\('\$\{escH\(o\.id\)\}'\)`/, 'tapping an Outlets page card opens the details');
+  assert.ok(js.includes('_ocDue.map=Object.fromEntries(outs.map(o=>[o.id,outletDue(o,orders,cols)]));'), 'New Order shows the same due');
+  assert.match(js, /SF\.where\('outletId','in',ids\)/, 'dues read 30 outlets at a time');
+  assert.match(js, /\$\{isDeliveryMan\(\)\|\|OutletVisits\.canUse\(\)\?'':`<button class="olx-btn np"/, 'NP visit on New Order too');
+  // The name sits below the photo, never under it
+  assert.ok(css.includes('.olx-head{display:flex;align-items:flex-start;gap:12px;padding:0 14px;margin-top:-28px;position:relative;z-index:1}'));
+  assert.ok(css.includes('.olx-title{flex:1;min-width:0;padding-top:34px}'));
+  assert.ok(css.includes('-webkit-line-clamp:2'), 'long names wrap to two lines');
+});
+
+test('outlet due: orders less payments, plus an approved opening balance, less write-offs', () => {
+  const src = read('js/outlets.js');
+  const fn = src.slice(src.indexOf('function outletDue('), src.indexOf('// One outlet card'));
+  const outletDue = new Function('payCounts', 'outletWrittenOff', fn + 'return outletDue;')(
+    (c) => !['rejected', 'void'].includes(String(c.status || '')), (o) => Number(o.writtenOff) || 0);
+  const orders = [{ outletId: 'a', total: 100 }, { outletId: 'a', total: 50, status: 'Cancelled' }, { outletId: 'b', total: 70 }];
+  const cols = [{ outletId: 'a', amount: 30 }, { outletId: 'a', amount: 40, status: 'rejected' }];
+  assert.equal(outletDue({ id: 'a' }, orders, cols), 70);
+  assert.equal(outletDue({ id: 'a', balanceStatus: 'approved', openingBalance: 20, writtenOff: 10 }, orders, cols), 80);
+  assert.equal(outletDue({ id: 'a', balanceStatus: 'pending', openingBalance: 20 }, orders, cols), 70);
+  assert.equal(outletDue({ id: 'b' }, orders, [{ outletId: 'b', amount: 99 }]), 0, 'never below zero');
 });

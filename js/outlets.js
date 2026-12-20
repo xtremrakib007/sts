@@ -15,6 +15,47 @@ function _outletWeekBadge(id){
   return`<span class="bdg ${n?'bdg-gry':'bdg-ylw'}" style="font-size:10px" title="${n?`Check-ins since Monday (one per rep per day)${c.reps>1?` by ${c.reps} reps`:''}, last ${c.last}`:'No check-in since Monday'}">👣 ${n}× this week</span>`;
 }
 function setOutletZone(z){ _outletZone=z; _outletNearLimit=60; loadOutlets(); }
+
+// What an outlet owes: its orders (not cancelled) less payments that count,
+// plus an approved opening balance, less what was written off.
+function outletDue(o,orders,cols){
+  const ord=(orders||[]).filter(x=>x.outletId===o.id&&x.status!=='Cancelled').reduce((s,x)=>s+(Number(x.total)||0),0);
+  const paid=(cols||[]).filter(x=>x.outletId===o.id&&payCounts(x)).reduce((s,x)=>s+(Number(x.amount)||0),0);
+  return Math.max(0,ord-paid+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0)-outletWrittenOff(o));
+}
+// One outlet card, shared by the Outlets page and New Order's today's outlets.
+// The photo and the signboard open full screen (openOutletPhoto).
+// opt: { due: number|null (null = not known), km: number|null, rep, route,
+//        tags: badges after the due, actions: buttons, onCard: js run when the
+//        card itself is tapped ('' = nothing), temp: dashed "today only" border }
+function outletCardHtml(o,opt={}){
+  const id=escH(o.id);
+  const cover=o.coverPhoto||o.interiorPhoto||'', sign=o.signboardPhoto||'';
+  const big=cover||sign, small=sign||cover, due=opt.due, km=opt.km;
+  const dist=km==null||!isFinite(km)?'':km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km';
+  const photo=(src,which)=>src?` onclick="event.stopPropagation();openOutletPhoto('${id}','${which}')" role="button" aria-label="View photo"`:'';
+  const info=(ico,cls,label,val,valCls='')=>`<div class="olx-info"><div class="olx-ico ${cls}">${ico}</div><div class="olx-iv"><div class="olx-lbl">${label}</div><div class="olx-val ${valCls}">${val}</div></div></div>`;
+  return`<div class="ol-card olx${opt.temp?' oc-temp':''}"${opt.onCard?` onclick="${opt.onCard}"`:' style="cursor:default"'}>
+    <div class="olx-cover${big?' has':''}"${photo(big,cover?'cover':'sign')}>
+      ${big?`<img src="${escH(big)}" alt="" loading="lazy">`:''}
+      ${dist?`<span class="olx-km">📍 ${dist}</span>`:''}
+    </div>
+    <div class="olx-head">
+      <div class="olx-thumb"${photo(small,sign?'sign':'cover')}>${small?`<img src="${escH(small)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
+      <div class="olx-title">
+        <div class="ol-name">${escH(o.name||'')}</div>
+        <div class="olx-meta">${due==null?'':`<span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>`}${opt.tags||''}${o.lat&&o.lng?'':'<span class="olx-nopin">No location</span>'}</div>
+      </div>
+    </div>
+    <div class="olx-grid">
+      ${info('▦','gray','Category',escH(o.category||o.type||'—'))}
+      ${info('👤','teal','Rep name',escH(opt.rep||'—'))}
+      ${info('📍','red','Route',escH(opt.route||o.route||'—'))}
+      ${info('$','gold','Due',due==null?'—':fmt(due),due==null?'':due>0?'neg':'pos')}
+    </div>
+    <div class="olx-actions" onclick="event.stopPropagation()">${opt.actions||''}</div>
+  </div>`;
+}
 const _outletZoneOf=o=>o._zoneId||o.zoneId||'';
 function _outletZoneBar(){
   if(!isOwner()||_ownerZoneFilter||allZones.length<2)return '';
@@ -95,47 +136,21 @@ async function loadOutlets() {
     return `${km.toFixed(1)}km`;
   }
 
-  // Outlet card: signboard photo, name, area, due and distance, with the
-  // four field actions (Order, Direction, WhatsApp, NP Visit) and a ⋮ menu.
+  // Outlet card (outletCardHtml): photo, name, due and distance, with the
+  // field actions (Order, Direction, WhatsApp, NP Visit) and a ⋮ menu.
   function buildOutletCard(o,i){
-    const oOrders=orders.filter(x=>x.outletId===o.id&&x.status!=='Cancelled').reduce((s,x)=>s+(Number(x.total)||0),0);
-    const oCol=cols.filter(x=>x.outletId===o.id&&payCounts(x)).reduce((s,x)=>s+(Number(x.amount)||0),0);
-    const due=Math.max(0,oOrders-oCol+(o.balanceStatus==='approved'?Number(o.openingBalance)||0:0)-outletWrittenOff(o));
-    const km=distKm(o);
-    const sign=o.signboardPhoto||'';
-    const cover=o.coverPhoto||o.interiorPhoto||sign;
     const rep=allUsers.find(u=>u.uid===(o.assignedRepId||o.createdBy));
-    const thumbSrc=sign||cover;
-    const thumb=thumbSrc?`<img src="${escH(thumbSrc)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`;
-    const info=(ico,cls,label,val,valCls='')=>`<div class="olx-info"><div class="olx-ico ${cls}">${ico}</div><div class="olx-iv"><div class="olx-lbl">${label}</div><div class="olx-val ${valCls}">${val}</div></div></div>`;
-    return`<div class="ol-card olx" onclick="viewOutlet('${o.id}')">
-      <div class="olx-cover${cover?' has':''}" ${cover?`onclick="event.stopPropagation();openOutletPhoto('${o.id}','cover')" role="button" aria-label="View cover photo"`:''}>
-        ${cover?`<img src="${escH(cover)}" alt="" loading="lazy"><span class="olx-zoom">⤢</span>`:''}
-      </div>
-      <div class="olx-head">
-        <div class="olx-thumb" ${thumbSrc?`onclick="event.stopPropagation();openOutletPhoto('${o.id}','${sign?'sign':'cover'}')" role="button" aria-label="View photo"`:''}>${thumb}</div>
-        <div class="olx-title">
-          <div class="ol-name">${escH(o.name)}</div>
-          <div class="olx-meta"><span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>${_outletWeekBadge(o.id)}${isOwner()&&!_ownerZoneFilter&&_outletZoneOf(o)?`<span class="ol-zlbl">${escH(zoneName(_outletZoneOf(o)))}</span>`:''}
-            ${km!==Infinity?`<span class="ol-dist">📍 ${fmtDist(km)}</span>`:`<span class="olx-nopin">No location</span>`}</div>
-        </div>
-      </div>
-      <div class="olx-grid">
-        ${info('▦','gray','Category',escH(o.category||o.type||'—'))}
-        ${info('👤','teal','Rep name',escH(rep?.name||o.createdByName||'—'))}
-        ${info('📍','red','Route',escH(o.route||'—'))}
-        ${info('$','gold','Due',fmt(due),due>0?'neg':'pos')}
-      </div>
-      <div class="olx-actions" onclick="event.stopPropagation()">
-        ${OutletVisits.buttonHtml(o.id,'card')}
+    const km=distKm(o);
+    return outletCardHtml(o,{due:outletDue(o,orders,cols),km:km===Infinity?null:km,rep:rep?.name||o.createdByName||'',
+      onCard:`viewOutlet('${escH(o.id)}')`,
+      tags:`${_outletWeekBadge(o.id)}${isOwner()&&!_ownerZoneFilter&&_outletZoneOf(o)?`<span class="ol-zlbl">${escH(zoneName(_outletZoneOf(o)))}</span>`:''}`,
+      actions:`${OutletVisits.buttonHtml(o.id,'card')}
         ${isDeliveryMan()||!OutletVisits.orderOk(o.id)?'':`<button class="olx-btn ord" onclick="openNewOrder('${o.id}')">Order</button>`}
         <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${o.id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
         <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${o.id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
         ${isDeliveryMan()||OutletVisits.canUse()?'':`<button class="olx-btn np" onclick="openNPVisit('${o.id}')" title="NP Visit">📄 NP</button>`}
         ${isAdmin()?`<button class="olx-btn del" onclick="delOutlet('${o.id}')" title="Delete outlet" aria-label="Delete outlet">🗑️</button>`:''}
-        <button class="olx-btn more" onclick="openOutletMenu('${o.id}',this)" aria-label="More options">⋮</button>
-      </div>
-    </div>`;
+        <button class="olx-btn more" onclick="openOutletMenu('${o.id}',this)" aria-label="More options">⋮</button>`});
   }
 
   // ── View switch (every role): Nearby = all outlets you can see, nearest

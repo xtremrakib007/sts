@@ -337,22 +337,7 @@ function _ocPickCss(){
 .ocp-info{flex:1;min-width:0}.ocp-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ocp-sub{font-size:11px;color:var(--tx3);margin-top:2px}
 .ocp-act{display:flex;gap:6px;flex-shrink:0}
-.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}
-.oct-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.oct{background:var(--s1);border:1px solid var(--bdr);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
-.oct.oc-temp{border:1.5px dashed var(--blu)}
-.oct-ph{height:86px;background:var(--s2);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px;color:var(--tx3);position:relative;overflow:hidden}
-.oct-ph.has{cursor:zoom-in}
-.oct-ph img{width:100%;height:100%;object-fit:cover;display:block}
-.oct-km{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:8px}
-.oct-b{padding:8px 8px 8px;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
-.oct-n{font-weight:800;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.oct-tags{display:flex;flex-wrap:wrap;gap:4px}
-.oct-s{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.oct-act{display:flex;gap:4px;margin-top:auto;padding-top:4px}
-.oct-act button{flex:1;min-width:0;height:32px;padding:0;border-radius:9px;border:1.5px solid var(--bdr);background:var(--s1);font-size:14px;cursor:pointer}
-.oct-act button.ord{flex:2.2;font-size:12px;font-weight:700;color:#6366f1;border-color:rgba(99,102,241,.35);background:rgba(99,102,241,.06)}
-.oct-act button.off{opacity:.45}`;
+.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}`;
   document.head.appendChild(st);
 }
 
@@ -378,6 +363,7 @@ function _ocRenderPick(){
       ${outs.map(_ocOutletCard).join('')||'<div style="padding:16px;color:var(--tx3);font-size:13px">No outlets on this route.</div>'}`;
   }else if(_ocPick.mode!=='routes'&&(list=_ocTodayList(v).filter(x=>ok(x.outlet))).length){
     html=_ocTodayHtml(list);
+    _ocLoadDues(list);
   }else{
     const today=todayStr();
     const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(today)-1];
@@ -444,30 +430,42 @@ function _ocViewSeg(on){
     <button class="${on==='routes'?'on':''}" onclick="_ocPick.mode='routes';_ocPick.route=null;_ocRenderPick()">🗺️ All routes</button>
   </div>`;
 }
-// A small outlet tile, two to a row on a phone. Only 📦 Order starts the
-// order; tapping the photo opens it full screen (openOutletPhoto, js/outlets.js).
+// Today's outlets use the Outlets page card (outletCardHtml, js/outlets.js).
+// Only 📦 Order starts an order; the card itself does nothing when tapped,
+// and its photos open full screen.
 function _ocTodayCard(x){
   const o=x.outlet, id=escH(o.id);
   const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
-  const cover=o.coverPhoto||o.interiorPhoto||'', sign=o.signboardPhoto||'', photo=cover||sign;
-  const route=(x.route&&x.route.name)||(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'';
-  return`<div class="oct${x.temp?' oc-temp':''}">
-    <div class="oct-ph${photo?' has':''}"${photo?` onclick="openOutletPhoto('${id}','${cover?'cover':'sign'}')" role="button" aria-label="View photo"`:''}>
-      ${photo?`<img src="${escH(photo)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}
-      ${km!=null?`<span class="oct-km">📍 ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'}</span>`:''}
-    </div>
-    <div class="oct-b">
-      <div class="oct-n">${escH(o.name||'')}</div>
-      <div class="oct-tags">${x.temp?'<span class="bdg bdg-blu" style="font-size:10px">⏳ Today only</span>':'<span class="bdg bdg-grn" style="font-size:10px">📅 Today</span>'}${_ocState(o)}</div>
-      <div class="oct-s">${escH([route,o.category||o.type||''].filter(Boolean).join(' · ')||'—')}</div>
-      <div class="oct-act">
-        <button class="ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
-        <button class="${o.phone?'':'off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}" title="WhatsApp" aria-label="WhatsApp">💬</button>
-        <button class="${o.lat&&o.lng?'':'off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}" title="Directions" aria-label="Directions">🧭</button>
-        <button onclick="viewOutlet('${id}')" title="Outlet details" aria-label="Outlet details">ℹ️</button>
-      </div>
-    </div>
-  </div>`;
+  const rep=(allUsers||[]).find(u=>u.uid===(o.assignedRepId||o.createdBy));
+  return outletCardHtml(o,{due:_ocDueOf(o.id),km,temp:x.temp,onCard:'',rep:rep?.name||o.createdByName||'',
+    route:(x.route&&x.route.name)||(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'',
+    tags:(x.temp?'<span class="bdg bdg-blu" style="font-size:10px">⏳ Today only</span>':'<span class="bdg bdg-grn" style="font-size:10px">📅 Today\'s route</span>')+_ocState(o),
+    actions:`<button class="olx-btn ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
+      <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
+      <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
+      ${isDeliveryMan()||OutletVisits.canUse()?'':`<button class="olx-btn np" onclick="openNPVisit('${id}')" title="NP Visit">📄 NP</button>`}
+      <button class="olx-btn more" onclick="viewOutlet('${id}')" title="Outlet details" aria-label="Outlet details">ℹ️</button>`});
+}
+// Dues for today's outlets: their orders and payments, read 30 outlets at a
+// time, kept for 5 minutes. Until they arrive (or if they can't be read) the
+// card shows "—" rather than a wrong "Settled".
+let _ocDue={key:'',at:0,map:null};
+const _ocDueOf=id=>_ocDue.map&&id in _ocDue.map?_ocDue.map[id]:null;
+async function _ocLoadDues(list){
+  const outs=list.map(x=>x.outlet), key=todayStr()+'|'+outs.map(o=>o.id).sort().join(',');
+  if(_ocDue.key===key&&Date.now()-_ocDue.at<5*60*1000)return;
+  _ocDue={key,at:Date.now(),map:null};
+  try{
+    const SF=window.__SF, orders=[], cols=[];
+    for(let i=0;i<outs.length;i+=30){
+      const ids=outs.slice(i,i+30).map(o=>o.id);
+      const [od,cd]=await Promise.all(['orders','collections'].map(c=>SF.getDocs(SF.query(colR(c),SF.where('outletId','in',ids)))));
+      od.docs.forEach(d=>orders.push(d.data()));cd.docs.forEach(d=>cols.push(d.data()));
+    }
+    if(_ocDue.key!==key)return;
+    _ocDue.map=Object.fromEntries(outs.map(o=>[o.id,outletDue(o,orders,cols)]));
+    if(document.getElementById('ocPick')?.style.display!=='none'&&_ocPick.mode!=='routes'&&!_ocPick.route&&!(_ocPick.q||'').trim())_ocRenderPick();
+  }catch(e){console.warn('[today dues]',e.message);}
 }
 function _ocTodayHtml(list){
   const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(todayStr())-1];
@@ -484,7 +482,7 @@ function _ocTodayHtml(list){
     `<div class="ocp-h">📅 Today's outlets · ${escH(day)} · ${d}/${n} visited</div>
     <div class="ocp-bar" style="margin:-4px 0 12px"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>
     ${chips.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:var(--tx3)">Added for today: ${chips.join('')}</div>`:''}
-    <div class="oct-grid">${rows.map(_ocTodayCard).join('')}</div>
+    <div class="ol-grid">${rows.map(_ocTodayCard).join('')}</div>
     <div style="font-size:12px;color:var(--tx3);margin-top:12px;text-align:center">Routes or outlets you open from "All routes" are added here for today only.</div>`;
 }
 
