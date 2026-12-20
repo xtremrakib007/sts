@@ -270,6 +270,8 @@ async function _ocLoadAccess(){
       _ocMyRequests=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
     }catch(e){console.warn('[route requests]',e.message);}
   }
+  // Promises due and quiet outlets go up today's list (js/promises-ui.js, js/quiet-ui.js).
+  await Promise.all([typeof loadMyPromises==='function'?loadMyPromises():null,typeof loadQuietOutlets==='function'?loadQuietOutlets():null]);
   const recent=window.OutletVisits&&OutletVisits.recentMap?OutletVisits.recentMap():{};
   // Checked in today counts as visited too ("Visited lately" shows both)
   allOutlets.forEach(o=>{if(window.OutletVisits&&OutletVisits.visitedToday(o.id))recent[o.id]=today;});
@@ -474,7 +476,9 @@ function _ocTodayHtml(list){
   const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):1e9;
   // A payment promise due today (or late) goes to the top.
   const owed=o=>{const p=typeof promiseOf==='function'&&promiseOf(o.id);return p&&p.dueDate<=todayStr()?0:1;};
-  const rows=list.slice().sort((a,b)=>done(a.outlet)-done(b.outlet)||owed(a.outlet)-owed(b.outlet)||dist(a.outlet)-dist(b.outlet)||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
+  // Then outlets that stopped ordering (biggest first).
+  const quiet=o=>{const h=typeof quietOf==='function'&&quietOf(o.id);return h?-(Number(h.monthly)||1):0;};
+  const rows=list.slice().sort((a,b)=>done(a.outlet)-done(b.outlet)||owed(a.outlet)-owed(b.outlet)||quiet(a.outlet)-quiet(b.outlet)||dist(a.outlet)-dist(b.outlet)||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
   const n=rows.length, d=rows.filter(x=>done(x.outlet)).length;
   // What the rep added today, with ✕ to take it off again
   const a=_ocAdded();
@@ -659,6 +663,7 @@ async function _ocLoadAccount(outletId) {
     last: OutletAccount.lastOrder(orders),
     habit: (await loadPayHabits())[outletId] || null,
     promises: await loadMyPromises(),
+    quiet: await loadQuietOutlets(),
     orders,
     bought: [...new Set(orders.filter(o => o.status !== 'Cancelled').flatMap(o => (o.items || []).map(i => i.pid || i.productId)).filter(Boolean))] };
   // Another outlet may have been picked while this one loaded.
@@ -687,6 +692,7 @@ function _ocAccountHtml(a) {
       ${a.habit && a.habit.level === 'slipping' ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Paying later than usual: ${escH(payHabitText(a.habit))}.${a.habit.hold && !isAdmin() ? ' A new credit order waits for approval.' : ' Ask about payment before taking more on credit.'}</div>`
         : a.habit && a.habit.level === 'watch' ? `<div style="font-size:12px;color:var(--ylw);margin-top:6px">👀 Paying a bit later than usual: ${escH(payHabitText(a.habit))}.</div>` : ''}
       ${a.overdue ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Overdue: ${fmt(a.overdue.overdueAmount)} past the ${escH(OutletAccount.termLabel(a.overdue.termDays))} (oldest ${a.overdue.overdueDays} days). ${isAdmin() ? '' : 'A new order waits for admin approval — collect payment first.'}</div>` : ''}
+      ${quietLineHtml(a.outletId)}
       ${promiseLineHtml(a.outletId, d.due > 0)}
       ${d.due > 0 ? `<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="closeOrderCatalog();openNewCollection('${escH(a.outletId)}')">💰 Collect payment</button>` : ''}
     </div>

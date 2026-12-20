@@ -69,7 +69,7 @@ const JS_FILES = [
   'js/orders.js',
   'js/outlet-dupes.js',
   'js/outlets.js',
-  'js/promises.js', 'js/promises-ui.js',     // Promise to pay (tests/promises.test.js)
+  'js/promises.js', 'js/promises-ui.js', 'js/quiet-outlets.js', 'js/quiet-ui.js',     // Promise to pay (tests/promises.test.js)
   'js/product-storage.js',                 // Frozen / fresh / others (tests/product-storage.test.js)
   'js/products.js',
   'js/collections.js',
@@ -174,6 +174,7 @@ const VENDOR_FILES = {
   'functions/late-payers.js': 'vendor/late-payers.js',
   'functions/promises.js': 'vendor/promises.js',
   'functions/credit-review.js': 'vendor/credit-review.js',
+  'functions/quiet-outlets.js': 'vendor/quiet-outlets.js',
   'functions/bank-import.js': 'vendor/bank-import.js',
   'js/chat-attach.js': 'vendor/chat-attach.js',
   'js/staff-chat-crypto.js': 'vendor/staff-chat-crypto.js',

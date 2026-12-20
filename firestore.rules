@@ -2643,6 +2643,30 @@ service cloud.firestore {
       allow write: if docId == 'request' && isStsbFinanceAdmin()
         && request.resource.data.keys().hasOnly(['at', 'by']) && request.resource.data.by == request.auth.uid;
     }
+    // Outlets going quiet (functions/quiet-outlets.js): written by the server;
+    // reps see their own outlets' records and say why one stopped ordering.
+    match /stsb_quiet_outlets/{outletId} {
+      allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+        || (isStfmUser() && _isSalesRep(ud()) && resource.data.repId == request.auth.uid)
+        || isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+      allow write: if false;
+    }
+    match /stsb_quiet_reasons/{reasonId} {
+      allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+        || (isStfmUser() && _isSalesRep(ud()) && resource.data.createdBy == request.auth.uid)
+        || isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+      allow create: if ((isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud()))) || isStsbSalesHead())
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'reason', 'note', 'quietDays', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.reason in ['closed', 'competitor', 'price', 'stock', 'service', 'owner_away', 'slow', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200;
+      allow update, delete: if false;
+    }
+    match /stsb_quiet_wins/{winId} {
+      allow read: if (isStfmUser() && _isAdminOrSub(ud())) || isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+      allow write: if false;
+    }
     match /stsb_pay_habits/{outletId} {
       allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
         || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
@@ -2661,7 +2685,8 @@ service cloud.firestore {
         // The Monday summary switch (ERP → Director Dashboard).
         || (configId == 'directorDigest' && isStsbDirector())
         // Late payer alert settings (ERP → Receivables).
-        || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
+        || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()))
+        || (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()));
       allow create, update, delete: if isStsbERPAdmin();
     }
 

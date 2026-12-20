@@ -4919,6 +4919,98 @@ exports.creditReviewRequest = functions.firestore.document(`${erp.erpCol('credit
   return null;
 });
 
+// ═══════════════ OUTLETS GOING QUIET (functions/quiet-outlets.js) ═══════════════
+// Every morning: regular outlets that stopped ordering get a record in
+// stsb_quiet_outlets (read by the Sales App and ERP → Quiet outlets); one that
+// orders again is removed and noted in stsb_quiet_wins. On Mondays each rep
+// gets one push with their quiet outlets and the Head of Sales a summary.
+// A reason a rep gives (stsb_quiet_reasons) is copied onto the record.
+const QO = require('./quiet-outlets');
+const _QO = () => db().collection(erp.erpCol('quiet_outlets'));
+const _qoDay = (v) => {
+  if (v.date && /^\d{4}-\d{2}-\d{2}/.test(String(v.date))) return String(v.date).slice(0, 10);
+  const c = v.createdAt;
+  if (c && typeof c.toDate === 'function') return LOC.dayStr(c.toDate());
+  return String(c || '').slice(0, 10);
+};
+async function _quietRun(tell) {
+  const none = { docs: [] };
+  const [cfgS, ords, outs, reps, prevS] = await Promise.all([
+    db().doc(`${erp.erpCol('config')}/quietOutlets`).get(),
+    db().collection('orders').select('outletId', 'date', 'createdAt', 'total', 'deliveredTotal', 'status', 'createdBy', 'createdByName').get(),
+    db().collection('outlets').select('name', 'assignedRepId', 'createdBy', 'routeId', 'route', 'status', '_deleted').get(),
+    db().collection('users').where('role', '==', 'sales_rep').get().catch(() => none),
+    _QO().get(),
+  ]);
+  const cfg = QO.settings(cfgS.exists ? cfgS.data() : {});
+  const prev = Object.fromEntries(prevS.docs.map((d) => [d.id, d.data()]));
+  if (!cfg.on) {
+    for (let i = 0; i < prevS.docs.length; i += 400) { const b = db().batch(); prevS.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref)); await b.commit(); }
+    return { quiet: 0 };
+  }
+  const repName = Object.fromEntries(reps.docs.map((d) => [d.id, d.data().name || '']));
+  const outlets = {};
+  outs.docs.forEach((d) => { const o = d.data(); const rid = o.assignedRepId || ''; outlets[d.id] = { name: o.name, repId: rid, repName: repName[rid] || '', routeId: o.routeId, route: o.route, status: o.status, _deleted: o._deleted }; });
+  const orders = ords.docs.map((d) => { const v = d.data(); return { outletId: v.outletId, day: _qoDay(v), total: v.deliveredTotal != null ? v.deliveredTotal : v.total, status: v.status, repId: v.createdBy, repName: v.createdByName }; });
+  const today = _todayLocal(), nowIso = new Date().toISOString();
+  const list = QO.analyse(orders, { today, settings: cfg, outlets });
+  const quiet = list.filter((h) => h.level !== 'active');
+  const keep = new Set(quiet.map((h) => h.outletId));
+  const byId = Object.fromEntries(list.map((h) => [h.outletId, h]));
+  const wins = [];
+  const writes = quiet.map((h) => (b) => b.set(_QO().doc(h.outletId), QO.record(h, prev[h.outletId], today, nowIso)));
+  for (const [id, p] of Object.entries(prev)) {
+    if (keep.has(id)) continue;
+    writes.push((b) => b.delete(_QO().doc(id)));
+    const h = byId[id];
+    if (QO.wonBack(p, h)) { const w = QO.winDoc(p, h, today); wins.push(w); writes.push((b) => b.set(db().doc(`${erp.erpCol('quiet_wins')}/${id}_${h.lastOrder}`), w)); }
+  }
+  for (let i = 0; i < writes.length; i += 400) { const b = db().batch(); writes.slice(i, i + 400).forEach((w) => w(b)); await b.commit(); }
+  let told = 0;
+  if (tell && QO.weekday(today) === 1) {
+    if (cfg.tellRep) {
+      const byRep = {};
+      quiet.forEach((h) => { if (h.repId) (byRep[h.repId] = byRep[h.repId] || []).push(h); });
+      for (const [rep, l] of Object.entries(byRep)) {
+        const msg = QO.repMessage(l, _aaMoney);
+        try { await _sendPush(await _getTokenForUid(rep), msg.title, msg.body, msg.data); told++; } catch (e) { console.warn('[quiet outlets] rep push', rep, e.message); }
+      }
+    }
+    if (cfg.tellHead) {
+      const since = QO.dayStr(QO.dayNum(today) - 7);
+      const lastWeek = await db().collection(erp.erpCol('quiet_wins')).where('wonOn', '>=', since).get().catch(() => none);
+      const msg = QO.headSummary(quiet, lastWeek.docs.map((d) => d.data()), _aaMoney);
+      if (msg) {
+        const [u, e] = await Promise.all([
+          db().collection('users').where('role', '==', 'head_of_sales').get().catch(() => none),
+          db().collection(erp.erpCol('users')).where('role', '==', 'head_of_sales').get().catch(() => none),
+        ]);
+        const heads = [...new Set([...u.docs, ...e.docs].filter((d) => d.data().status !== 'inactive').map((d) => d.id))];
+        if (heads.length) { await _sendPush(await _aaTokens(heads), msg.title, msg.body, msg.data); told += heads.length; }
+      }
+    }
+  }
+  console.log(`[quiet outlets] ${quiet.length} quiet/lost, ${wins.length} won back, ${told} told`);
+  return { quiet: quiet.length, wins: wins.length };
+}
+exports.quietOutletsDaily = functions.runWith({ timeoutSeconds: 300, memory: '1GB' }).pubsub.schedule('31 7 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _quietRun(true); } catch (e) { console.error('[quiet outlets]', e.message); }
+  return null;
+});
+exports.quietOutletsSettings = functions.runWith({ timeoutSeconds: 300, memory: '1GB' }).firestore.document(`${erp.erpCol('config')}/quietOutlets`).onWrite(async () => {
+  try { await _quietRun(false); } catch (e) { console.error('[quiet outlets] settings', e.message); }
+  return null;
+});
+// A rep says why an outlet stopped ordering: shown on its record.
+exports.quietReasonAdded = functions.firestore.document(`${erp.erpCol('quiet_reasons')}/{id}`).onCreate(async (snap) => {
+  const r = snap.data();
+  if (!r.outletId) return null;
+  try {
+    await _QO().doc(r.outletId).update({ reason: r.reason, reasonNote: r.note || '', reasonBy: r.createdByName || '', reasonAt: r.createdAt || new Date().toISOString() });
+  } catch (e) { if (e.code !== 5) console.error('[quiet outlets] reason', e.message); }
+  return null;
+});
+
 // ═══════════════ BUDGET VS ACTUAL (functions/budget.js) ═══════════════
 // Every 3 hours: this month's spending per cost account against its budget
 // (stsb_budgets/{year}). When an account passes the alert level (90 % unless
