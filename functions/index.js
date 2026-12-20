@@ -3804,6 +3804,9 @@ exports.auditTrailSettings = _auditTrigger('Settings');
 const acc = require('./accounting');
 const AM = require('./approval-matrix');
 const _JOURNAL = () => db().collection(erp.erpCol('journal'));
+// Month-end close (functions/period-close.js): nothing is posted into a closed month.
+const PC = require('./period-close');
+const _PCSTATE = () => db().collection(erp.erpCol('period_close')).doc('state');
 // Month totals of the journal (acc.monthTotals): the accounting reports read
 // these and only the entries of the dates they need. Each month is split in
 // _JSHARDS docs YYYY-MM_n (a busy day's postings then rarely wait on each
@@ -3895,9 +3898,12 @@ async function _postLedger(kind, key, data) {
     if (!delta.length) return 0;
     if (!acc.balanced(delta)) throw new Error(`Unbalanced posting for ${key}`);
     const correction = posted.size > 0;
+    // Read in the transaction: a month closed meanwhile makes it run again.
+    const closed = PC.through((await tx.get(_PCSTATE())).data());
+    const when = PC.postingDate((!correction && want.date) || '', closed, _todayLocal());
     const ref = _JOURNAL().doc();
     const entry = {
-      date: (!correction && want.date) || _todayLocal(), sourceType: kind, sourceKey: key, sourceRef: want.ref || '',
+      date: when.date, ...(when.movedFrom ? { movedFrom: when.movedFrom } : {}), sourceType: kind, sourceKey: key, sourceRef: want.ref || '',
       memo: (correction ? 'Correction · ' : '') + (want.memo || ''), lines: delta,
       accounts: [...new Set(delta.map((l) => l.account))], total: delta.reduce((s, l) => s + l.debit, 0),
       auto: true, createdAt: new Date().toISOString(),
@@ -4028,6 +4034,10 @@ async function _postManual(ref0, id, r) {
   const ref = _JOURNAL().doc(`manual_${id}`);
   await db().runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) return;
+    // A month closed since the entry was asked for (it waited for approval):
+    // it is not posted; the person enters it again in the open month.
+    const closedErr = PC.dateProblem(r.date, PC.through((await tx.get(_PCSTATE())).data()));
+    if (closedErr) { tx.update(ref0, { status: 'refused', error: closedErr }); return; }
     const entry = { date: r.date, sourceType: 'manual', sourceKey: `manual:${id}`, sourceRef: String(r.ref || '').slice(0, 60),
       memo: String(r.memo || 'Journal entry').slice(0, 200), lines, accounts: [...new Set(lines.map((l) => l.account))],
       total: lines.reduce((s, l) => s + l.debit, 0), auto: false, createdBy: r.createdBy || '', createdByName: r.createdByName || '', createdAt: new Date().toISOString(),

@@ -771,3 +771,18 @@ ERP → Admin → **🗂️ Approval History** (`approvalHistory`; also for the 
 - **Export:** 📥 Excel or CSV of the rows shown by the filters (all of them, also past the 500 shown on screen).
 - Records someone cannot open are left out and named at the bottom. Logic: `functions/approval-history.js`. Discount decisions now also store the approver's name (`discountReviewedByName`).
 
+
+## 40. Month-end close
+
+ERP → Accounting → **🔒 Month-end Close** (`monthClose`; for the finance roles, the Director and ERP admins). Once Accounts have checked a month, they close it: the books are then **closed up to and including** that month (`stsb_period_close/state.through`).
+
+- **Who:** Finance, the Head of Accounts or an ERP admin closes. Only a month that has ended can be closed, and closing goes forward only (closing November also closes everything before it). An Accounts Assistant can see the page but not close.
+- **Before closing — the checklist:** entries dated in the months being closed that still wait (supplier bills, supplier payments, expenses, journals, write-offs, customer payments to accept), and the days of the month without a day close. These are warnings: closing is still allowed. Anything decided later is posted in the open month.
+- **Once closed:**
+  - No new supplier bill, supplier payment, supplier return, expense or journal entry can be dated in a closed month. The form says so, and the database refuses it.
+  - A bill or expense dated in a closed month keeps its amount, date, account, method and supplier. Paying an old bill and cancelling an old expense still work: they post in the open month.
+  - The server never posts a journal entry into a closed month. A change to an old record (a late approval, a cancellation, a payment accepted late) is posted **today**, and the entry keeps the date it would have had as `movedFrom`. A manual journal entry dated in a closed month (for example one approved after the close) is refused with the reason. Enter it again in the open month.
+  - So the month's figures in Financial Reports stay as they were when it was closed.
+- **Reopening:** the Director or the Head of Accounts (or an ERP admin) reopens a month with a reason of at least 10 characters. Reopening a month also reopens every month after it. Close it again once the correction is in.
+- **History:** every close and reopen, with who, when and the reason, is kept on the page (`stsb_period_close_log`, never changed or deleted). Reopenings also show in **Approval History** as "Books reopened".
+- Logic: `functions/period-close.js`. Rules: `_booksOpen`, `_pcEditOk` and the `stsb_period_close` rules in `firestore.rules`. Server: `_postLedger` and `_postManual` in `functions/index.js`.

@@ -707,6 +707,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/approval-matrix.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
+<script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -1029,9 +1030,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1393,6 +1394,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
+      <div class="sb-item" data-page="monthClose" onclick="goPage('monthClose')"><span class="ico">🔒</span> Month-end Close</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
       <div class="sb-item" data-page="approvalRules" onclick="goPage('approvalRules')"><span class="ico">⚖️</span> Approval Rules</div>
@@ -1444,6 +1446,7 @@ const pageConfig = {
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
   journal:        {title:'Journal',         icon:'📒'},
+  monthClose:     {title:'Month-end Close', icon:'🔒'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
   waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
@@ -1593,7 +1596,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -4777,6 +4780,7 @@ async function saveBill() {
   const billNo = document.getElementById('blNo').value.trim();
   const total = Math.round((parseFloat(document.getElementById('blTotal').value) || 0) * 100) / 100;
   if (!supplierId || !billNo || !(total > 0)) return showToast('Choose the supplier, and enter the invoice no. and total', 'warn');
+  { const pcErr = await _pcDateProblem(document.getElementById('blDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
   const btn = document.getElementById('blSave'); btn.disabled = true;
   try {
     const approval = await _apNeeds('supplier_bill', total);
@@ -4827,6 +4831,7 @@ window.paySupplier = async function(supplierId, billId) {
 };
 async function _saveSupplierPayment(supplierId, billId) {
   const amount = Math.round((parseFloat(document.getElementById('spAmt').value) || 0) * 100) / 100;
+  { const pcErr = await _pcDateProblem(document.getElementById('spDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
   if (!supplierId || !(amount > 0)) return showToast('Choose the supplier and enter the amount', 'warn');
   const btn = document.getElementById('spSave'); btn.disabled = true;
   try {
@@ -5078,6 +5083,7 @@ window.newExpense = function() {
   document.getElementById('exSave').onclick = async () => {
     const amount = Math.round((parseFloat(document.getElementById('exAmt').value) || 0) * 100) / 100;
     if (!(amount > 0)) return showToast('Enter the amount', 'warn');
+    { const pcErr = await _pcDateProblem(document.getElementById('exDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
     try {
       const approval = await _apNeeds('expense', amount);
       await addDoc(collection(_db, C('expenses')), { ...(approval ? { approval } : {}), date: document.getElementById('exDate').value || _localDate(), amount, account: Number(document.getElementById('exAcc').value),
@@ -5158,6 +5164,7 @@ window.dayClose = async function() {
     const d = document.getElementById('dcDate').value || date;
     const counted = parseFloat(document.getElementById('dcCount').value);
     if (!Number.isFinite(counted)) return showToast('Enter the cash counted', 'warn');
+    { const pcErr = await _pcDateProblem(d); if (pcErr) return showToast(pcErr, 'warn'); }
     let bookCash;
     try { bookCash = await _acClosing(1000, d); } catch (e) { return showToast('Error: ' + e.message, 'error'); }
     const difference = Math.round((counted - bookCash) * 100) / 100;
@@ -5391,6 +5398,7 @@ window.newJournal = function(tpl) {
     const lines = window._jnLines(), memo = document.getElementById('jnMemo').value.trim();
     if (!memo) return showToast('Say what the entry is', 'warn');
     if (lines.length < 2 || !AC().balanced(lines) || lines.some(l => l.debit && l.credit)) return showToast('Debits and credits must be equal (one side per line)', 'warn');
+    { const pcErr = await _pcDateProblem(document.getElementById('jnDate').value || _localDate()); if (pcErr) return showToast(pcErr, 'warn'); }
     try {
       const total = Math.round(lines.reduce((t, l) => t + l.debit, 0) * 100) / 100, approval = await _apNeeds('journal', total);
       const ref = await addDoc(collection(_db, C('journal_requests')), { date: document.getElementById('jnDate').value || _localDate(), ref: document.getElementById('jnRef').value.trim(), memo, lines, total,
@@ -5738,6 +5746,119 @@ window.ahExport = async function(kind) {
   const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
     { fileName: name + '.xlsx', columns: [{ width: 12 }, { width: 20 }, { width: 40 }, { width: 12 }, { width: 13 }, { width: 18 }, { width: 17 }, { width: 18 }, { width: 17 }, { width: 10 }, { width: 40 }] });
   if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
+// ── Month-end Close (/vendor/period-close.js) ──
+// Close the books up to a month that has ended; reopen with a reason
+// (Director, Head of Accounts). Nothing can then be dated into a closed
+// month (firestore.rules), and the server posts any later change in the
+// open month (functions/index.js _postLedger).
+async function _pcThrough() {
+  try { const s = await getDoc(doc(_db, C('period_close'), 'state')); return window.PeriodClose.through(s.exists() ? s.data() : null); }
+  catch (e) { console.warn('[month close]', e.code || e.message); return ''; }
+}
+// For forms: '' when the date can be used, else why not (shown to the person).
+async function _pcDateProblem(date) {
+  if (!window.PeriodClose) return '';
+  return window.PeriodClose.dateProblem(date, await _pcThrough());
+}
+const _pcWho = () => ({ uid: uid(), name: _user?.name || '', role: _user?.role || '', erpAdmin: _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role) });
+window.monthClosePage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  const P = window.PeriodClose;
+  if (!P) { mc.innerHTML = '<div class="card" style="padding:20px">Month-end close is still loading — refresh the page.</div>'; return; }
+  try {
+    const none = () => ({ docs: [] });
+    const pend = (col, w) => getDocs(query(collection(_db, C(col)), where(w[0], w[1], w[2]), limit(500))).catch(_soft(none, col));
+    const [st, logSnap, bills, spays, exps, jrs, wos, cols, dcs] = await Promise.all([
+      getDoc(doc(_db, C('period_close'), 'state')),
+      getDocs(query(collection(_db, C('period_close_log')), orderBy('at', 'desc'), limit(60))).catch(_soft(none, 'Close history')),
+      pend('purchase_invoices', ['approval.status', '==', 'pending']), pend('supplier_payments', ['approval.status', '==', 'pending']),
+      pend('expenses', ['approval.status', '==', 'pending']), pend('journal_requests', ['approval.status', '==', 'pending']),
+      pend('writeoffs', ['status', '==', 'pending']), pend('collections', ['status', '==', 'pending_erp']),
+      getDocs(collection(_db, C('day_closes'))).catch(_soft(none, 'Day closes')),
+    ]);
+    const state = st.exists() ? st.data() : null, thru = P.through(state), today = _localDate(), cur = P.monthOf(today);
+    const who = _pcWho(), canClose = P.mayClose(who), canReopen = P.mayReopen(who);
+    // Months that can be closed: after the last closed one, up to last month.
+    const last = P.prevMonth(cur), first = thru ? P.nextMonth(thru) : P.addMonths(cur, -12);
+    const closable = []; for (let m = last; m >= first && closable.length < 24; m = P.prevMonth(m)) closable.push(m);
+    const sel = window.__pcMonth && closable.includes(window.__pcMonth) ? window.__pcMonth : (thru ? closable[closable.length - 1] : closable[0]) || '';
+    const tag = (q, label, page, date) => q.docs.map(d => ({ label, page, date: date(d.data()) }));
+    const pending = [
+      ...tag(bills, 'Supplier bills', 'purchaseBills', v => v.date), ...tag(spays, 'Payments to suppliers', 'purchaseBills', v => v.date),
+      ...tag(exps, 'Expenses', 'expenses', v => v.date), ...tag(jrs, 'Journal entries', 'journal', v => v.date),
+      ...tag(wos, 'Bad-debt write-offs', 'writeOffs', v => v.date || String(v.requestedAt || '').slice(0, 10)),
+      ...tag(cols, 'Customer payments to accept', 'collections', v => v.date),
+    ];
+    const chk = sel ? P.checklist({ month: sel, thru, pending, closedDays: dcs.docs.map(d => d.id) }) : { items: [], open: 0 };
+    const closedMonths = []; if (thru) for (let m = thru; closedMonths.length < 24; m = P.prevMonth(m)) closedMonths.push(m);
+    const log = logSnap.docs.map(d => d.data());
+    const when = t => t ? new Date(t).toLocaleString(LOC.locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+    const status = `<div class="card" style="padding:16px;margin-bottom:14px;border-left:4px solid ${thru ? 'var(--acc)' : 'var(--ylw)'}">
+      <div style="font-size:16px;font-weight:700">${thru ? '🔒' : '🔓'} ${_esc(P.statusText(thru))}</div>
+      ${state ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">Last ${state.action === 'reopen' ? 'reopened' : 'closed'} by ${_esc(state.byName || '—')} · ${_esc(when(state.at))}${state.reason ? ` · “${_esc(state.reason)}”` : ''}</div>` : ''}
+      <div style="font-size:12px;color:var(--tx2);margin-top:8px">${thru ? `Nothing can be entered or changed with a date in ${_esc(P.label(thru))} or before. A later change to an old record is posted in the open month.` : 'Close a month once its figures are checked: nothing can then be entered into it or changed.'}</div></div>`;
+
+    const checkRows = chk.items.map(i => `<tr><td style="width:28px">${i.ok ? '✅' : '⚠️'}</td><td><strong>${_esc(i.label)}</strong>${i.ok ? '' : ` · ${i.count}`}${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
+      <td style="text-align:right">${i.page && !i.ok ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="goPage('${i.page}')">Open →</button>` : ''}</td></tr>`).join('');
+    const closeCard = !canClose ? '' : `<div class="card" style="padding:16px;margin-bottom:14px">
+      <div style="font-weight:700;margin-bottom:10px">Close the books</div>
+      ${closable.length ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><label style="font-size:12px;color:var(--tx2)">Close up to and including</label>
+        <select id="pcMonth" class="inp" style="max-width:220px" onchange="window.__pcMonth=this.value;monthClosePage()">${closable.map(m => `<option value="${m}"${m === sel ? ' selected' : ''}>${_esc(P.label(m))}</option>`).join('')}</select></div>
+        <div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Before closing${thru ? '' : ' (everything dated up to then)'}:</div>
+        <div class="twrap"><table><tbody>${checkRows}</tbody></table></div>
+        <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="pcClose()">🔒 Close up to ${_esc(P.label(sel))}</button>
+        ${chk.open ? `<span style="font-size:12px;color:var(--ylw)">${chk.open} item${chk.open === 1 ? '' : 's'} above to look at first — you can still close.</span>` : '<span style="font-size:12px;color:var(--acc)">All clear.</span>'}</div>`
+        : `<div style="font-size:12px;color:var(--tx3)">Every month that has ended is closed. ${_esc(P.label(cur))} can be closed once it ends.</div>`}</div>`;
+    const reopenCard = !canReopen || !thru ? '' : `<div class="card" style="padding:16px;margin-bottom:14px">
+      <div style="font-weight:700;margin-bottom:6px">Reopen a month</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Reopening a month also reopens every month after it. The reason is kept in the history below and in Approval History.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start">
+        <select id="pcReMonth" class="inp" style="max-width:220px">${closedMonths.map(m => `<option value="${m}">${_esc(P.label(m))}</option>`).join('')}</select>
+        <textarea id="pcReason" class="inp" rows="2" style="flex:1;min-width:240px" placeholder="Why it needs reopening (e.g. supplier bill for November arrived late)"></textarea>
+        <button class="btn btn-ghost" style="color:var(--red)" onclick="pcReopen()">🔓 Reopen</button></div></div>`;
+    const logRows = log.map(l => `<tr><td style="white-space:nowrap;font-size:12px">${_esc(when(l.at))}</td><td>${l.action === 'reopen' ? '🔓 Reopened' : '🔒 Closed'} ${_esc(P.label(l.month))}</td>
+      <td style="font-size:12px">${_esc(l.from ? P.label(l.from) : 'nothing')} → ${_esc(l.to ? P.label(l.to) : 'nothing')}</td><td style="font-size:12px">${_esc(l.byName || '—')}${l.byRole ? ` <span style="color:var(--tx3)">(${_esc(_apRole(l.byRole))})</span>` : ''}</td>
+      <td style="font-size:12px">${_esc(l.reason || '')}</td></tr>`).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">🔒 Month-end Close</div><div class="page-sub">Lock checked months so their figures can't change</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="monthClosePage()">↻ Refresh</button></div></div>
+      ${status}${closeCard}${reopenCard}
+      <div class="card" style="padding:16px"><div style="font-weight:700;margin-bottom:8px">History</div>
+        ${logRows ? `<div class="twrap"><table><thead><tr><th>When</th><th>What</th><th>Closed up to</th><th>By</th><th>Reason</th></tr></thead><tbody>${logRows}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">Nothing closed or reopened yet.</div>'}</div>`;
+  } catch (e) {
+    mc.innerHTML = `<div class="card" style="padding:20px;color:var(--red)">Couldn't load month-end close: ${_esc(e.message)}</div>`;
+  }
+};
+async function _pcWrite(action, month, reason) {
+  const P = window.PeriodClose, thru = await _pcThrough();
+  const logRef = doc(collection(_db, C('period_close_log')));
+  const ch = P.change(action, month, thru, _pcWho(), reason, new Date().toISOString(), logRef.id);
+  const b = writeBatch(_db);
+  b.set(logRef, ch.log);
+  b.set(doc(_db, C('period_close'), 'state'), ch.state);
+  await b.commit();
+}
+window.pcClose = async function() {
+  const P = window.PeriodClose, month = document.getElementById('pcMonth')?.value || '';
+  const why = P.closeProblem(month, await _pcThrough(), _localDate());
+  if (why) return showToast(why, 'warn');
+  if (!confirm(`Close the books up to and including ${P.label(month)}?\n\nNothing can then be entered or changed with a date in ${P.label(month)} or before. Only the Head of Accounts or a Director can reopen it.`)) return;
+  try { await _pcWrite('close', month); window.__pcMonth = ''; showToast(`Books closed up to ${P.label(month)} ✓`, 'success'); monthClosePage(); }
+  catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: closing needs Finance, the Head of Accounts or an ERP admin, and the month must have ended.' : 'Could not close: ' + e.message, 'error'); }
+};
+window.pcReopen = async function() {
+  const P = window.PeriodClose, month = document.getElementById('pcReMonth')?.value || '', reason = (document.getElementById('pcReason')?.value || '').trim();
+  const why = P.reopenProblem(month, await _pcThrough(), reason);
+  if (why) return showToast(why, 'warn');
+  if (!confirm(`Reopen ${P.label(month)}${P.afterReopen(month) ? ` (the books will be closed up to ${P.label(P.afterReopen(month))})` : ''}?`)) return;
+  window.__apDeciding = true; // a Director's reopening is one of their decisions
+  try { await _pcWrite('reopen', month, reason); showToast(`${P.label(month)} reopened`, 'success'); monthClosePage(); }
+  catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: only a Director or the Head of Accounts can reopen a month.' : 'Could not reopen: ' + e.message, 'error'); }
+  finally { window.__apDeciding = false; }
 };
 
 // ── Director Dashboard (/vendor/director-dash.js) ──

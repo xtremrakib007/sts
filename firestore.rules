@@ -1481,6 +1481,31 @@ service cloud.firestore {
                || (o.get('approval', null) == null ? _apDirectOk(kind, n.get(f, 0)) : o.approval.status == 'pending')));
     }
 
+    // ── Month-end close (functions/period-close.js: keep in step) ──────────
+    // stsb_period_close/state.through 'YYYY-MM': the books are closed up to
+    // and including that month. A date (YYYY-MM-DD) is in a closed month
+    // when it sorts at or before through + '-99'. An unknown date is open.
+    function _pcState() { return /databases/$(database)/documents/stsb_period_close/state; }
+    function _pcThrough() { return exists(_pcState()) ? get(_pcState()).data.get('through', '') : ''; }
+    function _booksOpen(date) {
+      let t = _pcThrough();
+      return t == '' || !(date is string) || date.size() != 10 || date > t + '-99';
+    }
+    // A bill or expense dated in a closed month: its money, date and account
+    // never change (payments against it and cancelling it still work — they
+    // post in the open month). PeriodClose.LOCKED_FIELDS.
+    function _pcEditOk() {
+      return (_booksOpen(resource.data.get('date', null)) && _booksOpen(request.resource.data.get('date', null)))
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'total', 'amount', 'account', 'method', 'supplierId', 'billNo', 'lines', 'subtotal', 'tax']);
+    }
+    // The current month in Malaysia (UTC+8), 'YYYY-MM'.
+    function _pcNowMonth() {
+      let t = request.time + duration.value(8, 'h');
+      return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month());
+    }
+    function _pcMayClose() { return isStsbERPAdmin() || stsbActive('finance') || stsbActive('head_of_accounts'); }
+    function _pcMayReopen() { return isStsbERPAdmin() || isStsbDirector() || stsbActive('head_of_accounts'); }
+
     // ── Staff chat: private and group, end-to-end encrypted ──────────────
     // (js/staff-chat-core.js). The database only holds public keys, wrapped
     // chat keys and ciphertext; these rules decide who may see and write them.
@@ -2061,8 +2086,9 @@ service cloud.firestore {
     // right with another entry, so the supplier's statement always adds up.
     match /stsb_purchase_invoices/{billId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_bill', request.resource.data.get('total', null));
-      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total'))
+      allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_bill', request.resource.data.get('total', null))
+        && _booksOpen(request.resource.data.get('date', null));
+      allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk())
         || _apDecision('supplier_bill', resource.data.get('total', 0));
       allow delete: if false;
     }
@@ -2071,6 +2097,7 @@ service cloud.firestore {
     match /stsb_supplier_payments/{payId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_payment', request.resource.data.get('amount', null))
+        && _booksOpen(request.resource.data.get('date', null))
         && (request.resource.data.get('approval', null) == null
             || (request.resource.data.get('allocations', []).size() == 0 && request.resource.data.get('unapplied', 0) == 0));
       allow update: if _apDecision('supplier_payment', resource.data.get('amount', 0));
@@ -2078,7 +2105,7 @@ service cloud.firestore {
     }
     match /stsb_supplier_returns/{retId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin();
+      allow create: if isStsbFinanceAdmin() && _booksOpen(request.resource.data.get('date', null));
       allow update, delete: if false;
     }
     // Accounting (functions/accounting.js). The journal is written only by
@@ -2102,6 +2129,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['date', 'ref', 'memo', 'lines', 'total', 'approval', 'createdBy', 'createdByName', 'createdAt'])
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.lines is list && request.resource.data.lines.size() <= 50
+        && _booksOpen(request.resource.data.get('date', null))
         && _apCreateOk('journal', request.resource.data.get('total', null));
       allow update: if resource.data.get('status', '') == '' && _apDecision('journal', resource.data.get('total', 0));
       allow delete: if false;
@@ -2109,8 +2137,9 @@ service cloud.firestore {
     // Expenses: corrected by cancelling (status void), never deleted.
     match /stsb_expenses/{expId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin() && _apCreateOk('expense', request.resource.data.get('amount', null));
-      allow update: if (isStsbFinanceAdmin() && _apEditOk('expense', 'amount'))
+      allow create: if isStsbFinanceAdmin() && _apCreateOk('expense', request.resource.data.get('amount', null))
+        && _booksOpen(request.resource.data.get('date', null));
+      allow update: if (isStsbFinanceAdmin() && _apEditOk('expense', 'amount') && _pcEditOk())
         || _apDecision('expense', resource.data.get('amount', 0));
       allow delete: if false;
     }
@@ -2340,6 +2369,48 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
         && request.resource.data.outletIds is list && request.resource.data.items is map && request.resource.data.rules is list;
       allow delete: if isStsbFinanceAdmin();
+    }
+
+    // Month-end close (ERP → Month-end Close; functions/period-close.js).
+    // state: { through, prev, action, month, by, byName, byRole, at, logId,
+    // reason? }. Closing moves `through` forward to a month that has ended;
+    // reopening moves it back, with a reason, by the Director or the Head of
+    // Accounts. Each change comes with its log entry (same batch), and the
+    // log is never changed or deleted.
+    match /stsb_period_close/{docId} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create, update: if docId == 'state'
+        && request.resource.data.keys().hasOnly(['through', 'prev', 'action', 'month', 'by', 'byName', 'byRole', 'at', 'logId', 'reason'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.prev == (resource == null ? '' : resource.data.get('through', ''))
+        && request.resource.data.through is string
+        && request.resource.data.logId is string
+        && existsAfter(/databases/$(database)/documents/stsb_period_close_log/$(request.resource.data.logId))
+        && getAfter(/databases/$(database)/documents/stsb_period_close_log/$(request.resource.data.logId)).data.to == request.resource.data.through
+        && (
+          (request.resource.data.action == 'close' && _pcMayClose()
+            && request.resource.data.through.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+            && request.resource.data.through > request.resource.data.prev
+            && request.resource.data.through < _pcNowMonth()
+            && request.resource.data.month == request.resource.data.through)
+          || (request.resource.data.action == 'reopen' && _pcMayReopen()
+            && request.resource.data.prev != ''
+            && request.resource.data.through.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+            && request.resource.data.through < request.resource.data.month
+            && request.resource.data.month <= request.resource.data.prev
+            && request.resource.data.reason is string && request.resource.data.reason.size() >= 10)
+        );
+      allow delete: if false;
+    }
+    match /stsb_period_close_log/{logId} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create: if request.resource.data.by == request.auth.uid
+        && request.resource.data.keys().hasOnly(['action', 'month', 'from', 'to', 'by', 'byName', 'byRole', 'at', 'reason'])
+        && getAfter(_pcState()).data.logId == logId
+        && getAfter(_pcState()).data.through == request.resource.data.to
+        && getAfter(_pcState()).data.prev == request.resource.data.from
+        && getAfter(_pcState()).data.action == request.resource.data.action;
+      allow update, delete: if false;
     }
 
     match /stsb_config/{configId} {

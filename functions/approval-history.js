@@ -61,6 +61,11 @@
         amount: num(d.estimatedValue), what: [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.createdAt, decidedBy: d.approvedBy, decidedByName: d.approvedByName,
         decidedAt: d.decidedAt, note: d.decisionNote } : null) },
+    // Not under the Approval Rules, but a decision the auditors look for:
+    // a closed month reopened (functions/period-close.js), with the reason.
+    books_reopen: { col: 'period_close_log', label: 'Books reopened', icon: '🔓', page: 'monthClose', where: ['action', '==', 'reopen'], extra: true,
+      row: (d) => (d.action === 'reopen' ? { outcome: 'approved', amount: 0, what: [`reopened ${d.month || ''}`, d.to ? `closed up to ${d.to} now` : 'nothing closed now'],
+        askedBy: d.by, askedByName: d.byName, askedAt: d.at, decidedBy: d.by, decidedByName: d.byName, decidedAt: d.at, note: d.reason } : null) },
   };
 
   /**
