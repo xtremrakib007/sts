@@ -1865,3 +1865,24 @@ describe('Must-sell list (config/mustSell)', () => {
     await assertSucceeds(getDoc(doc(as('driver'), 'config/mustSell')));
   });
 });
+
+describe('Access conflicts allowed by the Director', () => {
+  const v = (u, by, extra = {}) => ({ uid: u, rule: 'staff_payroll', reason: 'Only one HR person', until: '2027-03-31', by, byName: by, at: 'now', ...extra });
+  test('the Director allows (never their own); finance cannot', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+    });
+    await assertSucceeds(setDoc(doc(as('director'), 'stsb_access_conflicts/hr1__staff_payroll'), v('hr1', 'director')));
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_conflicts/director__staff_payroll'), v('director', 'director')), 'not their own');
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_conflicts/hr1__journal'), v('hr1', 'director')), 'id matches uid and rule');
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_conflicts/hr2__staff_payroll'), v('hr2', 'director', { reason: 'ok' })), 'a real reason');
+    await assertFails(setDoc(doc(as('director'), 'stsb_access_conflicts/hr3__staff_payroll'), v('hr3', 'someone')), 'stamped with who');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_access_conflicts/hr4__staff_payroll'), v('hr4', 'finance')), 'not finance');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_access_conflicts/hr5__staff_payroll'), v('hr5', 'rep')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_access_conflicts/hr1__staff_payroll')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_access_conflicts/hr1__staff_payroll')));
+    await assertSucceeds(deleteDoc(doc(as('director'), 'stsb_access_conflicts/hr1__staff_payroll')));
+  });
+});

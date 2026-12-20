@@ -710,6 +710,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/access-review.js"></script>
+<script defer src="/vendor/access-conflicts.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -6195,22 +6196,104 @@ window.accessReviewPage = async function(reload) {
   if (!window.__arData || reload) {
     mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Reading who has access…</div>';
     try {
-      const [latest, cfg, log] = await Promise.all([
+      const [latest, cfg, log, allows] = await Promise.all([
         getDoc(doc(_db, C('access_review'), 'latest')),
         getDoc(doc(_db, C('config'), 'approvals')).catch(_soft(() => null, 'Approval Rules')),
         getDocs(query(collection(_db, 'audit_trail'), where('kind', 'in', ['user', 'erp_user']), orderBy('at', 'desc'), limit(200)))
           .catch(_soft(() => ({ docs: [] }), 'Access changes')),
+        getDocs(collection(_db, C('access_conflicts'))).catch(_soft(() => ({ docs: [] }), 'Allowed conflicts')),
       ]);
       window.__arData = {
         latest: latest.exists() ? latest.data() : null,
         cfg: cfg && cfg.exists() ? cfg.data() : {},
         log: log.docs.map(d => d.data()),
+        allows: Object.fromEntries(allows.docs.map(d => [d.id, d.data()])),
       };
     } catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
   }
   _arRender();
 };
 window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
+
+// ── Access conflicts (/vendor/access-conflicts.js) ──
+// One person who can both do something and approve or check it. Worked out
+// live from each role's pages, the Sales App role and the Approval Rules;
+// the Director (or the owner) can allow one for a while, with a reason
+// (stsb_access_conflicts/{uid}__{rule}).
+const _arCanAllow = () => _appRole === 'director' || _arOwner();
+function _arConflicts(D, staff, modes) {
+  const AC = window.AccessConflicts, AR = window.AccessReview, AM = window.ApprovalMatrix;
+  if (!AC || !AR) return null;
+  return AC.find(staff, p => AC.capabilities(p, AR.pagesFor(p.role, modes), AM ? AR.approvalLimits(D.cfg, p, AM) : []),
+    { allows: D.allows || {}, today: _localDate(), isOff: AR.isOff, isOwner: AR.isOwner });
+}
+function _arConflictsHtml(CF) {
+  const st = window.__arState;
+  const badge = (c) => c.level === 'high' ? '<span class="badge badge-red">High</span>' : '<span class="badge" style="background:rgba(234,179,8,.15);color:var(--ylw)">Medium</span>';
+  const me = uid();
+  const row = (c, allowedRow) => `<tr>
+    <td>${badge(c)}</td>
+    <td><b>${_esc(c.name)}</b><div style="font-size:11px;color:var(--tx3)">${_esc(_apRole(c.role))}</div></td>
+    <td style="font-size:12px">${_esc(c.a)}<br><b>and</b> ${_esc(c.b.charAt(0).toLowerCase() + c.b.slice(1))}</td>
+    <td style="font-size:12px;max-width:260px">${_esc(c.why)}<div style="color:var(--tx3);margin-top:3px">Fix: ${_esc(c.fix)}</div>
+      ${c.allowExpired ? `<div style="color:var(--ylw);margin-top:3px">Allowance ended ${_esc(c.allowExpired)}</div>` : ''}
+      ${allowedRow ? `<div style="color:var(--acc);margin-top:3px">✓ Allowed until ${_esc(c.allow.until)} by ${_esc(c.allow.byName || '')}: “${_esc(c.allow.reason || '')}”</div>` : ''}</td>
+    <td>${_arCanAllow() && c.uid !== me ? (allowedRow
+      ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="arWithdraw('${_esc(c.uid)}','${_esc(c.rule)}')">Withdraw</button>`
+      : `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="arAllow('${_esc(c.uid)}','${_esc(c.rule)}')">Allow…</button>`) : ''}</td></tr>`;
+  const head = '<thead><tr><th>Level</th><th>Staff</th><th>Can</th><th>Risk and fix</th><th></th></tr></thead>';
+  return `<div class="card" id="arConflicts" style="padding:12px 14px;margin-bottom:14px;${CF.open.length ? `border-left:4px solid ${CF.counts.high ? 'var(--red)' : 'var(--ylw)'}` : ''}">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><div style="font-weight:700">⚠️ Access conflicts</div>
+      <span style="font-size:12px;color:var(--tx3)">People who can both do something and approve or check it. Owners are not listed.</span>
+      <span style="flex:1"></span><button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="arConflictsExport()">📥 Excel</button></div>
+    ${CF.open.length ? `<div class="twrap"><table>${head}<tbody>${CF.open.map(c => row(c, false)).join('')}</tbody></table></div>`
+      : '<div style="font-size:13px;color:var(--acc);padding:6px 0">✓ No open conflicts.</div>'}
+    ${CF.allowed.length ? `<div style="margin-top:10px"><a href="#" onclick="arSet('allowedOpen', __arState.allowedOpen ? '' : '1');return false" style="font-size:12px">${st.allowedOpen ? '▾' : '▸'} Reviewed and allowed (${CF.allowed.length})</a>
+      ${st.allowedOpen ? `<div class="twrap" style="margin-top:6px"><table>${head}<tbody>${CF.allowed.map(c => row(c, true)).join('')}</tbody></table></div>` : ''}</div>` : ''}
+  </div>`;
+}
+window.arAllow = async function(personUid, rule) {
+  const AC = window.AccessConflicts, R = AC.RULE[rule];
+  const p = ((window.__arData.latest || {}).staff || []).find(x => x.uid === personUid) || { name: personUid };
+  const reason = prompt(`Allow ${p.name} to keep both?\n\n${R.why}\n\nWhy do they need both? (e.g. only one accountant; the Director checks the payments list every Friday)`, '');
+  if (reason === null) return;
+  const def = _localDate(new Date(Date.now() + 90 * 86400000));
+  const until = prompt('Allowed until (YYYY-MM-DD, at most a year). Look at it again then.', def);
+  if (until === null) return;
+  const err = AC.allowError({ reason, until: until.trim(), today: _localDate(), uid: personUid, me: uid() });
+  if (err) { showToast(err, 'error'); return; }
+  window.__apDeciding = true;
+  try {
+    await setDoc(doc(_db, C('access_conflicts'), AC.key(personUid, rule)), { uid: personUid, rule, reason: reason.trim(), until: until.trim(),
+      by: uid(), byName: _user?.name || _user?.email || '', at: new Date().toISOString() });
+    window.__arData.allows[AC.key(personUid, rule)] = { uid: personUid, rule, reason: reason.trim(), until: until.trim(), by: uid(), byName: _user?.name || _user?.email || '' };
+    showToast('Allowed — it moves to "Reviewed and allowed"', 'success');
+    _arRender();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+  finally { window.__apDeciding = false; }
+};
+window.arWithdraw = async function(personUid, rule) {
+  if (!confirm('Withdraw this allowance? The conflict shows as open again.')) return;
+  const AC = window.AccessConflicts;
+  window.__apDeciding = true;
+  try {
+    await deleteDoc(doc(_db, C('access_conflicts'), AC.key(personUid, rule)));
+    delete window.__arData.allows[AC.key(personUid, rule)];
+    _arRender();
+  } catch (e) { showToast('Could not withdraw: ' + e.message, 'error'); }
+  finally { window.__apDeciding = false; }
+};
+window.arConflictsExport = async function() {
+  const D = window.__arData, CF = _arConflicts(D, (D.latest && D.latest.staff) || [], { limited: LIMITED_MODES, pages: MODE_PAGES });
+  if (!CF) return;
+  const [header, ...body] = window.AccessConflicts.sheet(CF).map((r, i) => i ? r.map(v => typeof v === 'string' ? _xlSafe(v) : v) : r);
+  const name = `access-conflicts-${_localDate()}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, body);
+  const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: [{ width: 14 }, { width: 9 }, { width: 22 }, { width: 18 }, { width: 30 }, { width: 30 }, { width: 50 }, { width: 50 }, { width: 13 }, { width: 40 }, { width: 18 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
 function _arRender() {
   const mc = document.getElementById('mainContent');
   const AR = window.AccessReview, AM = window.ApprovalMatrix, D = window.__arData, st = window.__arState;
@@ -6218,6 +6301,7 @@ function _arRender() {
   const staff = (D.latest && D.latest.staff) || [];
   const modes = { limited: LIMITED_MODES, pages: MODE_PAGES };
   const S = AR.summary(staff, now);
+  const CF = _arConflicts(D, staff, modes);
   const q = st.q.trim().toLowerCase();
   const rows = staff.filter(p => (!q || [p.name, p.email, p.jobTitle, p.role, _apRole(p.role)].join(' ').toLowerCase().includes(q))
     && (!st.show || (st.show === 'inactive' ? AR.inactive(p, now) : st.show === 'off' ? AR.isOff(p) : st.show === 'twostep' ? !AR.isOff(p) && AR.twoStep(p) === 'off' : st.show === 'on' ? !AR.isOff(p) : true)));
@@ -6270,7 +6354,9 @@ function _arRender() {
       ${tile(`Not used ${AR.INACTIVE_DAYS}+ days`, S.inactive, S.inactive ? 'switch off if they left' : 'none', S.inactive ? 'var(--red)' : 'var(--acc)', 'inactive')}
       ${tile('Two-step not set up', S.twoStepMissing, D.latest && D.latest.twoStepRequired ? 'required for admins' : 'optional (off for the company)', S.twoStepMissing ? 'var(--ylw)' : 'var(--acc)', 'twostep')}
       ${tile('Owners', S.owners, 'see and change everything', 'var(--pur)', 'on')}
+      ${CF ? `<div class="kpi" style="--kpi-color:${CF.counts.high ? 'var(--red)' : CF.open.length ? 'var(--ylw)' : 'var(--acc)'};cursor:pointer" onclick="document.getElementById('arConflicts')?.scrollIntoView({behavior:'smooth'})"><div class="kpi-val" style="font-size:20px">${CF.open.length}</div><div class="kpi-lbl">⚠️ Access conflicts</div><div class="kpi-delta">${CF.open.length ? `${CF.counts.high} high · ${CF.counts.people} ${CF.counts.people === 1 ? 'person' : 'people'}` : 'none open'}</div></div>` : ''}
     </div>
+    ${CF ? _arConflictsHtml(CF) : ''}
     <div class="card" style="padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input class="finp" placeholder="Search name, email, role…" value="${_esc(st.q)}" style="max-width:260px" oninput="__arState.q=this.value;clearTimeout(window.__arT);window.__arT=setTimeout(_arRender,250)">
       <select class="finp" style="max-width:220px" onchange="arSet('show',this.value)">${shows.map(([v, l]) => `<option value="${v}"${st.show === v ? ' selected' : ''}>${_esc(l)}</option>`).join('')}</select>
@@ -6400,6 +6486,18 @@ window.directorDashPage = async function() {
       const net = (await _bvMonthsNet())[today.slice(0, 7)] || {};
       return window.Budget.compare(bud, today.slice(0, 7), net, a => _acName(a), { chart: AC().CHART, today });
     })().catch(_soft(() => null, 'Budget'));
+    // Access conflicts (Who has access): the open ones, high first.
+    const CFX = await (async () => {
+      if (!window.AccessConflicts) return null;
+      const [latest, cfg, allows] = await Promise.all([getDoc(doc(_db, C('access_review'), 'latest')), getDoc(doc(_db, C('config'), 'approvals')).catch(() => null),
+        getDocs(collection(_db, C('access_conflicts'))).catch(_soft(() => ({ docs: [] }), 'Allowed conflicts'))]);
+      if (!latest.exists()) return null;
+      return _arConflicts({ cfg: cfg && cfg.exists() ? cfg.data() : {}, allows: Object.fromEntries(allows.docs.map(d => [d.id, d.data()])) },
+        latest.data().staff || [], { limited: LIMITED_MODES, pages: MODE_PAGES });
+    })().catch(_soft(() => null, 'Access conflicts'));
+    const cfCard = !CFX || !CFX.open.length ? '' : card(`⚠️ Access conflicts · ${CFX.open.length}`,
+      `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">${CFX.counts.high} high · ${CFX.counts.people} ${CFX.counts.people === 1 ? 'person' : 'people'} can both do and approve the same thing</div>`
+      + rows(CFX.open.slice(0, 5), c => `<tr><td style="font-size:12px">${c.level === 'high' ? '🔴' : '🟡'} ${_esc(c.name)}</td><td style="font-size:12px;color:var(--tx3)">${_esc(c.a)} + ${_esc(c.b.charAt(0).toLowerCase() + c.b.slice(1))}</td></tr>`), 'accessReview');
     const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
       + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
@@ -6429,6 +6527,7 @@ window.directorDashPage = async function() {
         ${tile('Stock value', fmt(R.stock.value), `${R.stock.low.length} low · ${ex.filter(x => x.expired).length} expired`, 'var(--pur)', 'stockValue')}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:16px">
+        ${cfCard}
         ${bvCard}
         ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,
           rows(W.kinds, k => `<tr><td>${k.icon} ${_esc(k.label)}</td><td style="text-align:right">${k.count}</td><td style="text-align:right">${k.amount ? fmt(k.amount) : ''}</td><td style="text-align:right;color:${k.oldestHours >= 24 ? 'var(--red)' : 'var(--tx3)'};font-size:11px">${DD.ageText(k.oldestHours)}</td></tr>`) || empty('Nothing waiting.'), 'approvals')}
