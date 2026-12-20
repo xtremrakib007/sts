@@ -36,17 +36,36 @@ firebase.initializeApp({
 // Fires when the user taps the OS notification banner.
 // Focuses or opens the app, then posts NOTIF_CLICK so fcm.js
 // can navigate to the right screen.
+// One-tap approvals (functions/quick-approve.js): ✅ Approve posts the
+// alert's single-use token to the server, which checks the chain of command
+// again and answers with what happened; that is shown as a notification.
+// Nothing else is sent: the token is the person's, for that request only.
+function quickApprove(data) {
+  return fetch(data.qurl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: data.qt }) })
+    .then((r) => r.json())
+    .catch(() => ({ ok: false, title: 'Could not approve', text: 'No connection. Open the ERP to decide.' }))
+    .then((out) => self.registration.showNotification(out.title || (out.ok ? 'Approved' : 'Could not approve'), {
+      body: out.text || out.body || '', icon: '/icon-192.png', tag: (data.notifId || 'apr') + '_done',
+      data: out.ok ? {} : { screen: 'approvals', type: 'approval', kind: data.kind, id: data.id },
+    }));
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   // Shown by the Firebase SDK itself: the push is under FCM_MSG.
   const raw    = event.notification.data || {};
   const data   = raw.FCM_MSG ? (raw.FCM_MSG.data || {}) : raw;
+  if (event.action === 'approve' && data.qt && /^https:\/\/[a-z0-9.-]+\.cloudfunctions\.net\/quickDecision$/.test(data.qurl || '')) {
+    event.waitUntil(quickApprove(data));
+    return;
+  }
   const screen = data.screen || null;
   const notifId = data.notifId || null;
-  // Everything the app needs to open the exact record (order, outlet …).
+  // Everything the app needs to open the exact record (order, outlet,
+  // the request an approval alert is about …).
   const target = {};
-  ['screen', 'type', 'orderId', 'outletId', 'collectionId', 'notifId'].forEach((k) => { if (data[k]) target[k] = String(data[k]).slice(0, 200); });
+  ['screen', 'type', 'orderId', 'outletId', 'collectionId', 'notifId', 'kind', 'id'].forEach((k) => { if (data[k]) target[k] = String(data[k]).slice(0, 200); });
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

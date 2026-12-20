@@ -1086,6 +1086,8 @@ function _pushBtn(state) {
 }
 function _portalNotifOpen(data) {
   const page = data && data.screen;
+  // An approval alert: open that request on top of the Approvals Inbox (one-tap review).
+  if (page === 'approvals' && data.id) window.__apFocus = { kind: String(data.kind || ''), id: String(data.id) };
   if (page && pageConfig[page]) window.goPage(page);
 }
 window._portalPush = async function(interactive) {
@@ -8439,6 +8441,53 @@ async function _approvalsBadge() {
     setBadge('badgeWriteOffs', items.filter(i => i.key === 'writeOff' && i.mine).length);
   } catch (e) { console.warn('[approvals] badge', e.message); }
 }
+// The request an approval alert was about, large, on top of the inbox (a
+// phone opens it from the notification): what, how much, who asked and why,
+// the steps so far, a bill's match with its order, and the decision buttons.
+async function _apFocusCard(all) {
+  const f = window.__apFocus;
+  if (!f) return '';
+  const i = all.find(x => String(x.id) === f.id);
+  const close = `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="window.__apFocus=null;approvalsPage()">✕</button>`;
+  if (!i) return `<div class="card" style="padding:14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-size:13px">This request is no longer waiting: it was decided or withdrawn.</div>${close}</div>`;
+  const A = window.Approvals, now = Date.now(), own = A.ownRequest(i, uid());
+  let match = '';
+  if (i.key === 'bill') {
+    const b = await getDoc(doc(_db, C('purchase_invoices'), i.id)).then(x => x.exists() ? x.data() : null).catch(() => null);
+    if (b && b.match) match = `<div style="margin-top:8px;font-size:13px">${_twmBadge(b)} ${b.match.status === 'mismatch' ? _esc((b.match.issues || []).join(' · ')) : b.match.status === 'matched' ? 'Matches the order and the goods received.' : ''}</div>`;
+  }
+  const big = 'padding:12px 18px;font-size:15px;flex:1;min-width:140px';
+  return `<div class="card" style="padding:16px;margin-bottom:14px;border-left:4px solid var(--ylw)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="font-size:12px;color:var(--tx3)">${i.icon} ${_esc(i.label)} · waiting ${_esc(A.age(i.atMs, now) || '—')}</div>${close}</div>
+    <div style="font-size:18px;font-weight:700;margin-top:4px">${_esc(i.title)}</div>
+    <div style="font-size:26px;font-weight:700;font-family:'DM Mono',monospace;margin:6px 0">${i.amount ? (i.unit ? `${i.amount} ${_esc(i.unit)}` : fmt(i.amount)) : '—'}</div>
+    ${i.detail ? `<div style="font-size:13px;color:var(--tx2)">${_esc(i.detail)}</div>` : ''}
+    <div style="font-size:13px;margin-top:6px">${i.who ? `Asked by <strong>${_esc(i.who)}</strong>` : ''}${i.why ? ` · “${_esc(i.why)}”` : ''}</div>
+    ${i.steps.length ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">🪜 ${_esc(_apTrail(i.steps))}</div>` : ''}${match}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${!i.mine
+      ? `<div style="font-size:13px;color:var(--tx3)">${own ? 'You asked for this: someone else decides.' : `It waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))} now, not you.`}</div>`
+      : i.inbox ? `<button class="btn btn-primary" style="${big}" onclick="window.__apFocus=null;_apDecide('${i.key}','${_esc(i.id)}',true)">${i.final ? '✓ Approve' : `✓ Approve → ${_esc(_apRole(i.next))}`}</button><button class="btn btn-ghost" style="${big}" onclick="window.__apFocus=null;_apDecide('${i.key}','${_esc(i.id)}',false)">✖ Turn down</button>`
+      : `<button class="btn btn-primary" style="${big}" onclick="window.__apFocus=null;goPage('${_esc(i.page)}')">Open to decide →</button>`}</div></div>`;
+}
+// One-tap approvals (functions/quick-approve.js): the ✅ Approve button on
+// alerts, the largest amount it may approve, the 8 am summary.
+window.qaSettings = async function() {
+  const s = await getDoc(doc(_db, C('config'), 'quickApprove')).catch(() => null);
+  const c = { on: true, maxAmount: 5000, morning: true, ...(s && s.exists() ? s.data() : {}) };
+  _stockModal('mQa', '📱 Phone approvals', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Approval alerts for supplier bills, payments, payment runs, expenses, journal entries, credit limits and purchase orders can carry an <b>✅ Approve</b> button (in Chrome or Edge on Android and computers; on an iPhone a tap opens the request). The server checks the Approval Rules again: within the person's limit it is approved, above it passed up. Turning down always opens the request, to give a reason.</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" id="qaOn"${c.on !== false ? ' checked' : ''}> ✅ Approve button on alerts</label>
+    <div class="fgrp"><label class="flbl">Only up to this amount (above it: review in the ERP)</label><input class="finp" id="qaMax" type="number" min="0" step="100" value="${Number(c.maxAmount) || 0}"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="qaMorning"${c.morning !== false ? ' checked' : ''}> 8 am summary to each approver of what waits for them (Monday to Saturday)</label>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mQa')">Close</button><button class="btn btn-primary" onclick="qaSave()">Save</button>`);
+};
+window.qaSave = async function() {
+  try {
+    await setDoc(doc(_db, C('config'), 'quickApprove'), { on: document.getElementById('qaOn').checked, maxAmount: Math.max(0, parseFloat(document.getElementById('qaMax').value) || 0),
+      morning: document.getElementById('qaMorning').checked, updatedBy: uid(), updatedAt: new Date().toISOString() });
+    closeModal('mQa'); showToast('Saved ✓', 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
 window.approvalsPage = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
@@ -8448,6 +8497,7 @@ window.approvalsPage = async function() {
     // Waiting for someone else under the Approval Rules: listed apart.
     const items = all.filter(i => i.mine), others = all.filter(i => !i.mine);
     window.__apItems = items;
+    const focusCard = await _apFocusCard(all);
     setBadge('badgeApprovals', items.length);
     const st = window.__apState = window.__apState || { key: '' };
     const now = Date.now(), S = A.summary(items, now);
@@ -8470,7 +8520,8 @@ window.approvalsPage = async function() {
     }).join('');
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">Approvals Inbox</div><div class="page-sub">${S.total} waiting${S.overADay ? ` · <span style="color:var(--red)">${S.overADay} for more than a day</span>` : ''} · oldest first</div></div>
-        <div class="srch-bar"><button class="btn btn-ghost" onclick="approvalsPage()">🔄 Refresh</button></div></div>
+        <div class="srch-bar">${_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role) ? '<button class="btn btn-ghost" onclick="qaSettings()">📱 Phone approvals</button>' : ''}<button class="btn btn-ghost" onclick="approvalsPage()">🔄 Refresh</button></div></div>
+      ${focusCard}
       ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${chips}</div>` : ''}
       ${failed.length ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--ylw)">⚠️ Could not read: ${_esc(failed.join(', '))} — open those pages to check.</div>` : ''}
       <div class="card"><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Why / who asked</th><th>Waiting</th><th></th></tr></thead>
