@@ -192,7 +192,35 @@
 
   const countLabel = (n) => (n ? `${n} visit${n === 1 ? '' : 's'} this week` : 'Not visited this week');
 
-  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, requestable, weekCounts, countLabel };
+  /**
+   * The rep's outlets for today, in one list (New Order opens on it): the
+   * outlets of today's planned routes, then the extras for today only
+   * (temporary: they drop off tomorrow): routes and outlets an admin opened
+   * (grants) and outlets the rep opened from "All routes" today (added).
+   * Only outlets the person may order for (v.ids) are listed.
+   * v: view(...); extra: { routeIds, outletIds, added } (all optional).
+   * @return {{outlet, route: object|null, today: boolean, temp: boolean}[]}
+   */
+  function todayList(v, extra) {
+    if (!v) return [];
+    const x = extra || {};
+    const out = [], seen = new Set(), where = {}, routeOf = {};
+    (v.routes || []).forEach((c) => c.outlets.forEach((o) => { where[o.id] = o; routeOf[o.id] = c.route; }));
+    [v.loose, v.opened, v.recent].forEach((l) => (l || []).forEach((o) => { if (!where[o.id]) where[o.id] = o; }));
+    const add = (o, temp) => {
+      if (!o || seen.has(o.id) || (v.ids && !v.ids.has(o.id))) return;
+      seen.add(o.id);
+      out.push({ outlet: o, route: routeOf[o.id] || null, today: !temp, temp: !!temp });
+    };
+    (v.routes || []).filter((c) => c.planned).forEach((c) => c.outlets.forEach((o) => add(o, false)));
+    const routeIds = new Set(x.routeIds || []);
+    (v.routes || []).filter((c) => c.opened || routeIds.has(c.route.id)).forEach((c) => c.outlets.forEach((o) => add(o, true)));
+    (v.opened || []).forEach((o) => add(o, true));
+    [...(x.outletIds || []), ...(x.added || [])].forEach((id) => add(where[id], true));
+    return out;
+  }
+
+  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, requestable, todayList, weekCounts, countLabel };
   root.RouteAccess = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

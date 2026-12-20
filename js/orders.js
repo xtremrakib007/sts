@@ -251,7 +251,7 @@ function _ordGateSkip(){
 // their own / all / only today's), plus what an admin opened for them today
 // (routeRequests) and outlets they visited on the last few days. Logic:
 // js/route-access.js. Admins, managers and the office see every route.
-let _ocPick={route:null,q:''};
+let _ocPick={route:null,q:'',mode:'today'}; // mode: 'today' (today's outlets) | 'routes' (route cards)
 let _ocAccess=null;      // RouteAccess.view(...) for this order
 let _ocMyRequests=[];    // this rep's route requests for today
 const _ocRestricted=()=>!!CU&&CU.role==='sales_rep';
@@ -334,7 +334,8 @@ function _ocPickCss(){
 .ocp-info{flex:1;min-width:0}.ocp-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ocp-sub{font-size:11px;color:var(--tx3);margin-top:2px}
 .ocp-act{display:flex;gap:6px;flex-shrink:0}
-.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}`;
+.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.ol-card.olx.oc-temp{border:1.5px dashed var(--blu)}`;
   document.head.appendChild(st);
 }
 
@@ -345,7 +346,7 @@ function _ocRenderPick(){
   const v=_ocAccess, q=(_ocPick.q||'').trim().toLowerCase();
   const ok=o=>o.balanceStatus!=='pending'||!o.openingBalance;
   const search=`<input class="finp" id="ocPickQ" placeholder="🔍 Search outlets…" value="${escH(_ocPick.q)}" oninput="_ocPick.q=this.value;_ocRenderPick();setTimeout(()=>{const i=document.getElementById('ocPickQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},0)" style="font-size:15px;padding:12px 14px;margin-bottom:10px">`;
-  let html='';
+  let html='',list;
   if(q){
     const hits=allOutlets.filter(o=>v.ids.has(o.id)&&ok(o)&&[o.name,o.area,o.phone,o.route].some(x=>String(x||'').toLowerCase().includes(q)));
     html=hits.length?hits.slice(0,60).map(_ocOutletCard).join(''):'<div style="padding:24px;text-align:center;color:var(--tx3);font-size:13px">No outlet found on your routes.</div>';
@@ -358,6 +359,8 @@ function _ocRenderPick(){
     html=`<button class="btn btn-ghost btn-sm" style="margin-bottom:10px" onclick="_ocPick.route=null;_ocRenderPick()">← All routes</button>
       <div style="font-weight:700;font-size:16px;margin-bottom:8px">🗺️ ${escH(card?card.route.name:'')}</div>
       ${outs.map(_ocOutletCard).join('')||'<div style="padding:16px;color:var(--tx3);font-size:13px">No outlets on this route.</div>'}`;
+  }else if(_ocPick.mode!=='routes'&&(list=_ocTodayList(v).filter(x=>ok(x.outlet))).length){
+    html=_ocTodayHtml(v,list,ok);
   }else{
     const today=todayStr();
     const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(today)-1];
@@ -378,6 +381,7 @@ function _ocRenderPick(){
     if(opened.length)parts.push(`<div class="ocp-h">🔓 Opened for you today</div>${opened.map(_ocOutletCard).join('')}`);
     const cards=v.routes.map(routeCard);
     if(v.loose.filter(ok).length)cards.push(routeCard({route:{id:'_none',name:'No route'},outlets:v.loose.filter(ok)}));
+    if(_ocPick.mode==='routes'&&_ocTodayList(v).some(x=>ok(x.outlet)))parts.unshift(_ocViewSeg('routes'));
     parts.push(`<div class="ocp-h">${_ocRestricted()&&v.mode==='today'?`Today's routes · ${escH(day)}`:'Routes'}</div>`+
       (cards.length?`<div class="ocp-routes">${cards.join('')}</div>`:'<div style="padding:16px;color:var(--tx3);font-size:13px">No routes to show.</div>'));
     if(_ocRestricted()){
@@ -387,6 +391,79 @@ function _ocRenderPick(){
     html=parts.join('');
   }
   box.innerHTML=_ocPickTools()+search+html;
+}
+
+// ── Today's outlets: New Order opens straight on them, as outlet cards ──
+// The outlets of today's planned routes, plus whatever an admin opened for
+// today only (marked, gone tomorrow). RouteAccess.todayList keeps the rules.
+// Outlets the rep opened from "All routes" or search today, kept on this
+// phone for the day only (stfm_oc_today_<uid>), plus outlets checked in at today.
+function _ocAddedKey(){return'stfm_oc_today_'+(CU&&CU.uid||'');}
+function _ocAdded(){
+  try{const a=JSON.parse(localStorage.getItem(_ocAddedKey())||'null');return a&&a.date===todayStr()&&Array.isArray(a.ids)?a.ids:[];}catch(e){return[];}
+}
+function _ocAddToday(id){
+  const ids=_ocAdded();if(ids.includes(id))return;
+  try{localStorage.setItem(_ocAddedKey(),JSON.stringify({date:todayStr(),ids:[...ids,id].slice(-50)}));}catch(e){}
+}
+function _ocTodayList(v){
+  const g=_ocRestricted()?RouteAccess.grantsFor(_ocMyRequests,CU.uid,todayStr()):{routeIds:[],outletIds:[]};
+  const ov=window.OutletVisits;
+  const visited=ov?allOutlets.filter(o=>ov.visitedToday(o.id)||ov.isCheckedInAt(o.id)).map(o=>o.id):[];
+  return RouteAccess.todayList(v,{routeIds:g.routeIds,outletIds:g.outletIds,added:[..._ocAdded(),...visited]});
+}
+function _ocViewSeg(on){
+  return`<div class="ol-seg" style="margin-bottom:10px">
+    <button class="${on==='today'?'on':''}" onclick="_ocPick.mode='today';_ocPick.route=null;_ocRenderPick()">📅 Today's outlets</button>
+    <button class="${on==='routes'?'on':''}" onclick="_ocPick.mode='routes';_ocPick.route=null;_ocRenderPick()">🗺️ All routes</button>
+  </div>`;
+}
+function _ocTodayCard(x){
+  const o=x.outlet;
+  const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
+  const sign=o.signboardPhoto||'', cover=o.coverPhoto||o.interiorPhoto||sign, th=sign||cover;
+  const route=x.route?x.route.name:(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'—';
+  const info=(ico,cls,label,val)=>`<div class="olx-info"><div class="olx-ico ${cls}">${ico}</div><div class="olx-iv"><div class="olx-lbl">${label}</div><div class="olx-val">${val}</div></div></div>`;
+  const id=escH(o.id);
+  return`<div class="ol-card olx${x.temp?' oc-temp':''}" onclick="ocPickOutlet('${id}')">
+    <div class="olx-cover${cover?' has':''}">${cover?`<img src="${escH(cover)}" alt="" loading="lazy">`:''}</div>
+    <div class="olx-head">
+      <div class="olx-thumb">${th?`<img src="${escH(th)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
+      <div class="olx-title"><div class="ol-name">${escH(o.name||'')}</div>
+        <div class="olx-meta">${x.temp?'<span class="bdg bdg-blu" style="font-size:10px">🔓 Today only</span>':''}${_ocState(o)}
+          ${km!=null?`<span class="ol-dist">📍 ${km<1?Math.round(km*1000)+'m':km.toFixed(1)+'km'}</span>`:'<span class="olx-nopin">No location</span>'}</div></div>
+    </div>
+    <div class="olx-grid">
+      ${info('▦','gray','Category',escH(o.category||o.type||'—'))}
+      ${info('📍','red','Route',escH(route))}
+    </div>
+    <div class="olx-actions" onclick="event.stopPropagation()">
+      <button class="olx-btn ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
+      <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
+      <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
+      <button class="olx-btn more" onclick="viewOutlet('${id}')" aria-label="Outlet details">ℹ️</button>
+    </div>
+  </div>`;
+}
+function _ocTodayHtml(v,list,ok){
+  const today=todayStr(), day=RoutePlan.DAY_NAMES[RoutePlan.weekday(today)-1];
+  const done=o=>!!(window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id)));
+  const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):1e9;
+  const rows=[...list].sort((a,b)=>(done(a.outlet)-done(b.outlet))||(dist(a.outlet)-dist(b.outlet))||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
+  const n=rows.length, d=rows.filter(x=>done(x.outlet)).length, extra=rows.filter(x=>x.temp).length;
+  const names=[...new Set(list.filter(x=>x.today&&x.route).map(x=>x.route.name||''))].filter(Boolean);
+  const inList=new Set(list.map(x=>x.outlet.id));
+  const recent=v.recent.filter(o=>ok(o)&&!inList.has(o.id));
+  const mine=_ocRestricted()?_ocMyRequests.map(r=>`<div style="font-size:12px;padding:6px 0;border-top:1px solid var(--bdr)">${r.status==='approved'?'✅':r.status==='rejected'?'❌':'⏳'} ${escH(RouteAccess.requestLabel(r))} <span style="color:var(--tx3)">· ${r.status==='approved'?'opened':r.status==='rejected'?'declined'+(r.note?': '+escH(r.note):''):'waiting for approval'}</span></div>`).join(''):'';
+  return _ocViewSeg('today')+
+    `<div class="card" style="padding:12px;margin-bottom:12px">
+      <div style="font-weight:700;font-size:15px">📅 Today · ${escH(day)}${names.length?' — '+escH(names.join(', ')):''}</div>
+      <div style="font-size:12px;color:var(--tx3);margin-top:2px">${n} outlet${n===1?'':'s'} · ${d} visited${extra?` · ${extra} opened for today only`:''}</div>
+      <div class="ocp-bar"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>
+    </div>
+    <div class="ol-grid">${rows.map(_ocTodayCard).join('')}</div>`+
+    (recent.length?`<div class="ocp-h">🔁 Visited lately — open for orders</div>${recent.map(_ocOutletCard).join('')}`:'')+
+    (_ocRestricted()?`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRoutePermission()">🔐 Ask to open one of your routes or outlets for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`:'');
 }
 
 // Reps reach everything from the one Order tile: their orders, new outlets,
@@ -405,6 +482,8 @@ function ocLeaveTo(page){closeOrderCatalog();goPage(page);}
 // Tap an outlet: the check-in rule first (js/order-gate.js), then the order form.
 async function ocPickOutlet(id){
   if(!_ocAccess||!_ocAccess.ids.has(id)){_ocNotOpen(id);return;}
+  // Opened from "All routes" or search: on today's list until tonight.
+  if(_ocRestricted()&&!_ocTodayList(_ocAccess).some(x=>x.outlet.id===id))_ocAddToday(id);
   if(!_ordGateExempt()){
     const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:id,
       visited:!!OutletVisits.visitedToday(id),recent:OutletVisits.visitedRecently(id)});
@@ -529,7 +608,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   document.getElementById('ocStep1').style.display='flex';
   document.getElementById('ocStep2').style.display='none';
   document.getElementById('ocStep3').style.display='none';
-  _ocPick={route:null,q:''};
+  _ocPick={route:null,q:'',mode:'today'};
   _ocShowPick(true);
   if(isAdmin())loadWeekVisits().then(()=>{if(document.getElementById('ocPick')?.style.display!=='none')_ocRenderPick();}).catch(e=>console.warn('[week visits]',e.message));
 }

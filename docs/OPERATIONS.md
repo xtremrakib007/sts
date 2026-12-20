@@ -402,9 +402,24 @@ every new order (`functions/index.js` `_creditHold`, using
 `functions/outlet-account.js`, an identical copy of `js/outlet-account.js`).
 
 
-## 26. New Order: routes first, route requests, visits this week
+## 26. New Order: today's outlets, route requests, visits this week
 
-**New Order** opens on route cards. Tap a route to see its outlets, then
+**New Order opens on today's outlets** (📅 Today's outlets), as outlet cards
+like the Outlet list: the outlets of the routes planned for you today (the
+route's **visit days**), not-yet-visited first, then nearest. A bar shows how
+many are visited. Added to the same list **for today only** (blue dashed card,
+🔓 Today only; gone tomorrow):
+
+- a route or outlet an admin opened for you today (🔐 Route permission);
+- an outlet you opened yourself from **🗺️ All routes** or the search box;
+- an outlet you checked in at today.
+
+Tap **🗺️ All routes** for the route cards (below); with nothing planned
+today, New Order opens on the route cards straight away. Logic:
+`RouteAccess.todayList` (js/route-access.js); the "opened myself" list is kept
+on the phone for the day (`stfm_oc_today_<uid>`).
+
+On the route cards, tap a route to see its outlets, then
 **📦 Order** on an outlet. The search box finds an outlet on any route you can
 see. The check-in rule (§ Rep Monitoring → Check-ins) still applies per outlet.
 

@@ -191,3 +191,27 @@ test('a rep asks only for their own routes and outlets, never another rep\'s', (
   assert.match(ui, /allOutlets\.filter\(o=>own\.outletIds\.has\(o\.id\)/);
   assert.match(read('js/orders.js'), /requestable\(\{routes:allRoutes,outlets:allOutlets,repId:CU\.uid\}\)\.outletIds\.has\(id\)/);
 });
+
+test('today list: planned routes first, then what was opened for today only', () => {
+  const grants = { routeIds: ['west', 'north'], outletIds: ['e1', 'n1'] };
+  const expect = { today: ['n1', 'w1+', 'w2+', 'e1+'], mine: ['n1', 'w1+', 'w2+', 'e1+'], all: ['n1', 'w1+', 'w2+', 'e1+'] };
+  for (const mode of Object.keys(expect)) {
+    const v = A.view({ mode, restricted: true, routes, outlets, date, repId: 'ali', grants });
+    assert.deepEqual(A.todayList(v, grants).map((x) => x.outlet.id + (x.temp ? '+' : '')), expect[mode], mode);
+  }
+  // "mine": the rep's own South route opened on a Monday is added for today
+  const own = { routeIds: ['south'], outletIds: [] };
+  const m = A.view({ mode: 'mine', restricted: true, routes, outlets, date, repId: 'ali', grants: own });
+  assert.deepEqual(A.todayList(m, own).map((x) => x.outlet.id + (x.temp ? '+' : '')), ['n1', 's1+']);
+  // Outlets the rep opened from "All routes" today, once, and only if allowed
+  assert.deepEqual(A.todayList(m, { added: ['x1', 'n1', 'w1', 'x1'] }).map((x) => x.outlet.id + (x.temp ? '+' : '')), ['n1', 'x1+']);
+  // No extras: just the planned route; nothing planned: empty
+  assert.deepEqual(A.todayList(A.view({ mode: 'today', restricted: true, routes, outlets, date, repId: 'ali' })).map((x) => x.outlet.id), ['n1']);
+  assert.deepEqual(A.todayList(A.view({ mode: 'today', restricted: true, routes, outlets, date: '2026-11-11', repId: 'ali' })), []);
+  assert.deepEqual(A.todayList(null), []);
+  // A route opened today keeps its route on each line
+  const v = A.view({ mode: 'today', restricted: true, routes, outlets, date, repId: 'ali', grants });
+  const w1 = A.todayList(v, grants).find((x) => x.outlet.id === 'w1');
+  assert.equal(w1.route.id, 'west');
+  assert.equal(w1.temp, true);
+});
