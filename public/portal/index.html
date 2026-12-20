@@ -710,6 +710,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/period-close.js"></script>
 <script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/access-review.js"></script>
+<script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -5117,17 +5118,24 @@ window.cashbook = async function() {
     // Cash: the month totals before the start date plus this account's entries.
     // Bank: every bank line up to the end date, because reconciliation lists
     // each line not yet ticked, however old (still only bank lines).
-    const [J, rec, closes] = await Promise.all([bank ? _journalFor('since', '', st.to, [1010]) : _journalFor('since', st.from, st.to, [st.acc]),
-      bank ? getDocs(collection(_db, C('bank_recon'))).catch(_soft(() => ({ docs: [] }))) : { docs: [] },
-      bank ? { docs: [] } : getDocs(query(collection(_db, C('day_closes')), orderBy('date', 'desc'), limit(10))).catch(_soft(() => ({ docs: [] })))]);
+    const none = () => ({ docs: [] });
+    const [J, rec, closes, bl, bs] = await Promise.all([bank ? _journalFor('since', '', st.to, [1010]) : _journalFor('since', st.from, st.to, [st.acc]),
+      bank ? getDocs(collection(_db, C('bank_recon'))).catch(_soft(none)) : none(),
+      bank ? none() : getDocs(query(collection(_db, C('day_closes')), orderBy('date', 'desc'), limit(10))).catch(_soft(none)),
+      // Imported statement lines still to match (Bank statement import, /vendor/bank-import.js)
+      bank ? getDocs(query(collection(_db, C('bank_lines')), where('status', 'in', ['open', 'posted']), limit(1500))).catch(_soft(none, 'Bank statement lines')) : none(),
+      bank ? getDocs(query(collection(_db, C('bank_statements')), orderBy('to', 'desc'), limit(1))).catch(_soft(none, 'Bank statements')) : none()]);
     const recon = new Set(rec.docs.map(d => d.id));
     const L = AC().ledger(J, st.acc, st.from, st.to);
     const unrec = bank ? AC().ledger(J, 1010, '', st.to).rows.filter(r => !recon.has(r.id)) : [];
     const unrecNet = unrec.reduce((t, r) => t + r.debit - r.credit, 0);
+    const stmt = bs.docs.length ? { id: bs.docs[0].id, ...bs.docs[0].data() } : null;
+    const bankLines = bl.docs.map(d => ({ key: d.id, ...d.data() }));
+    window.__cbBank = bank ? { lines: bankLines, unrec, stmt, M: window.BankImport ? window.BankImport.match(bankLines, unrec) : null } : null;
     const closeRows = closes.docs.map(d => d.data()).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 10);
     const tab = (a, l) => `<button class="btn ${st.acc === a ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px" onclick="__cbState.acc=${a};cashbook()">${l}</button>`;
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">Cashbook &amp; Bank</div><div class="page-sub">${_esc(_acName(st.acc))} · opening ${fmt(L.opening)} · closing ${fmt(L.closing)}</div></div>
-        <div class="srch-bar">${tab(1000, '💵 Cash')}${tab(1010, '🏦 Bank')}</div></div>
+        <div class="srch-bar">${tab(1000, '💵 Cash')}${tab(1010, '🏦 Bank')}${bank && _cbMayImport() ? `<label class="btn btn-ghost" style="cursor:pointer">📥 Import bank statement<input type="file" accept=".xlsx,.csv,.txt" style="display:none" onchange="cbImportStatement(this)"></label>` : ''}</div></div>
       <div class="card" style="padding:10px 12px;margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <label style="font-size:12px;color:var(--tx3)">From <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.from}" onchange="__cbState.from=this.value;cashbook()"></label>
         <label style="font-size:12px;color:var(--tx3)">To <input type="date" class="finp" style="width:auto;display:inline-block" value="${st.to}" onchange="__cbState.to=this.value;cashbook()"></label>
@@ -5135,22 +5143,206 @@ window.cashbook = async function() {
       ${bank ? `<div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">Bank reconciliation (to ${_esc(st.to)})</div>
         <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center"><span>Book balance <strong>${fmt(AC().ledger(J, 1010, '', st.to).closing)}</strong></span><span>Not yet on the statement <strong>${fmt(unrecNet)}</strong> (${unrec.length})</span>
           <label>Statement balance <input class="finp" id="cbStmt" type="number" step="0.01" style="width:140px;display:inline-block" oninput="_cbRecDiff()"></label><span id="cbRecDiff" style="font-weight:700"></span></div>
-        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Tick each line that appears on the bank statement. Book balance − not yet on the statement should equal the statement balance.</div></div>` : ''}
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">Import the bank's statement (Excel or CSV) and the lines are ticked for you, or tick each line that appears on the statement. Book balance − not yet on the statement should equal the statement balance.${stmt ? ` Last statement: ${_esc(stmt.from)} to ${_esc(stmt.to)} (${_esc(stmt.fileName || '')})${Number.isFinite(stmt.closingBalance) ? `, closing balance ${fmt(stmt.closingBalance)}` : ''}.` : ''}</div></div>
+      ${_cbMatchPanel()}` : ''}
       <div class="card"><div class="twrap"><table><thead><tr>${bank ? '<th>On statement</th>' : ''}<th>Date</th><th>Ref</th><th>What</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th style="text-align:right">Balance</th></tr></thead><tbody>
         <tr style="color:var(--tx3)">${bank ? '<td></td>' : ''}<td colspan="5">Opening balance</td><td style="text-align:right">${fmt(L.opening)}</td></tr>
         ${L.rows.map(r => `<tr>${bank ? `<td><input type="checkbox" ${recon.has(r.id) ? 'checked' : ''} onchange="cbReconcile('${r.id}',this.checked)"></td>` : ''}<td style="font-size:11px">${_esc(r.date)}</td><td style="font-size:11px;font-family:'DM Mono',monospace">${_esc(r.ref)}</td><td style="font-size:12px">${_esc(r.memo)}</td>
           <td style="text-align:right;color:var(--acc)">${r.debit ? fmt(r.debit) : ''}</td><td style="text-align:right;color:var(--red)">${r.credit ? fmt(r.credit) : ''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.balance)}</td></tr>`).join('')}
       </tbody></table></div></div>
       ${bank ? '' : `<div class="card" style="padding:14px;margin-top:12px"><div style="font-weight:700;margin-bottom:8px">Recent day closings</div>${closeRows.length ? `<div class="twrap"><table><thead><tr><th>Date</th><th style="text-align:right">Books</th><th style="text-align:right">Counted</th><th style="text-align:right">Over / short</th><th>By</th></tr></thead><tbody>${closeRows.map(c => `<tr><td>${_esc(c.date)}</td><td style="text-align:right">${fmt(c.bookCash)}</td><td style="text-align:right">${fmt(c.countedCash)}</td><td style="text-align:right;color:${Math.abs(c.difference) > 0.005 ? 'var(--red)' : 'var(--acc)'}">${fmt(c.difference)}</td><td style="font-size:12px">${_esc(c.byName || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:12px">No day closed yet.</div>'}</div>`}`;
+    if (bank && stmt && Number.isFinite(stmt.closingBalance) && stmt.to <= st.to) { const el = document.getElementById('cbStmt'); if (el && !el.value) el.value = stmt.closingBalance; }
     window._cbRecDiff = () => { const v = parseFloat(document.getElementById('cbStmt').value); const el = document.getElementById('cbRecDiff'); if (!el) return; if (!Number.isFinite(v)) { el.textContent = ''; return; } const d = Math.round((AC().ledger(J, 1010, '', st.to).closing - unrecNet - v) * 100) / 100; el.textContent = Math.abs(d) < 0.005 ? '✅ Reconciled' : `Difference ${fmt(d)}`; el.style.color = Math.abs(d) < 0.005 ? 'var(--acc)' : 'var(--red)'; };
+    if (bank) window._cbRecDiff();
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 window.cbReconcile = async function(entryId, on) {
   try {
     if (on) await setDoc(doc(_db, C('bank_recon'), entryId), { by: uid(), at: new Date().toISOString() });
-    else await deleteDoc(doc(_db, C('bank_recon'), entryId));
+    else {
+      await deleteDoc(doc(_db, C('bank_recon'), entryId));
+      // A statement line matched with this entry goes back to the lines to match.
+      const q = await getDocs(query(collection(_db, C('bank_lines')), where('entryIds', 'array-contains', entryId))).catch(_soft(() => ({ docs: [] }), 'Bank statement lines'));
+      for (const d of q.docs) await _cbReopenLine(d.id, d.data(), entryId);
+    }
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
+// ── Bank statement import (/vendor/bank-import.js) ──
+// Finance uploads the bank's statement; each line is matched with the bank
+// lines in the books. Sure matches are ticked at once (stsb_bank_recon, as a
+// tick by hand); likely ones wait on the page; the rest are posted (bank
+// charges, interest), matched by hand or set aside.
+const _cbMayImport = () => ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role)
+  || (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role));
+const _cbBookRow = (b) => `${_esc(b.date)} · ${_esc(b.ref || '')} ${_esc(String(b.memo || '').slice(0, 60))} · <b>${fmt(b.debit - b.credit)}</b>`;
+function _cbMatchPanel() {
+  const D = window.__cbBank, BI = window.BankImport;
+  if (!D || !BI || !D.M) return '';
+  const M = D.M, may = _cbMayImport();
+  if (!D.lines.length && !D.stmt) return '';
+  const amt = (n) => `<span style="color:${n < 0 ? 'var(--red)' : 'var(--acc)'};white-space:nowrap">${fmt(n)}</span>`;
+  const lineCell = (l) => `<td style="font-size:11px;white-space:nowrap">${_esc(l.date)}</td><td style="font-size:12px">${_esc(l.desc)}${l.ref ? `<div style="font-size:11px;color:var(--tx3)">${_esc(l.ref)}</div>` : ''}${l.status === 'posted' ? '<div style="font-size:11px;color:var(--ylw)">Posted — waiting for the entry (or its approval)</div>' : ''}</td><td style="text-align:right">${amt(l.amount)}</td>`;
+  const sure = M.sure.length ? `<div style="display:flex;align-items:center;gap:10px;margin:8px 0"><span>✅ <b>${M.sure.length}</b> sure match${M.sure.length === 1 ? '' : 'es'} not ticked yet</span>${may ? `<button class="btn btn-primary" style="padding:4px 12px;font-size:12px" onclick="cbAcceptSure()">Tick them</button>` : ''}</div>` : '';
+  const likely = M.likely.map(p => `<tr>${lineCell(p.line)}<td style="font-size:12px">${p.entries.map(_cbBookRow).join('<br>')}<div style="font-size:11px;color:var(--tx3)">${_esc(p.why)}</div></td>
+      <td style="white-space:nowrap">${may ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="cbAccept('${_esc(p.line.key)}')">✓ Match</button> <button class="btn btn-ghost" style="padding:3px 8px;font-size:12px" onclick="cbPick('${_esc(p.line.key)}')">Other…</button>` : ''}</td></tr>`).join('');
+  const left = M.lines.map(l => {
+    const g = l.status === 'posted' ? null : BI.guess(l);
+    const n = BI.sameAmount(l, M.books).length;
+    return `<tr>${lineCell(l)}<td style="font-size:12px;color:var(--tx3)">${n ? `${n} book line${n === 1 ? '' : 's'} with this amount, further apart` : l.amount > 0 ? 'Nothing in the books: money in nobody recorded? Record the payment, or post it.' : 'Nothing in the books: post it, or record the bill / expense first.'}</td>
+      <td style="white-space:nowrap">${may && l.status !== 'posted' ? `${g ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="cbPostLine('${_esc(l.key)}', ${g.account})">Post as ${_esc(g.label.toLowerCase())}</button> ` : ''}${n ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:12px" onclick="cbPick('${_esc(l.key)}')">Match…</button> ` : ''}<button class="btn btn-ghost" style="padding:3px 8px;font-size:12px" onclick="cbPostLine('${_esc(l.key)}')">Post to…</button> <button class="btn btn-ghost" style="padding:3px 8px;font-size:12px" onclick="cbSetAside('${_esc(l.key)}')">Set aside</button>` : ''}</td></tr>`;
+  }).join('');
+  const lastTo = D.stmt ? D.stmt.to : '';
+  const transit = M.books.filter(b => !lastTo || b.date <= lastTo);
+  const transitRows = transit.slice(0, 60).map(b => `<tr><td style="font-size:11px">${_esc(b.date)}</td><td style="font-size:12px">${_esc(b.ref || '')} ${_esc(b.memo || '')}</td><td style="text-align:right">${amt(b.debit - b.credit)}</td><td style="font-size:11px;color:var(--tx3)">${b.debit > b.credit ? 'Deposit not yet on the statement' : 'Cheque / payment not yet cleared'}</td></tr>`).join('');
+  const head = '<thead><tr><th>Date</th><th>Statement line</th><th style="text-align:right">Amount</th><th>In the books</th><th></th></tr></thead>';
+  return `<div class="card" style="padding:12px 14px;margin-bottom:12px">
+    <div style="font-weight:700;margin-bottom:4px">📄 Statement lines to match (${D.lines.length})</div>
+    ${!D.lines.length ? '<div style="font-size:12px;color:var(--acc)">✅ Every imported statement line is matched.</div>' : ''}
+    ${sure}
+    ${likely ? `<div style="font-weight:600;font-size:13px;margin:10px 0 4px">Likely matches — check and accept</div><div class="twrap"><table>${head}<tbody>${likely}</tbody></table></div>` : ''}
+    ${left ? `<div style="font-weight:600;font-size:13px;margin:10px 0 4px">Not in the books</div><div class="twrap"><table>${head}<tbody>${left}</tbody></table></div>` : ''}
+    ${transit.length ? `<div style="font-weight:600;font-size:13px;margin:10px 0 4px">In the books, not on the statement${lastTo ? ` (up to ${_esc(lastTo)})` : ''} — ${transit.length}</div>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Usually deposits made on the last days and cheques the supplier has not banked yet. Old ones are worth a look.</div>
+      <div class="twrap"><table><thead><tr><th>Date</th><th>What</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${transitRows}</tbody></table></div>` : ''}
+  </div>`;
+}
+
+window.cbImportStatement = async function(input) {
+  const file = input.files && input.files[0]; input.value = '';
+  if (!file) return;
+  const BI = window.BankImport;
+  if (!BI) return showToast('Still loading — try again in a moment.', 'warn');
+  let rows;
+  try { rows = await _readSheet(file); } catch (e) { showToast('Could not read the file: ' + e.message, 'error'); return; }
+  const P = BI.parse(rows);
+  if (!P.ok) { showToast(P.error, 'error'); return; }
+  let have = new Set();
+  try {
+    const ex = await getDocs(query(collection(_db, C('bank_lines')), where('date', '>=', P.from), where('date', '<=', P.to)));
+    have = new Set(ex.docs.map(d => d.id));
+  } catch (e) { showToast('Could not check earlier imports: ' + (e.code || e.message), 'error'); return; }
+  const fresh = P.lines.filter(l => !have.has(l.key));
+  const colName = (i) => i >= 0 ? _esc(String((rows[P.headerRow - 1] || [])[i] || '')) : '—';
+  const c = P.columns;
+  const sample = P.lines.slice(0, 6).map(l => `<tr><td style="font-size:11px">${_esc(l.date)}</td><td style="font-size:12px">${_esc(l.desc)}</td><td style="text-align:right">${fmt(l.amount)}</td><td style="text-align:right;color:var(--tx3)">${Number.isFinite(l.balance) ? fmt(l.balance) : ''}</td></tr>`).join('');
+  window.__cbImport = { P, fresh, fileName: file.name };
+  _stockModal('mBankImport', '📥 Import bank statement', `
+    <div style="font-size:13px;line-height:1.7">
+      <div><b>${_esc(file.name)}</b>: ${P.lines.length} transactions, ${_esc(P.from)} to ${_esc(P.to)}</div>
+      <div>Money in <b style="color:var(--acc)">${fmt(P.moneyIn)}</b> · money out <b style="color:var(--red)">${fmt(P.moneyOut)}</b>${Number.isFinite(P.closingBalance) ? ` · closing balance <b>${fmt(P.closingBalance)}</b>` : ''}</div>
+      <div style="font-size:12px;color:var(--tx3)">Columns read: date “${colName(c.date)}”, description “${colName(c.desc)}”${c.amount >= 0 ? `, amount “${colName(c.amount)}”` : `, out “${colName(c.debit)}”, in “${colName(c.credit)}”`}${c.balance >= 0 ? `, balance “${colName(c.balance)}”` : ''}.</div>
+      ${have.size ? `<div style="color:var(--ylw)">${P.lines.length - fresh.length} line${P.lines.length - fresh.length === 1 ? ' was' : 's were'} imported before and ${P.lines.length - fresh.length === 1 ? 'is' : 'are'} left out.</div>` : ''}
+      ${P.skipped.length ? `<div style="font-size:12px;color:var(--tx3)">${P.skipped.length} row${P.skipped.length === 1 ? '' : 's'} skipped (opening balance, totals, rows without a date or amount).</div>` : ''}
+    </div>
+    <div class="twrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Description</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance</th></tr></thead><tbody>${sample}</tbody></table></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Check the amounts: money into the account should be positive. The lines are then matched with the bank lines in the books.</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mBankImport')">Cancel</button><button class="btn btn-primary" id="cbImpGo" onclick="cbImportGo()" ${fresh.length ? '' : 'disabled'}>Import ${fresh.length} new line${fresh.length === 1 ? '' : 's'}</button>`, true);
+};
+window.cbImportGo = async function() {
+  const I = window.__cbImport, BI = window.BankImport;
+  if (!I) return;
+  const btn = document.getElementById('cbImpGo'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Importing…'; }
+  try {
+    const st = await addDoc(collection(_db, C('bank_statements')), BI.statementDoc(I.P, I.fileName, { uid: uid(), name: _user?.name || '', at: new Date().toISOString() }));
+    for (let i = 0; i < I.fresh.length; i += 400) {
+      const b = writeBatch(_db);
+      I.fresh.slice(i, i + 400).forEach(l => b.set(doc(_db, C('bank_lines'), l.key), BI.lineDoc(l, st.id)));
+      await b.commit();
+    }
+    closeModal('mBankImport');
+    const r = await _cbAutoMatch();
+    showToast(`${I.fresh.length} lines imported · ${r.ticked} matched and ticked · ${r.likely} to check · ${r.left} not in the books`, 'success');
+  } catch (e) { if (btn) { btn.disabled = false; btn.textContent = 'Import'; } showToast(e.code === 'permission-denied' ? 'Not allowed: Finance and the Head of Accounts import statements.' : 'Could not import: ' + e.message, 'error'); return; }
+  cashbook();
+};
+// Load what is still open, match, and tick the sure ones.
+async function _cbAutoMatch() {
+  const BI = window.BankImport;
+  const [J, rec, bl] = await Promise.all([_journalFor('since', '', _localDate(), [BI.BANK_ACCOUNT]), getDocs(collection(_db, C('bank_recon'))),
+    getDocs(query(collection(_db, C('bank_lines')), where('status', 'in', ['open', 'posted']), limit(1500)))]);
+  const recon = new Set(rec.docs.map(d => d.id));
+  const unrec = AC().ledger(J, BI.BANK_ACCOUNT, '', _localDate()).rows.filter(r => !recon.has(r.id));
+  const M = BI.match(bl.docs.map(d => ({ key: d.id, ...d.data() })), unrec);
+  await _cbApply(M.sure, 'auto');
+  return { ticked: M.sure.length, likely: M.likely.length, left: M.lines.length };
+}
+// Mark lines matched and tick their book lines, a batch at a time.
+async function _cbApply(pairs, how) {
+  const at = new Date().toISOString(), me = uid(), name = String(_user?.name || '').slice(0, 80);
+  for (let i = 0; i < pairs.length; i += 100) {
+    const b = writeBatch(_db);
+    for (const p of pairs.slice(i, i + 100)) {
+      const ids = p.entries.map(e => e.id).filter(Boolean);
+      if (!ids.length) continue;
+      b.update(doc(_db, C('bank_lines'), p.line.key), { status: 'matched', entryIds: ids, how: String(how || p.why || '').slice(0, 60), matchedBy: me, matchedByName: name, matchedAt: at });
+      ids.forEach(id => b.set(doc(_db, C('bank_recon'), id), { by: me, at, lineId: p.line.key }));
+    }
+    await b.commit();
+  }
+}
+window.cbAcceptSure = async function() {
+  const M = window.__cbBank && window.__cbBank.M; if (!M) return;
+  try { await _cbApply(M.sure, 'auto'); showToast(`${M.sure.length} ticked`, 'success'); cashbook(); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.cbAccept = async function(key) {
+  const M = window.__cbBank && window.__cbBank.M; const p = M && M.likely.find(x => x.line.key === key); if (!p) return;
+  try { await _cbApply([p], 'accepted'); cashbook(); } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// Match by hand: any book line with the same amount, at any date.
+window.cbPick = function(key) {
+  const D = window.__cbBank, BI = window.BankImport; if (!D) return;
+  const line = D.lines.find(l => l.key === key); if (!line) return;
+  const taken = new Set([...D.M.sure, ...D.M.likely].filter(p => p.line.key !== key).flatMap(p => p.entries.map(e => e.id)));
+  const opts = BI.sameAmount(line, D.unrec).filter(b => !taken.has(b.id));
+  _stockModal('mBankPick', '🔗 Match a statement line', `
+    <div style="font-size:13px;margin-bottom:8px">${_esc(line.date)} · ${_esc(line.desc)} · <b>${fmt(line.amount)}</b></div>
+    ${opts.length ? opts.slice(0, 40).map(b => `<label style="display:block;padding:6px 0;border-bottom:1px solid var(--bdr);font-size:12px"><input type="radio" name="cbPickR" value="${_esc(b.id)}"> ${_cbBookRow(b)}</label>`).join('') : '<div style="color:var(--tx3)">No book line with this amount is waiting. If one bank line covers several entries, it is offered under "Likely matches" when they add up.</div>'}`,
+    `<button class="btn btn-ghost" onclick="closeModal('mBankPick')">Cancel</button>${opts.length ? `<button class="btn btn-primary" onclick="cbPickGo('${_esc(key)}')">Match</button>` : ''}`, true);
+};
+window.cbPickGo = async function(key) {
+  const D = window.__cbBank; const id = (document.querySelector('input[name="cbPickR"]:checked') || {}).value;
+  if (!id) return showToast('Pick a book line', 'warn');
+  const line = D.lines.find(l => l.key === key), b = D.unrec.find(x => x.id === id);
+  try { await _cbApply([{ line, entries: [b] }], 'by hand'); closeModal('mBankPick'); cashbook(); } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// Post a line the books do not have (bank charges, interest, …) as a journal
+// entry; it goes through the Approval Rules and matches itself once posted.
+window.cbPostLine = async function(key, account) {
+  const D = window.__cbBank, BI = window.BankImport; if (!D) return;
+  const line = D.lines.find(l => l.key === key); if (!line) return;
+  if (!account) {
+    const a = prompt(`Post ${fmt(line.amount)} (${line.desc}) to which account?\n\n6500 Bank charges · 4900 Other income · 6900 Other expenses · 1090 Payments received (to sort) · 2300 Due to / from HQ\n\nAccount number:`, line.amount < 0 ? '6500' : '4900');
+    if (a === null) return;
+    account = Number(String(a).trim());
+  }
+  if (!BI.postable(account)) return showToast('Enter an account number (not 1010 Bank itself).', 'warn');
+  const pcErr = await _pcDateProblem(line.date);
+  if (pcErr) return showToast(pcErr, 'warn');
+  const e = BI.entryFor(line, account, `${line.desc} (bank statement)`);
+  try {
+    const approval = await _apNeeds('journal', e.total);
+    const ref = await addDoc(collection(_db, C('journal_requests')), { ...e, ...(approval ? { approval } : {}), createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+    await updateDoc(doc(_db, C('bank_lines'), key), { status: 'posted', journalRequestId: ref.id, matchedBy: uid(), matchedByName: String(_user?.name || '').slice(0, 80), matchedAt: new Date().toISOString() });
+    showToast(approval ? `Entry saved — waiting for approval (${_apWho('journal', e.total)}). The line is matched once it posts.` : `Posted to ${account} ${_acName(account)}.`, approval ? 'warn' : 'success');
+    // Give the server a moment to post, then tick it.
+    setTimeout(async () => { try { await _cbAutoMatch(); } catch (x) { /* next visit */ } cashbook(); }, 3000);
+  } catch (x) { showToast(x.code === 'permission-denied' ? 'Not allowed.' : 'Could not post: ' + x.message, 'error'); }
+};
+window.cbSetAside = async function(key) {
+  const why = prompt('Set this line aside (it stays on the statement list but no longer waits)?\n\nReason, e.g. "reversed the next day" or "between our own accounts":');
+  if (!why || why.trim().length < 3) return;
+  try {
+    await updateDoc(doc(_db, C('bank_lines'), key), { status: 'ignored', note: why.trim().slice(0, 160), matchedBy: uid(), matchedByName: String(_user?.name || '').slice(0, 80), matchedAt: new Date().toISOString() });
+    cashbook();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// Unticked by hand: the line waits again, and its other ticks go too.
+async function _cbReopenLine(key, data, entryId) {
+  for (const id of (data.entryIds || []).filter(x => x !== entryId)) await deleteDoc(doc(_db, C('bank_recon'), id)).catch(() => {});
+  await updateDoc(doc(_db, C('bank_lines'), key), { status: 'open', entryIds: [], how: '', matchedBy: uid(), matchedByName: String(_user?.name || '').slice(0, 80), matchedAt: new Date().toISOString() });
+}
+
 // Closing a day is for Finance, the Head of Accounts and the owner / super
 // admins; not an Accounts Assistant or the Director (firestore.rules agree).
 function _mayCloseDay() { return !['accounts_assistant', 'director'].includes(_user?.role) && _appRole !== 'director'; }
@@ -5778,15 +5970,18 @@ window.monthClosePage = async function() {
   try {
     const none = () => ({ docs: [] });
     const pend = (col, w) => getDocs(query(collection(_db, C(col)), where(w[0], w[1], w[2]), limit(500))).catch(_soft(none, col));
-    const [st, logSnap, bills, spays, exps, jrs, wos, cols, dcs] = await Promise.all([
+    const [st, logSnap, bills, spays, exps, jrs, wos, cols, dcs, bankOpen, bankStmt] = await Promise.all([
       getDoc(doc(_db, C('period_close'), 'state')),
       getDocs(query(collection(_db, C('period_close_log')), orderBy('at', 'desc'), limit(60))).catch(_soft(none, 'Close history')),
       pend('purchase_invoices', ['approval.status', '==', 'pending']), pend('supplier_payments', ['approval.status', '==', 'pending']),
       pend('expenses', ['approval.status', '==', 'pending']), pend('journal_requests', ['approval.status', '==', 'pending']),
       pend('writeoffs', ['status', '==', 'pending']), pend('collections', ['status', '==', 'pending_erp']),
       getDocs(collection(_db, C('day_closes'))).catch(_soft(none, 'Day closes')),
+      getDocs(query(collection(_db, C('bank_lines')), where('status', '==', 'open'), limit(1000))).catch(_soft(none, 'Bank statement lines')),
+      getDocs(query(collection(_db, C('bank_statements')), orderBy('to', 'desc'), limit(1))).catch(_soft(none, 'Bank statements')),
     ]);
     const state = st.exists() ? st.data() : null, thru = P.through(state), today = _localDate(), cur = P.monthOf(today);
+    const bank = { open: bankOpen.docs.map(d => d.data()), statementTo: bankStmt.docs.length ? bankStmt.docs[0].data().to : '' };
     const who = _pcWho(), canClose = P.mayClose(who), canReopen = P.mayReopen(who);
     // Months that can be closed: after the last closed one, up to last month.
     const last = P.prevMonth(cur), first = thru ? P.nextMonth(thru) : P.addMonths(cur, -12);
@@ -5799,7 +5994,7 @@ window.monthClosePage = async function() {
       ...tag(wos, 'Bad-debt write-offs', 'writeOffs', v => v.date || String(v.requestedAt || '').slice(0, 10)),
       ...tag(cols, 'Customer payments to accept', 'collections', v => v.date),
     ];
-    const chk = sel ? P.checklist({ month: sel, thru, pending, closedDays: dcs.docs.map(d => d.id) }) : { items: [], open: 0 };
+    const chk = sel ? P.checklist({ month: sel, thru, pending, closedDays: dcs.docs.map(d => d.id), bank }) : { items: [], open: 0 };
     const closedMonths = []; if (thru) for (let m = thru; closedMonths.length < 24; m = P.prevMonth(m)) closedMonths.push(m);
     const log = logSnap.docs.map(d => d.data());
     const when = t => t ? new Date(t).toLocaleString(LOC.locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
