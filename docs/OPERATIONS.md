@@ -857,3 +857,22 @@ ERP → Cashbook & Bank → **🏦 Bank** → **📥 Import bank statement** (Fi
   - the bank statement has not been imported up to the month's last day;
   - statement lines in the month are not yet matched, posted or set aside.
 - Rules: `stsb_bank_statements` (never changed or deleted) and `stsb_bank_lines` (the bank's date and amount never change, and each change is stamped with who made it).
+
+## 44. Quick order sheet (Sales App → New Order)
+
+On the product screen of New Order, **📷 / 📋** (next to the category list) switches between the photo grid and the **quick order sheet**. The phone remembers the choice.
+
+- **One compact row per product** shows the price per carton and per piece, the pieces per carton and the stock. For products this outlet has ordered before, it also shows 🔁 its last quantity and date, its average, and how many of its recent orders included it.
+- **Type CTN and PCS straight into the row.**
+  - The quantity is in the order at once; there is no "Add to cart" per product. 0 takes the product out.
+  - **Next / Enter** on the keyboard jumps to the next box down the list.
+  - A row in the order is marked green and shows its line total. It also warns when the quantity is more than the stock.
+  - Out-of-stock products become a 🔔 request, as on the grid.
+- **Order of the rows:** first "🔁 Usually ordered here" (most often first), then the rest by category and name. Out of stock comes last in each group. Search, the category list, Favourites, Bought before and barcode scan all work in the sheet; a scan jumps to the product's box.
+- **Suggested quantities** (from the outlet's recent orders, as in 🛒 Suggested order) show in grey in the empty boxes. **🛒 Fill N suggested** puts them all in the order, to check and change.
+- **Prices** are the same as on the grid: the outlet's price list, live promotions and free goods. Discounts per product are given in the cart (✏️) or on the grid.
+- **The running order bar** at the bottom, in both views, shows:
+  - lines, cartons and pieces, and the total after discounts;
+  - discounts, 🎁 free pieces and 🔔 requests;
+  - for outlets with a credit limit, the **credit left after this order** (red with the amount over, when the order goes past the limit).
+- Logic: `js/order-sheet.js`.
