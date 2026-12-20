@@ -1886,3 +1886,37 @@ describe('Access conflicts allowed by the Director', () => {
     await assertSucceeds(deleteDoc(doc(as('director'), 'stsb_access_conflicts/hr1__staff_payroll')));
   });
 });
+
+describe('Cash forecast plan and weekly snapshots', () => {
+  const plan = (by, extra = {}) => ({ minBalance: 20000, payDay: 7, newSales: true, newPurchases: true,
+    items: [{ id: 'a', label: 'Loan', dir: 'out', amount: 3000, date: '2027-01-05', repeat: 'monthly' }], updatedBy: by, updatedByName: by, updatedAt: 'now', ...extra });
+  const snap = (by, extra = {}) => ({ weekStart: '2026-12-14', at: 'now', by, opening: 10000, weeks: [{ from: '2026-12-16', to: '2026-12-20', in: 1, out: 2, close: 3 }], ...extra });
+  test('Finance sets the plan; the Director reads it; others cannot', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/asst'), { role: 'accounts_assistant', status: 'active' });
+    });
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/other'), plan('finance')), 'only main');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { payDay: 40 })), 'a real pay day');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { minBalance: -5 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('someone')), 'stamped with who');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { extra: 1 })));
+    await assertFails(setDoc(doc(as('director'), 'stsb_cash_plan/main'), plan('director')), 'the Director only reads');
+    await assertFails(setDoc(doc(as('asst'), 'stsb_cash_plan/main'), plan('asst')), 'an Accounts Assistant only reads');
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_cash_plan/main')));
+    await assertSucceeds(getDoc(doc(as('asst'), 'stsb_cash_plan/main')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_cash_plan/main')));
+    await assertFails(deleteDoc(doc(as('finance'), 'stsb_cash_plan/main')));
+  });
+  test('a week is kept once and never changed', async () => {
+    await assertSucceeds(setDoc(doc(as('director'), 'stsb_cash_snaps/2026-12-14'), snap('director')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_snaps/2026-12-14'), snap('finance')), 'no overwrite');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_snaps/2026-12-07'), snap('finance')), 'weekStart matches the id');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_cash_snaps/2026-12-21'), snap('rep', { weekStart: '2026-12-21' })));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_cash_snaps/2026-12-14')));
+    await assertFails(deleteDoc(doc(as('director'), 'stsb_cash_snaps/2026-12-14')));
+  });
+});

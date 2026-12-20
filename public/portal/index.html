@@ -711,6 +711,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/access-review.js"></script>
 <script defer src="/vendor/access-conflicts.js"></script>
+<script defer src="/vendor/cash-forecast.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -1035,9 +1036,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1401,6 +1402,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-item" data-page="budgets" onclick="goPage('budgets')"><span class="ico">🎯</span> Budget vs Actual</div>
+      <div class="sb-item" data-page="cashForecast" onclick="goPage('cashForecast')"><span class="ico">💧</span> Cash forecast</div>
       <div class="sb-item" data-page="monthClose" onclick="goPage('monthClose')"><span class="ico">🔒</span> Month-end Close</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
@@ -1457,6 +1459,7 @@ const pageConfig = {
   journal:        {title:'Journal',         icon:'📒'},
   monthClose:     {title:'Month-end Close', icon:'🔒'},
   budgets:        {title:'Budget vs Actual', icon:'🎯'},
+  cashForecast:   {title:'Cash forecast', icon:'💧'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
   waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
@@ -1609,7 +1612,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(), budgets: () => window.budgetsPage(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(), budgets: () => window.budgetsPage(), cashForecast: () => window.cashForecastPage(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -6215,6 +6218,208 @@ window.accessReviewPage = async function(reload) {
 };
 window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
 
+// ── Cash forecast (/vendor/cash-forecast.js) ──
+// 13 weeks ahead: open invoices (moved by how late each customer pays), open
+// supplier bills, new sales and purchases at the recent rate, payroll on pay
+// day, day-to-day expenses and the items Finance plans. Starts from cash +
+// bank in the books. Each week's first look is kept (stsb_cash_snaps) to show
+// later how far off the forecast was.
+const _cfoCanEdit = () => _bvCanEdit();
+async function _cfoLoad(pre) {
+  const CF = window.CashForecast, today = _localDate();
+  const none = () => ({ docs: [] });
+  const from = CF.addDays(today.slice(0, 8) + '01', -100);
+  const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
+  const [inv, bills, exp, net, cash, bank, plan, stmt] = await Promise.all([
+    pre && pre.invoices ? pre.invoices : getDocs(collection(_db, C('invoices'))).then(pick),
+    pre && pre.bills ? pre.bills : getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(none, 'Supplier bills')).then(pick),
+    _readDated('expenses', 'date', from, today).catch(_soft(() => [], 'Expenses')).then(l => l.map(d => ({ id: d.id, v: d.data() }))),
+    _bvMonthsNet().catch(_soft(() => ({}), 'Payroll from the books')),
+    pre && pre.cash !== undefined ? pre.cash : _acClosing(1000, today).catch(_soft(() => 0, 'Cash')),
+    pre && pre.bank !== undefined ? pre.bank : _acClosing(1010, today).catch(_soft(() => 0, 'Bank')),
+    getDoc(doc(_db, C('cash_plan'), 'main')).catch(_soft(() => null, 'Cash plan')),
+    getDocs(query(collection(_db, C('bank_statements')), orderBy('to', 'desc'), limit(1))).catch(_soft(none, 'Bank statements')),
+  ]);
+  const planDoc = plan && plan.exists() ? plan.data() : {};
+  const raw = { today, opening: { cash, bank }, invoices: inv, bills, expenses: exp, monthsNet: net };
+  const F = CF.build({ ...raw, plan: planDoc });
+  F.raw = raw; F.cash = _n(cash); F.bank = _n(bank);
+  F.statement = stmt.docs[0] ? stmt.docs[0].data() : null;
+  F.planMeta = { by: planDoc.updatedByName || '', at: planDoc.updatedAt || '' };
+  return F;
+}
+// The first forecast seen each week is kept, to compare with what happened.
+async function _cfoKeep(F) {
+  if (!(_cfoCanEdit() || _appRole === 'director')) return;
+  const CF = window.CashForecast, week = CF.mondayOf(F.today);
+  try {
+    const ref = doc(_db, C('cash_snaps'), week);
+    if ((await getDoc(ref)).exists()) return;
+    window.__apDeciding = _appRole === 'director';
+    try { await setDoc(ref, CF.snapshot(F, uid(), new Date().toISOString())); } finally { window.__apDeciding = false; }
+  } catch (e) { console.warn('[Cash forecast] keep', e.message); }
+}
+const _cfoBars = (F, h) => {
+  const vals = F.weeks.map(w => w.close), hi = Math.max(1, ...vals.map(Math.abs), F.plan.minBalance);
+  const H = h || 70, mid = vals.some(v => v < 0) ? H / 2 : H;
+  return `<div style="display:flex;align-items:flex-end;gap:3px;height:${H}px;position:relative;margin:6px 0">${F.weeks.map(w => {
+    const ht = Math.max(2, Math.round(Math.abs(w.close) / hi * (mid - 2)));
+    const col = w.close < 0 ? 'var(--red)' : w.low ? 'var(--ylw)' : 'var(--acc)';
+    const pos = w.close >= 0 ? `bottom:${H - mid}px` : `top:${mid}px`;
+    return `<div title="Week ${w.n} (${_esc(w.from)}): ${fmt(w.close)}" style="flex:1;position:relative;height:100%"><div style="position:absolute;left:0;right:0;${pos};height:${ht}px;background:${col};border-radius:2px"></div></div>`;
+  }).join('')}${F.plan.minBalance > 0 ? `<div title="Minimum ${fmt(F.plan.minBalance)}" style="position:absolute;left:0;right:0;bottom:${H - mid + Math.round(F.plan.minBalance / hi * (mid - 2))}px;border-top:1px dashed var(--ylw)"></div>` : ''}</div>`;
+};
+window.cashForecastPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const st = window.__cfoState = window.__cfoState || { tab: 'weeks', detail: false };
+  if (reload || !window.__cfoData) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the next 13 weeks…</div>';
+    try { window.__cfoData = await _cfoLoad(); _cfoKeep(window.__cfoData); }
+    catch (e) { mc.innerHTML = `${_errBox(e)}`; return; }
+  }
+  const F = window.__cfoData, A = F.averages, canEdit = _cfoCanEdit();
+  const tile = (lbl, val, sub, color) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+  const dm = d => new Date(d + 'T00:00:00').toLocaleDateString(LOC.locale, { day: 'numeric', month: 'short' });
+  const warn = F.firstLow ? `<div class="card" style="padding:12px 14px;margin-bottom:12px;border-left:4px solid var(--red)"><b>⚠️ Cash runs short in week ${F.firstLow.week}</b> (from ${_esc(dm(F.firstLow.from))}): it falls to <b style="color:var(--red)">${fmt(F.firstLow.close)}</b>${F.plan.minBalance > 0 ? `, under your minimum of ${fmt(F.plan.minBalance)}` : ''}. Collect overdue invoices first, move supplier payments that can wait, or plan a top-up.</div>` : '';
+  const tabs = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0">${[['weeks', '📅 Week by week'], ['in', `⬇️ Money in (${F.receipts.length})`], ['out', `⬆️ Money out (${F.payments.length})`], ['plan', `🗓️ Planned items (${F.plan.items.length})`], ['acc', '🎯 How accurate']]
+    .map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="cfoSet('tab','${k}')">${l}</button>`).join('')}</div>`;
+  let body = '';
+  if (st.tab === 'weeks') {
+    const d = st.detail;
+    const cols = d ? ['Customers', 'New sales', 'Other in', 'Suppliers', 'New purchases', 'Payroll', 'Expenses', 'Other out'] : ['Money in', 'Money out'];
+    const cells = w => d ? [w.customers, w.newSales, w.otherIn, w.suppliers, w.newPurchases, w.payroll, w.expenses, w.otherOut] : [w.in, w.out];
+    body = `<div class="card" style="padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="font-weight:700">Closing balance each week</div>
+        <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox"${d ? ' checked' : ''} onchange="cfoSet('detail',this.checked)"> Show where it comes from</label></div>
+      ${_cfoBars(F, 90)}
+      <div class="twrap"><table><thead><tr><th>Week</th><th>Dates</th><th style="text-align:right">Opening</th>${cols.map(c => `<th style="text-align:right">${c}</th>`).join('')}<th style="text-align:right">Closing</th></tr></thead><tbody>
+      ${F.weeks.map(w => `<tr${w.low ? ' style="background:rgba(239,68,68,.08)"' : ''}><td>${w.n}</td><td style="font-size:12px;white-space:nowrap">${_esc(dm(w.from))} – ${_esc(dm(w.to))}</td><td style="text-align:right">${fmt(w.open)}</td>
+        ${cells(w).map((v, i) => `<td style="text-align:right;color:${!v ? 'var(--tx3)' : (d ? i < 3 : i === 0) ? 'var(--acc)' : 'var(--red)'}">${v ? fmt(v) : '—'}</td>`).join('')}
+        <td style="text-align:right;font-weight:700;color:${w.close < 0 ? 'var(--red)' : w.low ? 'var(--ylw)' : 'inherit'}">${fmt(w.close)}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  } else if (st.tab === 'in' || st.tab === 'out') {
+    const list = st.tab === 'in' ? F.receipts : F.payments;
+    body = `<div class="card" style="padding:14px"><div style="font-size:12px;color:var(--tx2);margin-bottom:8px">${st.tab === 'in'
+        ? `Open invoices and when the money is expected: the due date plus how many days late that customer usually pays (customers without history: ${F.habits.late} days, the average). Overdue ones are expected this week.`
+        : 'Approved supplier bills not fully paid, on their due date. Overdue bills are counted this week. Bills waiting for approval are not counted yet.'}</div>
+      <div class="twrap"><table><thead><tr><th>Week</th><th>Expected</th><th>${st.tab === 'in' ? 'Invoice' : 'Bill'}</th><th>${st.tab === 'in' ? 'Customer' : 'Supplier'}</th><th>Due</th>${st.tab === 'in' ? '<th style="text-align:right">Usually late</th>' : ''}<th style="text-align:right">Amount</th></tr></thead><tbody>
+      ${list.slice(0, 300).map(x => `<tr><td>${x.week}</td><td style="font-size:12px">${_esc(x.when)}</td><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(x.no)}</td><td>${_esc(x.who)}</td>
+        <td style="font-size:12px;color:${x.overdue ? 'var(--red)' : 'var(--tx3)'}">${_esc(x.due)}${x.overdue ? ' (overdue)' : ''}</td>${st.tab === 'in' ? `<td style="text-align:right;font-size:12px">${x.late ? x.late + ' d' : 'on time'}</td>` : ''}<td style="text-align:right">${fmt(x.amount)}</td></tr>`).join('')
+        || `<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:16px">Nothing open.</td></tr>`}
+      </tbody></table></div>${list.length > 300 ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px">Showing the first 300 of ${list.length}. The Excel file has the weeks; the full lists are on Receivables and Supplier Bills.</div>` : ''}</div>`;
+  } else if (st.tab === 'plan') {
+    const P = F.plan, rep = { once: 'Once', weekly: 'Every week', monthly: 'Every month' };
+    body = `<div class="card" style="padding:14px">
+      <div style="font-size:12px;color:var(--tx2);margin-bottom:10px">Add what the books can't know yet: a big stock purchase, a tax payment, a loan repayment, money from the owner. Rent or other costs already recorded as expenses or supplier bills are in the averages, so add them here only if they are not.</div>
+      <div class="frow" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fgrp"><label class="flbl">Minimum cash to keep</label><input class="finp" id="cfoMin" onchange="cfoPlanChanged()" type="number" min="0" step="100" value="${P.minBalance || ''}" placeholder="0" style="width:150px"${canEdit ? '' : ' disabled'}></div>
+        <div class="fgrp"><label class="flbl">Pay day (day of month)</label><input class="finp" id="cfoPayDay" onchange="cfoPlanChanged()" type="number" min="1" max="31" value="${P.payDay}" style="width:110px"${canEdit ? '' : ' disabled'}></div>
+        <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cfoNewSales" onchange="cfoPlanChanged()"${P.newSales ? ' checked' : ''}${canEdit ? '' : ' disabled'}> Count new sales</label>
+        <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cfoNewPur" onchange="cfoPlanChanged()"${P.newPurchases ? ' checked' : ''}${canEdit ? '' : ' disabled'}> Count new purchases</label>
+      </div>
+      <div class="twrap" style="margin-top:12px"><table><thead><tr><th>Item</th><th>In / out</th><th style="text-align:right">Amount</th><th>From</th><th>Repeats</th><th>In these 13 weeks</th>${canEdit ? '<th></th>' : ''}</tr></thead><tbody>
+      ${P.items.map((it, i) => { const n = F.planned.filter(p => p.id === it.id && p.label === it.label).length; return `<tr><td>${_esc(it.label)}</td><td>${it.dir === 'in' ? '<span class="badge badge-green">In</span>' : '<span class="badge badge-red">Out</span>'}</td><td style="text-align:right">${fmt(it.amount)}</td><td style="font-size:12px">${_esc(it.date)}</td><td style="font-size:12px">${rep[it.repeat]}</td><td style="font-size:12px;color:var(--tx3)">${n ? n + '×' : 'not in range'}</td>${canEdit ? `<td><button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="cfoRemove(${i})">Remove</button></td>` : ''}</tr>`; }).join('')
+        || '<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:14px">No planned items.</td></tr>'}
+      ${canEdit ? `<tr><td><input class="finp" id="cfoLabel" maxlength="80" placeholder="e.g. Loan repayment"></td><td><select class="finp" id="cfoDir"><option value="out">Out</option><option value="in">In</option></select></td>
+        <td><input class="finp" id="cfoAmt" type="number" min="0" step="0.01" style="width:120px"></td><td><input class="finp" id="cfoDate" type="date" value="${_esc(F.today)}"></td>
+        <td><select class="finp" id="cfoRepeat"><option value="once">Once</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></td><td></td><td><button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="cfoAdd()">+ Add</button></td></tr>` : ''}
+      </tbody></table></div>
+      ${canEdit ? `<div style="margin-top:12px;display:flex;gap:8px;align-items:center"><button class="btn btn-primary" id="cfoSaveBtn" onclick="cfoSave()">💾 Save plan</button>${F.dirty ? '<span style="font-size:12px;color:var(--ylw)">Not saved yet: the forecast above already shows the change.</span>' : ''}<span style="font-size:11px;color:var(--tx3)">${F.planMeta.by ? `Last saved by ${_esc(F.planMeta.by)} · ${_esc(String(F.planMeta.at).slice(0, 16).replace('T', ' '))}` : ''}</span></div>`
+        : '<div style="font-size:11px;color:var(--tx3);margin-top:8px">Finance or the Head of Accounts changes the plan.</div>'}</div>`;
+  } else {
+    body = `<div class="card" style="padding:14px" id="cfoAcc"><div style="color:var(--tx3);font-size:12px">Comparing…</div></div>`;
+  }
+  const statementNote = F.statement && Number.isFinite(F.statement.closingBalance)
+    ? ` · Last bank statement (to ${_esc(F.statement.to)}): ${fmt(F.statement.closingBalance)}${Math.abs(F.statement.closingBalance - F.bank) > 1 ? ` <span style="color:var(--ylw)">(books show ${fmt(F.bank)}: match the bank lines on the Cashbook)</span>` : ''}` : '';
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">💧 Cash forecast</div><div class="page-sub">Next 13 weeks · ${_esc(dm(F.today))} – ${_esc(dm(F.end))}</div></div>
+      <div class="srch-bar"><button class="btn btn-ghost" onclick="cashForecastPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="cfoExport()">📥 Excel</button></div></div>
+    ${warn}
+    <div class="kpi-grid">
+      ${tile('Cash + bank today', fmt(F.opening), `cash ${fmt(F.cash)} · bank ${fmt(F.bank)}`, 'var(--blu)')}
+      ${tile('Lowest point', fmt(F.lowest.close), `week ${F.lowest.week} · ${_esc(dm(F.lowest.from))}`, F.lowest.close < F.plan.minBalance ? 'var(--red)' : 'var(--acc)')}
+      ${tile('In 13 weeks', fmt(F.closing), `${fmt(F.totalIn)} in · ${fmt(F.totalOut)} out`, F.closing >= F.opening ? 'var(--acc)' : 'var(--ylw)')}
+      ${tile('Weeks under minimum', String(F.lowWeeks), F.plan.minBalance > 0 ? `minimum ${fmt(F.plan.minBalance)}` : 'no minimum set: under zero', F.lowWeeks ? 'var(--red)' : 'var(--acc)')}
+    </div>
+    ${tabs}${body}
+    <div style="font-size:11px;color:var(--tx3);margin-top:10px;line-height:1.6">
+      <b>How it is worked out.</b> Starts from cash + bank in the books${statementNote}.
+      Customers pay on average <b>${F.habits.late} days</b> after the due date${F.habits.known ? ` (each customer's own habit where known: ${F.habits.outlets} customers)` : ' (no payment history yet)'}.
+      ${F.plan.newSales ? `New sales: <b>${fmt(A.sales)}</b> a month, collected after <b>${F.habits.lag} days</b>. ` : 'New sales are not counted. '}
+      ${F.plan.newPurchases ? `New purchases: <b>${fmt(A.purchases)}</b> a month, paid after <b>${A.billLag} days</b>. ` : 'New purchases are not counted. '}
+      Payroll: <b>${fmt(A.payroll)}</b> a month on day ${F.plan.payDay}. Expenses: <b>${fmt(A.expenses)}</b> a month, spread over the days. Averages are from ${_esc(A.months.join(', '))}.
+      ${F.doubtful ? `<br>Left out as doubtful: <b>${fmt(F.doubtful)}</b> in ${F.doubtfulCount} invoice${F.doubtfulCount === 1 ? '' : 's'} more than 90 days late.` : ''}
+      ${F.laterIn || F.laterOut ? `<br>Due after these 13 weeks: ${fmt(F.laterIn)} in, ${fmt(F.laterOut)} out.` : ''}
+    </div>`;
+  if (st.tab === 'acc') _cfoAccuracy();
+};
+window.cfoSet = function(k, v) { window.__cfoState[k] = v; cashForecastPage(); };
+async function _cfoAccuracy() {
+  const box = document.getElementById('cfoAcc'); if (!box) return;
+  const CF = window.CashForecast, F = window.__cfoData, thisWeek = CF.mondayOf(F.today);
+  try {
+    const s = await getDocs(query(collection(_db, C('cash_snaps')), orderBy('weekStart', 'desc'), limit(9)));
+    const snaps = s.docs.map(d => d.data()).filter(x => x.weekStart < thisWeek && x.weeks && x.weeks[0]).reverse();
+    if (!snaps.length) { box.innerHTML = `<div style="color:var(--tx3);font-size:13px">Nothing to compare yet. The forecast is kept the first time it is opened each week; from next week this shows how close it was to what really came in and went out.</div>`; return; }
+    const lo = snaps[0].weeks[0].from, hi = snaps[snaps.length - 1].weeks[0].to;
+    const entries = await _jnRange(lo, hi, [1000, 1010]);
+    const rows = snaps.map(x => CF.compare(x.weeks[0], CF.actual(entries, x.weeks[0].from, x.weeks[0].to)));
+    const miss = p => p === null ? '—' : `<span style="color:${Math.abs(p) <= 15 ? 'var(--acc)' : Math.abs(p) <= 35 ? 'var(--ylw)' : 'var(--red)'}">${p > 0 ? '+' : ''}${p.toFixed(0)}%</span>`;
+    const avg = k => { const v = rows.map(r => r[k]).filter(x => x !== null); return v.length ? Math.round(v.reduce((a, b) => a + Math.abs(b), 0) / v.length) : null; };
+    box.innerHTML = `<div style="font-size:12px;color:var(--tx2);margin-bottom:8px">Each week's forecast for that week (as first seen) against the money that really went in and out of cash and bank in the books. On average money in was off by <b>${avg('inPct') ?? '—'}%</b> and money out by <b>${avg('outPct') ?? '—'}%</b>.</div>
+      <div class="twrap"><table><thead><tr><th>Week</th><th style="text-align:right">Forecast in</th><th style="text-align:right">Actual in</th><th style="text-align:right">Off by</th><th style="text-align:right">Forecast out</th><th style="text-align:right">Actual out</th><th style="text-align:right">Off by</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="font-size:12px">${_esc(r.from)} – ${_esc(r.to)}</td><td style="text-align:right">${fmt(r.forecastIn)}</td><td style="text-align:right">${fmt(r.actualIn)}</td><td style="text-align:right">${miss(r.inPct)}</td><td style="text-align:right">${fmt(r.forecastOut)}</td><td style="text-align:right">${fmt(r.actualOut)}</td><td style="text-align:right">${miss(r.outPct)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<div style="color:var(--red);font-size:12px">Could not compare: ${_esc(e.message)}</div>`; }
+}
+window.cfoAdd = function() {
+  const CF = window.CashForecast, P = window.__cfoData.plan;
+  const it = { id: 'i' + Date.now().toString(36), label: document.getElementById('cfoLabel').value, dir: document.getElementById('cfoDir').value,
+    amount: Number(document.getElementById('cfoAmt').value), date: document.getElementById('cfoDate').value, repeat: document.getElementById('cfoRepeat').value };
+  const err = CF.itemError(it);
+  if (err) return showToast(err, 'warn');
+  if (P.items.length >= CF.MAX_ITEMS) return showToast(`At most ${CF.MAX_ITEMS} planned items.`, 'warn');
+  _cfoKeepInputs(); P.items.push(CF.cleanItem(it)); _cfoRebuild();
+};
+window.cfoRemove = function(i) { _cfoKeepInputs(); window.__cfoData.plan.items.splice(i, 1); _cfoRebuild(); };
+window.cfoPlanChanged = function() { _cfoKeepInputs(); _cfoRebuild(); };
+function _cfoKeepInputs() {
+  const P = window.__cfoData.plan, v = id => document.getElementById(id);
+  if (!v('cfoMin')) return;
+  P.minBalance = Number(v('cfoMin').value) || 0; P.payDay = Number(v('cfoPayDay').value) || P.payDay;
+  P.newSales = v('cfoNewSales').checked; P.newPurchases = v('cfoNewPur').checked;
+}
+// Redraw with the plan as edited (not saved yet): the forecast shows the effect at once.
+function _cfoRebuild() {
+  const F = window.__cfoData;
+  window.__cfoData = Object.assign(window.CashForecast.build({ ...F.raw, plan: F.plan }),
+    { raw: F.raw, cash: F.cash, bank: F.bank, statement: F.statement, planMeta: F.planMeta, dirty: true });
+  cashForecastPage();
+}
+window.cfoSave = async function() {
+  const CF = window.CashForecast;
+  _cfoKeepInputs();
+  const P = window.__cfoData.plan;
+  const err = CF.planError(P);
+  if (err) return showToast(err, 'warn');
+  const btn = document.getElementById('cfoSaveBtn'); if (btn) btn.disabled = true;
+  try {
+    await setDoc(doc(_db, C('cash_plan'), 'main'), { minBalance: Math.max(0, Number(P.minBalance) || 0), payDay: Math.round(Number(P.payDay) || CF.DEFAULT_PAY_DAY),
+      newSales: !!P.newSales, newPurchases: !!P.newPurchases, items: P.items.map(CF.cleanItem),
+      updatedBy: uid(), updatedByName: String(_user?.name || '').slice(0, 80), updatedAt: new Date().toISOString() });
+    showToast('Plan saved', 'success');
+    cashForecastPage(true);
+  } catch (e) { if (btn) btn.disabled = false; showToast(e.code === 'permission-denied' ? 'Not allowed: Finance or the Head of Accounts changes the plan.' : 'Could not save: ' + e.message, 'error'); }
+};
+window.cfoExport = async function() {
+  const F = window.__cfoData; if (!F) return;
+  const { head, body } = window.CashForecast.sheet(F);
+  const name = `cash-forecast-${F.today}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', head, body);
+  const out = window.writeXlsxFile([head.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: head.map((h, i) => ({ width: i < 3 ? 12 : 16 })) });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
 // ── Access conflicts (/vendor/access-conflicts.js) ──
 // One person who can both do something and approve or check it. Worked out
 // live from each role's pages, the Sales App role and the Approval Rules;
@@ -6498,6 +6703,11 @@ window.directorDashPage = async function() {
     const cfCard = !CFX || !CFX.open.length ? '' : card(`⚠️ Access conflicts · ${CFX.open.length}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">${CFX.counts.high} high · ${CFX.counts.people} ${CFX.counts.people === 1 ? 'person' : 'people'} can both do and approve the same thing</div>`
       + rows(CFX.open.slice(0, 5), c => `<tr><td style="font-size:12px">${c.level === 'high' ? '🔴' : '🟡'} ${_esc(c.name)}</td><td style="font-size:12px;color:var(--tx3)">${_esc(c.a)} + ${_esc(c.b.charAt(0).toLowerCase() + c.b.slice(1))}</td></tr>`), 'accessReview');
+    // Cash forecast: the lowest point in the next 13 weeks.
+    const CFO = await (window.CashForecast ? _cfoLoad({ invoices: pick(inv), bills: pick(pay), cash, bank }) : Promise.resolve(null)).catch(_soft(() => null, 'Cash forecast'));
+    const cfoCard = !CFO ? '' : card(`💧 Cash in the next 13 weeks${CFO.firstLow ? ' · <span style="color:var(--red)">runs short</span>' : ''}`,
+      `<div style="font-size:12px;color:var(--tx2)">${CFO.firstLow ? `Falls to <b style="color:var(--red)">${fmt(CFO.firstLow.close)}</b> in week ${CFO.firstLow.week} (${_esc(CFO.firstLow.from)})${CFO.plan.minBalance > 0 ? `, under the ${fmt(CFO.plan.minBalance)} minimum` : ''}.` : `Lowest ${fmt(CFO.lowest.close)} in week ${CFO.lowest.week}; never under ${CFO.plan.minBalance > 0 ? 'the ' + fmt(CFO.plan.minBalance) + ' minimum' : 'zero'}.`}</div>`
+      + _cfoBars(CFO, 50) + `<div style="font-size:11px;color:var(--tx3)">Today ${fmt(CFO.opening)} → ${fmt(CFO.closing)} in 13 weeks</div>`, 'cashForecast');
     const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
       + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
@@ -6527,6 +6737,7 @@ window.directorDashPage = async function() {
         ${tile('Stock value', fmt(R.stock.value), `${R.stock.low.length} low · ${ex.filter(x => x.expired).length} expired`, 'var(--pur)', 'stockValue')}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:16px">
+        ${cfoCard}
         ${cfCard}
         ${bvCard}
         ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,

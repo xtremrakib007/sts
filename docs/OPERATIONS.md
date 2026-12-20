@@ -986,3 +986,21 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - stored in `stsb_access_conflicts/{uid}__{rule}`.
 - **Director dashboard:** a ⚠️ Access conflicts card lists the open ones (high first) and links to Who has access.
 - Logic: `functions/access-conflicts.js` (tests: `tests/access-conflicts.test.js`).
+
+## 48. Cash-flow forecast (ERP → Cash forecast)
+
+- **What it shows:** cash + bank week by week for the next 13 weeks (week 1 is today to Sunday), the lowest point, and the weeks under the minimum balance. A red warning names the first week cash runs short.
+- **Money in:**
+  - open invoices, on their due date plus how many days late that customer usually pays (from invoices paid in the last 6 months; customers with no history get the average); overdue ones count this week;
+  - invoices over 90 days late are left out as doubtful (shown in the notes);
+  - new sales at the average of the last 3 complete months, collected after the usual number of days from invoice to payment.
+- **Money out:**
+  - approved supplier bills not fully paid, on their due date (overdue: this week); bills waiting for approval are not counted;
+  - new purchases at the last 3 months' rate, paid after the usual supplier terms;
+  - payroll (salaries + employer EPF/SOCSO/EIS from the books) on pay day;
+  - expenses at the last 3 months' rate, spread over the days.
+- **Planned items:** Finance, the Head of Accounts or an ERP admin adds one-off or weekly/monthly items (loan, tax, a big stock buy, money from the owner), sets the minimum balance and pay day (default 7), and can switch off new sales or purchases. Changes show at once; **Save plan** keeps them in `stsb_cash_plan/main`. The Director and Accounts Assistants only read it.
+- **How accurate:** the first forecast opened each week is kept (`stsb_cash_snaps/{Monday}`, never changed). The **How accurate** tab compares each kept week with the money that really went in and out of cash and bank in the books.
+- **Director dashboard:** a 💧 card with the lowest point and a bar per week.
+- **Excel:** the 13 weeks with every line.
+- Logic: `functions/cash-forecast.js` (tests: `tests/cash-forecast.test.js`).
