@@ -109,7 +109,7 @@ test('wiring: copies, server, rules, Sales App, ERP', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_promises\/\{promiseId\} \{[\s\S]*?allow delete: if false;/);
   assert.match(rules, /match \/stsb_promise_holds\/\{outletId\} \{[\s\S]*?allow write: if false;/);
-  assert.match(rules, /configId in \['latePayers', 'promises'\]/);
+  assert.match(rules, /configId in \['latePayers', 'promises'/);
   const b = read('build.js');
   assert.match(b, /'js\/promises\.js', 'js\/promises-ui\.js'/);
   assert.match(b, /'functions\/promises\.js': 'vendor\/promises\.js'/);

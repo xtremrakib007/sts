@@ -1423,7 +1423,7 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/stsb_config/approvals)
         ? get(/databases/$(database)/documents/stsb_config/approvals).data : {};
     }
-    function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal']; }
+    function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit']; }
     function _apDefault(kind) {
       return _apFinanceKind(kind) ? [] : (kind == 'stock' ? ['super_admin', 'warehouse_manager'] : ['super_admin']);
     }
@@ -2611,6 +2611,38 @@ service cloud.firestore {
         || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
       allow write: if false;
     }
+    // Credit review (functions/credit-review.js): Finance asks for a limit /
+    // term change; a raise goes through the Approval Rules (credit_limit, on
+    // the increase), checked against the outlet's limit as it is now. Only
+    // the server changes the outlet (creditChangeApply).
+    match /stsb_credit_changes/{changeId} {
+      allow read: if isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+      allow create: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'zoneId', 'repId', 'action', 'suggested', 'from', 'to', 'increase',
+             'reasons', 'note', 'status', 'createdBy', 'createdByName', 'createdAt', 'approval'])
+        && request.resource.data.status == 'submitted' && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.from is map && request.resource.data.to is map
+        && request.resource.data.to.paymentType in ['credit', 'cash']
+        && request.resource.data.to.creditLimit is number && request.resource.data.to.creditLimit >= 0
+        && exists(/databases/$(database)/documents/outlets/$(request.resource.data.outletId))
+        && request.resource.data.from.creditLimit == get(/databases/$(database)/documents/outlets/$(request.resource.data.outletId)).data.get('creditLimit', 0)
+        && request.resource.data.increase is number && request.resource.data.increase >= 0
+        && (request.resource.data.to.paymentType == 'cash'
+            || request.resource.data.increase >= request.resource.data.to.creditLimit - request.resource.data.from.creditLimit)
+        && _apCreateOk('credit_limit', request.resource.data.increase);
+      allow update: if _apDecision('credit_limit', resource.data.increase)
+        || (resource.data.status == 'submitted' && resource.data.get('approval', {}).get('status', '') == 'pending'
+            && (resource.data.createdBy == request.auth.uid || isStsbFinanceAdmin())
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt'])
+            && request.resource.data.status == 'cancelled' && request.resource.data.cancelledBy == request.auth.uid);
+      allow delete: if false;
+    }
+    match /stsb_credit_review/{docId} {
+      allow read: if isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+      allow write: if docId == 'request' && isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['at', 'by']) && request.resource.data.by == request.auth.uid;
+    }
     match /stsb_pay_habits/{outletId} {
       allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
         || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
@@ -2629,7 +2661,7 @@ service cloud.firestore {
         // The Monday summary switch (ERP → Director Dashboard).
         || (configId == 'directorDigest' && isStsbDirector())
         // Late payer alert settings (ERP → Receivables).
-        || (configId in ['latePayers', 'promises'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
+        || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
       allow create, update, delete: if isStsbERPAdmin();
     }
 

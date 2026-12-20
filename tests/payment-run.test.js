@@ -121,7 +121,7 @@ test('wired up: page, roles, inbox, alerts, history, rules, server trigger, docs
   assert.match(html, /<script defer src="\/vendor\/payment-run\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(html, /data-page="paymentRun"/);
   assert.match(html, /paymentRun: \(\) => window\.paymentRunPage\(\)/);
-  assert.match(html, /\['bill', 'expense', 'payRun'\]\.includes\(key\)/, 'a run turned down is void');
+  assert.match(html, /\['bill', 'expense', 'payRun'(?:, '\w+')*\]\.includes\(key\)/, 'a run turned down is void');
   const modes = html.match(/const MODE_PAGES = \{[\s\S]*?\n\};/)[0];
   for (const m of ['finance', 'director']) assert.match(modes.match(new RegExp(`${m}: \\[[^\\]]*\\]`))[0], /'paymentRun'/, m);
   const roles = read('js/roles.js');

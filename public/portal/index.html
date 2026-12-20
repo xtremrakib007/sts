@@ -715,6 +715,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/payment-run.js"></script>
 <script defer src="/vendor/late-payers.js"></script>
 <script defer src="/vendor/promises.js"></script>
+<script defer src="/vendor/credit-review.js"></script>
 <script defer src="/vendor/bank-import.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
@@ -1039,9 +1040,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1364,6 +1365,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="discounts" onclick="goPage('discounts')"><span class="ico">🏷️</span> Discount Approvals <span class="sb-badge" id="badgeDiscount" style="display:none">0</span></div>
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
+      <div class="sb-item" data-page="creditReview" onclick="goPage('creditReview')"><span class="ico">💳</span> Credit review</div>
       <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
@@ -1448,6 +1450,7 @@ const pageConfig = {
   syncMonitor:    {title:'Sync Monitor',    icon:'🔄'},
   purchaseBills:  {title:'Supplier Bills & Payments', icon:'📑'},
   paymentRun:     {title:'Payment run', icon:'💸'},
+  creditReview:   {title:'Credit review', icon:'💳'},
   supplierPrices: {title:'Supplier Prices', icon:'💹'},
   stockValue:     {title:'Stock Value & Expiry', icon:'💎'},
   expenses:       {title:'Expenses',        icon:'🧾'},
@@ -1607,7 +1610,7 @@ window.goPage = function(page) {
     approvalHistory: () => window.approvalHistoryPage(),
     accessReview: () => window.accessReviewPage(),
     syncMonitor: () => window.syncMonitor(),
-    purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), supplierPrices: () => window.supplierPricesPage(),
+    purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
@@ -5059,6 +5062,117 @@ window.prAdvice = async function(id) {
   w.document.close(); setTimeout(() => w.print(), 400);
 };
 
+// ── Credit review (/vendor/credit-review.js): suggested limit / term changes
+// from how each credit outlet buys and pays. Accepting saves
+// stsb_credit_changes; a raise may need approval (Approval Rules → Customer
+// credit limit changes); the server changes the outlet and tells the rep.
+async function _crLoad() {
+  const [outs, inv, ptp, chg, cfg, lpc] = await Promise.all([
+    getDocs(query(collection(_db, 'outlets'), where('paymentType', '==', 'credit'))),
+    getDocs(collection(_db, C('invoices'))),
+    getDocs(query(collection(_db, C('promises')), where('status', '==', 'broken'))).catch(_soft(() => ({ docs: [] }), 'Payment promises')),
+    getDocs(query(collection(_db, C('credit_changes')), orderBy('createdAt', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Credit changes')),
+    getDoc(doc(_db, C('config'), 'creditReview')).catch(_soft(() => null, 'Credit review settings')),
+    getDoc(doc(_db, C('config'), 'latePayers')).catch(_soft(() => null, 'Late payer settings')),
+  ]);
+  const today = _localDate();
+  const outlets = outs.docs.map(d => ({ id: d.id, ...d.data() }));
+  const invoices = inv.docs.map(d => ({ id: d.id, v: d.data() }));
+  const cfgD = cfg && cfg.exists() ? cfg.data() : {};
+  const habits = window.LatePayers ? window.LatePayers.analyse(invoices, { today, extraDays: window.LatePayers.settings(lpc && lpc.exists() ? lpc.data() : {}).extraDays }) : [];
+  const list = window.CreditReview.suggest({ outlets, invoices, habits, promises: ptp.docs.map(d => d.data()), today, settings: cfgD });
+  const changes = chg.docs.map(d => ({ id: d.id, ...d.data() }));
+  return { outlets, invoices, list, changes, cfg: cfgD, summary: window.CreditReview.summary(outlets, invoices, list) };
+}
+window.creditReviewPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  if (reload || !window.__crData) {
+    mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the suggestions…</div>';
+    try { window.__crData = await _crLoad(); } catch (e) { mc.innerHTML = _errBox(e); return; }
+  }
+  const D = window.__crData, CR = window.CreditReview, st = window.__crState = window.__crState || { tab: 'suggest', skip: {} };
+  const canAsk = ['erp', 'finance'].includes(_appRole);
+  const waiting = new Set(D.changes.filter(c => c.status === 'submitted').map(c => c.outletId));
+  const rows = D.list.filter(s => !st.skip[s.outletId]);
+  const S = D.summary;
+  const kpi = `<div class="kpi-grid" style="margin-bottom:14px">
+    <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-val">${fmt(S.given)}</div><div class="kpi-lbl">Credit given (${S.outlets} outlets)</div></div>
+    <div class="kpi" style="--kpi-color:${S.pct > 80 ? 'var(--red)' : 'var(--acc)'}"><div class="kpi-val">${fmt(S.used)}</div><div class="kpi-lbl">Owed now${S.pct === null ? '' : ` · ${S.pct}% used`}</div></div>
+    <div class="kpi" style="--kpi-color:var(--acc)"><div class="kpi-val">${S.raise}</div><div class="kpi-lbl">⬆️ To raise</div></div>
+    <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-val">${S.lower}</div><div class="kpi-lbl">⬇️ To lower</div></div>
+    <div class="kpi" style="--kpi-color:var(--red)"><div class="kpi-val">${S.cash}</div><div class="kpi-lbl">⛔ To move to cash</div></div></div>`;
+  const tabs = `<div style="display:flex;gap:6px;margin-bottom:12px">${[['suggest', `Suggestions (${rows.length})`], ['history', `Changes (${D.changes.length})`], ['settings', 'Settings']].map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" onclick="crTab('${k}')">${l}</button>`).join('')}</div>`;
+  const termOpts = (cur, custom, i) => `<select class="finp" id="cr_term_${i}" style="width:auto">${[['bill_to_bill', 'Bill to bill'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days'], ['45', '45 days'], ['60', '60 days']].map(([v, l]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`).join('')}${cur === 'custom' ? `<option value="custom" selected>${custom} days</option>` : ''}</select>`;
+  let body = '';
+  if (st.tab === 'suggest') {
+    body = rows.length ? `<div class="card"><div class="twrap"><table><thead><tr><th>Outlet</th><th>Suggestion</th><th>Why</th><th>New limit / term</th><th></th></tr></thead><tbody>
+      ${rows.map((s, i) => `<tr>
+        <td><strong>${_esc(s.outletName)}</strong><div style="font-size:10px;color:var(--tx3)">limit ${fmt(s.from.creditLimit)} · ${_esc(CR.termLabel(s.from.creditTerm, s.from.creditCustomDays))}${s.facts.monthly ? ` · buys ${fmt(s.facts.monthly)}/month` : ''}</div></td>
+        <td><span class="badge ${s.action === 'raise' ? 'badge-green' : s.action === 'lower' ? 'badge-yellow' : 'badge-red'}">${CR.ACTIONS[s.action]}</span><div style="font-size:11px;margin-top:4px">${_esc(CR.changeText(s.from, s.to, fmt))}</div></td>
+        <td style="font-size:11px;color:var(--tx2);max-width:300px">${s.reasons.map(_esc).join('<br>')}</td>
+        <td>${s.action === 'cash' ? '<span style="font-size:12px">Cash only</span>' : `<input class="finp" type="number" min="0" step="100" id="cr_lim_${i}" value="${s.to.creditLimit}" style="width:110px"${canAsk ? '' : ' disabled'}> ${termOpts(s.to.creditTerm, s.to.creditCustomDays, i)}`}</td>
+        <td style="white-space:nowrap">${waiting.has(s.outletId) ? '<span class="badge badge-gray">⏳ A change is waiting</span>' : canAsk ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="crAccept(${i})">✓ Accept</button> <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="crSkip('${_esc(s.outletId)}')">Skip</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></div>` : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">No changes suggested: every credit outlet\'s limit fits how it buys and pays 🎉</div>';
+    window.__crRows = rows;
+  } else if (st.tab === 'history') {
+    const stBadge = (c) => c.status === 'applied' ? '<span class="badge badge-green">✓ Applied</span>' : c.status === 'cancelled' ? '<span class="badge badge-gray">Cancelled</span>' : c.status === 'void' ? '<span class="badge badge-gray">Turned down</span>'
+      : c.applyError ? `<span class="badge badge-red" title="${_esc(c.applyError)}">⚠️ Not applied</span>` : c.approval && c.approval.status === 'pending' ? '<span class="badge badge-yellow">⏳ Waiting for approval</span>' : '<span class="badge badge-gray">Being applied…</span>';
+    body = D.changes.length ? `<div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Outlet</th><th>Change</th><th>Asked by</th><th>Status</th><th></th></tr></thead><tbody>
+      ${D.changes.map(c => `<tr><td style="font-size:11px">${_esc(fmtDate(c.createdAt))}</td><td>${_esc(c.outletName)}</td>
+        <td style="font-size:12px">${CR.ACTIONS[c.action] || ''} ${_esc(CR.changeText(c.from || {}, c.to || {}, fmt))}${c.note ? `<div style="font-size:10px;color:var(--tx3)">${_esc(c.note)}</div>` : ''}${c.applyError ? `<div style="font-size:10px;color:var(--red)">${_esc(c.applyError)}</div>` : ''}</td>
+        <td style="font-size:11px">${_esc(c.createdByName || '')}${c.approval && c.approval.decidedByName ? `<div style="color:var(--tx3)">decided by ${_esc(c.approval.decidedByName)}</div>` : ''}</td>
+        <td>${stBadge(c)}</td>
+        <td>${canAsk && c.status === 'submitted' && c.approval && c.approval.status === 'pending' ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="crCancel('${_esc(c.id)}')">Cancel</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></div>` : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">No changes yet.</div>';
+  } else {
+    const c = CR.settings(D.cfg), can = _appRole === 'erp', dis = can ? '' : ' disabled';
+    body = `<div class="card" style="padding:14px"><div style="font-size:12px;color:var(--tx3);margin-bottom:10px">How big the suggested changes are. A raise is suggested for an outlet that pays on time and whose balance reached 90% of its limit at 2 of the last 6 month-ends; a cut for one paying later than usual, with 2+ broken payment promises or a bill 60+ days past due. Who approves a raise is set in the Approval Rules (Customer credit limit changes).${can ? '' : ' Only an ERP admin can change these.'}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px">Raise by <input class="finp" id="crs_raisePct" type="number" min="5" max="100" value="${c.raisePct}" style="width:70px"${dis}> %</label>
+        <label style="font-size:12px">Lower by <input class="finp" id="crs_lowerPct" type="number" min="5" max="90" value="${c.lowerPct}" style="width:70px"${dis}> %</label>
+        <label style="font-size:12px">Move to cash after <input class="finp" id="crs_cashDays" type="number" min="30" max="365" value="${c.cashDays}" style="width:70px"${dis}> days past due</label>
+        ${can ? '<button class="btn btn-primary" onclick="crSaveSettings()">Save</button>' : ''}</div></div>`;
+  }
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">Credit review</div><div class="page-sub">Credit limits and terms that no longer fit how an outlet buys and pays. Suggestions are worked out now; Finance is told on the 1st of every month.</div></div>
+    <div class="srch-bar"><button class="btn btn-ghost" onclick="creditReviewPage(true)">↻ Refresh</button><button class="btn btn-ghost" onclick="goPage('approvalRules')">⚖️ Approval Rules</button></div></div>
+    ${kpi}${tabs}${body}`;
+  // Keep the Director's card in step (the server counts them again).
+  if (canAsk && reload !== 'quiet') setDoc(doc(_db, C('credit_review'), 'request'), { at: new Date().toISOString(), by: uid() }).catch(() => {});
+};
+window.crTab = function(k) { window.__crState.tab = k; creditReviewPage(); };
+window.crSkip = function(id) { window.__crState.skip[id] = true; creditReviewPage(); };
+window.crAccept = async function(i) {
+  const s = (window.__crRows || [])[i], CR = window.CreditReview;
+  if (!s) return;
+  const to = s.action === 'cash' ? { paymentType: 'cash', creditLimit: 0, creditTerm: '', creditCustomDays: 0 }
+    : { paymentType: 'credit', creditLimit: Number(document.getElementById('cr_lim_' + i).value), creditTerm: document.getElementById('cr_term_' + i).value, creditCustomDays: s.to.creditCustomDays || s.from.creditCustomDays || 0 };
+  const err = CR.changeError(s.from, to);
+  if (err) return showToast(err, 'warn');
+  const inc = CR.increase(s.from, to);
+  const approval = await _apNeeds('credit_limit', inc);
+  if (!confirm(`${s.outletName}: ${CR.changeText(s.from, to, fmt)}\n\n${approval ? `This needs approval (${_apWho('credit_limit', inc)}). It changes once approved.` : 'The outlet changes now and the rep is told.'}`)) return;
+  const note = s.action === 'raise' || to.creditLimit === s.to.creditLimit ? '' : (prompt('Note (optional): why this amount?', '') || '');
+  try {
+    await addDoc(collection(_db, C('credit_changes')), CR.changeDoc(s, to, { uid: uid(), name: _user?.name || '' }, new Date().toISOString(), approval, note));
+    showToast(approval ? 'Sent for approval' : 'Saved: the outlet is being changed', 'success');
+    window.__crState.skip[s.outletId] = true;
+    setTimeout(() => creditReviewPage(true), 1500);
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'not allowed (has the outlet\'s limit changed? refresh)' : e.message), 'error'); }
+};
+window.crCancel = async function(id) {
+  if (!confirm('Cancel this credit change request?')) return;
+  try { await updateDoc(doc(_db, C('credit_changes'), id), { status: 'cancelled', cancelledBy: uid(), cancelledByName: _user?.name || '', cancelledAt: new Date().toISOString() }); showToast('Cancelled', 'success'); creditReviewPage(true); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.crSaveSettings = async function() {
+  const v = (k) => Math.round(Number(document.getElementById('crs_' + k).value));
+  const x = { raisePct: v('raisePct'), lowerPct: v('lowerPct'), cashDays: v('cashDays') };
+  const err = window.CreditReview.settingsError(x);
+  if (err) return showToast(err, 'warn');
+  try { await setDoc(doc(_db, C('config'), 'creditReview'), { ...x, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }); showToast('Saved', 'success'); creditReviewPage(true); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
 // Return goods to a supplier: stock goes out, the bill is reduced (debit note)
 window.returnToSupplier = async function(billId) {
   const [b, inv] = await Promise.all([getDoc(doc(_db, C('purchase_invoices'), billId)), getDocs(collection(_db, C('inventory')))]);
@@ -6878,6 +6992,12 @@ window.directorDashPage = async function() {
     const cfoCard = !CFO ? '' : card(`💧 Cash in the next 13 weeks${CFO.firstLow ? ' · <span style="color:var(--red)">runs short</span>' : ''}`,
       `<div style="font-size:12px;color:var(--tx2)">${CFO.firstLow ? `Falls to <b style="color:var(--red)">${fmt(CFO.firstLow.close)}</b> in week ${CFO.firstLow.week} (${_esc(CFO.firstLow.from)})${CFO.plan.minBalance > 0 ? `, under the ${fmt(CFO.plan.minBalance)} minimum` : ''}.` : `Lowest ${fmt(CFO.lowest.close)} in week ${CFO.lowest.week}; never under ${CFO.plan.minBalance > 0 ? 'the ' + fmt(CFO.plan.minBalance) + ' minimum' : 'zero'}.`}</div>`
       + _cfoBars(CFO, 50) + `<div style="font-size:11px;color:var(--tx3)">Today ${fmt(CFO.opening)} → ${fmt(CFO.closing)} in 13 weeks</div>`, 'cashForecast');
+    // Credit review: credit given vs used, and the suggestions waiting (server count).
+    const CRV = await getDoc(doc(_db, C('credit_review'), 'latest')).then(s => s.exists() ? s.data() : null).catch(_soft(() => null, 'Credit review'));
+    const crCard = !CRV || !CRV.outlets ? '' : card(`💳 Customer credit · ${CRV.pct === null || CRV.pct === undefined ? '—' : CRV.pct + '%'} used`,
+      `<div style="font-size:12px;color:var(--tx2)">${fmt(CRV.used)} owed of ${fmt(CRV.given)} credit given to ${CRV.outlets} outlet${CRV.outlets === 1 ? '' : 's'}</div>`
+      + `<div style="font-size:12px;margin-top:6px">${CRV.suggestions ? `${CRV.suggestions} suggestion${CRV.suggestions === 1 ? '' : 's'} to look at: ${[CRV.raise && `⬆️ ${CRV.raise} raise`, CRV.lower && `⬇️ ${CRV.lower} lower`, CRV.cash && `<span style="color:var(--red)">⛔ ${CRV.cash} to cash</span>`].filter(Boolean).join(' · ')}` : '<span style="color:var(--tx3)">Every limit fits how the outlet buys and pays.</span>'}</div>`
+      + `<div style="font-size:11px;color:var(--tx3);margin-top:4px">Counted ${_esc(fmtDate(CRV.at))}</div>`, 'creditReview');
     const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
       `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
       + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
@@ -6907,6 +7027,7 @@ window.directorDashPage = async function() {
         ${tile('Stock value', fmt(R.stock.value), `${R.stock.low.length} low · ${ex.filter(x => x.expired).length} expired`, 'var(--pur)', 'stockValue')}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:16px">
+        ${crCard}
         ${cfoCard}
         ${cfCard}
         ${bvCard}
@@ -7646,7 +7767,7 @@ window._apDecide = async function(key, id, ok) {
     const patch = { 'approval.status': ok ? 'approved' : 'rejected', 'approval.decidedBy': uid(), 'approval.decidedByName': _user?.name || _user?.email || '',
       'approval.decidedAt': new Date().toISOString(), 'approval.note': note.slice(0, 200) };
     // A bill or expense turned down is cancelled, like a void.
-    if (!ok && ['bill', 'expense', 'payRun'].includes(key)) patch.status = 'void';
+    if (!ok && ['bill', 'expense', 'payRun', 'creditChange'].includes(key)) patch.status = 'void';
     window.__apDeciding = true;
     await updateDoc(doc(_db, C(s.col), id), patch);
     showToast(ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');

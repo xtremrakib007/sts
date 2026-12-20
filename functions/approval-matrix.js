@@ -26,7 +26,7 @@
   const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'warehouse_manager'];
   /** Who approves an Accounts Assistant's entry when its level needs no approval. */
   const FINANCE_APPROVERS = ['head_of_accounts', 'finance', 'super_admin'];
-  const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal'];
+  const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit'];
 
   // field: the amount the levels are compared with.
   const KINDS = {
@@ -37,6 +37,8 @@
     write_off: { label: 'Bad-debt write-offs', icon: '✂️', field: 'amount', page: 'writeOffs', defaults: ['super_admin'] },
     discount: { label: 'Order discounts', icon: '🏷️', field: 'discount', page: 'discounts', defaults: ['super_admin'] },
     stock: { label: 'Stock adjustments', icon: '📦', field: 'estimatedValue', page: 'stockApprovals', defaults: ['super_admin', 'warehouse_manager'] },
+    // Credit review (functions/credit-review.js): the amount is how much the limit goes up (0 for a cut).
+    credit_limit: { label: 'Customer credit limit changes', icon: '💳', field: 'increase', page: 'creditReview', defaults: [] },
   };
   const isFinanceKind = (kind) => FINANCE_KINDS.includes(kind);
 

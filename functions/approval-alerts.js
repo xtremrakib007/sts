@@ -67,6 +67,14 @@ const KINDS = {
     what: (d) => [d.memo, d.ref].filter(Boolean).join(' · '),
     decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
   },
+  // A customer's credit limit or terms (functions/credit-review.js): on the increase.
+  credit_limit: {
+    col: 'credit_changes', label: 'Credit limit change', icon: '💳', page: 'creditReview',
+    phase: (d) => ({ pending: 'waiting', approved: 'approved', rejected: 'rejected' })[AM.state(d)] || '',
+    amount: (d) => num(d.increase), by: (d) => ap(d).requestedBy, byName: (d) => ap(d).requestedByName,
+    what: (d) => [d.outletName, d.to && d.to.paymentType === 'cash' ? 'to cash' : d.to && `limit ${num(d.from && d.from.creditLimit).toFixed(2)} → ${num(d.to.creditLimit).toFixed(2)}`].filter(Boolean).join(' · '),
+    decider: (d) => ap(d).decidedByName, note: (d) => ap(d).note,
+  },
   // A write-off waits once the server has checked it (checkedAt).
   write_off: {
     col: 'writeoffs', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs',

@@ -2014,3 +2014,47 @@ describe('Promise to pay', () => {
   });
 });
 
+describe('Credit review', () => {
+  const from = { paymentType: 'credit', creditLimit: 5000, creditTerm: '30', creditCustomDays: 0 };
+  const chg = (by, extra = {}) => ({ outletId: 'out1', outletName: 'Kedai', zoneId: 'z1', repId: 'rep', action: 'raise', suggested: true, from,
+    to: { ...from, creditLimit: 6500 }, increase: 1500, reasons: [], note: '', status: 'submitted', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  const pending = (by) => ({ approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now' } });
+  test('Finance asks; a raise follows the Approval Rules against the real limit; only the server changes the outlet', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/aa'), { role: 'accounts_assistant', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/hos'), { role: 'head_of_sales', status: 'active' });
+      await setDoc(doc(d, 'outlets/out1'), { name: 'Kedai', paymentType: 'credit', creditLimit: 5000, creditTerm: '30', zoneId: 'z1' });
+      await setDoc(doc(d, 'stsb_config/approvals'), { credit_limit: { upTo1: 1000, roles1: [], upTo2: -1, roles2: [], roles3: ['director'] } });
+    });
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance')), 'a 1,500 raise needs the Director');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance', pending('finance'))));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c2'), chg('finance', { to: { ...from, creditLimit: 5800 }, increase: 800 })), 'small raise: no approval');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c3'), chg('finance', { from: { ...from, creditLimit: 6000 }, increase: 500 })), 'from must be the real limit');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c4'), chg('finance', { increase: 0 })), 'the increase can\'t be understated');
+    await assertFails(setDoc(doc(as('aa'), 'stsb_credit_changes/c5'), chg('aa', { to: { ...from, creditLimit: 5500 }, increase: 500 })), 'an Accounts Assistant always asks');
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_credit_changes/c5'), chg('aa', { to: { ...from, creditLimit: 5500 }, increase: 500, ...pending('aa') })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c6'), chg('finance', { status: 'applied', to: { ...from, creditLimit: 4000 }, increase: 0 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c7'), chg('finance', { appliedAt: 'x', to: { ...from, creditLimit: 4000 }, increase: 0 })));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_credit_changes/c8'), chg('rep', { to: { ...from, creditLimit: 4000 }, increase: 0 })));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c9'), chg('finance', { action: 'cash', to: { paymentType: 'cash', creditLimit: 0, creditTerm: '', creditCustomDays: 0 }, increase: 0 })));
+    for (const who of ['director', 'hos', 'finance']) await assertSucceeds(getDoc(doc(as(who), 'stsb_credit_changes/c1')), who);
+    await assertFails(getDoc(doc(as('rep'), 'stsb_credit_changes/c1')));
+    const decide = (who, status) => updateDoc(doc(as(who), 'stsb_credit_changes/c1'), { 'approval.status': status, 'approval.decidedBy': who, 'approval.decidedByName': who, 'approval.decidedAt': 'now', 'approval.note': status === 'rejected' ? 'no' : '' });
+    await assertFails(decide('finance', 'approved'), 'not the Director');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_credit_changes/c1'), { increase: 0 }));
+    await assertSucceeds(decide('director', 'approved'));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_credit_changes/c2')));
+    const cancel = (id) => updateDoc(doc(as('aa'), `stsb_credit_changes/${id}`), { status: 'cancelled', cancelledBy: 'aa', cancelledByName: 'a', cancelledAt: 'now' });
+    await assertSucceeds(cancel('c5'));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_credit_changes/c2'), { status: 'cancelled', cancelledBy: 'finance', cancelledByName: 'f', cancelledAt: 'now' }), 'nothing to cancel without a pending approval');
+    // The summary: Finance can ask for a recount; only the server writes it
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_review/request'), { at: 'now', by: 'finance' }));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_review/latest'), { given: 1 }));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_credit_review/request')));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_config/creditReview')));
+  });
+});
+

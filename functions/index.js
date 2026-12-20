@@ -4638,6 +4638,7 @@ exports.approvalAlertSupplierPay = _aaTrigger('supplier_payment');
 exports.approvalAlertPayRun = _aaTrigger('pay_run');
 exports.approvalAlertExpense = _aaTrigger('expense');
 exports.approvalAlertJournal = _aaTrigger('journal');
+exports.approvalAlertCreditLimit = _aaTrigger('credit_limit');
 exports.approvalAlertWriteOff = _aaTrigger('write_off');
 exports.approvalAlertDiscount = _aaTrigger('discount');
 exports.approvalAlertStock = _aaTrigger('stock');
@@ -4837,6 +4838,84 @@ exports.promiseCreated = functions.firestore.document(`${erp.erpCol('promises')}
 });
 exports.promisesSettings = functions.firestore.document(`${erp.erpCol('config')}/promises`).onWrite(async () => {
   try { await _promiseHolds(await _promiseCfg(), _todayLocal()); } catch (e) { console.error('[promises] settings', e.message); }
+  return null;
+});
+
+// ═══════════════ CREDIT LIMIT REVIEW (functions/credit-review.js) ═══════════════
+// stsb_credit_changes: a limit / term change Finance accepted in ERP → Credit
+// review. Once it needs no approval or is approved (Approval Rules, kind
+// credit_limit, on the increase), the outlet is changed here (root and zone
+// copy, stamped updatedBy so the audit trail names who decided) and the rep
+// is told. On the 1st of every month (and when the page asks with
+// stsb_credit_review/request) the suggestions are counted into
+// stsb_credit_review/latest for the Director's card; the monthly run also
+// tells Finance how many suggestions wait.
+const CR = require('./credit-review');
+exports.creditChangeApply = functions.firestore.document(`${erp.erpCol('credit_changes')}/{id}`).onWrite(async (ch, ctx) => {
+  if (!ch.after.exists) return null;
+  const id = ctx.params.id;
+  if (!CR.readyToApply({ id, ...ch.after.data() })) return null;
+  let done = null;
+  try {
+    await db().runTransaction(async (tx) => {
+      const cur = await tx.get(ch.after.ref);
+      const d = { id, ...cur.data() };
+      if (!CR.readyToApply(d)) return;
+      const nowIso = new Date().toISOString();
+      const rootRef = db().doc(`outlets/${d.outletId}`);
+      const zRef = d.zoneId ? db().doc(`zones/${d.zoneId}/outlets/${d.outletId}`) : null;
+      const [r, z] = zRef ? await tx.getAll(rootRef, zRef) : [await tx.get(rootRef), null];
+      if (!r.exists && !(z && z.exists)) { tx.update(ch.after.ref, { applyError: 'The outlet no longer exists', updatedAt: nowIso }); return; }
+      // Changed meanwhile (or asked from a wrong starting point): don't apply, review again.
+      const curLimit = Number(((r.exists ? r.data() : z.data()) || {}).creditLimit) || 0;
+      if (Math.abs(curLimit - (Number(d.from && d.from.creditLimit) || 0)) > 0.005) {
+        tx.update(ch.after.ref, { applyError: 'The outlet\'s credit limit changed since this was asked; review it again', updatedAt: nowIso }); return;
+      }
+      const by = (d.approval && d.approval.decidedBy) || d.createdBy;
+      const patch = CR.outletPatch(d, nowIso, by);
+      if (r.exists) tx.update(rootRef, patch);
+      if (z && z.exists) tx.update(zRef, patch);
+      tx.update(ch.after.ref, { status: 'applied', appliedAt: nowIso, appliedBy: by, updatedAt: nowIso });
+      done = d;
+    });
+  } catch (e) { console.error('[credit change]', id, e.message); await ch.after.ref.update({ applyError: e.message }).catch(() => {}); return null; }
+  if (done && done.repId) {
+    const msg = CR.repMessage(done, _aaMoney);
+    try { await _sendPush(await _getTokenForUid(done.repId), msg.title, msg.body, msg.data); } catch (e) { console.warn('[credit change] rep push', e.message); }
+  }
+  return null;
+});
+async function _creditReviewRun(tell) {
+  const none = { docs: [] };
+  const [outs, inv, ptp, cfgS, lpS] = await Promise.all([
+    db().collection('outlets').where('paymentType', '==', 'credit').get(),
+    db().collection(erp.erpCol('invoices')).get(),
+    db().collection(erp.erpCol('promises')).where('status', '==', 'broken').get().catch(() => none),
+    db().doc(`${erp.erpCol('config')}/creditReview`).get(),
+    db().doc(`${erp.erpCol('config')}/latePayers`).get(),
+  ]);
+  const today = _todayLocal();
+  const invoices = inv.docs.map((d) => ({ id: d.id, v: d.data() }));
+  const outlets = outs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const habits = LP.analyse(invoices, { today, extraDays: LP.settings(lpS.exists ? lpS.data() : {}).extraDays });
+  const list = CR.suggest({ outlets, invoices, habits, promises: ptp.docs.map((d) => d.data()), today, settings: cfgS.exists ? cfgS.data() : {} });
+  const sum = CR.summary(outlets, invoices, list);
+  await db().doc(`${erp.erpCol('credit_review')}/latest`).set({ ...sum, month: today.slice(0, 7), at: new Date().toISOString() });
+  if (tell && list.length) {
+    const staff = await _aaStaff();
+    const uids = staff.filter((p) => ['finance', 'head_of_accounts'].includes(p.role) && p.status !== 'inactive').map((p) => p.uid);
+    const body = [sum.raise && `${sum.raise} to raise`, sum.lower && `${sum.lower} to lower`, sum.cash && `${sum.cash} to move to cash`].filter(Boolean).join(', ');
+    if (uids.length) await _sendPush(await _aaTokens(uids), `💳 Credit review: ${list.length} suggestion${list.length === 1 ? '' : 's'}`, `${body}. Open ERP → Credit review.`, { type: 'credit_review', page: 'creditReview' });
+  }
+  return sum;
+}
+exports.creditReviewMonthly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('17 8 1 * *').timeZone(LOC.timeZone).onRun(async () => {
+  try { await _creditReviewRun(true); } catch (e) { console.error('[credit review]', e.message); }
+  return null;
+});
+exports.creditReviewRequest = functions.firestore.document(`${erp.erpCol('credit_review')}/request`).onWrite(async (ch) => {
+  if (!ch.after.exists) return null;
+  try { await _creditReviewRun(false); } catch (e) { console.error('[credit review] request', e.message); }
   return null;
 });
 
