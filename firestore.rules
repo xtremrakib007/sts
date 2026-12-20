@@ -2188,6 +2188,36 @@ service cloud.firestore {
         && request.resource.data.refreshAt is string;
       allow delete: if false;
     }
+    // Bank statement import (functions/bank-import.js): one record per
+    // upload, never changed; one line per statement line (its key: the same
+    // line uploaded twice is one line). Finance matches, posts or sets lines
+    // aside; the amounts and dates stay as the bank printed them.
+    match /stsb_bank_statements/{stmtId} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['fileName', 'from', 'to', 'lineCount', 'moneyIn', 'moneyOut', 'closingBalance', 'importedBy', 'importedByName', 'importedAt'])
+        && request.resource.data.importedBy == request.auth.uid
+        && request.resource.data.from is string && request.resource.data.to is string
+        && request.resource.data.lineCount is int && request.resource.data.lineCount <= 5000;
+      allow update, delete: if false;
+    }
+    match /stsb_bank_lines/{lineId} {
+      allow read: if isStsbFinanceAdmin() || isStsbDirector();
+      allow create: if isStsbFinanceAdmin()
+        && request.resource.data.keys().hasOnly(['statementId', 'date', 'desc', 'ref', 'amount', 'balance', 'status'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.amount is number
+        && exists(/databases/$(database)/documents/stsb_bank_statements/$(request.resource.data.statementId));
+      allow update: if isStsbFinanceAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt'])
+        && request.resource.data.status in ['open', 'matched', 'posted', 'ignored']
+        && request.resource.data.get('matchedBy', '') == request.auth.uid
+        && (request.resource.data.status != 'matched' || (request.resource.data.entryIds is list && request.resource.data.entryIds.size() > 0 && request.resource.data.entryIds.size() <= 10))
+        && (request.resource.data.status != 'ignored' || request.resource.data.get('note', '').size() >= 3);
+      allow delete: if false;
+    }
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();

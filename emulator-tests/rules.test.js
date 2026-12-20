@@ -1808,3 +1808,46 @@ describe('Who has access', () => {
     await assertFails(updateDoc(doc(as('rep'), 'users/rep'), { updatedBy: 'rep' }), 'staff do not stamp their own profile');
   });
 });
+
+describe('Bank statement import', () => {
+  const stmt = (uid, extra = {}) => ({ fileName: 'dec.xlsx', from: '2026-12-01', to: '2026-12-31', lineCount: 2, moneyIn: 100, moneyOut: 2, closingBalance: 1098,
+    importedBy: uid, importedByName: uid, importedAt: '2026-12-20T02:00:00.000Z', ...extra });
+  const line = (extra = {}) => ({ statementId: 's1', date: '2026-12-03', desc: 'SERVICE CHARGE', ref: '', amount: -2, balance: 1098, status: 'open', ...extra });
+  const seed = () => env.withSecurityRulesDisabled(async (c) => {
+    await setDoc(doc(c.firestore(), 'stsb_bank_statements/s1'), stmt('finance'));
+    await setDoc(doc(c.firestore(), 'stsb_bank_lines/L1'), line());
+  });
+  test('Finance imports a statement and its lines; the Director reads; nobody changes or deletes a statement', async () => {
+    await seed();
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_bank_statements/s2'), stmt('finance')));
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_bank_statements/s3'), stmt('aa')));
+    await assertFails(setDoc(doc(as('director'), 'stsb_bank_statements/s4'), stmt('director')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_bank_statements/s5'), stmt('hoa')), 'in someone else\'s name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_bank_statements/s6'), stmt('finance', { lineCount: 9000 })));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_statements/s1'), { closingBalance: 5 }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_bank_statements/s1')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_bank_statements/s1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_bank_statements/s1')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_bank_lines/L2'), line({ amount: 100 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_bank_lines/L3'), line({ statementId: 'nope' })), 'no such statement');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_bank_lines/L4'), line({ status: 'matched' })), 'starts open');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_bank_lines/L5'), line({ date: '03/12/2026' })));
+    await assertFails(setDoc(doc(as('director'), 'stsb_bank_lines/L6'), line()));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_bank_lines/L1')));
+  });
+  test('matching, posting and setting aside: never the bank\'s date or amount, always in your own name', async () => {
+    await seed();
+    const by = (uid, x) => ({ matchedBy: uid, matchedByName: uid, matchedAt: '2026-12-20T03:00:00.000Z', ...x });
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'matched', entryIds: ['e1'], how: 'auto' })));
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_bank_lines/L1'), by('hoa', { status: 'open', entryIds: [], how: '' })), 'unticked: waits again');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'matched', entryIds: [] })), 'matched to nothing');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('hoa', { status: 'matched', entryIds: ['e1'] })), 'in someone else\'s name');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'matched', entryIds: ['e1'], amount: -20 })), 'the amount stays');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'gone' })));
+    await assertSucceeds(updateDoc(doc(as('aa'), 'stsb_bank_lines/L1'), by('aa', { status: 'posted', journalRequestId: 'j1' })));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'ignored', note: '' })), 'a reason to set aside');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'ignored', note: 'reversed next day' })));
+    await assertFails(updateDoc(doc(as('director'), 'stsb_bank_lines/L1'), by('director', { status: 'open' })), 'the Director only looks');
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_bank_lines/L1')));
+  });
+});

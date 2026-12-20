@@ -820,3 +820,35 @@ ERP → Admin → **🔑 Who has access** (`accessReview`; for the Director and 
 - **The list itself:** the server builds it every morning at 06:10 and whenever 🔄 Update the list is pressed (`accessReviewDaily`, `accessReviewNow`, `stsb_access_review/latest`). The "as of" time is shown at the top.
 - **Export:** 📥 Excel or CSV.
 - Logic: `functions/access-review.js`.
+
+## 43. Bank statement import
+
+ERP → Cashbook & Bank → **🏦 Bank** → **📥 Import bank statement** (Finance, the Head of Accounts, an Accounts Assistant or an ERP admin; the Director sees the result). It replaces ticking each bank line by hand against the paper statement. Ticking by hand still works.
+
+- **The file:** the statement export from internet banking, as Excel (.xlsx) or CSV. It works with Maybank, CIMB, Public Bank, RHB and any bank whose export has:
+  - a date column;
+  - either one amount column (with a DR/CR column, a minus sign or brackets) or separate withdrawal and deposit columns.
+
+  The header row is found even below the account details. Dates are read day first (31/12/2026, 31-12-26, 31 Dec 2026). Opening balance, totals and blank rows are skipped. Before anything is saved, the preview shows the columns it read, the money in and out and the closing balance.
+- **Importing twice is safe.** Each line has a key made from its date, amount, balance and text, so lines already imported are left out (`stsb_bank_lines/{key}`). Each upload is kept as a record (`stsb_bank_statements`), which is never changed.
+- **Matching** (`functions/bank-import.js`). Each statement line is compared with the bank lines in the books (account 1010) that are not ticked yet:
+  - **Ticked at once (sure):**
+    - the same amount within 4 days, and a reference in both (an invoice, cheque or transfer number);
+    - the same amount, where that is the only possible pair either way.
+  - **Suggested, accepted with ✓ Match:**
+    - several book lines with the same amount (the closest date is offered);
+    - one deposit that equals up to 4 receipts added together (for example a day's cash banked in one go).
+  - **Other…** picks any book line with the same amount, at any date.
+- **Lines that are not in the books:**
+  - **Post as bank charges** (6500) or **Post as interest received** (4900) is offered when the text says so (charge, fee, stamp duty, interest, hibah…).
+  - **Post to…** takes any other account.
+
+  The entry goes through the Approval Rules and the Month-end Close check like any journal entry. It names the line in its reference (`BANK-…`), so it is matched as soon as it posts. Money in that nobody recorded is usually a customer payment: record the payment, and it matches on the next import or visit. **Set aside** (with a reason) is for lines that need no entry, such as a transfer reversed the next day.
+- **In the books, not on the statement:** deposits made on the last days and cheques the supplier has not banked yet. Old ones are worth a look.
+- **The reconciliation:**
+  - the statement's closing balance is filled into "Statement balance", so the difference shows straight away (0 = ✅ Reconciled);
+  - unticking a line by hand puts its statement line back on the list to match.
+- **Month-end Close (§40):** the checklist now also warns when:
+  - the bank statement has not been imported up to the month's last day;
+  - statement lines in the month are not yet matched, posted or set aside.
+- Rules: `stsb_bank_statements` (never changed or deleted) and `stsb_bank_lines` (the bank's date and amount never change, and each change is stamped with who made it).

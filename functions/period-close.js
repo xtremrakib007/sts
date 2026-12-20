@@ -126,6 +126,20 @@
     items.push({ key: 'dayClose', label: notClosed.length ? `Days of ${label(month)} without a day close` : `Every day of ${label(month)} has a day close`,
       count: notClosed.length, ok: !notClosed.length, page: 'dailyClose',
       detail: notClosed.length ? (notClosed.length <= 6 ? notClosed.map((d) => Number(d.slice(8))).join(', ') : `${notClosed.length} days`) + ' — fine if there was no trading.' : '' });
+    // Bank statements (functions/bank-import.js), when the page reads them:
+    // imported up to the month's end, and every line matched or posted.
+    const bank = x && x.bank;
+    if (bank && isMonth(month)) {
+      const end = daysOf(month).slice(-1)[0];
+      const open = (bank.open || []).filter((l) => inScope(l.date) && (l.status || 'open') === 'open');
+      if (str(bank.statementTo) < end) {
+        items.push({ key: 'bankStatement', label: bank.statementTo ? `Bank statement imported only up to ${bank.statementTo}` : 'No bank statement imported yet',
+          count: 1, ok: false, page: 'cashbook', detail: `Import the statement up to ${end} (Cashbook & Bank → Bank) to check the bank balance.` });
+      }
+      items.push({ key: 'bank', label: open.length ? 'Bank statement lines not matched' : 'Every bank statement line is matched',
+        count: open.length, ok: !open.length, page: 'cashbook',
+        detail: open.length ? 'Match them, post them (bank charges, interest) or set them aside on Cashbook & Bank → Bank.' : '' });
+    }
     return { items, open: items.filter((i) => !i.ok).length };
   }
 
