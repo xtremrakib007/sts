@@ -10,7 +10,7 @@ const t = (h) => new Date(Date.parse('2026-12-01T00:00:00Z') + h * 3600e3).toISO
 const fin = (status, extra = {}) => ({ status, requestedBy: 'aa', requestedByName: 'Aina', requestedAt: t(0), decidedBy: 'hoa', decidedByName: 'Hafiz', decidedAt: t(5), note: '', ...extra });
 
 test('rows: every kind read the same way; only decisions count', () => {
-  assert.deepEqual(Object.keys(H.KINDS).sort(), Object.keys(AM.KINDS).sort(), 'every kind under the rules');
+  assert.deepEqual(Object.keys(H.KINDS).filter((k) => !H.KINDS[k].extra).sort(), Object.keys(AM.KINDS).sort(), 'every kind under the rules');
   const bill = H.row('supplier_bill', 'b1', { total: 1200, supplierName: 'ABC', billNo: 'B-7', approval: fin('approved') });
   assert.equal(bill.outcome, 'approved');
   assert.equal(bill.amount, 1200);

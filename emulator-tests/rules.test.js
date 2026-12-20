@@ -4,7 +4,7 @@ const { test, before, beforeEach, after, describe } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, query, where, setLogLevel } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, query, where, setLogLevel, writeBatch } = require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
 
 setLogLevel('silent'); // denied writes are expected; keep the SDK quiet
@@ -1655,5 +1655,73 @@ describe('Director Dashboard: what the Director reads', () => {
     await assertFails(setDoc(doc(as('director'), 'stsb_config/directorDigest'), { weekly: false }), 'the owner or a super admin changes it');
     await assertFails(getDoc(doc(as('hos'), 'stsb_config/directorDigest')));
     await assertFails(getDoc(doc(as('rep'), 'stsb_batches/b1')));
+  });
+});
+
+describe('Month-end close: closed months are locked', () => {
+  // State and its log entry, written together as the ERP does (functions/period-close.js).
+  const pc = (uid, action, month, prev, to, extra = {}, logId = 'L' + Math.random().toString(36).slice(2, 8)) => {
+    const db = as(uid), b = writeBatch(db);
+    const by = { by: uid, byName: uid, byRole: USERS[uid].role, at: '2026-12-20T02:00:00.000Z' };
+    b.set(doc(db, `stsb_period_close_log/${logId}`), { action, month, from: prev, to, ...by, ...(extra.reason ? { reason: extra.reason } : {}), ...(extra.log || {}) });
+    b.set(doc(db, 'stsb_period_close/state'), { through: to, prev, action, month, ...by, logId, ...(extra.reason ? { reason: extra.reason } : {}), ...(extra.state || {}) });
+    return b.commit();
+  };
+  const closeNov = () => env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'stsb_period_close/state'), { through: '2026-11', prev: '', action: 'close', month: '2026-11', by: 'hoa', logId: 'L0' }));
+
+  test('closing: Finance or the Head of Accounts, a month that has ended, with its log entry', async () => {
+    await assertFails(pc('aa', 'close', '2026-10', '', '2026-10'), 'an Accounts Assistant does not close');
+    await assertFails(pc('director', 'close', '2026-10', '', '2026-10'), 'a Director reopens, not closes');
+    await assertFails(pc('rep', 'close', '2026-10', '', '2026-10'));
+    await assertFails(pc('hoa', 'close', '2099-01', '', '2099-01'), 'a month that has not ended');
+    await assertFails(pc('hoa', 'close', '2026-10', '', '2026-10', { log: { to: '2026-09' } }), 'the log must match');
+    await assertSucceeds(pc('hoa', 'close', '2026-10', '', '2026-10'));
+    await assertFails(pc('finance', 'close', '2026-09', '2026-10', '2026-09'), 'closing goes forward only');
+    await assertFails(pc('finance', 'close', '2026-11', '', '2026-11'), 'prev must be what was closed');
+    await assertSucceeds(pc('finance', 'close', '2026-11', '2026-10', '2026-11'));
+    // A state change without its log entry
+    await assertFails(setDoc(doc(as('owner'), 'stsb_period_close/state'), { through: '2026-11', prev: '2026-11', action: 'close', month: '2026-11', by: 'owner', logId: 'nope', at: 't' }));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_period_close/state')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_period_close/state')));
+  });
+
+  test('reopening: the Director or the Head of Accounts, with a reason; the history is never changed', async () => {
+    await closeNov();
+    await assertFails(pc('finance', 'reopen', '2026-11', '2026-11', '2026-10', { reason: 'Supplier bill arrived late' }), 'Finance does not reopen');
+    await assertFails(pc('director', 'reopen', '2026-11', '2026-11', '2026-10', { reason: 'late' }), 'a reason is needed');
+    await assertFails(pc('director', 'reopen', '2026-11', '2026-11', '2026-11', { reason: 'Supplier bill arrived late' }), 'must move back');
+    await assertSucceeds(pc('director', 'reopen', '2026-11', '2026-11', '2026-10', { reason: 'Supplier bill arrived late' }, 'R1'));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_period_close_log/R1'), { reason: 'x' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_period_close_log/R1')));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_period_close/state')));
+    await assertSucceeds(getDoc(doc(as('hoa'), 'stsb_period_close_log/R1')));
+  });
+
+  test('no new bills, payments, expenses or journal entries dated in a closed month', async () => {
+    await closeNov();
+    const o = as('owner');
+    await assertFails(setDoc(doc(o, 'stsb_expenses/x1'), { amount: 10, account: 6200, status: 'posted', date: '2026-11-20' }));
+    await assertSucceeds(setDoc(doc(o, 'stsb_expenses/x2'), { amount: 10, account: 6200, status: 'posted', date: '2026-12-02' }));
+    await assertFails(setDoc(doc(o, 'stsb_purchase_invoices/b1'), { billNo: 'NS-1', total: 100, balance: 100, status: 'unpaid', date: '2026-11-30' }));
+    await assertSucceeds(setDoc(doc(o, 'stsb_purchase_invoices/b2'), { billNo: 'NS-2', total: 100, balance: 100, status: 'unpaid', date: '2026-12-01' }));
+    await assertFails(setDoc(doc(o, 'stsb_supplier_payments/p1'), { amount: 50, date: '2026-10-05', allocations: [], unapplied: 50 }));
+    await assertFails(setDoc(doc(o, 'stsb_supplier_returns/r1'), { amount: 5, date: '2026-11-02' }));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_journal_requests/j1'), { date: '2026-11-15', memo: 'x', lines: [], total: 0, createdBy: 'finance', createdAt: 't' }));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_journal_requests/j2'), { date: '2026-12-15', memo: 'x', lines: [], total: 0, createdBy: 'finance', createdAt: 't' }));
+  });
+
+  test('a bill or expense in a closed month: money, date and account fixed; paying and cancelling still work', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'stsb_expenses/old'), { amount: 10, account: 6200, status: 'posted', date: '2026-11-20' });
+      await setDoc(doc(c.firestore(), 'stsb_purchase_invoices/old'), { billNo: 'NS-9', total: 100, balance: 100, status: 'unpaid', date: '2026-11-20', supplierId: 's1' });
+    });
+    await closeNov();
+    const o = as('owner');
+    await assertFails(updateDoc(doc(o, 'stsb_expenses/old'), { amount: 99 }));
+    await assertFails(updateDoc(doc(o, 'stsb_expenses/old'), { account: 6300 }));
+    await assertFails(updateDoc(doc(o, 'stsb_expenses/old'), { date: '2026-12-01' }), 'moving it out of the closed month is a change too');
+    await assertSucceeds(updateDoc(doc(o, 'stsb_expenses/old'), { status: 'void', voidReason: 'duplicate', voidedBy: 'owner', voidedAt: 't' }));
+    await assertFails(updateDoc(doc(o, 'stsb_purchase_invoices/old'), { total: 60 }));
+    await assertSucceeds(updateDoc(doc(o, 'stsb_purchase_invoices/old'), { balance: 40, paidAmount: 60, status: 'partial' }));
   });
 });
