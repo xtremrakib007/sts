@@ -1725,3 +1725,33 @@ describe('Month-end close: closed months are locked', () => {
     await assertSucceeds(updateDoc(doc(o, 'stsb_purchase_invoices/old'), { balance: 40, paidAmount: 60, status: 'partial' }));
   });
 });
+
+describe('Budget vs Actual: who sets budgets', () => {
+  const bud = (uid, extra = {}) => ({ year: '2026', lines: { 6100: [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000] }, alertAt: 90, whatsapp: false,
+    updatedBy: uid, updatedByName: uid, updatedAt: '2026-12-20T02:00:00.000Z', ...extra });
+  test('Finance, the Head of Accounts or the owner set them; the Director and the finance roles read them', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance')));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_budgets/2026'), bud('hoa')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_budgets/2027'), bud('owner', { year: '2027' })));
+    await assertFails(setDoc(doc(as('aa'), 'stsb_budgets/2026'), bud('aa')), 'an Accounts Assistant reads only');
+    await assertFails(setDoc(doc(as('director'), 'stsb_budgets/2026'), bud('director')), 'the Director reads only');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_budgets/2026'), bud('rep')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_budgets/2026')));
+    await assertSucceeds(getDoc(doc(as('aa'), 'stsb_budgets/2026')));
+    await assertFails(getDoc(doc(as('hos'), 'stsb_budgets/2026')));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_budgets/2026')));
+  });
+  test('the doc is checked: its year, the alert level, who saved it, nothing extra', async () => {
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance', { year: '2025' })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance', { alertAt: 20 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('hoa')), 'saved in someone else\'s name');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance', { approvedBy: 'x' })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/notayear'), bud('finance', { year: 'notayear' })));
+  });
+  test('alerts sent: read by finance and the Director, written by the server only', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'stsb_budget_alerts/2026-12_6100_over'), { month: '2026-12', account: 6100, kind: 'over' }));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_budget_alerts/2026-12_6100_over')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_budget_alerts/2026-12_6200_over'), { month: '2026-12' }));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_budget_alerts/2026-12_6100_over')));
+  });
+});

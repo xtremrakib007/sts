@@ -708,6 +708,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/period-close.js"></script>
+<script defer src="/vendor/budget.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -1030,9 +1031,9 @@ const MODE_PAGES = {
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1394,6 +1395,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
+      <div class="sb-item" data-page="budgets" onclick="goPage('budgets')"><span class="ico">🎯</span> Budget vs Actual</div>
       <div class="sb-item" data-page="monthClose" onclick="goPage('monthClose')"><span class="ico">🔒</span> Month-end Close</div>
       <div class="sb-section">Admin</div>
       <div class="sb-item" data-page="settings" onclick="goPage('settings')"><span class="ico">⚙️</span> Settings</div>
@@ -1447,6 +1449,7 @@ const pageConfig = {
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
   journal:        {title:'Journal',         icon:'📒'},
   monthClose:     {title:'Month-end Close', icon:'🔒'},
+  budgets:        {title:'Budget vs Actual', icon:'🎯'},
   finReports:     {title:'Financial Reports', icon:'📈'},
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
   waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
@@ -1596,7 +1599,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(), budgets: () => window.budgetsPage(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -5807,7 +5810,7 @@ window.monthClosePage = async function() {
     const closeCard = !canClose ? '' : `<div class="card" style="padding:16px;margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">Close the books</div>
       ${closable.length ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><label style="font-size:12px;color:var(--tx2)">Close up to and including</label>
-        <select id="pcMonth" class="inp" style="max-width:220px" onchange="window.__pcMonth=this.value;monthClosePage()">${closable.map(m => `<option value="${m}"${m === sel ? ' selected' : ''}>${_esc(P.label(m))}</option>`).join('')}</select></div>
+        <select id="pcMonth" class="finp" style="max-width:220px" onchange="window.__pcMonth=this.value;monthClosePage()">${closable.map(m => `<option value="${m}"${m === sel ? ' selected' : ''}>${_esc(P.label(m))}</option>`).join('')}</select></div>
         <div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Before closing${thru ? '' : ' (everything dated up to then)'}:</div>
         <div class="twrap"><table><tbody>${checkRows}</tbody></table></div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="pcClose()">🔒 Close up to ${_esc(P.label(sel))}</button>
@@ -5817,8 +5820,8 @@ window.monthClosePage = async function() {
       <div style="font-weight:700;margin-bottom:6px">Reopen a month</div>
       <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Reopening a month also reopens every month after it. The reason is kept in the history below and in Approval History.</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start">
-        <select id="pcReMonth" class="inp" style="max-width:220px">${closedMonths.map(m => `<option value="${m}">${_esc(P.label(m))}</option>`).join('')}</select>
-        <textarea id="pcReason" class="inp" rows="2" style="flex:1;min-width:240px" placeholder="Why it needs reopening (e.g. supplier bill for November arrived late)"></textarea>
+        <select id="pcReMonth" class="finp" style="max-width:220px">${closedMonths.map(m => `<option value="${m}">${_esc(P.label(m))}</option>`).join('')}</select>
+        <textarea id="pcReason" class="finp" rows="2" style="flex:1;min-width:240px" placeholder="Why it needs reopening (e.g. supplier bill for November arrived late)"></textarea>
         <button class="btn btn-ghost" style="color:var(--red)" onclick="pcReopen()">🔓 Reopen</button></div></div>`;
     const logRows = log.map(l => `<tr><td style="white-space:nowrap;font-size:12px">${_esc(when(l.at))}</td><td>${l.action === 'reopen' ? '🔓 Reopened' : '🔒 Closed'} ${_esc(P.label(l.month))}</td>
       <td style="font-size:12px">${_esc(l.from ? P.label(l.from) : 'nothing')} → ${_esc(l.to ? P.label(l.to) : 'nothing')}</td><td style="font-size:12px">${_esc(l.byName || '—')}${l.byRole ? ` <span style="color:var(--tx3)">(${_esc(_apRole(l.byRole))})</span>` : ''}</td>
@@ -5859,6 +5862,120 @@ window.pcReopen = async function() {
   try { await _pcWrite('reopen', month, reason); showToast(`${P.label(month)} reopened`, 'success'); monthClosePage(); }
   catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: only a Director or the Head of Accounts can reopen a month.' : 'Could not reopen: ' + e.message, 'error'); }
   finally { window.__apDeciding = false; }
+};
+
+// ── Budget vs Actual (/vendor/budget.js) ──
+// Finance sets a monthly budget per cost account; the actual is what the
+// books say was spent (journal month totals), as in the Profit & Loss.
+const _bvCanEdit = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts'].includes(_user?.role);
+// Net per account (cents) of each month: { 'YYYY-MM': { account: cents } }.
+async function _bvMonthsNet() {
+  const M = await _jnMonths();
+  if (M) return M.months;
+  const t = AC().monthTotals(await _journalAll()).months;
+  return Object.fromEntries(Object.entries(t).map(([m, v]) => [m, v.net]));
+}
+async function _bvBudget(year) {
+  const s = await getDoc(doc(_db, C('budgets'), String(year)));
+  return s.exists() ? s.data() : null;
+}
+const _bvBar = (pct, lvl) => {
+  const w = Math.max(0, Math.min(100, pct || 0)), col = lvl === 'over' ? 'var(--red)' : lvl === 'near' ? 'var(--ylw)' : 'var(--acc)';
+  return `<div style="background:var(--bg3,rgba(127,127,127,.15));border-radius:4px;height:8px;min-width:90px;overflow:hidden"><div style="width:${w}%;height:100%;background:${col}"></div></div>`;
+};
+const _bvPct = (r) => r.pct === null ? (r.actual > 0 ? '<span style="color:var(--ylw)">no budget</span>' : '—')
+  : `<span style="color:${r.level === 'over' ? 'var(--red)' : r.level === 'near' ? 'var(--ylw)' : 'var(--tx2)'}">${r.pct.toFixed(0)}%</span>`;
+window.budgetsPage = async function(reload) {
+  const mc = document.getElementById('mainContent');
+  const B = window.Budget;
+  if (!B) { mc.innerHTML = '<div class="card" style="padding:20px">Budgets are still loading — refresh the page.</div>'; return; }
+  const today = _localDate();
+  const st = window.__bvState = window.__bvState || { view: 'month', month: today.slice(0, 7), year: today.slice(0, 4) };
+  if (st.view === 'edit') return _bvEdit();
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the figures…</div>';
+  try {
+    const year = st.view === 'year' ? st.year : st.month.slice(0, 4);
+    if (!window.__bvNet || reload) window.__bvNet = await _bvMonthsNet();
+    const [bud, thru] = await Promise.all([_bvBudget(year), _pcThrough()]);
+    const nm = a => _acName(a);
+    const tabs = `<div style="display:flex;gap:6px;flex-wrap:wrap">${[['month', 'This month'], ['year', 'Year to date'], ...(_bvCanEdit() ? [['edit', '✏️ Set budgets']] : [])]
+      .map(([k, l]) => `<button class="btn ${st.view === k ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="__bvState.view='${k}';budgetsPage()">${l}</button>`).join('')}</div>`;
+    const tile = (lbl, val, sub, color) => `<div class="kpi" style="--kpi-color:${color || 'var(--acc)'}"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+    const noBudget = !bud || !Object.keys(bud.lines || {}).length;
+    const hint = noBudget ? `<div class="card" style="padding:14px;margin-bottom:12px;border-left:4px solid var(--ylw)">No budget is set for ${_esc(year)} yet.${_bvCanEdit() ? ` <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="__bvState.view='edit';__bvState.year='${year}';budgetsPage()">✏️ Set budgets</button>` : ' Finance or the Head of Accounts sets it.'} Below is what was spent.</div>` : '';
+    let body;
+    if (st.view === 'year') {
+      const upTo = year === today.slice(0, 4) ? today.slice(0, 7) : `${year}-12`;
+      const Y = B.yearView(bud, year, window.__bvNet, nm, upTo, { chart: AC().CHART });
+      const mLbl = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString(LOC.locale, { month: 'short' });
+      const cell = c => { const l = B.level(c.actual, c.budget); return `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:11px;white-space:nowrap;color:${l === 'over' ? 'var(--red)' : l === 'near' ? 'var(--ylw)' : 'inherit'}" title="Budget ${fmt(c.budget)}">${c.actual ? fmt(c.actual) : '—'}</td>`; };
+      body = `<div style="display:flex;gap:10px;align-items:center;margin:10px 0"><label style="font-size:12px;color:var(--tx2)">Year</label>
+          <input class="finp" type="number" min="2020" max="2099" value="${_esc(year)}" style="max-width:110px" onchange="__bvState.year=this.value;budgetsPage()"></div>
+        <div class="kpi-grid" style="margin-bottom:12px">${tile('Budget so far', fmt(Y.total.budget))}${tile('Spent so far', fmt(Y.total.actual), Y.total.pct !== null ? `${Y.total.pct.toFixed(0)}% of budget` : '', Y.total.level === 'over' ? 'var(--red)' : Y.total.level === 'near' ? 'var(--ylw)' : 'var(--acc)')}${tile(Y.total.left >= 0 ? 'Left' : 'Over', fmt(Math.abs(Y.total.left)), '', Y.total.left >= 0 ? 'var(--acc)' : 'var(--red)')}</div>
+        ${Y.rows.length ? `<div class="twrap"><table><thead><tr><th>Account</th>${Y.months.map(m => `<th style="text-align:right">${_esc(mLbl(m))}${thru && m <= thru ? ' 🔒' : ''}</th>`).join('')}<th style="text-align:right">Spent</th><th style="text-align:right">Budget</th><th>Used</th></tr></thead>
+          <tbody>${Y.rows.map(r => `<tr><td style="white-space:nowrap"><span style="color:var(--tx3);font-size:11px">${r.account}</span> ${_esc(r.name)}</td>${r.cells.map(cell).join('')}
+          <td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.actual)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${r.budget ? fmt(r.budget) : '—'}</td><td style="min-width:110px">${_bvPct(r)} ${r.budget ? _bvBar(r.pct, r.level) : ''}</td></tr>`).join('')}</tbody></table></div>
+          <div style="font-size:11px;color:var(--tx3);margin-top:6px">Each month shows what was spent; hover for its budget. 🔒 closed months never change.</div>`
+          : '<div style="color:var(--tx3);padding:10px">Nothing budgeted or spent in this year yet.</div>'}`;
+    } else {
+      const R = B.compare(bud, st.month, window.__bvNet[st.month] || {}, nm, { chart: AC().CHART, today });
+      const closed = window.PeriodClose && window.PeriodClose.isClosed(st.month + '-01', thru);
+      const pace = R.elapsed !== null && R.elapsed < 1 ? `${Math.round(R.elapsed * 100)}% of the month gone` : R.elapsed === 1 ? (closed ? '🔒 month closed — final' : 'month ended') : 'not started';
+      body = `<div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><label style="font-size:12px;color:var(--tx2)">Month</label>
+          <input class="finp" type="month" value="${_esc(st.month)}" style="max-width:170px" onchange="if(this.value){__bvState.month=this.value;budgetsPage()}"><span style="font-size:12px;color:var(--tx3)">${_esc(pace)}</span></div>
+        <div class="kpi-grid" style="margin-bottom:12px">${tile('Budget', fmt(R.total.budget))}${tile('Spent', fmt(R.total.actual), R.total.pct !== null ? `${R.total.pct.toFixed(0)}% of budget` : '', R.total.level === 'over' ? 'var(--red)' : R.total.level === 'near' ? 'var(--ylw)' : 'var(--acc)')}
+          ${tile(R.total.left >= 0 ? 'Left' : 'Over budget', fmt(Math.abs(R.total.left)), '', R.total.left >= 0 ? 'var(--acc)' : 'var(--red)')}${R.unbudgeted ? tile('Spent with no budget', fmt(R.unbudgeted), 'accounts without a budget', 'var(--ylw)') : ''}</div>
+        ${R.rows.length ? `<div class="twrap"><table><thead><tr><th>Account</th><th style="text-align:right">Budget</th><th style="text-align:right">Spent</th><th style="text-align:right">Left</th><th>Used</th></tr></thead>
+          <tbody>${R.rows.map(r => `<tr><td><span style="color:var(--tx3);font-size:11px">${r.account}</span> ${_esc(r.name)}${r.ahead ? ' <span style="font-size:11px;color:var(--ylw)" title="More of the budget used than of the month gone">⏩ ahead of pace</span>' : ''}</td>
+            <td style="text-align:right;font-family:'DM Mono',monospace">${r.budget ? fmt(r.budget) : '—'}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(r.actual)}</td>
+            <td style="text-align:right;font-family:'DM Mono',monospace;color:${r.left < 0 ? 'var(--red)' : 'inherit'}">${r.budget ? fmt(r.left) : ''}</td><td style="min-width:130px">${_bvPct(r)} ${r.budget ? _bvBar(r.pct, r.level) : ''}</td></tr>`).join('')}</tbody></table></div>`
+          : '<div style="color:var(--tx3);padding:10px">Nothing budgeted or spent in this month.</div>'}
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">Spent = what the books show for each cost account this month (bills, expenses, payroll, depreciation, write-offs), as in the Profit &amp; Loss. Amber from ${B.NEAR_AT}%, red over 100%. Alerts go out at ${B.alertAtOf(bud)}% and 100%.</div>`;
+    }
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">🎯 Budget vs Actual</div><div class="page-sub">Spending against the monthly budget, per cost account</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="budgetsPage(true)">↻ Refresh</button></div></div>${tabs}<div style="margin-top:10px">${hint}${body}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+// Setting the year's budgets: per account, one amount for every month or 12 amounts.
+async function _bvEdit() {
+  const mc = document.getElementById('mainContent'), B = window.Budget, st = window.__bvState;
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const bud = await _bvBudget(st.year) || {};
+    const chart = AC().CHART;
+    const accounts = [...new Set([...Object.keys(chart).map(Number).filter(a => B.budgetable(a, chart)), ...Object.keys(bud.lines || {}).map(Number)])].sort((x, y) => x - y);
+    const mLbl = i => new Date(2000, i, 1).toLocaleDateString(LOC.locale, { month: 'short' });
+    const row = a => { const v = B.amountsFor(bud, a); const same = v.every(x => x === v[0]);
+      return `<tr data-acc="${a}"><td style="white-space:nowrap"><span style="color:var(--tx3);font-size:11px">${a}</span> ${_esc(_acName(a))}</td>
+        <td><input class="finp bv-all" type="number" min="0" step="0.01" style="width:100px" value="${same && v[0] ? v[0] : ''}" placeholder="${same ? '' : 'varies'}" oninput="_bvFill(${a}, this.value)"></td>
+        ${v.map((x, i) => `<td><input class="finp bv-m" data-i="${i}" type="number" min="0" step="0.01" style="width:84px" value="${x || ''}"></td>`).join('')}</tr>`; };
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">✏️ Set budgets</div><div class="page-sub">Monthly budget per cost account</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="__bvState.view='month';budgetsPage()">← Back</button></div></div>
+      <div class="card" style="padding:14px;margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+        <label style="font-size:12px">Year <input class="finp" type="number" min="2020" max="2099" value="${_esc(st.year)}" style="width:100px" onchange="__bvState.year=this.value;_bvEdit()"></label>
+        <label style="font-size:12px">Alert at <input id="bvAlertAt" class="finp" type="number" min="50" max="100" value="${B.alertAtOf(bud)}" style="width:70px"> % of a budget (and again over 100%)</label>
+        <label style="font-size:12px"><input id="bvWa" type="checkbox"${bud.whatsapp ? ' checked' : ''}> Also by WhatsApp</label></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Type an amount under "Every month" to fill the year, or change single months. Leave empty for no budget.${bud.updatedByName ? ` Last saved by ${_esc(bud.updatedByName)}, ${_esc(new Date(bud.updatedAt).toLocaleString(LOC.locale))}.` : ''}</div>
+      <div class="twrap"><table id="bvTable"><thead><tr><th>Account</th><th>Every month</th>${Array.from({ length: 12 }, (_, i) => `<th>${_esc(mLbl(i))}</th>`).join('')}</tr></thead><tbody>${accounts.map(row).join('')}</tbody></table></div>
+      <div style="margin-top:12px"><button class="btn btn-primary" id="bvSave" onclick="bvSave()">💾 Save ${_esc(st.year)} budgets</button></div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+}
+window._bvFill = (a, v) => document.querySelectorAll(`#bvTable tr[data-acc="${a}"] .bv-m`).forEach(el => { el.value = v; });
+window.bvSave = async function() {
+  const B = window.Budget, st = window.__bvState;
+  const input = {};
+  document.querySelectorAll('#bvTable tr[data-acc]').forEach(tr => { input[tr.dataset.acc] = [...tr.querySelectorAll('.bv-m')].map(el => el.value === '' ? 0 : el.value); });
+  const { lines, error } = B.clean(input, AC().CHART);
+  if (error) return showToast(error, 'warn');
+  const alertAt = Number(document.getElementById('bvAlertAt').value);
+  if (!(alertAt >= 50 && alertAt <= 100)) return showToast('Alert level: between 50 and 100 %', 'warn');
+  const btn = document.getElementById('bvSave'); btn.disabled = true;
+  try {
+    await setDoc(doc(_db, C('budgets'), String(st.year)), { year: String(st.year), lines, alertAt, whatsapp: document.getElementById('bvWa').checked,
+      updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast(`Budgets for ${st.year} saved ✓`, 'success');
+    st.view = 'month'; budgetsPage();
+  } catch (e) { btn.disabled = false; showToast(e.code === 'permission-denied' ? 'Not allowed: Finance or the Head of Accounts sets budgets.' : 'Could not save: ' + e.message, 'error'); }
 };
 
 // ── Director Dashboard (/vendor/director-dash.js) ──
@@ -5914,6 +6031,16 @@ window.directorDashPage = async function() {
     const empty = t => `<div style="color:var(--tx3);font-size:12px;padding:6px 0">${t}</div>`;
     const rows = (list, cells) => list.length ? `<div class="twrap"><table><tbody>${list.map(cells).join('')}</tbody></table></div>` : '';
     const late = W.overDay ? `<span style="color:var(--red)">${W.overDay} waited over a day</span>` : (W.count ? 'all under a day' : '');
+    // Budget this month (Budget vs Actual): the accounts using most of their budget.
+    const BV = await (async () => {
+      const bud = await _bvBudget(today.slice(0, 4));
+      if (!bud || !window.Budget) return null;
+      const net = (await _bvMonthsNet())[today.slice(0, 7)] || {};
+      return window.Budget.compare(bud, today.slice(0, 7), net, a => _acName(a), { chart: AC().CHART, today });
+    })().catch(_soft(() => null, 'Budget'));
+    const bvCard = !BV || !BV.total.budget ? '' : card(`🎯 Budget this month · ${BV.total.pct === null ? '—' : BV.total.pct.toFixed(0) + '%'} used${BV.elapsed !== null && BV.elapsed < 1 ? ` · ${Math.round(BV.elapsed * 100)}% of month gone` : ''}`,
+      `<div style="font-size:12px;color:var(--tx2);margin-bottom:6px">Spent ${fmt(BV.total.actual)} of ${fmt(BV.total.budget)}${BV.unbudgeted ? ` · ${fmt(BV.unbudgeted)} with no budget` : ''}</div>`
+      + rows(BV.rows.filter(r => r.budget > 0).slice(0, 5), r => `<tr><td style="font-size:12px">${_esc(r.name)}${r.ahead ? ' ⏩' : ''}</td><td style="font-size:12px;text-align:right;white-space:nowrap">${fmt(r.actual)} / ${fmt(r.budget)}</td><td style="min-width:90px">${_bvBar(r.pct, r.level)}</td><td style="font-size:12px;text-align:right">${_bvPct(r)}</td></tr>`), 'budgets');
 
     mc.innerHTML = `
       <div class="pbar"><div><div class="page-title">🎩 Director Dashboard</div><div class="page-sub">${_esc(_tenant?.name || 'ERP')} · ${_esc(new Date().toLocaleDateString(LOC.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div></div>
@@ -5940,6 +6067,7 @@ window.directorDashPage = async function() {
         ${tile('Stock value', fmt(R.stock.value), `${R.stock.low.length} low · ${ex.filter(x => x.expired).length} expired`, 'var(--pur)', 'stockValue')}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:16px">
+        ${bvCard}
         ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,
           rows(W.kinds, k => `<tr><td>${k.icon} ${_esc(k.label)}</td><td style="text-align:right">${k.count}</td><td style="text-align:right">${k.amount ? fmt(k.amount) : ''}</td><td style="text-align:right;color:${k.oldestHours >= 24 ? 'var(--red)' : 'var(--tx3)'};font-size:11px">${DD.ageText(k.oldestHours)}</td></tr>`) || empty('Nothing waiting.'), 'approvals')}
         ${card('⚠️ Low stock', rows(R.stock.low.slice(0, 8), x => `<tr><td>${_esc(x.name)}</td><td style="text-align:right;color:var(--red)">${x.qty}</td><td style="text-align:right;color:var(--tx3);font-size:11px">reorder at ${x.min}</td></tr>`) || empty('Nothing at or below its reorder level.'), 'inventory')}

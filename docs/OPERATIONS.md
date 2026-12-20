@@ -786,3 +786,15 @@ ERP → Accounting → **🔒 Month-end Close** (`monthClose`; for the finance r
 - **Reopening:** the Director or the Head of Accounts (or an ERP admin) reopens a month with a reason of at least 10 characters. Reopening a month also reopens every month after it. Close it again once the correction is in.
 - **History:** every close and reopen, with who, when and the reason, is kept on the page (`stsb_period_close_log`, never changed or deleted). Reopenings also show in **Approval History** as "Books reopened".
 - Logic: `functions/period-close.js`. Rules: `_booksOpen`, `_pcEditOk` and the `stsb_period_close` rules in `firestore.rules`. Server: `_postLedger` and `_postManual` in `functions/index.js`.
+
+## 41. Budget vs Actual
+
+ERP → Accounting → **🎯 Budget vs Actual** (`budgets`; for the finance roles, the Director and ERP admins). Spending against a monthly budget, per cost account.
+
+- **Budgets** (✏️ Set budgets; Finance, the Head of Accounts or an ERP admin; an Accounts Assistant and the Director only see them): one per year (`stsb_budgets/{year}`). For each expense (6xxx) or cost-of-sales (5xxx) account, type an amount under "Every month" to fill the year, or change single months (for example more electricity in the hot months). Empty means no budget.
+- **Spent** is what the books show for that account in the month (the journal's month totals, debit − credit), the same figure as in the Profit & Loss. So bills, expenses, payroll, depreciation and write-offs all count, not only entries on the Expenses page.
+- **This month:** budget, spent, left (or over) and how much is used, per account. Amber from 80 %, red over 100 %. ⏩ "ahead of pace" means more of the budget is used than of the month gone (by over 10 points). Accounts with spending but no budget are listed first, and their total is shown apart.
+- **Year to date:** each month's spending per account (hover for that month's budget), with the year's budget, spending and share used so far. 🔒 marks closed months (Month-end Close §40); their figures never change, so neither does their comparison.
+- **Director Dashboard:** a "Budget this month" card with the five accounts using most of their budget.
+- **Alerts** (`budgetAlerts`, every 3 hours): when an account passes the alert level (90 % unless changed on ✏️ Set budgets, 50–100 %), and again when it passes 100 %, Finance, the Head of Accounts, the Directors and the owner get a push, and a WhatsApp if switched on. Each is sent once per account and month (`stsb_budget_alerts`).
+- Logic: `functions/budget.js`.
