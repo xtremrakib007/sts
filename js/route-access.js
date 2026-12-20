@@ -177,9 +177,22 @@
     return out;
   }
 
+  /**
+   * What a sales rep may ask to open (Route permission): only their own
+   * routes (route.repId) and their own outlets (on those routes, or made by
+   * or assigned to them). Other reps' routes and outlets are not listed.
+   * @return {{routeIds: Set<string>, outletIds: Set<string>}}
+   */
+  function requestable({ routes, outlets, repId }) {
+    const routeIds = new Set((routes || []).filter((r) => r && repId && r.repId === repId).map((r) => r.id));
+    const outletIds = new Set((outlets || []).filter((o) => live(o) && repId
+      && (routeIds.has(o.routeId) || o.createdBy === repId || o.assignedRepId === repId)).map((o) => o.id));
+    return { routeIds, outletIds };
+  }
+
   const countLabel = (n) => (n ? `${n} visit${n === 1 ? '' : 's'} this week` : 'Not visited this week');
 
-  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, weekCounts, countLabel };
+  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, requestable, weekCounts, countLabel };
   root.RouteAccess = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

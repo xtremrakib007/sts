@@ -434,12 +434,17 @@ Always open for a rep, whatever the setting:
 - **🔓 Opened for you today**: what an admin opened for them (below).
 
 **🔐 Route permission** (home screen tile). A rep sees two tabs, **Routes**
-(every route) and **Outlets** (every outlet, with its route), and a search box.
+(their own routes) and **Outlets** (their own outlets, with the route), and a
+search box. Own means routes given to them (the route's rep), and outlets on
+those routes, assigned to them or added by them. Other reps' routes and
+outlets are not listed and cannot be asked for (`RouteAccess.requestable`);
+to cover for another rep, an admin gives them the route.
 What is already open shows ✅ Open, what is asked for ⏳ Requested. They tick the
 routes and outlets they need, write why, and tap **Send**: one request per
 route, and the ticked outlets together. They get here from the tile, from
-New Order (🔐 Ask to open…), or by trying to order at an outlet that is not
-open (that outlet comes ticked). Admins get a notification; the same tile shows
+New Order (🔐 Ask to open…), or by trying to order at one of their outlets
+that is not open (that outlet comes ticked; another rep's outlet only shows a
+message). Admins get a notification; the same tile shows
 them the requests waiting, with **Open for today** / **Decline**, and what was
 decided today (the waiting ones also show on the **Routes** page). The rep gets a notification with the answer. An approval
 lasts for that day only. Stored in `routeRequests` (Firestore rules: a rep
