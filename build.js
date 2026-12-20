@@ -69,7 +69,7 @@ const JS_FILES = [
   'js/orders.js',
   'js/outlet-dupes.js',
   'js/outlets.js',
-  'js/approval-matrix.js', 'js/discount-chain.js',   // Chain of command: discounts (tests/chain-of-command.test.js)
+  'js/acting.js', 'js/approval-matrix.js', 'js/discount-chain.js',   // Chain of command: discounts (tests/chain-of-command.test.js)
   'js/promises.js', 'js/promises-ui.js', 'js/quiet-outlets.js', 'js/quiet-ui.js',     // Promise to pay (tests/promises.test.js)
   'js/product-storage.js',                 // Frozen / fresh / others (tests/product-storage.test.js)
   'js/products.js',
@@ -164,6 +164,7 @@ const VENDOR_FILES = {
   'js/load-state.js': 'vendor/load-state.js',
   'functions/accounting.js': 'vendor/accounting.js',
   'functions/approval-matrix.js': 'vendor/approval-matrix.js',
+  'functions/acting.js': 'vendor/acting.js',
   'functions/director-dash.js': 'vendor/director-dash.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/period-close.js': 'vendor/period-close.js',

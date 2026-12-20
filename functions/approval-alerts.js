@@ -22,6 +22,7 @@
 // No Firebase here, so tests/approval-alerts.test.js runs in Node.
 'use strict';
 const AM = require('./approval-matrix');
+const ACT = require('./acting');
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const str = (v) => String(v == null ? '' : v).trim();
@@ -219,7 +220,7 @@ function change(kind, before, after) {
  * passes it up); the owner's step always falls back to the owners.
  * staff: [{ uid, role, status, isOwner, zoneId }]
  */
-function holders(cfg, kind, d, staff) {
+function holders(cfg, kind, d, staff, acting, nowMs) {
   const k = KINDS[kind];
   const at = stepOf(kind, d);
   const roles = AM.waitingFor(cfg, matrixOf(kind), { amount: k.amount(d), requestedBy: k.by(d), atRole: at });
@@ -227,10 +228,12 @@ function holders(cfg, kind, d, staff) {
   const zone = str(d && (d.zoneId || d.zone));
   const list = (staff || []).filter((p) => p && p.uid && p.uid !== by && (!p.status || p.status === 'active'));
   const named = list.filter((p) => roles.includes(AM.roleOf(p)) && (AM.roleOf(p) !== 'sub_admin' || !zone || str(p.zoneId) === zone));
-  return [...new Set(named.map((p) => p.uid))];
+  // Acting approvers (functions/acting.js): stand-ins at this step now.
+  const standIns = at ? ACT.standIns(acting, at, zone, nowMs || Date.now()).filter((u) => u !== by) : [];
+  return [...new Set(named.map((p) => p.uid).concat(standIns))];
 }
-function recipients(cfg, kind, d, staff) {
-  const named = holders(cfg, kind, d, staff);
+function recipients(cfg, kind, d, staff, acting, nowMs) {
+  const named = holders(cfg, kind, d, staff, acting, nowMs);
   if (named.length) return named;
   const at = stepOf(kind, d);
   if (at && at !== 'super_admin') return [];

@@ -279,12 +279,21 @@ async function _hrTeam(box) {
   const [lv0, cl0, adv0] = await Promise.all([pending(HR_COL.leave), pending(HR_COL.claims),
     // Advances: a Regional Manager sees those at their step (admins decide them in the ERP).
     CU.role === 'sub_admin' && CU.zoneId ? pending('stsb_staff_advances', [where('atRole', '==', 'sub_admin')]) : Promise.resolve([])]);
+  // Standing in for an absent Regional Manager (js/acting.js): their zone's requests at their step.
+  const acts = discountPerson().acting.filter((a) => a.role === 'sub_admin' && a.zoneId && a.zoneId !== CU.zoneId);
+  const actQ = (c, a) => getDocs(query(collection(db(), c), where('status', '==', 'pending'), where('zoneId', '==', a.zoneId), where('atRole', '==', 'sub_admin')))
+    .then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))).catch((e) => { console.warn('[acting]', c, e.code || e.message); return []; });
+  for (const a of acts) {
+    const [l2, c2, a2] = await Promise.all([actQ(HR_COL.leave, a), actQ(HR_COL.claims, a), actQ('stsb_staff_advances', a)]);
+    lv0.push(...l2); cl0.push(...c2); adv0.push(...a2);
+  }
   const lv = lv0.filter((r) => _hrTeamMine('leave', r)), cl = cl0.filter((r) => _hrTeamMine('claims', r)), adv = adv0.filter((r) => _hrTeamMine('advance', r));
   _hrTeamRows = { leave: lv, claims: cl, advance: adv };
   const trail = (r) => (r.steps || []).length ? `<div style="font-size:11px;color:var(--tx3);margin-top:3px">🪜 Passed up by ${(r.steps || []).map((x) => escH(x.name || _hrRoleName(x.role))).join(' → ')}</div>` : '';
   const btns = (which, id) => { const r = (_hrTeamRows[which] || []).find((x) => x.id === id) || {}; const next = _hrTeamNext(which, r);
     return `${trail(r)}<div style="display:flex;gap:7px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','rejected')">Reject</button><button class="btn btn-primary btn-sm" onclick="decideTeamHr('${which}','${escH(id)}','approved')">${next ? `Approve → ${escH(_hrRoleName(next))}` : 'Approve'}</button></div>`; };
   box.innerHTML = `<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Requests from your team waiting for approval. Payroll is run in the ERP.</div>
+    ${CU.role === 'sub_admin' ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn btn-ghost btn-sm" onclick="openMyActing()">🙋 Acting approver while I'm away</button></div>` : ''}
     <div style="font-weight:700;margin:8px 0">🌴 Leave (${lv.length})</div>
     ${lv.map((r) => `<div class="card" style="padding:12px;margin-bottom:8px"><div style="font-weight:700">${escH(r.staffName || '')}</div>
       <div style="font-size:12px;color:var(--tx2)">${escH(HrLeave.LEAVE_TYPES[r.type]?.label || r.type)} · ${r.days} day(s) · ${_hrDates(r)}</div>
@@ -317,10 +326,53 @@ async function decideTeamHr(which, id, status) {
       loadMyHr();
       return;
     }
-    const patch = { status, note: note || '', decidedAt: nowIso, decidedBy: CU.uid, decidedByName: CU.name || '' };
+    const patch = { status, note: note || '', decidedAt: nowIso, decidedBy: CU.uid,
+      decidedByName: r.atRole && window.ApprovalMatrix ? ApprovalMatrix.actingName(discountPerson(), _hrItem(_hrKindOf(which, r), r)) : CU.name || '' };
     if (which === 'advance') { patch.adminNote = note || ''; delete patch.note; }
     await updateDoc(doc(db(), col, id), patch);
     showToast(status === 'approved' ? 'Approved ✅' : 'Rejected', 'success');
     loadMyHr();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+}
+
+// ── Acting approver (js/acting.js): a Regional Manager away names who
+// decides for their zone between two dates (discounts and team requests).
+async function openMyActing() {
+  const { getDocs, collection, query, where } = window.__SF;
+  let staff = [], mine = [];
+  try { staff = (await getDocs(collection(db(), 'chatKeys'))).docs.map((d) => ({ uid: d.id, name: d.data().name || d.id, role: d.data().role || '' })).filter((p) => p.uid !== CU.uid).sort((a, b) => a.name.localeCompare(b.name)); } catch (e) { console.warn('[acting] staff', e.code || e.message); }
+  try { mine = (await getDocs(query(collection(db(), 'stsb_acting'), where('uid', '==', CU.uid)))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn('[acting] mine', e.code || e.message); }
+  const now = Date.now(), list = Acting.upcoming(mine, now);
+  let el = document.getElementById('mMyActing');
+  if (!el) {
+    el = document.createElement('div'); el.className = 'moverlay'; el.id = 'mMyActing'; el.style.display = 'none';
+    el.innerHTML = `<div class="modal" style="max-width:440px"><div class="mhdr"><div class="mttl">🙋 Acting approver</div><button class="mcls" onclick='closeM("mMyActing")'>✕</button></div><div class="mbody" id="myActBody"></div></div>`;
+    document.body.appendChild(el);
+  }
+  document.getElementById('myActBody').innerHTML = `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">While you are away, your stand-in decides your zone's discounts and team requests with your limit, only between the dates.</div>
+    ${list.map((r) => `<div class="card" style="padding:8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px">${escH(Acting.label(r))}</span><button class="btn btn-ghost btn-xs" onclick="removeMyActing('${escH(r.id)}')">Remove</button></div>`).join('')}
+    <div class="fgrp"><label class="flbl">Stand-in</label><select id="myActBy" class="finp"><option value="">Choose…</option>${staff.map((p) => `<option value="${escH(p.uid)}" data-name="${escH(p.name)}">${escH(p.name)}${p.role ? ' · ' + escH(p.role.replace(/_/g, ' ')) : ''}</option>`).join('')}</select></div>
+    <div style="display:flex;gap:8px"><div class="fgrp" style="flex:1"><label class="flbl">First day</label><input id="myActFrom" type="date" class="finp" value="${todayStr()}"></div>
+      <div class="fgrp" style="flex:1"><label class="flbl">Last day</label><input id="myActTo" type="date" class="finp" value="${todayStr()}"></div></div>
+    <div class="fgrp"><label class="flbl">Why</label><input id="myActWhy" class="finp" maxlength="200" placeholder="annual leave"></div>
+    <button class="btn btn-primary" style="width:100%" onclick="saveMyActing()">Save</button>`;
+  openM('mMyActing');
+}
+async function saveMyActing() {
+  const by = document.getElementById('myActBy').selectedOptions[0];
+  const r = Acting.build({ uid: CU.uid, name: CU.name || '', role: 'sub_admin', zoneId: CU.zoneId || '', actingUid: by ? by.value : '', actingName: by ? by.dataset.name : '',
+    from: document.getElementById('myActFrom').value, to: document.getElementById('myActTo').value, reason: document.getElementById('myActWhy').value }, { uid: CU.uid, name: CU.name || '' }, todayStr());
+  if (r.error) { showToast(r.error, 'warn'); return; }
+  try {
+    const { setDoc, doc } = window.__SF;
+    await setDoc(doc(db(), 'stsb_acting', r.id), r.record);
+    showToast('Saved ✅ ' + Acting.label(r.record), 'success');
+    closeM('mMyActing');
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'that person already stands in for someone else, or the dates are over' : e.message), 'error'); }
+}
+async function removeMyActing(id) {
+  if (!confirm('Remove this stand-in?')) return;
+  try { const { deleteDoc, doc } = window.__SF; await deleteDoc(doc(db(), 'stsb_acting', id)); showToast('Removed', 'success'); openMyActing(); }
+  catch (e) { showToast('Could not remove: ' + e.message, 'error'); }
 }

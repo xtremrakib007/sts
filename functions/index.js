@@ -4546,6 +4546,7 @@ exports.adminOtp = functions.https.onRequest(async (req, res) => {
 // stsb_approval_alerts/{kind}_{id} (server only).
 // ─────────────────────────────────────────────────────────────
 const AA = require('./approval-alerts');
+const ACT = require('./acting');
 const _aaMoney = (n) => LOC.money(Number(n) || 0, { group: false });
 
 async function _aaSettings() {
@@ -4606,9 +4607,15 @@ async function _chainPass(kind, id, why) {
   });
 }
 
+// Acting approvers whose window is still open (functions/acting.js).
+async function _aaActing() {
+  const snap = await db().collection(erp.erpCol('acting')).where('endMs', '>', Date.now()).get().catch(() => ({ docs: [] }));
+  return snap.docs.map((x) => x.data());
+}
+
 async function _aaTellApprovers(kind, id, d, conf, reminder, n) {
-  const [cfg, staff] = await Promise.all([_approvalCfg(), _aaStaff()]);
-  const uids = AA.recipients(cfg, kind, d, staff);
+  const [cfg, staff, acting] = await Promise.all([_approvalCfg(), _aaStaff(), _aaActing()]);
+  const uids = AA.recipients(cfg, kind, d, staff, acting, Date.now());
   if (!uids.length) {
     if (AA.stepOf(kind, d)) await _chainPass(kind, id, 'nobody');
     return 0;
@@ -4646,6 +4653,23 @@ async function _aaRun(kind, id, d, what) {
     const msg = AA.decisionMessage(kind, id, d, what, _aaMoney);
     await _sendPush(await _aaTokens([by]), msg.title, msg.body, msg.data);
   }
+  // An approver's leave approved: ask them to name a stand-in for those
+  // days, unless one is set already (functions/acting.js).
+  if (kind === 'leave' && what === 'approved' && by && d.from) {
+    try { await _actingNudge(by, d); } catch (e) { console.warn('[acting] nudge', e.message); }
+  }
+}
+
+async function _actingNudge(uid, leave) {
+  const [eu, ru] = await Promise.all([db().doc(`${erp.erpCol('users')}/${uid}`).get(), db().doc(`users/${uid}`).get()]);
+  const role = AM.roleOf({ ...(ru.exists ? ru.data() : {}), ...(eu.exists ? eu.data() : {}) });
+  const hold = ru.exists && ru.data().role === 'sub_admin' ? 'sub_admin' : role;
+  if (!ACT.ROLES.includes(hold)) return;
+  const mine = await db().collection(erp.erpCol('acting')).where('uid', '==', uid).get();
+  if (!ACT.uncovered(mine.docs.map((x) => x.data()), uid, leave.from, leave.to || leave.from)) return;
+  await _sendPush(await _aaTokens([uid]), '🙋 Name a stand-in for your leave',
+    `You approve requests as ${hold.replace(/_/g, ' ')}. Choose who decides for you ${leave.from} → ${leave.to || leave.from}: ERP → Approvals → Acting approver (or Sales App → My HR → Team).`.slice(0, 180),
+    { screen: 'approvals', type: 'acting', notifId: `act_${uid}_${leave.from}` });
 }
 
 function _aaTrigger(kind) {
@@ -4697,12 +4721,12 @@ exports.discountChainAlert = functions.firestore.document('orders/{id}').onWrite
   const at = after.discount.atRole || 'sub_admin';
   if (pend(before) && (before.discount.atRole || 'sub_admin') === at) return null;
   try {
-    const staff = await _aaStaff();
+    const [staff, acting] = await Promise.all([_aaStaff(), _aaActing()]);
     const zone = String(after.zoneId || after._zoneId || '');
     const by = String(after.createdBy || '');
     const uids = [...new Set(staff.filter((p) => p.uid !== by && (!p.status || p.status === 'active')
       && (at === 'super_admin' ? (p.isOwner || AM.roleOf(p) === 'super_admin') : AM.roleOf(p) === at && (at !== 'sub_admin' || !zone || String(p.zoneId || '') === zone)))
-      .map((p) => p.uid))];
+      .map((p) => p.uid).concat(ACT.standIns(acting, at, zone, Date.now()).filter((u) => u !== by)))];
     if (!uids.length && at !== 'super_admin') {
       const next = AM.nextRole('discount', at);
       if (next) {

@@ -705,6 +705,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/write-offs.js"></script>
 <script defer src="/vendor/approvals.js"></script>
 <script defer src="/vendor/approval-matrix.js"></script>
+<script defer src="/vendor/acting.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/period-close.js"></script>
@@ -7866,7 +7867,17 @@ async function _apCfg(force) {
   _apCfgCache = { at: Date.now(), cfg };
   return cfg;
 }
-const _apMe = () => ({ uid: uid(), role: _user?.role || '', isOwner: _user?.isOwner === true, status: _user?.status || 'active', name: _user?.name || '', email: _user?.email || '' });
+// Acting approvers (/vendor/acting.js): the steps I stand in for now.
+window.__actingRecs = window.__actingRecs || [];
+async function _actingLoad() {
+  try {
+    const snap = await getDocs(query(collection(_db, C('acting')), where('actingUid', '==', uid())));
+    window.__actingRecs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (e) { console.warn('[acting]', e.code || e.message); }
+  return window.__actingRecs;
+}
+const _apMe = () => ({ uid: uid(), role: _user?.role || '', isOwner: _user?.isOwner === true, status: _user?.status || 'active', name: _user?.name || '', email: _user?.email || '',
+  acting: window.Acting ? window.Acting.activeFor(window.__actingRecs, uid(), Date.now()) : [] });
 const _apRole = (r) => r === 'super_admin' ? 'Owner' : r === 'manager' ? 'Line manager' : r === 'staff' ? 'Staff' : window.StaffRoles ? window.StaffRoles.label(r) : r;
 /** The approval to save on a new finance entry, or null when it posts at once (within the person's own limit). */
 async function _apNeeds(kind, amount) {
@@ -7950,7 +7961,7 @@ window._hrChain = async function(colName, kind, id, d, ok, note, extra) {
   const nowIso = new Date().toISOString();
   const final = !ok || AM.finalises(cfg, kind, item, me);
   let patch;
-  if (final) patch = { status: ok ? 'approved' : 'rejected', note: note || '', decidedAt: nowIso, decidedBy: uid(), decidedByName: _user?.name || _user?.email || '', ...(extra || {}) };
+  if (final) patch = { status: ok ? 'approved' : 'rejected', note: note || '', decidedAt: nowIso, decidedBy: uid(), decidedByName: AM.actingName(me, item), ...(extra || {}) };
   else {
     const n = AM.decide(cfg, kind, { atRole: d.atRole, steps: d.steps || [] }, amount, me, true, note, nowIso);
     patch = { atRole: n.atRole, steps: n.steps, updatedAt: nowIso };
@@ -8065,6 +8076,92 @@ window.saveApprovalAlerts = async function() {
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
+// ── Acting approvers (/vendor/acting.js, stsb_acting) ──
+// Away on leave or travel: name a stand-in who decides at your step, with
+// your limit, between two dates. The HR Manager and ERP admins set one for
+// anyone. firestore.rules check the dates on every decision.
+const _actCanAll = () => _appRole === 'erp' || _user?.role === 'hr_manager';
+async function _actingCard() {
+  const AC = window.Acting;
+  if (!AC) return '';
+  const me = uid(), now = Date.now();
+  let mineAway = [], all = [];
+  try {
+    const q = _actCanAll() ? collection(_db, C('acting')) : query(collection(_db, C('acting')), where('uid', '==', me));
+    const rows = (await getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
+    all = AC.upcoming(rows, now);
+    mineAway = all.filter(r => r.uid === me);
+  } catch (e) { console.warn('[acting] list', e.code || e.message); }
+  const standing = AC.upcoming(window.__actingRecs, now);
+  const role = window.ApprovalMatrix.roleOf(_apMe());
+  const canSelf = AC.ROLES.includes(role);
+  if (!canSelf && !_actCanAll() && !standing.length) return '';
+  const row = (r) => `<tr><td>${_esc(r.name)} <span style="font-size:11px;color:var(--tx3)">${_esc(_apRole(r.role))}${r.zoneId ? ' · ' + _esc(r.zoneId) : ''}</span></td><td><strong>${_esc(r.actingName)}</strong></td>
+    <td style="font-size:12px">${_esc(r.from)} → ${_esc(r.to)}${AC.isActive(r, now) ? ' <span class="badge badge-green">now</span>' : ''}</td><td style="font-size:12px">${_esc(r.reason || '')}</td>
+    <td>${r.uid === me || _actCanAll() ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="actingRemove('${_esc(r.id)}')">Remove</button>` : ''}</td></tr>`;
+  const list = _actCanAll() ? all : mineAway;
+  return `<div class="card" style="margin-top:12px;padding:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="font-weight:700">🙋 Acting approver</div>
+      ${canSelf || _actCanAll() ? `<button class="btn btn-primary" style="padding:4px 12px;font-size:12px" onclick="openActing()">+ Name a stand-in</button>` : ''}</div>
+    <div style="font-size:12px;color:var(--tx3);margin:4px 0 8px">Away? Your stand-in decides at your step, with your limit, only between the dates. They never decide their own requests, and the history shows "name for you".</div>
+    ${standing.length ? `<div style="font-size:12px;margin-bottom:8px">You stand in for: ${standing.map(r => `<strong>${_esc(r.name)}</strong> (${_esc(_apRole(r.role))}, ${_esc(r.from)} → ${_esc(r.to)})`).join(', ')}</div>` : ''}
+    ${list.length ? `<div class="twrap"><table><thead><tr><th>Away</th><th>Stand-in</th><th>Dates</th><th>Why</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3)">No stand-ins set.</div>'}</div>`;
+}
+// Staff to choose from: the staff chat directory (chatKeys: name and role of everyone who signed in).
+async function _actStaff() {
+  try { return (await getDocs(collection(_db, 'chatKeys'))).docs.map(d => ({ uid: d.id, name: d.data().name || d.id, role: d.data().role || '' })).sort((a, b) => a.name.localeCompare(b.name)); }
+  catch (e) { console.warn('[acting] staff', e.code || e.message); return []; }
+}
+window.openActing = async function() {
+  const AC = window.Acting, staff = await _actStaff();
+  const me = { uid: uid(), name: _user?.name || _user?.email || '', role: window.ApprovalMatrix.roleOf(_apMe()) };
+  const today = _localDate();
+  const approvers = staff.filter(p => AC.ROLES.includes(p.role) && p.uid !== me.uid);
+  const opt = (p) => `<option value="${_esc(p.uid)}" data-name="${_esc(p.name)}" data-role="${_esc(p.role)}">${_esc(p.name)} · ${_esc(_apRole(p.role))}</option>`;
+  _stockModal('mActing', '🙋 Name a stand-in', `
+    ${_actCanAll() ? `<div class="fgrp"><label class="flbl">Who is away</label><select class="finp" id="actWho">${AC.ROLES.includes(me.role) ? `<option value="${_esc(me.uid)}" data-name="${_esc(me.name)}" data-role="${_esc(me.role)}">Me (${_esc(_apRole(me.role))})</option>` : ''}${approvers.map(opt).join('')}</select></div>`
+      : `<div style="font-size:13px;margin-bottom:10px">For you, as <strong>${_esc(_apRole(me.role))}</strong>.</div>`}
+    <div class="fgrp"><label class="flbl">Stand-in</label><select class="finp" id="actBy"><option value="">Choose…</option>${staff.filter(p => p.uid !== me.uid).map(opt).join('')}</select>
+      <div style="font-size:11px;color:var(--tx3);margin-top:3px">Pick someone whose ERP pages show the work (e.g. Finance for the Head of Accounts). Only staff who opened Staff Chat are listed.</div></div>
+    <div class="frow"><div class="fgrp"><label class="flbl">First day</label><input class="finp" type="date" id="actFrom" value="${today}"></div>
+      <div class="fgrp"><label class="flbl">Last day</label><input class="finp" type="date" id="actTo" value="${today}"></div></div>
+    <div class="fgrp" id="actZoneRow" style="display:none"><label class="flbl">Zone (Regional Manager)</label><input class="finp" id="actZone" value="${_esc(_user?.zoneId || '')}"></div>
+    <div class="fgrp"><label class="flbl">Why</label><input class="finp" id="actWhy" maxlength="200" placeholder="annual leave, travel…"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mActing')">Close</button><button class="btn btn-primary" onclick="saveActing()">Save</button>`, true);
+  const who = document.getElementById('actWho');
+  const zoneRow = () => { const r = who ? who.selectedOptions[0]?.dataset.role : me.role; document.getElementById('actZoneRow').style.display = r === 'sub_admin' ? '' : 'none'; };
+  if (who) who.onchange = zoneRow;
+  zoneRow();
+};
+window.saveActing = async function() {
+  const AC = window.Acting;
+  const who = document.getElementById('actWho');
+  const w = who ? who.selectedOptions[0] : null;
+  const by = document.getElementById('actBy').selectedOptions[0];
+  const me = { uid: uid(), name: _user?.name || _user?.email || '', role: window.ApprovalMatrix.roleOf(_apMe()) };
+  const input = { uid: w ? w.value : me.uid, name: w ? w.dataset.name : me.name, role: w ? w.dataset.role : me.role, zoneId: document.getElementById('actZone').value.trim(),
+    actingUid: by ? by.value : '', actingName: by ? by.dataset.name : '', from: document.getElementById('actFrom').value, to: document.getElementById('actTo').value,
+    reason: document.getElementById('actWhy').value };
+  const r = AC.build(input, me, _localDate(), new Date().toISOString());
+  if (r.error) return showToast(r.error, 'warn');
+  try {
+    const ref = doc(_db, C('acting'), r.id);
+    const cur = await getDoc(ref).catch(() => null);
+    if (cur && cur.exists() && cur.data().uid !== r.record.uid && cur.data().endMs > Date.now()) return showToast(`${r.record.actingName} already stands in for ${cur.data().name} until ${cur.data().to}.`, 'warn');
+    window.__apDeciding = true;
+    await setDoc(ref, r.record);
+    showToast(`Saved ✓ ${AC.label(r.record)}`, 'success');
+    closeModal('mActing'); approvalsPage();
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'you can name a stand-in only for your own role (HR sets it for others)' : e.message), 'error'); }
+  finally { window.__apDeciding = false; }
+};
+window.actingRemove = async function(id) {
+  if (!confirm('Remove this stand-in?')) return;
+  try { window.__apDeciding = true; await deleteDoc(doc(_db, C('acting'), id)); showToast('Removed', 'info'); approvalsPage(); }
+  catch (e) { showToast('Could not remove: ' + e.message, 'error'); }
+  finally { window.__apDeciding = false; }
+};
+
 // ── Approvals inbox (js/approvals.js) ──
 // Everything waiting for a decision that this person may take, oldest
 // first. Each item opens the page that decides it (its own rules and
@@ -8076,12 +8173,20 @@ async function _approvalsLoad(quiet) {
   const failed = [];
   // HR requests reach every step of their chain: those who cannot open the
   // HR pages read only what waits at their own role.
+  await _actingLoad();
   const myRole = window.ApprovalMatrix ? window.ApprovalMatrix.roleOf(_apMe()) : '';
+  const myActing = _apMe().acting;
   const hrAll = ['super_admin', 'hr_manager', 'director'].includes(myRole) || _appRole === 'erp';
   const hrStep = !hrAll && window.ApprovalMatrix && window.ApprovalMatrix.LINE_MANAGERS.includes(myRole);
   const srcs = A.sourcesFor(_apCanOpen, _appRole).filter(s => !s.hr || hrAll);
   for (const s of A.SOURCES) if (s.hr && !srcs.includes(s) && (hrAll || hrStep)) srcs.push(s);
-  const pairs = await Promise.all(srcs.map(s =>
+  // Standing in: what waits at the absent person's step (HR requests by
+  // their step; others through the pages this mode can open).
+  const actQ = hrAll ? [] : A.SOURCES.filter(s => s.hr).flatMap(s => myActing.map(a => ({ s, a })));
+  const actPairs = await Promise.all(actQ.map(({ s, a }) => getDocs(query(collection(_db, C(s.col)), where('status', '==', 'pending'), where('atRole', '==', a.role),
+      ...(a.role === 'sub_admin' ? [where('zoneId', '==', a.zoneId)] : []), limit(300)))
+    .then(snap => [s.key, snap.docs.map(d => ({ id: d.id, data: d.data() }))]).catch(e => { console.warn('[approvals] acting', s.key, e.code || e.message); return [s.key, []]; })));
+  const pairs = await Promise.all(srcs.filter(s => !s.hr || hrAll || hrStep).map(s =>
     getDocs(s.hr && !hrAll
       ? query(collection(_db, C(s.col)), where('status', '==', 'pending'), where('atRole', '==', myRole), limit(300))
       : query(collection(_db, s.root ? s.col : C(s.col)), where(s.where[0], s.where[1], s.where[2]), limit(300)))
@@ -8089,7 +8194,9 @@ async function _approvalsLoad(quiet) {
       .catch(e => { failed.push(s.label); if (quiet) console.warn('[approvals]', s.key, e.code || e.message); else _soft(null, s.label)(e); return [s.key, []]; })));
   // Under the Approval Rules: is it this person's to decide, or someone else's?
   const cfg = await _apCfg(), me = _apMe();
-  const items = A.build(Object.fromEntries(pairs)).map(i => ({ ...i, ...A.decideInfo(i, cfg, me, window.ApprovalMatrix) }));
+  const merged = Object.fromEntries(pairs);
+  for (const [k, rows] of actPairs) { const seen = new Set((merged[k] || []).map(r => r.id)); merged[k] = (merged[k] || []).concat(rows.filter(r => !seen.has(r.id))); }
+  const items = A.build(merged).map(i => ({ ...i, ...A.decideInfo(i, cfg, me, window.ApprovalMatrix) }));
   return { items, failed };
 }
 async function _approvalsBadge() {
@@ -8135,6 +8242,7 @@ window.approvalsPage = async function() {
       ${failed.length ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--ylw)">⚠️ Could not read: ${_esc(failed.join(', '))} — open those pages to check.</div>` : ''}
       <div class="card"><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Why / who asked</th><th>Waiting</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for a decision 🎉</td></tr>'}</tbody></table></div></div>
+      ${await _actingCard()}
       ${otherRows ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">⏳ Waiting at another step of the chain</div><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Who decides</th><th>Waiting</th></tr></thead><tbody>${otherRows}</tbody></table></div></div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };

@@ -2217,3 +2217,57 @@ describe('HR chain of command: line manager → HR Manager → Director → Owne
     await assertSucceeds(updateDoc(doc(as('sub'), 'stsb_hr_claims/old'), fin('sub', 'approved')), 'no step: as before');
   });
 });
+
+describe('acting approvers: a stand-in decides at an absent person\'s step', () => {
+  const H = 3600e3;
+  const act = (uid, role, actingUid, extra = {}) => ({ uid, name: uid, role, zoneId: role === 'sub_admin' ? 'z1' : '', actingUid, actingName: actingUid,
+    startMs: Date.now() - H, endMs: Date.now() + 24 * H, from: '2026-12-20', to: '2026-12-21', reason: 'leave', setBy: uid, setByName: uid, setAt: 'now', ...extra });
+  const seed = (path, d) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), path), d));
+  const bill = (extra = {}) => ({ billNo: 'B1', supplierId: 's1', supplierName: 'S', total: 900, status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: 900, createdBy: 'x', createdAt: 'now',
+    approval: { status: 'pending', requestedBy: 'aa', requestedByName: 'aa', requestedAt: 'now', atRole: 'head_of_accounts', steps: [{ role: 'finance', by: 'f2', name: 'f2', at: 'now' }] }, ...extra });
+  const decide = (by) => ({ 'approval.status': 'approved', 'approval.decidedBy': by, 'approval.decidedByName': `${by} for hoa`, 'approval.decidedAt': 'now', 'approval.note': '' });
+
+  test('setting one: for your own role (the HR Manager for anyone), the id names the stand-in and role, dates that are not over', async () => {
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_acting/finance_head_of_accounts'), act('hoa', 'head_of_accounts', 'finance')));
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_acting/aa_head_of_accounts'), act('hoa', 'head_of_accounts', 'finance')), 'the id names the stand-in');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_acting/aa_head_of_accounts'), act('hoa', 'head_of_accounts', 'aa', { setBy: 'finance' })), 'not for someone else');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_acting/aa_director'), act('hoa', 'director', 'aa')), 'only their own role');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_acting/hoa_head_of_accounts'), act('hoa', 'head_of_accounts', 'hoa')), 'someone else stands in');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_acting/aa_head_of_accounts'), act('hoa', 'head_of_accounts', 'aa', { endMs: Date.now() - H, startMs: Date.now() - 2 * H })), 'dates over');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_acting/aa_head_of_accounts'), act('hoa', 'head_of_accounts', 'aa', { endMs: Date.now() + 90 * 24 * H })), 'at most 62 days');
+    await assertSucceeds(setDoc(doc(as('hrm'), 'stsb_acting/aa2_director'), act('director', 'director', 'aa2', { setBy: 'hrm' })), 'HR sets it for anyone');
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_acting/finance_head_of_accounts')), 'the stand-in reads it');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_acting/finance_head_of_accounts')));
+    await assertFails(deleteDoc(doc(as('finance'), 'stsb_acting/finance_head_of_accounts')), 'the stand-in does not remove it');
+    await assertSucceeds(deleteDoc(doc(as('hoa'), 'stsb_acting/finance_head_of_accounts')));
+  });
+
+  test('finance: the stand-in decides at the Head of Accounts\' step, only in the window, never their own', async () => {
+    await seed('stsb_purchase_invoices/b1', bill());
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), decide('finance')), 'no stand-in yet');
+    await seed('stsb_acting/finance_head_of_accounts', act('hoa', 'head_of_accounts', 'finance', { startMs: Date.now() - 48 * H, endMs: Date.now() - H }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), decide('finance')), 'the window is over');
+    await seed('stsb_acting/finance_head_of_accounts', act('hoa', 'head_of_accounts', 'finance'));
+    await seed('stsb_purchase_invoices/own', bill({ approval: { status: 'pending', requestedBy: 'finance', requestedByName: 'finance', requestedAt: 'now', atRole: 'head_of_accounts', steps: [] } }));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/own'), decide('finance')), 'never their own request');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/b1'), decide('finance')));
+  });
+
+  test('HR and discounts: a Regional Manager\'s stand-in, for that zone only', async () => {
+    await seed('stsb_acting/wm_sub_admin', act('sub', 'sub_admin', 'wm'));
+    const lv = (zone) => ({ uid: 'rep', staffName: 'rep', zoneId: zone, type: 'annual', from: '2026-12-01', to: '2026-12-02', half: '', days: 2, reason: 'trip', status: 'pending', createdAt: 'now', atRole: 'sub_admin', steps: [] });
+    await seed('stsb_hr_leave/z1', lv('z1'));
+    await seed('stsb_hr_leave/z2', lv('z2'));
+    const fin = { status: 'approved', note: '', decidedAt: 'now', decidedBy: 'wm', decidedByName: 'wm for sub' };
+    await assertSucceeds(getDocs(query(collection(as('wm'), 'stsb_hr_leave'), where('status', '==', 'pending'), where('zoneId', '==', 'z1'), where('atRole', '==', 'sub_admin'))));
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_hr_leave/z2'), fin), 'another zone');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_hr_leave/z1'), fin));
+
+    await seed('stsb_acting/finance_head_of_sales', act('hos', 'head_of_sales', 'finance'));
+    await seed('orders/d1', { id: 'ORD-9', createdBy: 'rep', status: 'Pending', zoneId: 'z1', subtotal: 1000, total: 1000,
+      discount: { type: 'multi', amount: 300, status: 'pending', requestedBy: 'rep', atRole: 'head_of_sales', steps: [{ role: 'sub_admin', by: 'sub', name: 'sub', at: 'now' }] } });
+    await assertSucceeds(getDoc(doc(as('finance'), 'orders/d1')), 'the stand-in reads it');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'orders/d1'), { status: 'Confirmed', total: 700, erpHeld: false, approvedBy: 'finance', approvedAt: 'now', approvedByName: 'finance for hos',
+      discount: { type: 'multi', amount: 300, status: 'approved', requestedBy: 'rep', atRole: 'head_of_sales', steps: [{ role: 'sub_admin', by: 'sub', name: 'sub', at: 'now' }], decidedBy: 'finance', decidedByName: 'finance for hos', decidedAt: 'now' } }));
+  });
+});
