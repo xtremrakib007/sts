@@ -955,3 +955,34 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
   - why reps skipped.
   - Cancelled orders don't count. Excel / CSV export.
 - Logic: `js/must-sell.js` (tests: `tests/must-sell.test.js`); the admin screen is `js/must-sell-ui.js`.
+
+## 47. Access conflicts (ERP → Who has access → ⚠️ Access conflicts)
+
+- **What it flags:** one person who can both do something and approve or check it.
+
+| Level | Can | And can |
+|---|---|---|
+| High | Enter supplier bills | Approve paying suppliers |
+| High | Enter supplier bills | Approve supplier bills |
+| High | Post journal entries | Approve journal entries |
+| High | Collect money from outlets | Approve bad-debt write-offs |
+| High | Add and change staff | Run payroll |
+| Medium | Enter expenses | Approve expenses |
+| Medium | Give discounts or set prices | Approve order discounts |
+| Medium | Count or adjust stock | Approve stock adjustments |
+| Medium | Record cash received | Reconcile the bank |
+
+- **How it is worked out:** live, each time the page opens, from:
+  - each person's role (the ERP pages it opens, and their Sales App role);
+  - what the **Approval Rules** let them approve. With no rules set, finance staff approve finance entries.
+  - Owners are not listed, because they can do everything by design. Switched-off accounts are not listed either.
+- **Each conflict shows** who, the two duties, the risk and how to fix it (change the Approval Rules, or the role's pages). There is an Excel export.
+- **Allowing one.** In a small team one person may have to do both. The Director, or the owner, presses **Allow…**:
+  - gives a reason (at least 5 characters) and a date, at most a year ahead;
+  - it moves to **Reviewed and allowed**, which shows who allowed it, why and until when;
+  - after that date it shows as open again ("Allowance ended");
+  - **Withdraw** takes the allowance back;
+  - nobody can allow their own conflict;
+  - stored in `stsb_access_conflicts/{uid}__{rule}`.
+- **Director dashboard:** a ⚠️ Access conflicts card lists the open ones (high first) and links to Who has access.
+- Logic: `functions/access-conflicts.js` (tests: `tests/access-conflicts.test.js`).
