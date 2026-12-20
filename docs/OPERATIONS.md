@@ -1216,3 +1216,18 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - only drafts and cancelled orders can be deleted;
   - Finance may only link bills to the received notes;
   - only the server writes the check, and the release is in the releaser's own name.
+
+## 59. One-tap approvals (phone alerts, ERP → Approvals)
+
+- **What it does:** the approval alert on a phone or browser now has two buttons: **✅ Approve** and **👀 Review**.
+  - ✅ Approve decides straight from the notification, without opening the app. A second notification says what happened ("✅ Approved" or "⬆️ Passed up to Head of Accounts").
+  - 👀 Review (or tapping the alert) opens ERP → Approvals with that request on a large card at the top: amount, who asked and why, the steps so far, the three-way match badge for bills, and big Approve / Turn down buttons.
+  - Turning down always needs the ERP, so a reason is written.
+- **Which requests:** supplier bills, supplier payments, pay runs, expenses, journals, credit limits and purchase orders, up to **RM 5,000** by default.
+  - Write-offs, discounts, stock and HR requests never get the button.
+- **Same chain of command:** the server checks everything again at the moment of the tap:
+  - the person is still active, it is still waiting at their step, the Approval Rules let them decide it (acting approvers count), it is not their own request, and the amount has not gone up since the alert;
+  - within their limit it is final, above it it passes up exactly as in the ERP.
+- **The link in each alert** is for one person, one request and one step. It works once and expires after two days. The server keeps a record of each tap (`stsb_quick_tokens`, server only).
+- **8 am summary (Mon–Sat):** each approver with something waiting gets "📥 N waiting for you" with the age of the oldest.
+- **Settings:** ERP → Approvals → **📱 Phone approvals** (ERP admin): turn the button on or off, change the amount, turn the morning summary on or off. Saved in `stsb_config/quickApprove`.

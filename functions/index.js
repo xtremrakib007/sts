@@ -62,7 +62,7 @@ async function _getTokenForUid(uid, zoneId) {
 // outletId, collectionId…), read by openNotifTarget() in js/fcm.js.
 // notifId is also the Android tag, so the root and zone copies of the same
 // event (both trigger) show as one notification, not two.
-async function _sendPush(tokens, title, body, data = {}) {
+async function _sendPush(tokens, title, body, data = {}, opts = {}) {
   if (!tokens || !tokens.length) return;
   const unique = [...new Set(tokens.filter(Boolean))];
   if (!unique.length) return;
@@ -76,7 +76,9 @@ async function _sendPush(tokens, title, body, data = {}) {
     android: { priority: 'high', notification: { sound: 'default', channelId: 'fcm_default_channel', color: '#22c55e', tag: payload.notifId.slice(0, 120) } },
     apns:    { payload: { aps: { sound: 'default', badge: 1, 'thread-id': payload.notifId.slice(0, 64) } } },
     // Browsers (web app, ERP portal, iPhone Home Screen app): same tag = one notification.
-    webpush: { notification: { icon: '/icon-192.png', tag: payload.notifId.slice(0, 120) } },
+    webpush: { notification: { icon: '/icon-192.png', tag: payload.notifId.slice(0, 120),
+      // Buttons on the notification (browsers that show them), e.g. one-tap approvals.
+      ...(Array.isArray(opts.actions) && opts.actions.length ? { actions: opts.actions, requireInteraction: true } : {}) } },
     data: payload,
   };
   try {
@@ -4655,10 +4657,108 @@ async function _aaTellApprovers(kind, id, d, conf, reminder, n) {
     return 0;
   }
   const msg = AA.waitingMessage(kind, id, d, _aaMoney, reminder);
-  if (conf.push) await _sendPush(await _aaTokens(uids), msg.title, msg.body, msg.data);
+  if (conf.push) {
+    // One-tap approvals (functions/quick-approve.js): each approver's own
+    // single-use token and an ✅ Approve button, within the set amount.
+    const qa = await _qaSettings();
+    if (QA.eligible(qa, kind, AA.KINDS[kind].amount(d))) {
+      const at = AA.stepOf(kind, d), nowMs = Date.now();
+      for (const u of uids) {
+        const t = crypto.randomBytes(24).toString('hex');
+        await db().doc(`${erp.erpCol('quick_tokens')}/${t}`).set(QA.tokenDoc({ uid: u, kind, id, atRole: at, amount: AA.KINDS[kind].amount(d), nowMs }));
+        await _sendPush(await _aaTokens([u]), msg.title, msg.body, { ...msg.data, qt: t, qurl: _qaUrl() },
+          { actions: [{ action: 'approve', title: '✅ Approve' }, { action: 'open', title: '👀 Review' }] });
+      }
+    } else await _sendPush(await _aaTokens(uids), msg.title, msg.body, msg.data);
+  }
   if (conf.whatsapp) await _aaWhatsApp(uids, staff, AA.waText(kind, d, _aaMoney, reminder), `${AA.recordId(kind, id)}_${n || 0}`);
   return uids.length;
 }
+
+// ═══════════════ ONE-TAP APPROVALS (functions/quick-approve.js) ═══════════════
+// The ✅ Approve button on an approval alert posts its token here (from the
+// service worker, firebase-messaging-sw.js). The token is the person's, for
+// one request at one step, used once within two days. Everything is checked
+// again under the chain of command before the decision is recorded in
+// their name. Each tap is kept on the token (stsb_quick_tokens, server only).
+const QA = require('./quick-approve');
+const crypto = require('crypto');
+async function _qaSettings() {
+  const snap = await db().doc(`${erp.erpCol('config')}/quickApprove`).get().catch(() => null);
+  return QA.settings(snap && snap.exists ? snap.data() : {});
+}
+const _qaUrl = () => `https://us-central1-${process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId}.cloudfunctions.net/quickDecision`;
+const _qaRole = (r) => (r === 'super_admin' ? 'the Owner' : String(r || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+exports.quickDecision = functions.https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'POST');
+  res.set('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).send('');
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, text: 'POST only' });
+  const t = String((req.body && req.body.t) || '');
+  if (!/^[0-9a-f]{48}$/.test(t)) return res.status(400).json({ ok: false, title: 'Could not approve', text: 'This button is no longer valid. Open the ERP to decide.' });
+  const tokRef = db().doc(`${erp.erpCol('quick_tokens')}/${t}`);
+  try {
+    const [cfg, staff, acting, qa] = await Promise.all([_approvalCfg(), _aaStaff(), _aaActing(), _qaSettings()]);
+    const out = await db().runTransaction(async (tx) => {
+      const tokSnap = await tx.get(tokRef);
+      const tok = tokSnap.exists ? tokSnap.data() : null;
+      const nowMs = Date.now();
+      let why = QA.tokenProblem(tok, nowMs);
+      if (why) return { ok: false, text: why };
+      const k = AA.KINDS[tok.kind];
+      if (!k || !QA.eligible(qa, tok.kind, tok.amount)) return { ok: false, text: 'Approving from the phone is off for this request. Open the ERP to decide.' };
+      const ref = db().doc(`${erp.erpCol(k.col)}/${tok.id}`);
+      const snap = await tx.get(ref);
+      const d = snap.exists ? snap.data() : {};
+      const p = staff.find((x) => x.uid === tok.uid);
+      if (!p || (p.status && p.status !== 'active')) return { ok: false, text: 'Your account is not active.' };
+      const person = { ...p, uid: tok.uid, acting: ACT.activeFor(acting, tok.uid, nowMs) };
+      const kind = AA.KINDS[tok.kind].matrix || tok.kind;
+      const amount = k.amount(d);
+      const item = { amount, requestedBy: String(k.by(d) || ''), atRole: AA.stepOf(tok.kind, d), zoneId: String(d.zoneId || '') };
+      why = QA.itemProblem(tok, snap.exists ? k.phase(d) : '', item.atRole, snap.exists && AM.mayApprove(cfg, kind, item, person));
+      if (why) { tx.update(tokRef, { usedAt: new Date(nowMs).toISOString(), result: 'refused', why }); return { ok: false, text: why }; }
+      if (amount > tok.amount + 0.005) { tx.update(tokRef, { usedAt: new Date(nowMs).toISOString(), result: 'refused', why: 'amount changed' }); return { ok: false, text: 'The amount changed since this alert. Open the ERP to decide.' }; }
+      const nowIso = new Date(nowMs).toISOString();
+      const n = AM.decide(cfg, kind, d.approval, amount, person, true, '', nowIso);
+      tx.update(ref, { ...QA.patch(tok.kind, n, true), updatedAt: nowIso });
+      tx.update(tokRef, { usedAt: nowIso, result: n.status === 'pending' ? 'passed' : 'approved', ua: String(req.get('user-agent') || '').slice(0, 200) });
+      return { ok: true, ...QA.resultText(n, k.label, _aaMoney(amount), _qaRole) };
+    });
+    console.log(`[quick approve] ${t.slice(0, 6)}… ${out.ok ? out.title : 'refused: ' + out.text}`);
+    return res.json(out.ok ? out : { title: 'Could not approve', ...out });
+  } catch (e) {
+    console.error('[quick approve]', e.message);
+    return res.status(500).json({ ok: false, title: 'Could not approve', text: 'Something went wrong. Open the ERP to decide.' });
+  }
+});
+
+// Every morning at 8 (Monday to Saturday): each approver hears how many
+// requests wait for them and the oldest (stsb_config/quickApprove morning).
+exports.approvalMorningSummary = functions.pubsub.schedule('0 8 * * 1-6').timeZone(LOC.timeZone).onRun(async () => {
+  const qa = await _qaSettings();
+  if (!qa.morning) return null;
+  const [cfg, staff, acting, waits] = await Promise.all([_approvalCfg(), _aaStaff(), _aaActing(),
+    db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get()]);
+  const nowMs = Date.now(), list = [];
+  for (const rec of waits.docs) {
+    const r = rec.data(), k = AA.KINDS[r.kind];
+    if (!k) continue;
+    const item = await db().doc(`${erp.erpCol(k.col)}/${r.id}`).get();
+    if (!item.exists || k.phase(item.data()) !== 'waiting') continue;
+    list.push({ uids: AA.recipients(cfg, r.kind, item.data(), staff, acting, nowMs), hours: (nowMs - (Date.parse(r.sentAt || '') || nowMs)) / 3600e3 });
+  }
+  const today = _todayLocal();
+  let sent = 0;
+  for (const g of QA.morning(list)) {
+    const m = QA.morningMessage(g, today);
+    await _sendPush(await _aaTokens([g.uid]), m.title, m.body, m.data);
+    sent++;
+  }
+  console.log(`[approvals] morning summary to ${sent} approver(s), ${list.length} waiting`);
+  return null;
+});
 
 async function _aaRun(kind, id, d, what) {
   const conf = await _aaSettings();
