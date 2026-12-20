@@ -191,3 +191,76 @@ test('a rep asks only for their own routes and outlets, never another rep\'s', (
   assert.match(ui, /allOutlets\.filter\(o=>own\.outletIds\.has\(o\.id\)/);
   assert.match(read('js/orders.js'), /requestable\(\{routes:allRoutes,outlets:allOutlets,repId:CU\.uid\}\)\.outletIds\.has\(id\)/);
 });
+
+test('today\'s outlets: planned routes first, then what was opened for today only', () => {
+  const opened = { routeIds: ['west'], outletIds: ['e1'] };
+  // "today": North is planned on Monday; West and E1 were opened by an admin
+  const t = A.view({ mode: 'today', restricted: true, routes, outlets, date, repId: 'ali', grants: opened });
+  const line = (l) => l.map((x) => x.outlet.id + (x.temp ? '+' : ''));
+  assert.deepEqual(line(A.todayList(t, opened)), ['n1', 'w1+', 'w2+', 'e1+']);
+  assert.equal(A.todayList(t).find((x) => x.outlet.id === 'w1').route.id, 'west', 'each outlet keeps its route');
+  assert.equal(A.todayList(t).find((x) => x.outlet.id === 'e1').route, null, 'a single outlet opened has no route card');
+  // "mine": West is Bob's, so the admin's grant marks it opened. "all": every
+  // route is shown anyway, so an approved request counts only through extra.
+  for (const mode of ['mine', 'all']) {
+    const v = A.view({ mode, restricted: true, routes, outlets, date, repId: 'ali', grants: opened });
+    assert.deepEqual(line(A.todayList(v)), mode === 'mine' ? ['n1', 'w1+', 'w2+', 'e1+'] : ['n1'], mode + ' without extras');
+    assert.deepEqual(line(A.todayList(v, opened)), ['n1', 'w1+', 'w2+', 'e1+'], mode + ' with extras');
+  }
+  // "mine": the rep's own South route, opened on a Monday, joins today's list
+  const m = A.view({ mode: 'mine', restricted: true, routes, outlets, date, repId: 'ali' });
+  assert.deepEqual(line(A.todayList(m, { routeIds: ['south'], outletIds: ['x1'] })), ['n1', 's1+', 'x1+']);
+  // A planned outlet stays "today's route" even when it is also opened
+  assert.deepEqual(line(A.todayList(m, { routeIds: ['north'], outletIds: ['n1'] })), ['n1']);
+});
+
+test('today\'s outlets list only what the rep may order for', () => {
+  const v = A.view({ mode: 'today', restricted: true, routes, outlets, date, repId: 'ali' });
+  // West and E1 are not open in "today" without a grant: extras cannot add them
+  assert.deepEqual(A.todayList(v, { routeIds: ['west'], outletIds: ['e1', 'w1', 'nope'] }).map((x) => x.outlet.id), ['n1']);
+  // Visited lately is open, so an outlet checked in at today can join
+  const r = A.view({ mode: 'today', restricted: true, routes, outlets, date, repId: 'ali', recent: { s1: date } });
+  assert.deepEqual(A.todayList(r, { outletIds: ['s1'] }).map((x) => x.outlet.id + (x.temp ? '+' : '')), ['n1', 's1+']);
+  // Deleted outlets never show; nothing planned and nothing opened: empty
+  assert.ok(!A.todayList(v).some((x) => x.outlet.id === 'n2'));
+  assert.deepEqual(A.todayList(A.view({ mode: 'today', restricted: true, routes, outlets, date: '2026-11-11', repId: 'ali' })), []);
+  assert.deepEqual(A.todayList(null), []);
+});
+
+test('what the rep opens is kept for that day only', () => {
+  let saved = A.addToday(null, date, { routeId: 'south' });
+  saved = A.addToday(saved, date, { outletId: 'x1' });
+  saved = A.addToday(saved, date, { outletId: 'x1' }); // twice is once
+  assert.deepEqual(saved, { date, routeIds: ['south'], outletIds: ['x1'] });
+  assert.deepEqual(A.addedFor(saved, date), { routeIds: ['south'], outletIds: ['x1'] });
+  // The next day it is gone, and a new day starts empty
+  assert.deepEqual(A.addedFor(saved, '2026-11-10'), { routeIds: [], outletIds: [] });
+  assert.deepEqual(A.addToday(saved, '2026-11-10', { outletId: 'n1' }), { date: '2026-11-10', routeIds: [], outletIds: ['n1'] });
+  // ✕ takes one off
+  assert.deepEqual(A.removeToday(saved, date, { routeId: 'south' }), { date, routeIds: [], outletIds: ['x1'] });
+  assert.deepEqual(A.removeToday(saved, date, { outletId: 'x1' }), { date, routeIds: ['south'], outletIds: [] });
+  // Bad saves count as nothing; the list is capped
+  assert.deepEqual(A.addedFor({ date, routeIds: 'south', outletIds: [1, '', 'ok'] }, date), { routeIds: [], outletIds: ['ok'] });
+  let many = null;
+  for (let i = 0; i < 60; i++) many = A.addToday(many, date, { outletId: 'o' + i });
+  assert.equal(many.outletIds.length, 50);
+  assert.equal(many.outletIds[49], 'o59', 'the newest are kept');
+});
+
+test('New Order opens on today\'s outlets for sales reps', () => {
+  const js = read('js/orders.js');
+  assert.match(js, /let _ocPick=\{route:null,q:'',mode:'today'\};/);
+  assert.match(js, /_ocPick=\{route:null,q:'',mode:'today'\};\n  _ocShowPick\(true\);/, 'each new order opens on today');
+  assert.match(js, /else if\(_ocPick\.mode!=='routes'&&\(list=_ocTodayList\(v\)\.filter\(x=>ok\(x\.outlet\)\)\)\.length\)\{\n    html=_ocTodayHtml\(list\);/);
+  assert.match(js, /if\(!_ocRestricted\(\)\|\|!v\)return\[\];/, 'admins keep the route cards');
+  assert.ok(js.includes('RouteAccess.todayList(v,{routeIds:[...g.routeIds,...a.routeIds],outletIds:[...g.outletIds,...a.outletIds,...visited]})'));
+  assert.ok(js.includes('<div class="ol-grid">${rows.map(_ocTodayCard).join(\'\')}</div>'), 'outlet cards like the outlet list');
+  assert.ok(js.includes('class="ol-card olx${x.temp?\' oc-temp\':\'\'}"'));
+  // Opening a route or an outlet adds it for today
+  assert.match(js, /onclick="ocOpenRoute\('\$\{escH\(c\.route\.id\)\}'\)"/);
+  assert.match(js, /if\(c&&!c\.planned\)_ocAddToday\(\{routeId:id\}\);/);
+  assert.match(js, /if\(!_ocTodayList\(_ocAccess\)\.some\(x=>x\.outlet\.id===id\)\)_ocAddToday\(\{outletId:id\}\);/);
+  assert.match(js, /RouteAccess\.addToday\(_ocAddedSaved\(\),todayStr\(\),add\)/);
+  assert.match(js, /RouteAccess\.addedFor\(_ocAddedSaved\(\),todayStr\(\)\)/, 'read back for today only');
+  assert.ok(js.includes("_ocViewSeg('today')") && js.includes("_ocViewSeg('routes')"), 'switch between today and all routes');
+});

@@ -246,12 +246,15 @@ function _ordGateSkip(){
   openNewOrder(id,{gated:true});
 }
 // ═══════════════ NEW ORDER: ROUTE → OUTLET ═══════════════
-// New Order opens on route cards; a route opens its outlets as cards. Which
+// A sales rep's New Order opens on today's outlets, as outlet cards like the
+// outlet list: the routes planned for them today, plus whatever was opened
+// for today only (marked "Today only", gone tomorrow). "All routes" shows
+// the route cards; a route opens its outlets as cards. Admins open on routes. Which
 // routes a sales rep sees is the owner's setting (config/visitRules.routeAccess:
 // their own / all / only today's), plus what an admin opened for them today
 // (routeRequests) and outlets they visited on the last few days. Logic:
 // js/route-access.js. Admins, managers and the office see every route.
-let _ocPick={route:null,q:''};
+let _ocPick={route:null,q:'',mode:'today'}; // mode: 'today' (today's outlets) | 'routes' (route cards)
 let _ocAccess=null;      // RouteAccess.view(...) for this order
 let _ocMyRequests=[];    // this rep's route requests for today
 const _ocRestricted=()=>!!CU&&CU.role==='sales_rep';
@@ -334,7 +337,8 @@ function _ocPickCss(){
 .ocp-info{flex:1;min-width:0}.ocp-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ocp-sub{font-size:11px;color:var(--tx3);margin-top:2px}
 .ocp-act{display:flex;gap:6px;flex-shrink:0}
-.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}`;
+.ocp-h{font-size:12px;font-weight:700;color:var(--tx2);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.ol-card.olx.oc-temp{border:1.5px dashed var(--blu)}`;
   document.head.appendChild(st);
 }
 
@@ -345,7 +349,7 @@ function _ocRenderPick(){
   const v=_ocAccess, q=(_ocPick.q||'').trim().toLowerCase();
   const ok=o=>o.balanceStatus!=='pending'||!o.openingBalance;
   const search=`<input class="finp" id="ocPickQ" placeholder="🔍 Search outlets…" value="${escH(_ocPick.q)}" oninput="_ocPick.q=this.value;_ocRenderPick();setTimeout(()=>{const i=document.getElementById('ocPickQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},0)" style="font-size:15px;padding:12px 14px;margin-bottom:10px">`;
-  let html='';
+  let html='',list=[];
   if(q){
     const hits=allOutlets.filter(o=>v.ids.has(o.id)&&ok(o)&&[o.name,o.area,o.phone,o.route].some(x=>String(x||'').toLowerCase().includes(q)));
     html=hits.length?hits.slice(0,60).map(_ocOutletCard).join(''):'<div style="padding:24px;text-align:center;color:var(--tx3);font-size:13px">No outlet found on your routes.</div>';
@@ -358,19 +362,22 @@ function _ocRenderPick(){
     html=`<button class="btn btn-ghost btn-sm" style="margin-bottom:10px" onclick="_ocPick.route=null;_ocRenderPick()">← All routes</button>
       <div style="font-weight:700;font-size:16px;margin-bottom:8px">🗺️ ${escH(card?card.route.name:'')}</div>
       ${outs.map(_ocOutletCard).join('')||'<div style="padding:16px;color:var(--tx3);font-size:13px">No outlets on this route.</div>'}`;
+  }else if(_ocPick.mode!=='routes'&&(list=_ocTodayList(v).filter(x=>ok(x.outlet))).length){
+    html=_ocTodayHtml(list);
   }else{
     const today=todayStr();
     const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(today)-1];
     const visited=o=>window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id));
     const routeCard=c=>{
       const n=c.outlets.length, d=c.outlets.filter(visited).length;
-      return`<div class="ocp-route${c.planned?' today':''}" onclick="_ocPick.route='${escH(c.route.id)}';_ocRenderPick()">
+      return`<div class="ocp-route${c.planned?' today':''}" onclick="ocOpenRoute('${escH(c.route.id)}')">
         <div class="ocp-rn">🗺️ ${escH(c.route.name||'')}</div>
         <div class="ocp-rs">${n} outlet${n===1?'':'s'}${c.planned?` · <span style="color:var(--acc);font-weight:700">📅 Today</span>`:''}${c.opened?' · <span style="color:var(--blu);font-weight:700">🔓 Opened today</span>':''}</div>
         ${c.planned||d?`<div class="ocp-rs">${d}/${n} visited</div><div class="ocp-bar"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>`:''}
       </div>`;
     };
     const parts=[];
+    if(_ocTodayList(v).some(x=>ok(x.outlet)))parts.push(_ocViewSeg('routes'));
     if(_ocRestricted()&&v.mode==='today'&&!v.plannedToday)parts.push(`<div class="card" style="padding:12px;font-size:12px;color:var(--tx2);margin-bottom:10px">📅 No route planned for you today (${escH(day)}). Ask to open a route below, or order at an outlet you visited lately.</div>`);
     const recent=v.recent.filter(ok);
     if(recent.length)parts.push(`<div class="ocp-h">🔁 Visited lately — open for orders</div>${recent.map(_ocOutletCard).join('')}`);
@@ -389,6 +396,81 @@ function _ocRenderPick(){
   box.innerHTML=_ocPickTools()+search+html;
 }
 
+// ── Today's outlets (sales reps): New Order opens straight on them ──────
+// RouteAccess.todayList keeps the rules. Routes and outlets the rep opens
+// from "All routes" or search join the list for today only; they are kept on
+// this phone (stfm_oc_today_<uid>) and drop off the next day.
+function _ocAddedKey(){return'stfm_oc_today_'+(CU&&CU.uid||'');}
+function _ocAddedSaved(){try{return JSON.parse(localStorage.getItem(_ocAddedKey())||'null');}catch(e){return null;}}
+function _ocAdded(){return RouteAccess.addedFor(_ocAddedSaved(),todayStr());}
+function _ocAddToday(add){
+  if(!_ocRestricted())return;
+  try{localStorage.setItem(_ocAddedKey(),JSON.stringify(RouteAccess.addToday(_ocAddedSaved(),todayStr(),add)));}catch(e){}
+}
+function ocRemoveToday(kind,id){
+  try{localStorage.setItem(_ocAddedKey(),JSON.stringify(RouteAccess.removeToday(_ocAddedSaved(),todayStr(),kind==='route'?{routeId:id}:{outletId:id})));}catch(e){}
+  _ocRenderPick();
+}
+function _ocTodayList(v){
+  if(!_ocRestricted()||!v)return[];
+  const g=RouteAccess.grantsFor(_ocMyRequests,CU.uid,todayStr()), a=_ocAdded(), ov=window.OutletVisits;
+  const visited=ov?allOutlets.filter(o=>ov.visitedToday(o.id)||ov.isCheckedInAt(o.id)).map(o=>o.id):[];
+  return RouteAccess.todayList(v,{routeIds:[...g.routeIds,...a.routeIds],outletIds:[...g.outletIds,...a.outletIds,...visited]});
+}
+// Opening a route that is not planned today adds it to today's outlets.
+function ocOpenRoute(id){
+  _ocPick.route=id;
+  const c=_ocAccess&&_ocAccess.routes.find(x=>x.route.id===id);
+  if(c&&!c.planned)_ocAddToday({routeId:id});
+  _ocRenderPick();
+}
+function _ocViewSeg(on){
+  return`<div class="ol-seg" style="margin-bottom:10px">
+    <button class="${on==='today'?'on':''}" onclick="_ocPick.mode='today';_ocPick.route=null;_ocRenderPick()">📅 Today's outlets</button>
+    <button class="${on==='routes'?'on':''}" onclick="_ocPick.mode='routes';_ocPick.route=null;_ocRenderPick()">🗺️ All routes</button>
+  </div>`;
+}
+function _ocTodayCard(x){
+  const o=x.outlet, id=escH(o.id);
+  const km=typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
+  const sign=o.signboardPhoto||'', cover=o.coverPhoto||o.interiorPhoto||sign, th=sign||cover;
+  const route=(x.route&&x.route.name)||(allRoutes.find(r=>r.id===o.routeId)||{}).name||o.route||'—';
+  const info=(ico,cls,label,val)=>`<div class="olx-info"><div class="olx-ico ${cls}">${ico}</div><div class="olx-iv"><div class="olx-lbl">${label}</div><div class="olx-val">${val}</div></div></div>`;
+  return`<div class="ol-card olx${x.temp?' oc-temp':''}" onclick="ocPickOutlet('${id}')">
+    <div class="olx-cover${cover?' has':''}">${cover?`<img src="${escH(cover)}" alt="" loading="lazy">`:''}</div>
+    <div class="olx-head">
+      <div class="olx-thumb">${th?`<img src="${escH(th)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
+      <div class="olx-title"><div class="ol-name">${escH(o.name||'')}</div>
+        <div class="olx-meta">${x.temp?'<span class="bdg bdg-blu" style="font-size:10px">⏳ Today only</span>':'<span class="bdg bdg-grn" style="font-size:10px">📅 Today\'s route</span>'}${_ocState(o)}${km!=null?`<span class="ol-dist">📍 ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'}</span>`:''}</div></div>
+    </div>
+    <div class="olx-grid">${info('▦','gray','Category',escH(o.category||o.type||'—'))}${info('📍','red','Route',escH(route))}</div>
+    <div class="olx-actions" onclick="event.stopPropagation()">
+      <button class="olx-btn ord" onclick="ocPickOutlet('${id}')">📦 Order</button>
+      <button class="olx-btn wa${o.phone?'':' off'}" onclick="${o.phone?`openWhatsApp('${id}')`:"showToast('No phone number saved','warn')"}">WhatsApp</button>
+      <button class="olx-btn dir${o.lat&&o.lng?'':' off'}" onclick="${o.lat&&o.lng?`openDirections('${id}')`:"showToast('No location pinned for this outlet','warn')"}">Direction</button>
+      <button class="olx-btn more" onclick="viewOutlet('${id}')" title="Outlet details" aria-label="Outlet details">ℹ️</button>
+    </div>
+  </div>`;
+}
+function _ocTodayHtml(list){
+  const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(todayStr())-1];
+  const done=o=>window.OutletVisits&&(OutletVisits.visitedToday(o.id)||OutletVisits.isCheckedInAt(o.id))?1:0;
+  const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):1e9;
+  const rows=list.slice().sort((a,b)=>done(a.outlet)-done(b.outlet)||dist(a.outlet)-dist(b.outlet)||String(a.outlet.name||'').localeCompare(String(b.outlet.name||'')));
+  const n=rows.length, d=rows.filter(x=>done(x.outlet)).length;
+  // What the rep added today, with ✕ to take it off again
+  const a=_ocAdded();
+  const chip=(kind,id,name)=>`<span class="bdg bdg-blu" style="font-size:11px;display:inline-flex;align-items:center;gap:6px">${escH(name)}<button class="btn btn-ghost btn-xs" style="padding:0 4px;min-height:0" onclick="ocRemoveToday('${kind}','${escH(id)}')" aria-label="Take off today's list">✕</button></span>`;
+  const chips=[...a.routeIds.map(id=>{const r=allRoutes.find(x=>x.id===id);return r?chip('route',id,'🗺️ '+(r.name||'Route')):'';}),
+    ...a.outletIds.map(id=>{const o=allOutlets.find(x=>x.id===id);return o?chip('outlet',id,'🏪 '+(o.name||'Outlet')):'';})].filter(Boolean);
+  return _ocViewSeg('today')+
+    `<div class="ocp-h">📅 Today's outlets · ${escH(day)} · ${d}/${n} visited</div>
+    <div class="ocp-bar" style="margin:-4px 0 12px"><div style="width:${n?Math.round(d/n*100):0}%"></div></div>
+    ${chips.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:var(--tx3)">Added for today: ${chips.join('')}</div>`:''}
+    <div class="ol-grid">${rows.map(_ocTodayCard).join('')}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:12px;text-align:center">Routes or outlets you open from "All routes" are added here for today only.</div>`;
+}
+
 // Reps reach everything from the one Order tile: their orders, new outlets,
 // their routes and outlets lists (js/routes.js, js/outlets.js).
 function _ocPickTools(){
@@ -405,6 +487,8 @@ function ocLeaveTo(page){closeOrderCatalog();goPage(page);}
 // Tap an outlet: the check-in rule first (js/order-gate.js), then the order form.
 async function ocPickOutlet(id){
   if(!_ocAccess||!_ocAccess.ids.has(id)){_ocNotOpen(id);return;}
+  // Opened from "All routes" or search: on today's outlets until tonight.
+  if(!_ocTodayList(_ocAccess).some(x=>x.outlet.id===id))_ocAddToday({outletId:id});
   if(!_ordGateExempt()){
     const d=OrderGate.decide({mode:OrderGate.modeOf(await _loadVisitRules()),exempt:false,open:OutletVisits.current(),outletId:id,
       visited:!!OutletVisits.visitedToday(id),recent:OutletVisits.visitedRecently(id)});
@@ -514,6 +598,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   if(preselectedOutletId){
     const targetOutlet=allOutlets.find(o=>o.id===preselectedOutletId);
     if(targetOutlet){
+      if(!_ocTodayList(access).some(x=>x.outlet.id===preselectedOutletId))_ocAddToday({outletId:preselectedOutletId});
       document.getElementById('ordOutlet').value=preselectedOutletId;
       document.getElementById('ocStep1').style.display='none';
       document.getElementById('ocStep2').style.display='flex';
@@ -529,7 +614,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   document.getElementById('ocStep1').style.display='flex';
   document.getElementById('ocStep2').style.display='none';
   document.getElementById('ocStep3').style.display='none';
-  _ocPick={route:null,q:''};
+  _ocPick={route:null,q:'',mode:'today'};
   _ocShowPick(true);
   if(isAdmin())loadWeekVisits().then(()=>{if(document.getElementById('ocPick')?.style.display!=='none')_ocRenderPick();}).catch(e=>console.warn('[week visits]',e.message));
 }

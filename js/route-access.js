@@ -11,6 +11,10 @@
 //   - outlets the rep visited in the last few days (RECENT_DAYS), so a
 //     follow-up order there needs no new visit.
 // Admins, regional managers and the office see every route.
+// A sales rep's New Order opens on todayList(): the outlets of the routes
+// planned for them today, plus whatever was opened for today only (approved
+// requests, routes and outlets the rep opened, outlets checked in at today).
+// The rep's own additions are kept for one day (addedFor / addToday).
 // Weekly visit counts for managers: weekCounts().
 // Tested in tests/route-access.test.js.
 (function (root) {
@@ -190,9 +194,56 @@
     return { routeIds, outletIds };
   }
 
+  /**
+   * The rep's outlets for today, one list (New Order opens on it as outlet
+   * cards): the outlets of today's planned routes, then the extras for today
+   * only (temp: true, gone tomorrow): routes an admin opened (v.routes
+   * opened), single outlets opened (v.opened), and extra.routeIds /
+   * extra.outletIds (approved requests, what the rep opened today, outlets
+   * checked in at today). Only outlets the person may order for (v.ids).
+   * @return {{outlet, route: object|null, temp: boolean}[]}
+   */
+  function todayList(v, extra) {
+    if (!v) return [];
+    const x = extra || {};
+    const where = {}, routeOf = {};
+    (v.routes || []).forEach((c) => (c.outlets || []).forEach((o) => { where[o.id] = o; routeOf[o.id] = c.route; }));
+    [v.loose, v.opened, v.recent].forEach((l) => (l || []).forEach((o) => { if (!where[o.id]) where[o.id] = o; }));
+    const out = [], seen = new Set();
+    const add = (o, temp) => {
+      if (!o || seen.has(o.id) || (v.ids && !v.ids.has(o.id))) return;
+      seen.add(o.id);
+      out.push({ outlet: o, route: routeOf[o.id] || null, temp: !!temp });
+    };
+    (v.routes || []).filter((c) => c.planned).forEach((c) => c.outlets.forEach((o) => add(o, false)));
+    const extraRoutes = new Set(x.routeIds || []);
+    (v.routes || []).filter((c) => c.opened || extraRoutes.has(c.route.id)).forEach((c) => c.outlets.forEach((o) => add(o, true)));
+    (v.opened || []).forEach((o) => add(o, true));
+    (x.outletIds || []).forEach((id) => add(where[id], true));
+    return out;
+  }
+
+  // What the rep opened today, saved on the phone as { date, routeIds, outletIds }.
+  // A save from another day counts as nothing, so additions drop off overnight.
+  const MAX_ADDED = 50;
+  const idList = (a) => (Array.isArray(a) ? a.filter((id) => typeof id === 'string' && id) : []);
+  function addedFor(saved, date) {
+    if (!saved || saved.date !== date) return { routeIds: [], outletIds: [] };
+    return { routeIds: idList(saved.routeIds), outletIds: idList(saved.outletIds) };
+  }
+  function addToday(saved, date, add) {
+    const cur = addedFor(saved, date), a = add || {};
+    const push = (list, id) => (id && !list.includes(id) ? [...list, id].slice(-MAX_ADDED) : list);
+    return { date, routeIds: push(cur.routeIds, a.routeId), outletIds: push(cur.outletIds, a.outletId) };
+  }
+  function removeToday(saved, date, rm) {
+    const cur = addedFor(saved, date), r = rm || {};
+    return { date, routeIds: cur.routeIds.filter((id) => id !== r.routeId), outletIds: cur.outletIds.filter((id) => id !== r.outletId) };
+  }
+
   const countLabel = (n) => (n ? `${n} visit${n === 1 ? '' : 's'} this week` : 'Not visited this week');
 
-  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, requestable, weekCounts, countLabel };
+  const api = { MODES, RECENT_DAYS, MAX_OUTLETS, modeOf, addDays, recentDates, weekStart, grantsFor, view, requestError, requestLabel, buildRequests, requestable, todayList, addedFor, addToday, removeToday, weekCounts, countLabel };
   root.RouteAccess = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
