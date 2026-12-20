@@ -82,6 +82,9 @@
     { key: 'journal', label: 'Journal entry', icon: '📒', page: 'journal', col: 'journal_requests', matrix: 'journal', inbox: true, where: ['approval.status', '==', 'pending'],
       item: (d) => ({ title: d.memo || 'Journal entry', detail: [d.date, d.ref, Array.isArray(d.lines) ? `${d.lines.length} line(s)` : ''].filter(Boolean).join(' · '), amount: num(d.total),
         who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: '', at: (d.approval || {}).requestedAt || d.createdAt }) },
+    { key: 'creditChange', label: 'Credit limit change', icon: '💳', page: 'creditReview', col: 'credit_changes', matrix: 'credit_limit', inbox: true, where: ['approval.status', '==', 'pending'],
+      item: (d) => ({ title: d.outletName || 'Customer', detail: [d.to && d.to.paymentType === 'cash' ? 'move to cash' : d.to && `limit ${num(d.from && d.from.creditLimit).toFixed(2)} → ${num(d.to.creditLimit).toFixed(2)}`, d.to && d.to.creditTerm && d.from && d.to.creditTerm !== d.from.creditTerm ? `term ${d.from.creditTerm || '—'} → ${d.to.creditTerm}` : ''].filter(Boolean).join(' · '), amount: num(d.increase),
+        who: (d.approval || {}).requestedByName, by: (d.approval || {}).requestedBy, why: (d.reasons || []).join('; ') || d.note, at: (d.approval || {}).requestedAt || d.createdAt }) },
   ];
   const byKey = Object.fromEntries(SOURCES.map((s) => [s.key, s]));
 

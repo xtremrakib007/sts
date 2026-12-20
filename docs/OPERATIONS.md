@@ -1058,3 +1058,20 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Settings** (same card, `stsb_config/promises`): on/off, days of grace (0–14), remind the rep, tell the Head of Sales, hold credit orders after N broken. Only an ERP admin can change them.
 - Stored in `stsb_promises` and `stsb_promise_holds`; logic: `functions/promises.js` (copy: `js/promises.js`; tests: `tests/promises.test.js`).
 
+## 52. Credit review (ERP → Credit review)
+
+- **What it is:** keeps each credit outlet's limit and terms in line with how it actually buys and pays.
+- **Suggestions** (worked out when the page opens, from the invoices, the late payer analysis §50 and broken promises §51):
+  - **⛔ Move to cash:** the oldest unpaid bill is 90+ days past due (setting);
+  - **⬇️ Lower:** paying later than usual, 2+ broken payment promises in 90 days, or a bill 60+ days past due. The limit goes down 25% (setting); with broken promises the term is also one step shorter (60 → 45 → 30 → 14 → 7 → bill to bill);
+  - **⬆️ Raise:** pays on time (usually up to 3 days late, lately no worse), no bill more than 7 days past due, no broken promise, and the balance reached 90% of the limit at 2 or more of the last 6 month-ends. The limit goes up 25% (setting), rounded up (to 100 under RM 5,000, to 500 from RM 5,000);
+  - everything else: not listed.
+- **Each suggestion** shows why in plain words. Finance (or an ERP admin) can **✓ Accept** it as it is, change the limit or term first, or **Skip** it for now.
+- **Approval:** the Approval Rules have a new line, **Customer credit limit changes**, compared with how much the limit goes up (a cut is 0). With nothing set, no approval is needed (an Accounts Assistant's changes still wait). A change waiting for approval shows in the Approvals Inbox, alerts the approvers and appears in Approval History; turned down, it is void. It can be cancelled while it waits.
+- **Applied by the server** (`creditChangeApply`): the outlet's limit, term and credit/cash are changed in the Sales App (both copies), stamped with who decided (audit trail), and the rep gets a push. If the outlet's limit was changed by someone else meanwhile, it is not applied ("review it again").
+- **Changes tab:** every change with who asked, who decided and its status.
+- **Every 1st of the month at 08:17** (`creditReviewMonthly`) Finance and the Head of Accounts get a push with how many suggestions wait.
+- **Director dashboard:** a **💳 Customer credit** card: credit given vs owed now, and the suggestions waiting (counted on the 1st and whenever Finance opens the page).
+- **Settings** (Settings tab, `stsb_config/creditReview`): raise by %, lower by %, move to cash after N days. Only an ERP admin can change them.
+- Stored in `stsb_credit_changes` and `stsb_credit_review`; logic: `functions/credit-review.js` (tests: `tests/credit-review.test.js`).
+
