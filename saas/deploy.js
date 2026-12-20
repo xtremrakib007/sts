@@ -23,7 +23,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { makeRunner, validId } = require('./provision.js');
+const { makeRunner, validId, hasShop } = require('./provision.js');
 const { rebrand, loadTenant } = require('./rebrand.js');
 
 const FIREBASE = ['npx', '--yes', 'firebase-tools@13.29.1'];
@@ -170,7 +170,9 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   if (only && !['app', 'shop', 'hosting', 'backend'].includes(only)) throw new Error('--only is app, shop, hosting or backend');
   const t = loadTenant(id);
   const sairah = id === 'sairah';
-  const kinds = sairah ? ['app'] : only === 'shop' ? ['shop'] : only ? ['app'] : ['app', 'shop'];
+  const withShop = !sairah && hasShop(t);
+  if (only === 'shop' && !sairah && !withShop) throw new Error(`${id} has no website in its plan (add "shop" to its products first)`);
+  const kinds = sairah ? ['app'] : only === 'shop' ? ['shop'] : only ? ['app'] : withShop ? ['app', 'shop'] : ['app'];
   if (sairah && only === 'shop') throw new Error('Sairah\'s shop deploys from the shop repository\'s own workflows');
   if (!sairah) {
     for (const kind of kinds) {
@@ -199,6 +201,8 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
         fs.rmSync(dir, { recursive: true, force: true });
         const r = rebrand(id, dir);
         if (r.leftovers.length) throw new Error(`Sairah values left in the copy:\n${r.leftovers.join('\n')}`);
+        // Never ship a company's app with Sairah's logo: make its pictures first (node saas/icons.js <id>).
+        if (r.warnings.some((w) => /No pictures/.test(w))) throw new Error(`${id} has no pictures yet: run node saas/icons.js ${id} (or "SaaS: new company" again) and merge them`);
       } else log(`  $ node saas/rebrand.js ${id} ${dir}`);
       sh('npm ci && npm ci --prefix functions && npm run build', dir);
     }

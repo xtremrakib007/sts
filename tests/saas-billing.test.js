@@ -23,7 +23,7 @@ test('prices: Malaysia pays in MYR through Billplz, others through Stripe in the
   assert.equal(B.quote(prices, 'starter', 'SG', 'month').currency, 'SGD');
   assert.equal(B.quote(prices, 'starter', 'BD', 'month').currency, 'USD', 'no BDT price → USD');
   assert.equal(B.quote(prices, 'business', 'AE', 'month').currency, 'USD');
-  assert.deepEqual(B.quote(prices, 'starter', 'MY', 'month').modules, ['sales']);
+  assert.deepEqual(B.quote(prices, 'starter', 'MY', 'month').modules, ['sales', 'whatsapp']);
   assert.throws(() => B.quote(prices, 'gold', 'MY', 'month'), /Unknown plan/);
   assert.throws(() => B.quote(prices, 'pro', 'MY', 'week'), /Monthly or yearly/);
   for (const [id, p] of Object.entries(prices.plans)) {
@@ -245,7 +245,7 @@ test('saas/plan.js and provision: plan from prices.json, due date and pay link',
   const f = path.join(ROOT, 'saas/tenants/zzsignup.json');
   try {
     const nt = newTenant('zzsignup', { name: 'Zz Signup Ltd', short: 'ZZ', country: 'IN', plan: 'starter', email: 'a@zz.in', due: '2026-12-05', payUrl: 'https://checkout.stripe.com/x' });
-    assert.deepEqual(nt.modules, ['sales']);
+    assert.deepEqual(nt.modules, ['sales', 'whatsapp']);
     assert.equal(nt.plan.userLimit, 10);
     assert.deepEqual([nt.plan.status, nt.plan.dueDate, nt.plan.payUrl, nt.status], ['active', '2026-12-05', 'https://checkout.stripe.com/x', 'setup']);
     assert.equal(nt.contact.email, 'a@zz.in');

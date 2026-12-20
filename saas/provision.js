@@ -36,6 +36,9 @@ const APIS = [
 /** Lower-case letters, digits and dashes; 3–20 characters (project ids add "-app"/"-shop"). */
 const validId = (id) => /^[a-z][a-z0-9-]{2,19}$/.test(id) && !id.endsWith('-');
 
+const B = require('./billing/billing.js');
+/** Does the company have its own website (the shop project)? Profiles without modules (older ones) do. */
+const hasShop = (t) => !Array.isArray(t.modules) || t.modules.includes('shop');
 const readPrices = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'prices.json'), 'utf8')); } catch (e) { return {}; } };
 
 // ───────── A new company's profile ─────────
@@ -61,8 +64,21 @@ function newTenant(id, o) {
     locale: { country: (o.country || 'MY').toUpperCase() },
   };
   // A plan from saas/prices.json sets the modules and staff limit (stage 6 sign-ups).
-  const priced = (readPrices().plans || {})[t.plan.id];
+  const prices = readPrices();
+  const priced = (prices.plans || {})[t.plan.id];
   if (priced) { t.modules = [...priced.modules]; if (!o.users) t.plan.userLimit = priced.userLimit; }
+  // A package from the package builder: "sales+erp+whatsapp" or "erp+pos:40" (40 staff).
+  const pkg = !priced && B.parsePackage(t.plan.id);
+  if (!priced && t.plan.id && !pkg) throw new Error(`--plan is a plan from saas/prices.json (${Object.keys(prices.plans || {}).join(', ')}) or products joined by + (${B.PRODUCT_ORDER.join(', ')})`);
+  if (pkg) {
+    t.products = pkg.products;
+    t.modules = [...new Set(pkg.products.flatMap((x) => B.PRODUCT_MODULES[x]))];
+    const included = pkg.products.reduce((a, x) => a + (Number(((prices.products || {})[x] || {}).users) || 0), 0);
+    if (!o.users) t.plan.userLimit = Math.max(included, pkg.staff || 0) || 10;
+    // No Android Sales App without the Sales App; no website project without the website.
+    if (!t.modules.includes('shop')) delete t.firebase.shop;
+  }
+  if (o.color) { if (!/^#[0-9a-f]{6}$/i.test(o.color)) throw new Error('--color is like #16a34a'); t.company.color = o.color.toLowerCase(); }
   if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); t.plan.status = 'active'; t.plan.dueDate = o.due; }
   if (o.payUrl) { if (!/^https:\/\//.test(o.payUrl)) throw new Error('--pay-url must start with https://'); t.plan.payUrl = o.payUrl; }
   // RsPOS bought with the plan (stage 9): "<shop id>[:<owner username>]"; deploy.js links the ERP to it.
@@ -175,16 +191,44 @@ function provision(id, { dryRun = false, log = console.log, run = makeRunner({ d
   if (id === 'sairah') throw new Error('Sairah Trading already has its projects (stfm-sales, stfreshperak)');
   if (!billing && !dryRun) throw new Error('Set SAAS_BILLING_ACCOUNT to the billing account id (e.g. 0X0X0X-0X0X0X-0X0X0X)');
   const t = JSON.parse(fs.readFileSync(f, 'utf8'));
-  for (const kind of ['app', 'shop']) {
+  // The website's project only when the company bought the website.
+  for (const kind of hasShop(t) ? ['app', 'shop'] : ['app']) {
     t.firebase[kind] = { ...t.firebase[kind], ...setupProject(t, kind, run, { billing: billing || 'BILLING_ACCOUNT', log }) };
   }
   if (t.status === 'setup') t.status = 'ready';
   if (save && !dryRun) fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
-  log(dryRun ? '\n(dry run: nothing was created)' : `\n✔ ${id}: both projects are ready — saas/tenants/${id}.json has their settings. Next: node saas/deploy.js ${id}`);
+  log(dryRun ? '\n(dry run: nothing was created)' : `\n✔ ${id}: ${hasShop(t) ? 'both projects are' : 'its project is'} ready — saas/tenants/${id}.json has their settings. Next: node saas/deploy.js ${id}`);
   return t;
 }
 
-module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS };
+/**
+ * The brand from the sign-up (GET <platform>/api/brand/<id>): the colour goes in the
+ * profile and the logo in saas/tenants/<id>/logo.png, for saas/icons.js. Nothing there → nothing changes.
+ */
+async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.log } = {}) {
+  if (!validId(id)) throw new Error(`Not a company id: "${id}"`);
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(String(base || ''))) { log('• brand: no platform address (SAAS_PLATFORM_URL); the pictures use the short name'); return null; }
+  const f = path.join(TENANTS, `${id}.json`);
+  const t = JSON.parse(fs.readFileSync(f, 'utf8'));
+  let b = null;
+  try { const r = await fetchFn(`${base}/api/brand/${id}`); b = r.ok ? await r.json() : null; } catch (e) { b = null; }
+  if (!b) { log('• brand: none saved at sign-up'); return null; }
+  if (/^#[0-9a-f]{6}$/i.test(b.color || '')) { t.company.color = b.color.toLowerCase(); fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n'); }
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/.exec(String(b.logo || ''));
+  let logo = false;
+  if (m) {
+    const png = Buffer.from(m[1], 'base64');
+    if (png.length > 8 && png.length <= 300 * 1024 && png.slice(1, 4).toString() === 'PNG') {
+      fs.mkdirSync(path.join(TENANTS, id), { recursive: true });
+      fs.writeFileSync(path.join(TENANTS, id, 'logo.png'), png);
+      logo = true;
+    } else log('• brand: the logo is not a PNG up to 300 KB; left out');
+  }
+  log(`• brand: colour ${t.company.color || 'default'}${logo ? ', logo' : ''}`);
+  return { color: t.company.color || '', logo };
+}
+
+module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand };
 
 // ───────── Command line ─────────
 if (require.main === module) {
@@ -200,13 +244,15 @@ if (require.main === module) {
     } else pos.push(a);
   }
   try {
-    if (pos[0] === 'new') {
+    if (pos[0] === 'brand') {
+      fetchBrand(pos[1], process.env.SAAS_PLATFORM_URL).catch((e) => { console.error('✖ ' + e.message); process.exit(1); });
+    } else if (pos[0] === 'new') {
       const t = newTenant(pos[1], opts);
       console.log(`✔ saas/tenants/${t.id}.json written. Check it (domains, app id, country), add pictures in saas/tenants/${t.id}/files/ (node saas/icons.js ${t.id}), then: node saas/provision.js ${t.id}`);
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

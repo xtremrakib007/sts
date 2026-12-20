@@ -55,7 +55,10 @@ function swaps(src, dst) {
   add(a.messagingSenderId, b.messagingSenderId);
   add(a.projectNumber, b.projectNumber);
   for (const k of ['customerEmail', 'sales', 'erp', 'shop', 'root']) add(src.domains[k], dst.domains[k]);
-  const sa = src.firebase.shop, sb = dst.firebase.shop;
+  // A company without the website has no shop project: Sairah's shop values become
+  // harmless stand-ins (the plan keeps every shop feature off).
+  const pid = `${(dst.firebase.app.projectId || 'x-app').replace(/-app$/, '')}-shop`;
+  const sa = src.firebase.shop, sb = dst.firebase.shop || { projectId: pid, apiKey: 'no-website', webAppId: 'no-website', storageBucket: `${pid}.appspot.com`, authDomain: `${pid}.firebaseapp.com`, messagingSenderId: '0' };
   for (const k of ['webAppId', 'apiKey', 'storageBucket', 'authDomain']) add(sa[k], sb[k]);
   add(`${sa.projectId}.web.app`, `${sb.projectId}.web.app`);
   add(sa.messagingSenderId, sb.messagingSenderId);

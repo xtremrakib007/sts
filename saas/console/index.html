@@ -171,7 +171,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     current = r;
     $('planName').textContent = r.name;
     $('pStatus').value = 'keep'; $('pDue').value = r.dueDate || ''; $('pUsers').value = ''; $('pUsers').placeholder = r.userLimit ? `keep (${r.userLimit})` : 'keep (no limit)'; $('pMsg').value = ''; $('planErr').textContent = '';
-    $('pMods').innerHTML = C.MODULES.map((m) => `<label><input type="checkbox" value="${m}" ${r.modules.includes(m) ? 'checked' : ''} ${m === 'sales' ? 'disabled' : ''}> ${m}</label>`).join('');
+    $('pMods').innerHTML = C.MODULES.map((m) => `<label><input type="checkbox" value="${m}" ${r.modules.includes(m) ? 'checked' : ''}> ${m}</label>`).join('');
     $('pDueWrap').hidden = true;
     $('planDlg').showModal();
   }

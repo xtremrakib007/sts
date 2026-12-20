@@ -1,12 +1,13 @@
 {
-  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsPOS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsPOS's own sign-up, which takes its own payments); blank hides the link.",
+  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsPOS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsPOS's own sign-up, which takes its own payments); blank hides the link. products + bundles + seat: the package builder (pick any of the five products; 2 or more get the bundle discount in percent; staff above the products' included users cost seat each).",
   "trialDays": 14,
   "graceDays": 7,
   "plans": {
     "starter": {
       "name": "Starter",
       "modules": [
-        "sales"
+        "sales",
+        "whatsapp"
       ],
       "userLimit": 10,
       "prices": {
@@ -33,7 +34,8 @@
       "modules": [
         "sales",
         "erp",
-        "hr"
+        "hr",
+        "whatsapp"
       ],
       "userLimit": 30,
       "prices": {
@@ -61,7 +63,8 @@
         "sales",
         "erp",
         "hr",
-        "shop"
+        "shop",
+        "whatsapp"
       ],
       "userLimit": 100,
       "prices": {
@@ -114,5 +117,147 @@
       }
     }
   },
-  "posSignupUrl": ""
+  "posSignupUrl": "",
+  "products": {
+    "sales": {
+      "name": "Sales App",
+      "users": 10,
+      "note": "Field sales: orders, outlets, routes, collection, deliveries, attendance — Android app with your logo",
+      "prices": {
+        "MYR": {
+          "month": 199,
+          "year": 1990
+        },
+        "SGD": {
+          "month": 69,
+          "year": 690
+        },
+        "INR": {
+          "month": 3999,
+          "year": 39990
+        },
+        "USD": {
+          "month": 49,
+          "year": 490
+        }
+      }
+    },
+    "erp": {
+      "name": "ERP",
+      "users": 10,
+      "note": "Stock, invoices, purchasing, accounts, approvals, HR & payroll, reports",
+      "prices": {
+        "MYR": {
+          "month": 299,
+          "year": 2990
+        },
+        "SGD": {
+          "month": 99,
+          "year": 990
+        },
+        "INR": {
+          "month": 5999,
+          "year": 59990
+        },
+        "USD": {
+          "month": 75,
+          "year": 750
+        }
+      }
+    },
+    "shop": {
+      "name": "Website",
+      "users": 3,
+      "note": "Your online shop on your own domain, linked to your stock and orders",
+      "prices": {
+        "MYR": {
+          "month": 149,
+          "year": 1490
+        },
+        "SGD": {
+          "month": 49,
+          "year": 490
+        },
+        "INR": {
+          "month": 2999,
+          "year": 29990
+        },
+        "USD": {
+          "month": 39,
+          "year": 390
+        }
+      }
+    },
+    "pos": {
+      "name": "POS",
+      "users": 5,
+      "note": "RsPOS tills for your shop counter (up to 5), linked to your stock",
+      "prices": {
+        "MYR": {
+          "month": 149,
+          "year": 1490
+        },
+        "SGD": {
+          "month": 49,
+          "year": 490
+        },
+        "INR": {
+          "month": 2499,
+          "year": 24990
+        },
+        "USD": {
+          "month": 39,
+          "year": 390
+        }
+      }
+    },
+    "whatsapp": {
+      "name": "WhatsApp automation",
+      "users": 2,
+      "note": "Order updates, payment reminders, campaigns and a shared inbox on the official WhatsApp Business API",
+      "prices": {
+        "MYR": {
+          "month": 99,
+          "year": 990
+        },
+        "SGD": {
+          "month": 35,
+          "year": 350
+        },
+        "INR": {
+          "month": 1999,
+          "year": 19990
+        },
+        "USD": {
+          "month": 25,
+          "year": 250
+        }
+      }
+    }
+  },
+  "bundles": {
+    "2": 10,
+    "3": 15,
+    "4": 20,
+    "5": 25
+  },
+  "seat": {
+    "MYR": {
+      "month": 15,
+      "year": 150
+    },
+    "SGD": {
+      "month": 5,
+      "year": 50
+    },
+    "INR": {
+      "month": 299,
+      "year": 2990
+    },
+    "USD": {
+      "month": 4,
+      "year": 40
+    }
+  },
+  "maxStaff": 2000
 }

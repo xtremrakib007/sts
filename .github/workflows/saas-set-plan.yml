@@ -30,7 +30,7 @@ on:
         description: Staff accounts allowed (blank = keep)
         required: false
       modules:
-        description: Modules, e.g. sales,erp,hr,shop (blank = keep)
+        description: Modules, any mix of sales,erp,hr,shop,pos,whatsapp, e.g. erp,hr,whatsapp (blank = keep)
         required: false
       message:
         description: A note shown with the payment notice (optional)

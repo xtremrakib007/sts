@@ -41,8 +41,8 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
 <main>
   <div id="done" class="note" hidden></div>
   <form id="f" novalidate>
-    <h1>Run your sales team in one app</h1>
-    <p class="sub">Sales App for your field staff, an ERP for the office, HR &amp; payroll, an online shop and RsPOS tills for your shop counter — your company's own copy, with your name and logo.</p>
+    <h1>Your business, in one system — or just the part you need</h1>
+    <p class="sub">Pick any of five products: a Sales App for your field staff, an ERP for the office (with HR &amp; payroll), your own website, POS tills for the shop counter and WhatsApp automation. Take one, two, three or all five — the more you take, the bigger the discount. Your company's own private copy, under your registered name and logo.</p>
     <p class="sub" id="trial"></p>
 
     <h2>1. Where is your company?</h2>
@@ -56,17 +56,16 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
         <input name="countryOther" id="countryOther" maxlength="2" autocomplete="country"></label>
     </div>
 
-    <h2>2. Choose a plan</h2>
+    <h2>2. Build your package</h2>
     <div class="seg" role="radiogroup" aria-label="Billing period">
       <label><input type="radio" name="period" value="month" checked>Monthly</label>
       <label><input type="radio" name="period" value="year">Yearly <span class="hint" style="color:inherit">(2 months free)</span></label>
     </div>
     <div class="plans" id="plans" style="margin-top:10px"></div>
-    <div id="posWrap" hidden style="margin-top:10px">
-      <label class="plan" style="display:block"><input type="checkbox" name="pos" id="pos" value="true">
-        <b>Add RsPOS</b> <span class="price" id="posPrice"></span>
-        <div class="hint" id="posNote"></div></label>
+    <div class="grid" style="margin-top:10px">
+      <label class="f">Staff accounts <span class="hint" id="staffHint"></span><input name="staff" id="staff" type="number" min="1" max="2000" inputmode="numeric"></label>
     </div>
+    <div class="note" id="total" aria-live="polite" style="margin-top:10px"></div>
     <p class="small" id="posOnly" hidden></p>
 
     <h2>3. Your company</h2>
@@ -80,6 +79,14 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
       <label class="f">Phone<input name="phone" type="tel" autocomplete="tel"></label>
     </div>
 
+    <h2>4. Your brand</h2>
+    <p class="small">Your apps, website, invoices and Android app carry your registered name, your logo and your colour. No logo? We make one from your short name.</p>
+    <div class="grid">
+      <label class="f">Logo <span class="hint">(PNG, square, up to 300 KB; optional)</span><input id="logo" type="file" accept="image/png"></label>
+      <label class="f">Brand colour<input name="color" id="color" type="color" value="#16a34a" style="height:44px;padding:4px;cursor:pointer"></label>
+    </div>
+    <div id="brandPreview" style="display:flex;gap:12px;align-items:center;margin-top:8px"></div>
+
     <div id="err" class="err" role="alert" hidden></div>
     <button class="btn" id="go" type="submit">Continue to payment</button>
     <p class="small" id="payNote"></p>
@@ -91,31 +98,26 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let PRICES = null;
-const MODS = { sales: 'Sales App (orders, outlets, collection, deliveries, attendance)', erp: 'ERP (stock, invoices, purchasing, reports)', hr: 'HR & payroll', shop: 'Online shop' };
+const ICONS = { sales: '📱', erp: '🏢', shop: '🛒', pos: '🧾', whatsapp: '💬' };
+let LOGO = '';
 
 const country = () => ($('#country').value === 'XX' ? ($('#countryOther').value || 'XX').toUpperCase() : $('#country').value);
 const period = () => document.querySelector('input[name=period]:checked').value;
-const money = (cur, n) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n); } catch (e) { return cur + ' ' + n; } };
+const money = (cur, n) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n); } catch (e) { return cur + ' ' + n; } };
 
+const picked = () => [...document.querySelectorAll('input[name=product]:checked')].map((x) => x.value);
 function drawPlans() {
-  const chosen = (document.querySelector('input[name=plan]:checked') || {}).value || 'pro';
-  $('#plans').innerHTML = Object.entries(PRICES.plans).map(([id, p]) => {
+  const was = document.querySelectorAll('input[name=product]').length ? picked() : ['sales', 'erp'];
+  const per = period() === 'year' ? 'year' : 'month';
+  $('#plans').innerHTML = SaasBilling.PRODUCT_ORDER.filter((id) => (PRICES.products || {})[id]).map((id) => {
+    const p = PRICES.products[id];
     let q = null;
-    try { q = SaasBilling.quote(PRICES, id, country(), period()); } catch (e) { /* no price */ }
-    return `<label class="plan"><input type="radio" name="plan" value="${esc(id)}" ${id === chosen ? 'checked' : ''}>
-      <b>${esc(p.name)}</b><div class="price">${q ? esc(money(q.currency, q.amount)) : '—'}<span class="hint"> / ${period() === 'year' ? 'year' : 'month'}</span></div>
-      <div class="hint">Up to ${esc(p.userLimit)} staff accounts</div>
-      <ul>${p.modules.map((m) => `<li>${esc(MODS[m] || m)}</li>`).join('')}</ul></label>`;
+    try { q = SaasBilling.quotePackage(PRICES, id, country(), period()); } catch (e) { /* no price */ }
+    return `<label class="plan"><input type="checkbox" name="product" value="${esc(id)}" ${was.includes(id) ? 'checked' : ''} ${q ? '' : 'disabled'}>
+      <b>${ICONS[id] || ''} ${esc(p.name)}</b><div class="price">${q ? esc(money(q.currency, q.list)) : '—'}<span class="hint"> / ${per}</span></div>
+      <div class="hint">${esc(p.note || '')}</div><div class="hint">Includes ${esc(p.users)} staff accounts</div></label>`;
   }).join('');
-  const add = (PRICES.addons || {}).pos;
-  let posQ = null;
-  try { posQ = add ? SaasBilling.quote(PRICES, chosen, country(), period(), { pos: true }) : null; } catch (e) { /* no RsPOS price here */ }
-  $('#posWrap').hidden = !posQ;
-  if (!posQ) $('#pos').checked = false;
-  if (posQ) {
-    $('#posPrice').textContent = `+ ${money(posQ.currency, posQ.pos.amount)} / ${period() === 'year' ? 'year' : 'month'}`;
-    $('#posNote').textContent = `${add.note}. Billed together with your plan; your RsPOS sign-in is your company id.`;
-  }
+  drawTotal();
   if (PRICES.posSignupUrl && /^https:\/\//.test(PRICES.posSignupUrl)) {
     $('#posOnly').hidden = false;
     $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsPOS on its own</a>.`;
@@ -125,6 +127,23 @@ function drawPlans() {
     ? 'You pay through Billplz (FPX online banking or card, in RM).'
     : 'You pay through Stripe by card, in your currency where we have a price for it, otherwise in US dollars.';
   $('#go').textContent = PRICES.trialDays ? `Start the ${PRICES.trialDays}-day free trial` : 'Continue to payment';
+}
+function drawTotal() {
+  const list = picked();
+  const per = period() === 'year' ? 'year' : 'month';
+  if (!list.length) { $('#total').innerHTML = '<b>Pick at least one product.</b>'; $('#staffHint').textContent = ''; $('#go').disabled = true; return; }
+  let q = null;
+  try { q = SaasBilling.quotePackage(PRICES, list.join('+'), country(), period(), { staff: Number($('#staff').value) || 0 }); }
+  catch (e) { $('#total').textContent = e.message; $('#go').disabled = true; return; }
+  $('#go').disabled = false;
+  $('#staffHint').textContent = `(${q.included} included${q.seat ? `, then ${money(q.currency, q.seat)} each / ${per}` : ''})`;
+  const next = Object.keys(PRICES.bundles || {}).map(Number).filter((n) => n > list.length).sort((a, b) => a - b)[0];
+  $('#total').innerHTML = `<b>${esc(q.name)}</b><br>`
+    + `${esc(money(q.currency, q.list))}`
+    + (q.discountPct ? ` − ${esc(q.discountPct)}% bundle discount (${esc(money(q.currency, q.discount))})` : '')
+    + (q.extraStaff ? ` + ${esc(q.extraStaff)} extra staff (${esc(money(q.currency, q.seats))})` : '')
+    + ` = <b>${esc(money(q.currency, q.amount))} / ${per}</b> · ${esc(q.userLimit)} staff accounts`
+    + (next ? `<br><span class="hint">Add ${next - list.length} more for ${esc(PRICES.bundles[next])}% off everything.</span>` : '');
 }
 
 function showDone() {
@@ -137,7 +156,7 @@ function showDone() {
   el.hidden = false;
   if (id && safe(id)) {
     el.innerHTML = `<h1>Thank you!</h1><p>We are setting up your system. It is usually ready within a day; we email you when it is.</p>
-      <p>Your Sales App will be at <b>https://${esc(safe(id))}-app.web.app</b> and the ERP at <b>https://${esc(safe(id))}-app.web.app/portal</b>. The first person to open the Sales App sets up the owner account.</p>
+      <p>Your system will be at <b>https://${esc(safe(id))}-app.web.app</b> (the ERP and back office at <b>/portal</b>). The first person to open it sets up the owner account.</p>
       ${p.get('pos') === '1' ? `<p><b>RsPOS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsPOS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
     $('#f').hidden = true;
   } else {
@@ -148,7 +167,28 @@ function showDone() {
 
 $('#country').addEventListener('change', () => { $('#otherWrap').hidden = $('#country').value !== 'XX'; drawPlans(); });
 $('#countryOther').addEventListener('input', drawPlans);
-$('#plans').addEventListener('change', drawPlans);
+$('#plans').addEventListener('change', drawTotal);
+$('#staff').addEventListener('input', drawTotal);
+function drawBrand() {
+  const c = $('#color').value || '#16a34a';
+  const short = (document.querySelector('input[name=short]').value || 'ABC').toUpperCase().slice(0, 8);
+  const mark = LOGO ? `<img src="${esc(LOGO)}" alt="" style="max-width:70%;max-height:70%;object-fit:contain">` : `<b style="color:#fff;font:800 18px Arial">${esc(short)}</b>`;
+  $('#brandPreview').innerHTML = `<div style="width:64px;height:64px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:${LOGO ? '#fff' : esc(c)};border:1px solid #ddd">${mark}</div>
+    <div class="hint">${esc(document.querySelector('input[name=name]').value || 'Your registered name')}<br>App icon, invoices and website</div>`;
+}
+$('#color').addEventListener('input', drawBrand);
+document.querySelector('input[name=short]').addEventListener('input', drawBrand);
+document.querySelector('input[name=name]').addEventListener('input', drawBrand);
+$('#logo').addEventListener('change', () => {
+  const f = $('#logo').files[0];
+  LOGO = '';
+  $('#err').hidden = true;
+  if (!f) return drawBrand();
+  if (f.type !== 'image/png' || f.size > 300 * 1024) { $('#logo').value = ''; $('#err').textContent = 'Logo: a PNG file up to 300 KB'; $('#err').hidden = false; return drawBrand(); }
+  const r = new FileReader();
+  r.onload = () => { LOGO = String(r.result || ''); drawBrand(); };
+  r.readAsDataURL(f);
+});
 document.querySelectorAll('input[name=period]').forEach((r) => r.addEventListener('change', drawPlans));
 $('#cid').addEventListener('input', (e) => {
   e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
@@ -157,8 +197,9 @@ $('#cid').addEventListener('input', (e) => {
 $('#f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target));
-  const body = { ...fd, country: country(), pos: $('#pos').checked };
+  const body = { ...fd, country: country(), products: picked(), ...(LOGO ? { logo: LOGO } : {}) };
   delete body.countryOther;
+  delete body.product;
   $('#err').hidden = true;
   $('#go').disabled = true;
   try {
@@ -166,7 +207,7 @@ $('#f').addEventListener('submit', async (e) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.payUrl) throw new Error(j.error || 'Something went wrong — please try again later');
     if (!/^https:\/\//.test(j.payUrl)) throw new Error('Something went wrong — please try again later');
-    try { sessionStorage.setItem('signup_pos', body.pos ? '1' : ''); } catch (e2) { /* private mode */ }
+    try { sessionStorage.setItem('signup_pos', body.products.includes('pos') ? '1' : ''); } catch (e2) { /* private mode */ }
     location.href = j.payUrl;
   } catch (err) {
     $('#err').textContent = err.message;
@@ -181,6 +222,7 @@ $('#f').addEventListener('submit', async (e) => {
   catch (e) { $('#err').textContent = 'Could not load the prices — please reload the page.'; $('#err').hidden = false; return; }
   $('#trial').textContent = PRICES.trialDays ? `Try it free for ${PRICES.trialDays} days.` : '';
   drawPlans();
+  drawBrand();
 })();
 </script>
 </body>

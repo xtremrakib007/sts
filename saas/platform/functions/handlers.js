@@ -5,6 +5,8 @@
 //
 // Firestore (platform project):
 //   signups/{id}    the form, status: 'payment' | 'setting_up' | 'done'
+//   brands/{id}     the brand from the form (colour, logo as a PNG data URL); set-up
+//                   reads it from GET /api/brand/<id> to make the company's pictures
 //   companies/{id}  country, provider, plan, period, paidUntil,
 //                   stripeCustomer, stripeSubscription, billplzBillId, billFor,
 //                   pos (RsPOS added), posCompanyId, posUsername, posError
@@ -86,13 +88,15 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   });
 
   // ───────── Payment links ─────────
+  /** What the company buys, as shown on the bill: "Sales App + ERP (2 products, 10% off)" or "Pro plan + RsPOS". */
+  const label = (q) => (q.package ? `${q.name}${q.discountPct ? ` (${q.products.length} products, ${q.discountPct}% off)` : ''}${q.extraStaff ? `, ${q.userLimit} staff` : ''}` : `${q.name} plan${q.pos ? ' + RsPOS' : ''}`);
   async function stripeCheckout(s, q, trialDays) {
     const body = form({
       mode: 'subscription',
       customer_email: s.email,
       success_url: `${env.PUBLIC_URL}/?done=${s.id}`,
       cancel_url: `${env.PUBLIC_URL}/?cancelled=${s.id}`,
-      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${q.name} plan${q.pos ? ' + RsPOS' : ''} — ${s.name}` } } } },
+      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${label(q)} — ${s.name}`.slice(0, 250) } } } },
       metadata: { company: s.id },
       subscription_data: { metadata: { company: s.id }, ...(trialDays ? { trial_period_days: trialDays } : {}) },
     });
@@ -103,7 +107,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   async function billplzBill(s, q, dueAt) {
     const body = form({
       collection_id: env.BILLPLZ_COLLECTION_ID, email: s.email, mobile: s.phone || '', name: s.name.slice(0, 255),
-      amount: q.minor, due_at: dueAt, description: `${q.name} plan${q.pos ? ' + RsPOS' : ''} (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
+      amount: q.minor, due_at: dueAt, description: `${label(q)} (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
       callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${env.PUBLIC_URL}/?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
     });
     const r = await http(`${billplzBase()}/api/v3/bills`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env.BILLPLZ_API_KEY}:`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body });
@@ -116,6 +120,8 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
    *  Abuse guard: at most SIGNUP_DAILY_LIMIT (default 10) sign-ups a day and 3 per address. */
   async function signup(body, ip = '') {
     const s = B.signupInput(body || {}, prices);
+    const logo = String((body && body.logo) || '');
+    if (logo && !(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(logo) && logo.length <= 410000)) return { status: 400, json: { error: 'Logo: a PNG file up to 300 KB' } };
     const key = s.quote.provider === 'stripe' ? env.STRIPE_SECRET_KEY : env.BILLPLZ_API_KEY;
     if (!key) return { status: 400, json: { error: 'Online sign-up is not open for this country yet — please contact us' } };
     if (s.pos && !posReady()) return { status: 400, json: { error: 'RsPOS cannot be added online yet — sign up without it, or contact us' } };
@@ -135,6 +141,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays) : await billplzBill(s, q, trialEnd || day);
     const company = {
       id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount, pos: !!s.pos,
+      ...(q.package ? { products: q.products, userLimit: q.userLimit } : {}),
       paidUntil: trialEnd, trialEnd, payUrl: pay.url, createdAt: new Date().toISOString(),
       ...(pay.bill ? { billplzBillId: pay.bill, billFor: trialEnd || day } : { stripeSession: pay.session }),
     };
@@ -143,6 +150,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     // its checkout completes (card saved, trial started); without a trial, when the first payment arrives.
     const now = q.provider === 'billplz' && trialDays > 0;
     await db.set(`signups/${s.id}`, { ...fields, ip: ipKey, status: now ? 'setting_up' : 'payment', at: new Date().toISOString() });
+    await db.set(`brands/${s.id}`, { color: s.color || '', logo, at: new Date().toISOString() });
     if (now) {
       await db.set(`companies/${s.id}`, company);
       await setUp(s, { due: trialEnd, pay_url: pay.url }, trialEnd);
@@ -225,7 +233,14 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     return { status: 200, text: 'OK' };
   }
 
-  return { signup, billplzCallback, renewals, stripeWebhook, workflow, rspos, posReady };
+  /** GET /api/brand/<id>: the colour and logo from the sign-up, for the set-up workflow (public: they go on the company's own app). */
+  async function brand(id) {
+    if (!/^[a-z][a-z0-9-]{2,19}$/.test(String(id || ''))) return { status: 404, json: { error: 'Not found' } };
+    const b = await db.get(`brands/${id}`);
+    return b ? { status: 200, json: { color: b.color || '', logo: b.logo || '' } } : { status: 404, json: { error: 'Not found' } };
+  }
+
+  return { signup, brand, billplzCallback, renewals, stripeWebhook, workflow, rspos, posReady, label };
 }
 
 module.exports = { create };
