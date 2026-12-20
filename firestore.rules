@@ -2579,6 +2579,38 @@ service cloud.firestore {
     // Late payer alert (functions/late-payers.js): each outlet's usual and
     // recent days late, written by the server every morning. The Sales App
     // shows the badge and holds credit orders from it; the ERP reads it too.
+    // Promise to pay (functions/promises.js): a rep, an admin or Finance
+    // records what a late outlet will pay and by when. Only the server marks
+    // it kept or broken; whoever made it (or Finance) can cancel it while open.
+    match /stsb_promises/{promiseId} {
+      function _ptpStaff() { return isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())); }
+      allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+        || (isStfmUser() && _isSalesRep(ud()) && resource.data.repId == request.auth.uid)
+        || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+      allow create: if (_ptpStaff() || isStsbFinanceAdmin())
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'amount', 'dueDate', 'note', 'madeOn', 'status', 'paid',
+             'repId', 'repName', 'createdBy', 'createdByName', 'createdAt', 'from'])
+        && request.resource.data.status == 'open' && request.resource.data.paid == 0
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.outletId is string && request.resource.data.outletId.size() > 0
+        && request.resource.data.amount is number && request.resource.data.amount > 0
+        && request.resource.data.dueDate is string && request.resource.data.dueDate.size() == 10
+        && request.resource.data.madeOn is string && request.resource.data.madeOn.size() == 10
+        && request.resource.data.dueDate >= request.resource.data.madeOn
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200
+        // A rep records promises in their own name.
+        && (!(isStfmUser() && _isSalesRep(ud())) || request.resource.data.repId == request.auth.uid);
+      allow update: if resource.data.status == 'open'
+        && (resource.data.createdBy == request.auth.uid || (isStfmUser() && _isAdminOrSub(ud())) || isStsbFinanceAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt'])
+        && request.resource.data.status == 'cancelled' && request.resource.data.cancelledBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /stsb_promise_holds/{outletId} {
+      allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
+        || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+      allow write: if false;
+    }
     match /stsb_pay_habits/{outletId} {
       allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
         || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
@@ -2597,7 +2629,7 @@ service cloud.firestore {
         // The Monday summary switch (ERP → Director Dashboard).
         || (configId == 'directorDigest' && isStsbDirector())
         // Late payer alert settings (ERP → Receivables).
-        || (configId == 'latePayers' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
+        || (configId in ['latePayers', 'promises'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()));
       allow create, update, delete: if isStsbERPAdmin();
     }
 

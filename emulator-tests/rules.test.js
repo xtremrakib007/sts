@@ -1973,3 +1973,44 @@ describe('Late payer alert', () => {
     await assertFails(setDoc(doc(as('finance'), 'stsb_config/latePayers'), { on: false }));
   });
 });
+
+describe('Promise to pay', () => {
+  const ptp = (by, extra = {}) => ({ outletId: 'out1', outletName: 'Kedai', amount: 500, dueDate: '2026-12-24', note: '', madeOn: '2026-12-20', status: 'open', paid: 0,
+    repId: by, repName: by, createdBy: by, createdByName: by, createdAt: 'now', from: 'sales_app', ...extra });
+  test('reps record their own; only the server marks kept or broken; cancel while open', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/hos'), { role: 'head_of_sales', status: 'active' });
+      await setDoc(doc(d, 'stsb_promise_holds/out1'), { outletId: 'out1', broken: 2, hold: true });
+    });
+    await assertSucceeds(setDoc(doc(as('rep'), 'stsb_promises/p1'), ptp('rep')));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p2'), ptp('rep', { repId: 'rep2' })), 'in their own name');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p3'), ptp('rep', { status: 'kept' })), 'starts open');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p4'), ptp('rep', { paid: 500 })));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p5'), ptp('rep', { amount: 0 })));
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p6'), ptp('rep', { dueDate: '2026-12-01' })), 'not before the day it is made');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_promises/p7'), ptp('rep', { keptOn: 'x' })), 'server fields');
+    await assertFails(setDoc(doc(as('driver'), 'stsb_promises/p8'), ptp('driver')));
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_promises/f1'), ptp('finance', { repId: 'rep', from: 'erp' })), 'Finance names the rep');
+    await assertSucceeds(setDoc(doc(as('admin'), 'stsb_promises/a1'), ptp('admin', { repId: 'rep2' })));
+    // Reading
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_promises/p1')));
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_promises/p1')), 'another rep');
+    for (const who of ['admin', 'finance', 'hos']) await assertSucceeds(getDoc(doc(as(who), 'stsb_promises/p1')), who);
+    // Changing
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_promises/p1'), { status: 'kept' }), 'only the server');
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_promises/p1'), { amount: 100 }));
+    await assertFails(updateDoc(doc(as('rep2'), 'stsb_promises/p1'), { status: 'cancelled', cancelledBy: 'rep2', cancelledByName: 'r', cancelledAt: 'now' }), 'not theirs');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'stsb_promises/p1'), { status: 'cancelled', cancelledBy: 'rep', cancelledByName: 'r', cancelledAt: 'now' }));
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_promises/p1'), { status: 'open' }), 'cancelled stays cancelled');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_promises/a1'), { status: 'cancelled', cancelledBy: 'finance', cancelledByName: 'f', cancelledAt: 'now' }));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_promises/f1')));
+    // Holds: read by the Sales App, written by nobody
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_promise_holds/out1')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_promise_holds/out1'), { hold: false }));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_config/promises')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/promises')));
+  });
+});
+

@@ -1039,3 +1039,22 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Settings** (card at the bottom of Receivables, saved in `stsb_config/latePayers`): on/off, days later than usual (3–90), tell the rep, send the Head of Sales a summary, hold credit orders. Only an ERP admin can change them; Finance, the Director and the Head of Sales can see them. Saving checks the outlets again at once (no pushes). Turning it off removes the records and lifts the holds for new orders.
 - Logic: `functions/late-payers.js` (tests: `tests/late-payers.test.js`).
 
+## 51. Promise to pay (Sales App, Receivables)
+
+- **What it is:** when a late outlet says "RM 2,000 by Friday", the rep records it and the system follows up.
+- **Recording:**
+  - **Sales App:** on the order screen, an outlet that owes has **🤝 Promise**: amount, pay-by date (today up to 60 days ahead) and a note. Admins record it for the outlet's rep;
+  - **ERP → Receivables:** open a customer and use **🤝 Record a promise to pay** (Finance or an ERP admin, for example after a phone call). The rep of the outlet's latest invoice gets it.
+  - Whoever made it, an admin or Finance can **cancel** it while it is open (entered by mistake).
+- **Kept:** as soon as the outlet's payments since the day it was made reach the amount, it is marked ✅ kept (server, `promiseKeep`). Payments are the ERP collections, which include Sales App payments; one waiting for ERP acceptance counts, rejected and void ones don't.
+- **Every morning at 07:51** (`promisesDaily`):
+  - a promise still short more than the grace days (default 2) after its date is marked 💔 **broken**, and the Head of Sales gets one push listing them;
+  - each rep gets one push for their promises due that day;
+  - the Sales App puts outlets with a promise due today (or late) at the top of today's list, with a 🤝 badge.
+- **Hold credit orders** (off by default): an outlet with this many (default 2) broken promises in 90 days gets new credit orders held for approval ("💳 Broken Promises: Approval Needed"), checked by the app and the server. Admin orders are not held.
+- **ERP → Receivables:**
+  - a **Promise** column (🤝 open, ✅ kept, 💔 broken) and a **Broken promises** filter;
+  - **Payment promises** card: the open promises by date, and per rep for the last 90 days: made, kept, broken, open, kept rate and how much of the promised money came in.
+- **Settings** (same card, `stsb_config/promises`): on/off, days of grace (0–14), remind the rep, tell the Head of Sales, hold credit orders after N broken. Only an ERP admin can change them.
+- Stored in `stsb_promises` and `stsb_promise_holds`; logic: `functions/promises.js` (copy: `js/promises.js`; tests: `tests/promises.test.js`).
+

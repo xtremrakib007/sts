@@ -67,7 +67,7 @@ function outletCardHtml(o,opt={}){
       <div class="olx-thumb"${photo(small,sign?'sign':'cover')}>${small?`<img src="${escH(small)}" alt="" loading="lazy">`:`<span>${escH((o.name||'?')[0].toUpperCase())}</span>`}</div>
       <div class="olx-title">
         <div class="ol-name">${escH(o.name||'')}</div>
-        <div class="olx-meta">${due==null?'':`<span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>`}${opt.tags||''}${payHabitBadge(o.id)}${o.lat&&o.lng?'':'<span class="olx-nopin">No location</span>'}</div>
+        <div class="olx-meta">${due==null?'':`<span class="olx-status ${due>0?'due':'ok'}">${due>0?'Due '+fmt(due):'Settled'}</span>`}${opt.tags||''}${payHabitBadge(o.id)}${typeof promiseBadge==='function'?promiseBadge(o.id):''}${o.lat&&o.lng?'':'<span class="olx-nopin">No location</span>'}</div>
       </div>
     </div>
     <div class="olx-grid">
@@ -114,7 +114,7 @@ function outletRelocate(){ _outletLocErr=false; _outletLocate(true); loadOutlets
 
 async function loadOutlets() {
   await loadCachedData();
-  await loadPayHabits();
+  await Promise.all([loadPayHabits(),typeof loadMyPromises==='function'?loadMyPromises():null]);
   const addBtn=document.getElementById('addOutletBtn');
   if(addBtn)addBtn.style.display=isDeliveryMan()?'none':'';
   const srch=(document.getElementById('outSrch')?.value||'').toLowerCase();
