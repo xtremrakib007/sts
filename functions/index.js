@@ -4607,3 +4607,46 @@ exports.approvalAlertReminders = functions.pubsub.schedule('every 60 minutes').t
   console.log(`[approval alerts] reminders sent: ${sent}`);
   return null;
 });
+
+// ─────────────────────────────────────────────────────────────
+// Director Dashboard: the Monday summary (functions/director-dash.js).
+// Every Monday at 08:00 a push to the Directors and the owner: last week's
+// sales against the week before, payments collected, what is overdue, cash
+// and bank, what waits for approval and low stock. Switched off with
+// stsb_config/directorDigest { weekly: false } (ERP → Director Dashboard).
+// ─────────────────────────────────────────────────────────────
+const DD = require('./director-dash');
+
+async function _ddMoney() {
+  const months = await db().collection(erp.erpCol('journal_months')).get();
+  const M = acc.readMonthDocs(months.docs.map((d) => ({ id: d.id, v: d.data() })));
+  if (M) return DD.moneyFromMonths(M.months, M.odd);
+  // Month totals not built yet: the entries that touch cash, bank or unsorted payments
+  const snap = await db().collection(erp.erpCol('journal')).where('accounts', 'array-contains-any', [DD.CASH, DD.BANK, DD.UNSORTED]).get();
+  return DD.money(acc.balances(snap.docs.map((d) => d.data())));
+}
+
+exports.directorWeeklySummary = functions.pubsub.schedule('0 8 * * 1').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = await db().doc(`${erp.erpCol('config')}/directorDigest`).get();
+  if (cfg.exists && cfg.data().weekly === false) return null;
+  const today = _todayLocal();
+  const W = DD.weeks(today);
+  const [inv, col, money, waits, stock, staff] = await Promise.all([
+    db().collection(erp.erpCol('invoices')).get(),
+    db().collection(erp.erpCol('collections')).where('date', '>=', W.last.from).where('date', '<=', W.last.to + '\uf8ff').get(),
+    _ddMoney(),
+    db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get(),
+    db().collection(erp.erpCol('inventory')).get(),
+    _aaStaff(),
+  ]);
+  const w = DD.weekly({ invoices: inv.docs.map((d) => d.data()), collections: col.docs.map((d) => d.data()) }, today);
+  const now = Date.now();
+  const wait = { count: waits.size, overDay: waits.docs.filter((d) => now - (Date.parse(d.data().sentAt || '') || now) >= 864e5).length };
+  const low = stock.docs.filter((d) => { const v = d.data(); return Number(v.minStock) > 0 && Number(v.qty) <= Number(v.minStock); }).length;
+  const msg = DD.digest(w, money, wait, low, _aaMoney);
+  const to = staff.filter((p) => (p.role === 'director' || p.isOwner) && (!p.status || p.status === 'active')).map((p) => p.uid);
+  if (!to.length) return null;
+  await _sendPush(await _aaTokens(to), msg.title, msg.body, msg.data);
+  console.log(`[director] weekly summary to ${to.length}: ${msg.body}`);
+  return null;
+});

@@ -705,6 +705,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/write-offs.js"></script>
 <script defer src="/vendor/approvals.js"></script>
 <script defer src="/vendor/approval-matrix.js"></script>
+<script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/supplier-prices.js"></script>
 <script defer src="/vendor/fixed-assets.js"></script>
 <script defer src="/vendor/mgmt-dashboard.js"></script>
@@ -1029,13 +1030,13 @@ const MODE_PAGES = {
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'approvalRules', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'businessOverview', saleshead: 'salesOrders' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
 const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales' };
 const _limited = () => !!MODE_PAGES[_appRole];
@@ -1335,6 +1336,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="dashboard" onclick="goPage('dashboard')"><span class="ico">🏠</span> Dashboard</div>
       <div class="sb-item" data-page="approvals" onclick="goPage('approvals')"><span class="ico">📥</span> Approvals Inbox <span class="sb-badge" id="badgeApprovals" style="display:none">0</span></div>
       <div class="sb-item" data-page="businessOverview" onclick="goPage('businessOverview')"><span class="ico">📊</span> Business Overview</div>
+      <div class="sb-item" data-page="directorDash" onclick="goPage('directorDash')"><span class="ico">🎩</span> Director Dashboard</div>
       <div class="sb-item" data-page="products" onclick="goPage('products')"><span class="ico">🛍️</span> Products</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">📦</span> Inventory</div>
       <div class="sb-item" data-page="stockLedger" onclick="goPage('stockLedger')"><span class="ico">📜</span> Stock Movements</div>
@@ -1434,6 +1436,7 @@ const pageConfig = {
   dailyClose:     {title:'Daily Close', icon:'📊'},
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
   approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
+  directorDash:   {title:'Director Dashboard', icon:'🎩'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1575,6 +1578,7 @@ window.goPage = function(page) {
     priceLists: () => window.priceLists(),
     auditTrail: () => window.auditTrail(),
     businessOverview: () => window.businessOverview(),
+    directorDash: () => window.directorDashPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -5654,6 +5658,104 @@ window.waConsent = async function() {
   const note = prompt('How did they agree? (e.g. signed form, told the rep on 24 Nov)') || '';
   try { await setDoc(doc(_db, 'waContacts', digits), { optIn: true, promoOptOut: false, allOptOut: false, consentBy: uid(), consentAt: new Date().toISOString(), consentNote: note.slice(0, 200) }, { merge: true }); showToast('Consent recorded ✓', 'success'); waCampaigns(); }
   catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── Director Dashboard (/vendor/director-dash.js) ──
+// One screen for the MD / CEO: today and this month (Business Overview
+// figures), money in cash and bank, what is owed both ways, what waits for
+// approval and for how long, stock that is low or about to expire, and the
+// top reps and outlets. Each figure opens the page with the detail.
+window.directorDashPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Working out the figures…</div>';
+  const none = () => ({ docs: [] });
+  try {
+    const M = window.MgmtDashboard, DD = window.DirectorDash, today = _localDate();
+    const mon = M.period('month', today), prevFrom = M.period('prevMonth', today).from, end = today + '\uf8ff';
+    const soft = p => p.catch(_soft(() => []));
+    const bal = a => _acClosing(a, today).catch(_soft(() => 0));
+    const [inv, ord, stock, outs, pay, bat, col, cnT, cnD, exp, cash, bank, unsorted, apr, dg] = await Promise.all([
+      getDocs(collection(_db, C('invoices'))),
+      getDocs(collection(_db, C('orders'))).catch(_soft(none)),
+      getDocs(collection(_db, C('inventory'))).catch(_soft(none)),
+      getDocs(collection(_db, 'outlets')).catch(_soft(none)),
+      getDocs(collection(_db, C('purchase_invoices'))).catch(_soft(none)),
+      getDocs(collection(_db, C('batches'))).catch(_soft(none)),
+      soft(_readDated('collections', 'date', prevFrom, end)),
+      soft(_readDated('credit_notes', 'createdAt', M.addDays(prevFrom, -1), M.addDays(today, 1) + '\uf8ff')),
+      soft(_readDated('credit_notes', 'date', prevFrom, end)),
+      soft(_readDated('expenses', 'date', mon.from, end)),
+      bal(DD.CASH), bal(DD.BANK), bal(DD.UNSORTED),
+      _approvalsLoad(true).catch(() => ({ items: [], failed: [] })),
+      getDoc(doc(_db, C('config'), 'directorDigest')).catch(() => null),
+    ]);
+    const pick = q => q.docs.map(d => ({ id: d.id, v: d.data() }));
+    const cn = new Map([...cnT, ...cnD].map(d => [d.id, d]));
+    const D = {
+      invoices: pick(inv), orders: ord.docs.map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().createdAt) })),
+      inventory: pick(stock), outlets: Object.fromEntries(outs.docs.map(d => [d.id, { zoneId: d.data().zoneId || '', name: d.data().name || '' }])),
+      payables: pick(pay).filter(({ v }) => v.status !== 'void' && window.ApprovalMatrix.counts(v)),
+      collections: col.map(d => ({ id: d.id, v: d.data() })),
+      creditNotes: [...cn.values()].map(d => ({ id: d.id, v: d.data(), day: _dayOf(d.data().date || d.data().createdAt) })),
+      expenses: exp.map(d => ({ id: d.id, v: d.data() })).filter(({ v }) => v.status !== 'void' && window.ApprovalMatrix.counts(v)),
+    };
+    const T = M.summarize(D, { from: today, to: today, today }), R = M.summarize(D, { ...mon, today });
+    const money = DD.money({ [DD.CASH]: cash, [DD.BANK]: bank, [DD.UNSORTED]: unsorted });
+    const W = DD.waiting(apr.items, Date.now());
+    const ex = DD.expiring(bat.docs.map(d => d.data()), today, 30);
+    const weekly = !(dg && dg.exists() && dg.data().weekly === false);
+    const canSet = _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role);
+
+    const tile = (lbl, val, sub, color, page) => `<div class="kpi" style="--kpi-color:${color || 'var(--acc)'}${page ? ';cursor:pointer' : ''}"${page ? ` onclick="goPage('${page}')"` : ''}><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
+    const sect = t => `<div style="font-family:'Syne',sans-serif;font-size:13px;font-weight:700;margin:18px 0 8px;color:var(--tx2)">${t}</div>`;
+    const chg = (v, what) => v === null || v === undefined ? `<span style="color:var(--tx3)">no ${what} to compare</span>` : `<span style="color:${v >= 0 ? 'var(--acc)' : 'var(--red)'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}% ${what}</span>`;
+    const card = (title, body, page) => `<div class="card" style="padding:14px;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-weight:700">${title}</div>${page ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="goPage('${page}')">Open →</button>` : ''}</div>${body}</div>`;
+    const empty = t => `<div style="color:var(--tx3);font-size:12px;padding:6px 0">${t}</div>`;
+    const rows = (list, cells) => list.length ? `<div class="twrap"><table><tbody>${list.map(cells).join('')}</tbody></table></div>` : '';
+    const late = W.overDay ? `<span style="color:var(--red)">${W.overDay} waited over a day</span>` : (W.count ? 'all under a day' : '');
+
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">🎩 Director Dashboard</div><div class="page-sub">${_esc(_tenant?.name || 'ERP')} · ${_esc(new Date().toLocaleDateString(LOC.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="directorDashPage()">↻ Refresh</button><button class="btn btn-ghost" onclick="goPage('businessOverview')">📊 Business Overview</button></div></div>
+      ${sect('Today')}
+      <div class="kpi-grid">
+        ${tile('Net sales today', fmt(T.sales.net), chg(T.sales.growth, 'vs yesterday'), 'var(--acc)', 'businessOverview')}
+        ${tile('Collected today', fmt(T.collected), '', 'var(--blu)', 'collections')}
+        ${tile('Orders today', String(T.orders.inPeriod), `${T.orders.pending} waiting to confirm · ${T.orders.pendingDeliveries} to deliver`, 'var(--pur)', 'salesOrders')}
+        ${tile('Waiting for approval', String(W.count), W.count ? `${fmt(W.amount)} · ${late}` : 'nothing waiting', W.overDay ? 'var(--red)' : 'var(--ylw)', 'approvals')}
+      </div>
+      ${sect('This month')}
+      <div class="kpi-grid">
+        ${tile('Net sales this month', fmt(R.sales.net), chg(R.month.growth, 'vs same days last month'), 'var(--acc)', 'businessOverview')}
+        ${tile('Gross margin', R.profit.margin === null ? '—' : R.profit.margin.toFixed(1) + '%', `${fmt(R.profit.gross)} gross profit`, 'var(--acc)', 'finReports')}
+        ${tile('Expenses', fmt(R.expenses), '', 'var(--ylw)', 'expenses')}
+        ${tile('Profit after expenses', fmt(R.profit.net), 'gross profit − expenses (rough)', R.profit.net >= 0 ? 'var(--acc)' : 'var(--red)', 'finReports')}
+      </div>
+      ${sect('Money')}
+      <div class="kpi-grid">
+        ${tile('Cash + bank', fmt(money.cash + money.bank), `cash ${fmt(money.cash)} · bank ${fmt(money.bank)}${money.unsorted ? ` · ${fmt(money.unsorted)} not sorted` : ''}`, 'var(--acc)', 'cashbook')}
+        ${tile('Customers owe', fmt(R.receivable), R.overdue ? `<span style="color:var(--red)">${fmt(R.overdue)} overdue</span>` : 'nothing overdue', 'var(--blu)', 'receivables')}
+        ${tile('We owe suppliers', fmt(R.payable), '', 'var(--ylw)', 'purchaseBills')}
+        ${tile('Stock value', fmt(R.stock.value), `${R.stock.low.length} low · ${ex.filter(x => x.expired).length} expired`, 'var(--pur)', 'stockValue')}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:16px">
+        ${card(`📥 Waiting for approval${W.count ? ` · oldest ${DD.ageText(W.oldestHours)}` : ''}`,
+          rows(W.kinds, k => `<tr><td>${k.icon} ${_esc(k.label)}</td><td style="text-align:right">${k.count}</td><td style="text-align:right">${k.amount ? fmt(k.amount) : ''}</td><td style="text-align:right;color:${k.oldestHours >= 24 ? 'var(--red)' : 'var(--tx3)'};font-size:11px">${DD.ageText(k.oldestHours)}</td></tr>`) || empty('Nothing waiting.'), 'approvals')}
+        ${card('⚠️ Low stock', rows(R.stock.low.slice(0, 8), x => `<tr><td>${_esc(x.name)}</td><td style="text-align:right;color:var(--red)">${x.qty}</td><td style="text-align:right;color:var(--tx3);font-size:11px">reorder at ${x.min}</td></tr>`) || empty('Nothing at or below its reorder level.'), 'inventory')}
+        ${card('⏳ Expiring within 30 days', rows(ex.slice(0, 8), x => `<tr><td>${_esc(x.name)}${x.batchNo ? ` <span style="color:var(--tx3);font-size:11px">${_esc(x.batchNo)}</span>` : ''}</td><td style="text-align:right">${x.qty}</td><td style="text-align:right;font-size:11px;color:${x.expired ? 'var(--red)' : x.daysLeft <= 7 ? 'var(--ylw)' : 'var(--tx3)'}">${x.expired ? 'expired' : x.daysLeft === 0 ? 'today' : `in ${x.daysLeft} d`}</td></tr>`) || empty('No batch expires in the next 30 days.'), 'inventory')}
+        ${card('🏆 Top reps this month', rows(R.top.reps, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${fmt(x.collected)} in</td></tr>`) || empty('No sales yet this month.'), 'reports')}
+        ${card('🏪 Top outlets this month', rows(R.top.customers, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${x.count} inv.</td></tr>`) || empty('No sales yet this month.'), 'receivables')}
+        ${card('📊 Monday summary', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Every Monday at 08:00 the Directors and the owner get a push with last week's sales, payments collected, what is overdue, cash and bank, approvals waiting and low stock.</div>
+          <div style="margin-top:8px;font-size:13px">${canSet ? `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddWeekly"${weekly ? ' checked' : ''} onchange="ddSaveWeekly(this.checked)"> Send the Monday summary</label>` : `<b>${weekly ? 'On' : 'Off'}</b> <span style="color:var(--tx3);font-size:11px">(the owner or a super admin changes it)</span>`}</div>`)}
+      </div>
+      ${apr.failed && apr.failed.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not counted (could not be read): ${_esc(apr.failed.join(', '))}</div>` : ''}`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.ddSaveWeekly = async function(on) {
+  try {
+    await setDoc(doc(_db, C('config'), 'directorDigest'), { weekly: !!on, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast(on ? 'Monday summary on ✓' : 'Monday summary off', 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
 // ── Business Overview: management figures (PRD §3.1, /vendor/mgmt-dashboard.js) ──

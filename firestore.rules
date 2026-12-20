@@ -2174,7 +2174,7 @@ service cloud.firestore {
     // picking and recall (js/batches.js). Written by the goods-received note
     // or added by hand; corrected only by the ERP admin.
     match /stsb_batches/{batchId} {
-      allow read: if isStsbStaff();
+      allow read: if isStsbStaff() || isStsbDirector();
       allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
         && request.resource.data.keys().hasOnly(['invId', 'name', 'batchNo', 'expiryDate', 'qty', 'receivedAt', 'hqOrderId', 'ref', 'supplier', 'by'])
         && request.resource.data.invId is string && request.resource.data.invId.size() > 0
@@ -2351,7 +2351,9 @@ service cloud.firestore {
         // The Approval Rules: everyone who enters or decides what they cover.
         || (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()))
         // Posting past records: its progress on the Journal page.
-        || (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()));
+        || (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()))
+        // The Monday summary switch (ERP → Director Dashboard).
+        || (configId == 'directorDigest' && isStsbDirector());
       allow create, update, delete: if isStsbERPAdmin();
     }
 
