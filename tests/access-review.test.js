@@ -52,31 +52,30 @@ test('ERP pages: all for admins, the mode pages for the PRD roles, none for Sale
 });
 
 const CFG = {
-  expense: { upTo1: 500, roles1: ['finance'], upTo2: 5000, roles2: ['head_of_accounts', 'finance'], roles3: ['director'] },
-  discount: { upTo1: 50, roles1: ['head_of_sales'], roles3: ['director'] },
+  expense: { limits: { finance: 500, head_of_accounts: 5000, director: -1 } },
+  discount: { limits: { sub_admin: 0, head_of_sales: 50, director: -1 } },
 };
 
-test('approval limits: per kind, up to what amount, merged when the levels touch', () => {
+test('approval limits (chain of command): what each role finalises at its step; 0 = checks and passes up', () => {
   const fin = AR.approvalLimits(CFG, { role: 'finance', status: 'active' }, AM);
   const exp = fin.filter((l) => l.kind === 'expense');
-  assert.deepEqual(exp.map((l) => [l.over, l.upTo]), [[0, 5000]], 'level 1 and 2 merged');
-  assert.equal(AR.limitText(exp[0]), 'Up to 5000.00');
-  // Empty finance levels fall back to the finance approvers (approval-matrix approvers()).
-  assert.ok(fin.some((l) => l.kind === 'supplier_bill' && l.over === 0 && l.upTo === -1));
+  assert.deepEqual(exp.map((l) => [l.over, l.upTo]), [[0, 500]]);
+  assert.equal(AR.limitText(exp[0]), 'Up to 500.00');
+  assert.ok(fin.some((l) => l.kind === 'supplier_bill' && l.upTo === -1), 'no limit set: any amount');
+  assert.ok(!fin.some((l) => l.kind === 'discount' || l.kind === 'stock'), 'only their own chain');
 
   const hoa = AR.approvalLimits(CFG, { role: 'head_of_accounts' }, AM).filter((l) => l.kind === 'expense');
-  assert.deepEqual(hoa.map((l) => [l.over, l.upTo]), [[500, 5000]]);
-  assert.equal(AR.limitText(hoa[0], (n) => 'RM ' + n), 'RM 500 – RM 5000');
+  assert.equal(AR.limitText(hoa[0], (n) => 'RM ' + n), 'Up to RM 5000');
 
   const dir = AR.approvalLimits(CFG, { role: 'director' }, AM);
-  const dexp = dir.find((l) => l.kind === 'expense');
-  assert.deepEqual([dexp.over, dexp.upTo], [5000, -1]);
-  assert.equal(AR.limitText(dexp), 'Over 5000.00');
-  assert.ok(dir.some((l) => l.kind === 'discount' && l.over === 50));
+  assert.equal(AR.limitText(dir.find((l) => l.kind === 'expense')), 'Any amount');
+  assert.ok(dir.some((l) => l.kind === 'discount'));
+  assert.equal(AR.limitText(AR.approvalLimits({}, { role: 'head_of_accounts' }, AM).find((l) => l.kind === 'write_off')), 'Checks and passes up');
 
   const hos = AR.approvalLimits(CFG, { role: 'head_of_sales' }, AM);
   assert.deepEqual(hos.map((l) => l.kind), ['discount']);
   assert.equal(AR.limitText(hos[0]), 'Up to 50.00');
+  assert.equal(AR.limitText(AR.approvalLimits(CFG, { role: 'sub_admin' }, AM)[0]), 'Checks and passes up');
 });
 
 test('approval limits: the owner approves everything; a rep, or someone switched off, nothing', () => {

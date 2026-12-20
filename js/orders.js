@@ -2178,6 +2178,7 @@ async function saveOrder() {
       requestedBy:CU.uid,
       requestedByName:CU.name,
       items:itemDiscounts,
+      atRole:'sub_admin', steps:[],   // chain of command: the RM decides first (js/discount-chain.js)
     };
   }
 
@@ -2458,6 +2459,20 @@ async function approveDiscount(id, approve=true) {
   const priceInfo=perProduct+(approve?await _discountPriceSummary(o):'');
   if(!confirm(`${action} discount of ${discLabel} for order ${o.id||id}?\n\n${priceInfo}${approve?'Discount will be applied and order sent to ERP.':'Order will proceed at full price and be sent to ERP.'}`))return;
 
+  // Chain of command (js/discount-chain.js): a Regional Manager above their
+  // limit passes the discount up to the Head of Sales instead.
+  if(approve&&typeof discountPatch==='function'){
+    await discountChainCfg();
+    if(!discountMine(o)){showToast('This discount is waiting for someone else','warn');return;}
+    const patch=discountPatch(o,true,'');
+    if(patch._passedTo){
+      const to=patch._passedTo;delete patch._passedTo;
+      await sfUpdate('orders',id,patch);
+      showToast(`Above your limit · passed up to ${_dcRoleName(to)}`,'success');
+      invalidateDashCache();loadOrders();renderDashboard();updateBadges();
+      return;
+    }
+  }
   const discStatus=approve?'approved':'rejected';
   const newTotal=approve?(o.subtotal||o.total)-discAmt:(o.subtotal||o.total);
   const creditPending=(o.creditHold&&o.creditHold.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');

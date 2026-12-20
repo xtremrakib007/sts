@@ -69,6 +69,7 @@ const JS_FILES = [
   'js/orders.js',
   'js/outlet-dupes.js',
   'js/outlets.js',
+  'js/approval-matrix.js', 'js/discount-chain.js',   // Chain of command: discounts (tests/chain-of-command.test.js)
   'js/promises.js', 'js/promises-ui.js', 'js/quiet-outlets.js', 'js/quiet-ui.js',     // Promise to pay (tests/promises.test.js)
   'js/product-storage.js',                 // Frozen / fresh / others (tests/product-storage.test.js)
   'js/products.js',

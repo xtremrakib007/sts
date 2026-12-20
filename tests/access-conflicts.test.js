@@ -41,26 +41,28 @@ test('finance staff who enter bills and (by default) approve them are flagged', 
   assert.equal(R.open[0].level, 'high'); // high first
 });
 
-test('moving the approvals to another role clears them', () => {
-  const lv = { roles1: [], roles2: [], roles3: ['head_of_accounts'] };
+test('moving the approvals up the chain (Finance checks and passes up) clears them', () => {
+  const lv = { limits: { finance: 0, head_of_accounts: -1, director: -1 } };
   const cfg = { supplier_bill: lv, supplier_payment: lv, expense: lv, journal: lv };
   const R = run([{ uid: 'fin', name: 'Farah', role: 'finance', status: 'active' }, { uid: 'hoa', name: 'Hana', role: 'head_of_accounts', status: 'active' }], cfg);
-  // Farah: only the cash / bank pair is left. Hana now has the approvals and the same pages.
+  // Farah: only the cash / bank pair is left. Hana now finalises and has the same pages.
   assert.deepEqual(ids(R.open.filter((c) => c.uid === 'fin')), ['fin:cash_bank']);
   assert.ok(ids(R.open).includes('hoa:bill_payment'));
 });
 
 test('collecting money or selling, and approving write-offs or discounts', () => {
-  const cfg = { write_off: { roles1: [], roles2: [], roles3: ['finance'] }, discount: { roles1: [], roles2: [], roles3: ['finance', 'head_of_sales'] } };
-  // Finance opens Collections and Price lists; now it also approves write-offs and discounts.
+  const cfg = { write_off: { limits: { finance: -1 } }, discount: { limits: { sub_admin: 0, head_of_sales: 500, director: -1 } } };
+  // Finance opens Collections; now it also finalises write-offs. Discounts are not in its chain.
   const R = run([{ uid: 'fin', name: 'Farah', role: 'finance', status: 'active' }], cfg);
   assert.ok(ids(R.open).includes('fin:collect_writeoff'));
-  assert.ok(ids(R.open).includes('fin:discount'));
-  // Head of Sales who also sells in the Sales App (appRole sales_rep) and approves discounts
+  assert.ok(!ids(R.open).includes('fin:discount'), 'not in the sales chain');
+  // Head of Sales who also sells in the Sales App (appRole sales_rep) and finalises discounts
   const H = run([{ uid: 'hos', name: 'Hamid', role: 'head_of_sales', appRole: 'sales_rep', status: 'active' }], cfg);
   assert.deepEqual(ids(H.open), ['hos:discount']);
-  // Defaults: only the owner approves those
-  assert.deepEqual(ids(run([{ uid: 'hos', name: 'Hamid', role: 'head_of_sales', appRole: 'sales_rep', status: 'active' }]).open), []);
+  // Only passing up: no conflict
+  assert.deepEqual(ids(run([{ uid: 'hos', name: 'Hamid', role: 'head_of_sales', appRole: 'sales_rep', status: 'active' }], { discount: { limits: { sub_admin: 0, head_of_sales: 0 } } }).open), []);
+  // Write-offs by default climb to the owner: Finance only checks
+  assert.ok(!ids(run([{ uid: 'fin', name: 'Farah', role: 'finance', status: 'active' }]).open).includes('fin:collect_writeoff'));
 });
 
 test('HR and the warehouse', () => {

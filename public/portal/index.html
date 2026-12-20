@@ -1035,13 +1035,20 @@ window.doLogout = async () => {
 // so the portal does the same. Each works in its own set of pages
 // (js/roles.js PORTAL_MODES).
 const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse',
-  head_of_accounts: 'finance', accounts_assistant: 'finance', director: 'director', head_of_sales: 'saleshead' };
+  head_of_accounts: 'accounts', accounts_assistant: 'assistant', director: 'director', head_of_sales: 'saleshead' };
+// Chain of command: Finance, the Head of Accounts and the Accounts Assistant
+// each have their own mode (js/roles.js PORTAL_MODES).
+const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
   store: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
   dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
+  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
+  // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
+  assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
   director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'quietOutlets', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
@@ -1049,9 +1056,9 @@ const MODE_PAGES = {
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', accounts: 'approvals', assistant: 'purchaseBills', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
-const MODE_SECTIONS = { finance: 'Finance', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales' };
+const MODE_SECTIONS = { finance: 'Finance', accounts: 'Head of Accounts', assistant: 'Accounts Assistant', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales' };
 const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
@@ -2185,28 +2192,36 @@ window.openDiscountApproval = async function(orderId) {
 async function processDiscount(orderId, decision) {
   const comment = document.getElementById('discComment')?.value || '';
   try {
-    // The Approval Rules decide who approves a discount of this size (the owner always may).
+    // Chain of command: only the step the discount waits at decides, and
+    // only within that role's limit; above it, approving passes it up.
+    const AM = window.ApprovalMatrix, cfg = await _apCfg(true), me = _apMe();
     const o = (await getDoc(doc(_db, C('orders'), orderId))).data() || {};
-    if (!window.ApprovalMatrix.mayApprove(await _apCfg(true), 'discount', { amount: _n(o.discount), requestedBy: o.repId || o.createdBy || '' }, _apMe()))
-      return showToast(`The Approval Rules give this discount to: ${_apWho('discount', _n(o.discount))}`, 'warn');
-    const updates = {
-      discountStatus: decision,
-      discountComment: comment,
-      discountReviewedBy: uid(),
-      discountReviewedByName: _user?.name || _user?.email || '',
-      discountReviewedAt: ts(),
-      updatedAt: ts()
-    };
-    // If approved → allow order to proceed to processing
-    // If rejected → order goes back, sales rep must revise
-    if (decision === 'approved') {
-      updates.status = 'processing';
+    const item = { amount: _n(o.discount), requestedBy: o.repId || o.createdBy || '', atRole: o.discountAtRole || '' };
+    if (!AM.mayApprove(cfg, 'discount', item, me))
+      return showToast(`This discount waits for ${_apWho('discount', item.amount, item.atRole || 'head_of_sales')}`, 'warn');
+    let updates;
+    if (decision === 'approved' && !AM.finalises(cfg, 'discount', item, me)) {
+      const next = AM.nextRole('discount', item.atRole);
+      if (!confirm(`${fmt(item.amount)} is over your limit. Approve and pass it up to ${_apRole(next)}?`)) return;
+      const step = { role: item.atRole, by: uid(), name: _user?.name || _user?.email || '', at: new Date().toISOString() };
+      if (comment) step.note = comment.slice(0, 200);
+      updates = { discountAtRole: next, discountSteps: [...(o.discountSteps || []), step], updatedAt: ts() };
     } else {
-      updates.status = 'discount_rejected';
+      updates = {
+        discountStatus: decision,
+        discountComment: comment,
+        discountReviewedBy: uid(),
+        discountReviewedByName: _user?.name || _user?.email || '',
+        discountReviewedAt: ts(),
+        updatedAt: ts()
+      };
+      // If approved → allow order to proceed to processing
+      // If rejected → order goes back, sales rep must revise
+      updates.status = decision === 'approved' ? 'processing' : 'discount_rejected';
     }
     window.__apDeciding = true;
     try { await updateDoc(doc(_db, C('orders'), orderId), updates); } finally { window.__apDeciding = false; }
-    showToast(decision === 'approved' ? 'Discount approved — order processing ✓' : 'Discount rejected ✕', decision==='approved'?'success':'error');
+    showToast(updates.discountAtRole ? `Passed up to ${_apRole(updates.discountAtRole)} ✓` : decision === 'approved' ? 'Discount approved — order processing ✓' : 'Discount rejected ✕', decision==='approved'?'success':'error');
     closeModal('mDiscount');
     discounts();
     updateBadges();
@@ -3479,8 +3494,9 @@ window.stockApprovals = async function() {
     const rows = snap.docs.map(d => {
       const r = d.data(), v = inv[r.invId] || {};
       const own = r.requestedBy === uid() && !me.isOwner;
-      // The Approval Rules decide who approves a movement of this value.
-      const may = AM.mayApprove(apCfg, 'stock', { amount: r.estimatedValue, requestedBy: r.requestedBy }, me);
+      // Chain of command: only the step it waits at decides (within its limit; above it passes up).
+      const item = { amount: r.estimatedValue, requestedBy: r.requestedBy, atRole: r.atRole || '' };
+      const may = AM.mayApprove(apCfg, 'stock', item, me), fin = AM.finalises(apCfg, 'stock', item, me);
       const change = r.type === 'count' ? `count ${_qty(r.countedQty)} (book ${_qty(v.qty)})` : `${STOCK_TYPES[r.type]?.sign<0?'−':'+'}${_qty(r.qty)}`;
       return `<tr>
         <td style="font-size:11px">${_esc(String(r.createdAt||'').replace('T',' ').slice(0,16))}</td>
@@ -3489,9 +3505,9 @@ window.stockApprovals = async function() {
         <td style="font-family:'DM Mono',monospace">${change}</td>
         <td style="font-family:'DM Mono',monospace">${fmt(r.estimatedValue)}</td>
         <td style="font-size:12px">${_esc(r.reason||'')}${r.ref?`<div style="font-size:11px;color:var(--tx3)">${_esc(r.ref)}</div>`:''}</td>
-        <td style="font-size:12px">${_esc(r.requestedByName||'')}</td>
-        <td style="white-space:nowrap">${own?'<span style="font-size:11px;color:var(--tx3)">Needs another admin</span>':!may?`<span style="font-size:11px;color:var(--tx3)">Waits for ${_esc(AM.approvers(apCfg, 'stock', r.estimatedValue).map(_apRole).join(' or '))}</span>`:`
-          <button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="decideStockRequest('${d.id}','approved')">✅ Approve</button>
+        <td style="font-size:12px">${_esc(r.requestedByName||'')}${(r.steps||[]).length?`<div style="font-size:10px;color:var(--tx3)">🪜 ${_esc(_apTrail(r.steps))}</div>`:''}</td>
+        <td style="white-space:nowrap">${own?'<span style="font-size:11px;color:var(--tx3)">Needs another admin</span>':!may?`<span style="font-size:11px;color:var(--tx3)">Waits for ${_esc(AM.waitingFor(apCfg, 'stock', item).map(_apRole).join(' or '))}</span>`:`
+          <button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="decideStockRequest('${d.id}','approved')">${fin ? '✅ Approve' : `✅ Approve → ${_esc(_apRole(AM.nextRole('stock', item.atRole)))}`}</button>
           <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="decideStockRequest('${d.id}','rejected')">✕ Reject</button>`}</td>
       </tr>`;
     }).join('');
@@ -3504,18 +3520,32 @@ window.stockApprovals = async function() {
 };
 
 window.decideStockRequest = async function(reqId, decision) {
-  const note = decision === 'rejected' ? (prompt('Reason for rejecting (optional):') ?? null) : '';
+  const AM = window.ApprovalMatrix, cfg = await _apCfg(true), me = _apMe();
+  const ref = doc(_db, C('stock_requests'), reqId);
+  const r = (await getDoc(ref)).data() || {};
+  const item = { amount: r.estimatedValue, requestedBy: r.requestedBy, atRole: r.atRole || '' };
+  // Over my limit: approving passes it one step up the warehouse chain.
+  const passUp = decision === 'approved' && !AM.finalises(cfg, 'stock', item, me);
+  const note = decision === 'rejected' ? (prompt('Reason for rejecting (optional):') ?? null)
+    : passUp ? (prompt(`${fmt(item.amount)} is over your limit. Approve and pass it up to ${_apRole(AM.nextRole('stock', item.atRole))}?\n\nA note for them (optional):`, '') ?? null) : '';
   if (note === null) return;
-  if (decision === 'approved' && !confirm('Approve and post this stock movement?')) return;
+  if (decision === 'approved' && !passUp && !confirm('Approve and post this stock movement?')) return;
   try {
     window.__apDeciding = true;
     try {
-      await updateDoc(doc(_db, C('stock_requests'), reqId), {
-        status: decision, approvedBy: uid(), approvedByName: _user?.name || _user?.email || '',
-        decidedAt: new Date().toISOString(), decisionNote: note,
-      });
+      if (passUp) {
+        const step = { role: item.atRole, by: uid(), name: _user?.name || _user?.email || '', at: new Date().toISOString() };
+        if (note) step.note = String(note).slice(0, 200);
+        await updateDoc(ref, { atRole: AM.nextRole('stock', item.atRole), steps: [...(r.steps || []), step] });
+      } else {
+        await updateDoc(ref, {
+          status: decision, approvedBy: uid(), approvedByName: _user?.name || _user?.email || '',
+          decidedAt: new Date().toISOString(), decisionNote: note,
+        });
+      }
     } finally { window.__apDeciding = false; }
-    if (decision === 'approved') _watchRequest(reqId); else showToast('Rejected','warn');
+    if (passUp) showToast(`Passed up to ${_apRole(AM.nextRole('stock', item.atRole))} ✓`, 'success');
+    else if (decision === 'approved') _watchRequest(reqId); else showToast('Rejected','warn');
     goPage('stockApprovals');
   } catch(e) { showToast('Error: '+e.message,'error'); }
 };
@@ -4905,7 +4935,8 @@ async function _saveSupplierPayment(supplierId, billId) {
 // first, then due soon) that fit before cash would go under the forecast's
 // minimum; Finance adjusts and submits; one approval under the supplier-
 // payment rules; the server then records a payment per bill (payRunPost).
-const _prCanCreate = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role);
+// Chain of command: payment runs are Finance's and the Head of Accounts' (not an Accounts Assistant's).
+const _prCanCreate = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts'].includes(_user?.role);
 window.paymentRunPage = async function(reload) {
   const mc = document.getElementById('mainContent');
   const PR = window.PaymentRun, CF = window.CashForecast;
@@ -5172,7 +5203,7 @@ window.creditReviewPage = async function(reload) {
     try { window.__crData = await _crLoad(); } catch (e) { mc.innerHTML = _errBox(e); return; }
   }
   const D = window.__crData, CR = window.CreditReview, st = window.__crState = window.__crState || { tab: 'suggest', skip: {} };
-  const canAsk = ['erp', 'finance'].includes(_appRole);
+  const canAsk = _appRole === 'erp' || _finMode();
   const waiting = new Set(D.changes.filter(c => c.status === 'submitted').map(c => c.outletId));
   const rows = D.list.filter(s => !st.skip[s.outletId]);
   const S = D.summary;
@@ -5545,7 +5576,8 @@ window.cbReconcile = async function(entryId, on) {
 // lines in the books. Sure matches are ticked at once (stsb_bank_recon, as a
 // tick by hand); likely ones wait on the page; the rest are posted (bank
 // charges, interest), matched by hand or set aside.
-const _cbMayImport = () => ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role)
+// Chain of command: bank import and matching are Finance's and the Head of Accounts' (not an Accounts Assistant's).
+const _cbMayImport = () => ['finance', 'head_of_accounts'].includes(_user?.role)
   || (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role));
 const _cbBookRow = (b) => `${_esc(b.date)} · ${_esc(b.ref || '')} ${_esc(String(b.memo || '').slice(0, 60))} · <b>${fmt(b.debit - b.credit)}</b>`;
 function _cbMatchPanel() {
@@ -6439,7 +6471,8 @@ window.pcReopen = async function() {
 // ── Budget vs Actual (/vendor/budget.js) ──
 // Finance sets a monthly budget per cost account; the actual is what the
 // books say was spent (journal month totals), as in the Profit & Loss.
-const _bvCanEdit = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts'].includes(_user?.role);
+// Chain of command: budgets (and the cash plan) are set by the Head of Accounts; Finance reads them.
+const _bvCanEdit = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['head_of_accounts'].includes(_user?.role);
 // Net per account (cents) of each month: { 'YYYY-MM': { account: cents } }.
 async function _bvMonthsNet() {
   const M = await _jnMonths();
@@ -7816,10 +7849,13 @@ window.taxReportExport = async function() {
   await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
 };
 
-// ── Approval Rules (/vendor/approval-matrix.js, stsb_config/approvals) ──
-// Who approves what, by amount. Finance entries over a limit (and every
-// entry of an Accounts Assistant) are saved with approval: pending and post
-// to the books only once approved; firestore.rules check the same.
+// ── Approval Rules: chain of command (/vendor/approval-matrix.js, stsb_config/approvals) ──
+// Every request climbs the chain one step at a time: an Accounts
+// Assistant's entry goes to Finance, Finance's to the Head of Accounts, then
+// the Director, then the owner. Each step finalises within its own limit,
+// else approving passes it up. Finance entries that wait are saved with
+// approval: pending and post to the books only once approved;
+// firestore.rules check the same.
 let _apCfgCache = null;
 async function _apCfg(force) {
   if (!force && _apCfgCache && Date.now() - _apCfgCache.at < 60000) return _apCfgCache.cfg;
@@ -7830,67 +7866,93 @@ async function _apCfg(force) {
   return cfg;
 }
 const _apMe = () => ({ uid: uid(), role: _user?.role || '', isOwner: _user?.isOwner === true, status: _user?.status || 'active', name: _user?.name || '', email: _user?.email || '' });
-const _apRole = (r) => window.StaffRoles ? window.StaffRoles.label(r) : r;
-/** The approval to save on a new finance entry, or null when it posts at once. */
+const _apRole = (r) => r === 'super_admin' ? 'Owner' : window.StaffRoles ? window.StaffRoles.label(r) : r;
+/** The approval to save on a new finance entry, or null when it posts at once (within the person's own limit). */
 async function _apNeeds(kind, amount) {
   const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
-  return AM.needsApproval(cfg, kind, amount, _apMe()) ? AM.pending(_apMe(), new Date().toISOString()) : null;
+  return AM.needsApproval(cfg, kind, amount, _apMe()) ? AM.pending(_apMe(), new Date().toISOString(), kind) : null;
 }
-/** "Director or Head of Accounts" (from the last rules read). */
-function _apWho(kind, amount) {
+/** Who it waits for: the step it is at, or (a new request) the role right above me. */
+function _apWho(kind, amount, atRole) {
   const AM = window.ApprovalMatrix;
-  return AM.approvers((_apCfgCache && _apCfgCache.cfg) || {}, kind, amount).map(_apRole).join(' or ');
+  if (atRole) return _apRole(atRole);
+  return _apRole(AM.startRole(kind, AM.roleOf(_apMe())));
 }
+/** The steps an item went through, for a tooltip or a line under it. */
+const _apTrail = (steps) => (steps || []).map(s => s.auto ? `${_apRole(s.role)}: ${s.auto === 'nobody' ? 'nobody in the role' : 'waited too long'}` : `${_apRole(s.role)} ${s.name || ''} ✔`).join(' → ');
 function _apBadge(d) {
   const a = d.approval || {};
-  if (a.status === 'pending') return `<span class="badge badge-yellow" title="Asked by ${_esc(a.requestedByName || '')}">⏳ Waiting for approval</span>`;
-  if (a.status === 'rejected') return `<span class="badge badge-gray" title="${_esc(a.note || '')}">✖ Turned down${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
-  if (a.status === 'approved') return `<span class="badge badge-green">✓ Approved${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
+  const via = (a.steps || []).length ? ` (passed up: ${_apTrail(a.steps)})` : '';
+  if (a.status === 'pending') return `<span class="badge badge-yellow" title="Asked by ${_esc(a.requestedByName || '')}${_esc(via)}">⏳ Waiting for ${_esc(a.atRole ? _apRole(a.atRole) : 'approval')}</span>`;
+  if (a.status === 'rejected') return `<span class="badge badge-gray" title="${_esc(a.note || '')}${_esc(via)}">✖ Turned down${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
+  if (a.status === 'approved') return `<span class="badge badge-green" title="${_esc(via)}">✓ Approved${a.decidedByName ? ' by ' + _esc(a.decidedByName) : ''}</span>`;
   return '';
 }
-/** Approve or turn down a finance entry from the inbox (the rules check who may). */
+/**
+ * Approve (final, or passed one step up) or turn down a finance entry from
+ * the inbox. The chain decides which: within my limit it is final, above
+ * it goes to the next role. The rules check the same.
+ */
 window._apDecide = async function(key, id, ok) {
-  const s = window.Approvals.SOURCES.find(x => x.key === key);
+  const A = window.Approvals, AM = window.ApprovalMatrix;
+  const s = A.SOURCES.find(x => x.key === key);
   if (!s || !s.inbox) return;
-  let note = '';
-  if (!ok) { note = (prompt('Why is it turned down? (the person who asked sees this)') || '').trim(); if (!note) return; }
-  else if (!confirm('Approve it? It posts to the books now.')) return;
   try {
-    const patch = { 'approval.status': ok ? 'approved' : 'rejected', 'approval.decidedBy': uid(), 'approval.decidedByName': _user?.name || _user?.email || '',
-      'approval.decidedAt': new Date().toISOString(), 'approval.note': note.slice(0, 200) };
+    const ref = doc(_db, C(s.col), id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return showToast('It is gone', 'warn');
+    const d = snap.data(), cfg = await _apCfg(true), me = _apMe();
+    const it = A.toItem(key, id, d);
+    const item = { amount: it.amount, requestedBy: it.by, atRole: it.atRole };
+    if (!d.approval || d.approval.status !== 'pending') return showToast('Already decided', 'info');
+    if (!AM.mayApprove(cfg, s.matrix, item, me)) return showToast(`It waits for ${_apWho(s.matrix, it.amount, it.atRole)}, not you`, 'warn');
+    const final = AM.finalises(cfg, s.matrix, item, me);
+    let note = '';
+    if (!ok) { note = (prompt('Why is it turned down? (the person who asked sees this)') || '').trim(); if (!note) return; }
+    else if (final) { if (!confirm('Approve it? It posts to the books now.')) return; }
+    else {
+      const lim = AM.limitOf(cfg, s.matrix, AM.roleOf(me));
+      note = prompt(`${fmt(it.amount)} is over your limit${lim > 0 ? ' of ' + fmt(lim) : ''}. Approve and pass it up to ${_apRole(AM.nextRole(s.matrix, it.atRole))}?\n\nA note for them (optional):`, '');
+      if (note === null) return;
+      note = note.trim();
+    }
+    const nowIso = new Date().toISOString();
+    const n = AM.decide(cfg, s.matrix, d.approval, it.amount, me, ok, note.slice(0, 200), nowIso);
+    const patch = n.status === 'pending'
+      ? { 'approval.atRole': n.atRole, 'approval.steps': n.steps }
+      : { 'approval.status': n.status, 'approval.decidedBy': n.decidedBy, 'approval.decidedByName': n.decidedByName, 'approval.decidedAt': n.decidedAt, 'approval.note': n.note || '' };
     // A bill or expense turned down is cancelled, like a void.
     if (!ok && ['bill', 'expense', 'payRun', 'creditChange'].includes(key)) patch.status = 'void';
     window.__apDeciding = true;
-    await updateDoc(doc(_db, C(s.col), id), patch);
-    showToast(ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');
-  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'the Approval Rules do not let you decide this one' : e.message), 'error'); }
+    await updateDoc(ref, patch);
+    showToast(n.status === 'pending' ? `Passed up to ${_apRole(n.atRole)} ✓` : ok ? 'Approved ✓' : 'Turned down', ok ? 'success' : 'info');
+  } catch (e) { showToast('Could not save: ' + (e.code === 'permission-denied' ? 'the chain of command does not let you decide this one now' : e.message), 'error'); }
   finally { window.__apDeciding = false; }
   approvalsPage();
 };
 
-// The Approval Rules page: the owner and super admins change them; the
-// Director and the heads see them.
+// The Approval Rules page: the chains and each role's limit. The owner and
+// super admins change them; the Director and the heads see them.
 window.approvalRulesPage = async function() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const AM = window.ApprovalMatrix, cfg = await _apCfg(true);
     const canEdit = _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role);
-    const roleBoxes = (kind, lvl, cur) => AM.APPROVER_ROLES.map(r => `<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 10px 2px 0;font-size:12px"><input type="checkbox" data-k="${kind}" data-l="${lvl}" value="${r}"${cur.includes(r) ? ' checked' : ''}${canEdit ? '' : ' disabled'}> ${_esc(_apRole(r))}</label>`).join('');
-    const money = (kind, lvl, v) => `<input class="finp" type="number" min="0" step="0.01" style="width:130px" id="ap_${kind}_${lvl}" value="${v >= 0 ? v : ''}" placeholder="not used"${canEdit ? '' : ' disabled'}>`;
+    const chains = Object.entries(AM.CHAINS).map(([k, c]) => `<div style="margin:3px 0"><strong>${_esc(AM.CHAIN_LABELS[k])}:</strong> ${c.map(r => _esc(_apRole(r))).join(' → ')}</div>`).join('');
+    const box = (kind, role, v) => `<label style="display:inline-flex;flex-direction:column;gap:2px;margin:4px 14px 4px 0;font-size:12px">${_esc(_apRole(role))}
+      <input class="finp" type="number" min="0" step="0.01" style="width:140px" id="ap_${kind}_${role}" value="${v >= 0 ? v : ''}" placeholder="no limit"${canEdit ? '' : ' disabled'}></label>`;
     const cards = Object.entries(AM.KINDS).map(([kind, k]) => {
-      const l = AM.levels(cfg, kind);
-      const none = AM.isFinanceKind(kind) ? '<div style="font-size:11px;color:var(--tx3)">No box ticked: no approval needed at that level (an Accounts Assistant\'s entries still wait for the Head of Accounts or Finance).</div>' : '<div style="font-size:11px;color:var(--tx3)">These always need approval: tick who decides at each level.</div>';
-      return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${k.icon} ${_esc(k.label)}</div>
+      const l = AM.limits(cfg, kind);
+      return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${k.icon} ${_esc(k.label)} <span class="badge badge-gray">${_esc(AM.CHAIN_LABELS[k.chain])} chain</span></div>
         <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">${AM.describe(cfg, kind, _apRole, fmt).map(_esc).join('<br>')}</div>
-        ${canEdit ? `${none}
-        <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin-top:8px">
-          <div>Up to ${money(kind, 1, l.upTo1)}</div><div>${roleBoxes(kind, 1, l.roles1)}</div>
-          <div>Up to ${money(kind, 2, l.upTo2)}</div><div>${roleBoxes(kind, 2, l.roles2)}</div>
-          <div><strong>Above</strong> (or any amount)</div><div>${roleBoxes(kind, 3, l.roles3)}</div></div>` : ''}</div>`;
+        ${canEdit ? `<div style="font-size:11px;color:var(--tx3)">Each role finalises up to its limit; above it, approving passes it to the next role. Empty = no limit; 0 = always checks and passes it up.${AM.isFinanceKind(kind) ? ' Entries within the person\'s own limit post at once (an Accounts Assistant\'s always wait for Finance).' : ''}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;margin-top:6px">${AM.limitRoles(kind).map(r => box(kind, r, l[r])).join('<span style="color:var(--tx3);margin-right:14px">→</span>')}</div>` : ''}</div>`;
     }).join('');
-    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Approval Rules</div><div class="page-sub">Who approves what, by amount. The owner can always approve; nobody approves their own request. The database checks these rules too.</div></div>
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">Approval Rules: chain of command</div><div class="page-sub">Every request goes to the person right above whoever asked, one step at a time. Nobody is skipped, every step is kept, a "no" at any step ends it, and nobody decides their own request. The owner may decide at any step. The database checks these rules too.</div></div>
         ${canEdit ? '<div class="srch-bar"><button class="btn btn-primary" onclick="saveApprovalRules()">💾 Save rules</button></div>' : ''}</div>
+      <div class="card" style="padding:14px;margin-bottom:12px;font-size:13px"><div style="font-weight:700;margin-bottom:6px">🪜 The chains</div>${chains}
+        <div style="font-size:11px;color:var(--tx3);margin-top:6px">If nobody holds a role, the request moves to the next one up by itself (the step is kept). Regional Managers decide the discounts of their own zone, in the Sales App.</div></div>
       ${canEdit ? '' : '<div class="alert alert-blue" style="margin-bottom:12px">Only the owner or a super admin can change these rules.</div>'}
       ${canEdit ? await _apAlertsCard() : ''}
       ${cards}`;
@@ -7899,9 +7961,9 @@ window.approvalRulesPage = async function() {
 window.saveApprovalRules = async function() {
   const AM = window.ApprovalMatrix, input = {};
   for (const kind of Object.keys(AM.KINDS)) {
-    const roles = (lvl) => [...document.querySelectorAll(`input[data-k="${kind}"][data-l="${lvl}"]:checked`)].map(x => x.value);
-    const amt = (lvl) => { const v = document.getElementById(`ap_${kind}_${lvl}`).value; return v === '' ? -1 : Number(v); };
-    input[kind] = { upTo1: amt(1), roles1: roles(1), upTo2: amt(2), roles2: roles(2), roles3: roles(3) };
+    const limits = {};
+    for (const r of AM.limitRoles(kind)) { const v = document.getElementById(`ap_${kind}_${r}`).value; limits[r] = v === '' ? -1 : Number(v); }
+    input[kind] = { limits };
   }
   const { cfg, errors } = AM.validate(input);
   if (errors.length) return showToast(errors.join(' '), 'warn');
@@ -7913,21 +7975,26 @@ window.saveApprovalRules = async function() {
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
-// Approval alerts (functions/approval-alerts.js): who is told and how often.
-// stsb_config/approvalAlerts; the owner and super admins change it.
+// Approval alerts (functions/approval-alerts.js): who is told, how often,
+// and when a step left waiting moves up. stsb_config/approvalAlerts; the
+// owner and super admins change it.
 async function _apAlertsCard() {
   let a = {};
   try { const snap = await getDoc(doc(_db, C('config'), 'approvalAlerts')); if (snap.exists()) a = snap.data(); } catch (e) { console.warn('[approval alerts]', e.message); }
   const push = a.push !== false, wa = a.whatsapp === true;
-  const hours = a.remindHours ?? 24, max = a.maxReminders ?? 3;
+  const hours = a.remindHours ?? 24, max = a.maxReminders ?? 3, esc = a.escalateAfter ?? 0;
   return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">🔔 Alerts</div>
-    <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">When something starts waiting, everyone the rules name for its amount is told (never the person who asked; if nobody is named, the owner). They are reminded while it waits, and the person who asked is told when it is approved or turned down.</div>
+    <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">When something reaches a step, the people of that role are told (never the person who asked). They are reminded while it waits, and the person who asked is told when it is approved or turned down.</div>
     <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" id="aaPush"${push ? ' checked' : ''}> Push notification (phone and ERP)</label>
     <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" id="aaWa"${wa ? ' checked' : ''}> WhatsApp too, to the mobile number on each approver's user (needs the WhatsApp sender in Settings → WhatsApp)</label>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px;margin-top:6px">
       <label>Remind every <input class="finp" type="number" min="0" max="168" id="aaHours" value="${_esc(hours)}" style="width:70px"> hours</label>
       <label>at most <input class="finp" type="number" min="0" max="10" id="aaMax" value="${_esc(max)}" style="width:60px"> times</label>
       <span style="font-size:11px;color:var(--tx3)">0 = no reminders</span>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px;margin-top:6px">
+      <label>Pass it up after <input class="finp" type="number" min="0" max="10" id="aaEsc" value="${_esc(esc)}" style="width:60px"> reminders with no decision</label>
+      <span style="font-size:11px;color:var(--tx3)">0 = never (it waits for that person)</span>
     </div>
     <div style="margin-top:10px"><button class="btn btn-ghost" onclick="saveApprovalAlerts()">💾 Save alerts</button></div></div>`;
 }
@@ -7936,7 +8003,7 @@ window.saveApprovalAlerts = async function() {
   try {
     await setDoc(doc(_db, C('config'), 'approvalAlerts'), {
       push: document.getElementById('aaPush').checked, whatsapp: document.getElementById('aaWa').checked,
-      remindHours: n('aaHours', 0, 168), maxReminders: n('aaMax', 0, 10),
+      remindHours: n('aaHours', 0, 168), maxReminders: n('aaMax', 0, 10), escalateAfter: n('aaEsc', 0, 10),
       updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
     showToast('Alert settings saved ✓', 'success');
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
@@ -7981,7 +8048,7 @@ window.approvalsPage = async function() {
     const now = Date.now(), S = A.summary(items, now);
     const shown = st.key ? items.filter(i => i.key === st.key) : items;
     const otherRows = others.map(i => `<tr><td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td><td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
-        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td><td style="font-size:12px">${A.ownRequest(i, uid()) ? 'You asked · ' : ''}waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td><td style="font-size:12px">${A.ownRequest(i, uid()) ? 'You asked · ' : ''}waits for ${_esc(i.waitsFor.map(_apRole).join(' or '))}${i.steps.length ? `<div style="font-size:10px;color:var(--tx3)">${_esc(_apTrail(i.steps))}</div>` : ''}</td>
         <td style="font-size:12px;white-space:nowrap;color:var(--tx3)">${_esc(A.age(i.atMs, now) || '—')}</td></tr>`).join('');
     const chips = A.SOURCES.filter(s => S.per[s.key]).map(s => `<button class="btn ${st.key === s.key ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:12px" onclick="__apState.key=${st.key === s.key ? "''" : `'${s.key}'`};approvalsPage()">${s.icon} ${_esc(s.label)} · ${S.per[s.key]}</button>`).join(' ');
     const rows = shown.map(i => {
@@ -7989,11 +8056,11 @@ window.approvalsPage = async function() {
       const late = i.atMs && now - i.atMs > 864e5;
       return `<tr>
         <td style="white-space:nowrap">${i.icon} <span style="font-size:12px">${_esc(i.label)}</span></td>
-        <td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}</td>
+        <td><strong>${_esc(i.title)}</strong>${i.detail ? `<div style="font-size:11px;color:var(--tx3)">${_esc(i.detail)}</div>` : ''}${i.steps.length ? `<div style="font-size:10px;color:var(--tx3)">🪜 ${_esc(_apTrail(i.steps))}</div>` : ''}</td>
         <td style="text-align:right;font-family:'DM Mono',monospace">${i.amount ? fmt(i.amount) : '—'}</td>
         <td style="font-size:12px;max-width:280px">${i.why ? `“${_esc(i.why)}”` : '<span style="color:var(--tx3)">—</span>'}${i.who ? `<div style="font-size:10px;color:var(--tx3)">${_esc(i.who)}${own ? ' (you — another admin decides)' : ''}</div>` : ''}</td>
         <td style="font-size:12px;white-space:nowrap;color:${late ? 'var(--red)' : 'var(--tx3)'}">${_esc(A.age(i.atMs, now) || '—')}</td>
-        <td style="white-space:nowrap">${i.inbox ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="_apDecide('${i.key}','${_esc(i.id)}',true)">✓ Approve</button><button class="btn btn-ghost" style="padding:3px 10px;font-size:11px;margin-left:4px" onclick="_apDecide('${i.key}','${_esc(i.id)}',false)">✖ Turn down</button>`
+        <td style="white-space:nowrap">${i.inbox ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="_apDecide('${i.key}','${_esc(i.id)}',true)">${i.final ? '✓ Approve' : `✓ Approve → ${_esc(_apRole(i.next))}`}</button><button class="btn btn-ghost" style="padding:3px 10px;font-size:11px;margin-left:4px" onclick="_apDecide('${i.key}','${_esc(i.id)}',false)">✖ Turn down</button>`
           : `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="goPage('${_esc(i.page)}')">Open →</button>`}</td></tr>`;
     }).join('');
     mc.innerHTML = `
@@ -8003,7 +8070,7 @@ window.approvalsPage = async function() {
       ${failed.length ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--ylw)">⚠️ Could not read: ${_esc(failed.join(', '))} — open those pages to check.</div>` : ''}
       <div class="card"><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Why / who asked</th><th>Waiting</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:30px">Nothing waiting for a decision 🎉</td></tr>'}</tbody></table></div></div>
-      ${otherRows ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">⏳ Waiting for someone else (Approval Rules)</div><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Who decides</th><th>Waiting</th></tr></thead><tbody>${otherRows}</tbody></table></div></div>` : ''}`;
+      ${otherRows ? `<div class="card" style="margin-top:12px"><div style="padding:10px 12px;font-weight:700">⏳ Waiting at another step of the chain</div><div class="twrap"><table><thead><tr><th>What</th><th>For</th><th style="text-align:right">Amount</th><th>Who decides</th><th>Waiting</th></tr></thead><tbody>${otherRows}</tbody></table></div></div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
 
@@ -8026,9 +8093,11 @@ window.writeOffsPage = async function() {
     const W = window.WriteOffs;
     const waiting = list.filter(w => w.status === 'pending').length;
     const badge = document.getElementById('badgeWriteOffs'); if (badge) { badge.textContent = waiting; badge.style.display = waiting ? '' : 'none'; }
-    // Who approves: the Approval Rules (by amount); reversing stays with the owner / super admins.
+    // Who decides: the step of the finance chain it waits at (within that
+    // role's limit; above it passes up); reversing stays with the owner / super admins.
     const AM = window.ApprovalMatrix, apCfg = await _apCfg(), me = _apMe();
-    const inRole = (w) => me.isOwner || AM.approvers(apCfg, 'write_off', w.amount).includes(AM.roleOf(me));
+    const woItem = (w) => ({ amount: w.amount, requestedBy: w.requestedBy, atRole: w.atRole || '' });
+    const inRole = (w) => me.isOwner || AM.roleOf(me) === 'super_admin' || AM.waitingFor(apCfg, 'write_off', woItem(w)).includes(AM.roleOf(me));
     const canReverse = _appRole === 'erp';
     const year = _localDate().slice(0, 4);
     const thisYear = list.filter(w => W.counts(w) && String(w.date || '').startsWith(year)).reduce((s, w) => s + (Number(w.amount) || 0), 0);
@@ -8041,11 +8110,13 @@ window.writeOffsPage = async function() {
       if (w.status === 'reversed') notes.push(`Reversed by ${_esc(w.reversedByName || '')}: “${_esc(w.reverseReason || '')}”`);
       if (w.status === 'refused') notes.push(`<span style="color:var(--red)">${_esc(w.error || 'Refused')}</span>`);
       const act = [];
+      if (w.status === 'pending' && (w.steps || []).length) notes.push(`🪜 ${_esc(_apTrail(w.steps))}`);
       if (w.status === 'pending' && inRole(w)) {
-        act.push(AM.mayApprove(apCfg, 'write_off', { amount: w.amount, requestedBy: w.requestedBy }, me) ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',true)">✅ Approve</button>`
+        const may = AM.mayApprove(apCfg, 'write_off', woItem(w), me), fin = AM.finalises(apCfg, 'write_off', woItem(w), me);
+        act.push(may ? `<button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',true)">${fin ? '✅ Approve' : `✅ Approve → ${_esc(_apRole(AM.nextRole('write_off', w.atRole)))}`}</button>`
           : '<span style="font-size:10px;color:var(--tx3)">Someone else approves your own request</span>');
-        act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',false)">Turn down</button>`);
-      } else if (w.status === 'pending') act.push(`<span style="font-size:10px;color:var(--tx3)">Waits for ${_esc(AM.approvers(apCfg, 'write_off', w.amount).map(_apRole).join(' or '))}</span>`);
+        if (may) act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffDecide('${_esc(w.id)}',false)">Turn down</button>`);
+      } else if (w.status === 'pending') act.push(`<span style="font-size:10px;color:var(--tx3)">Waits for ${_esc(AM.waitingFor(apCfg, 'write_off', woItem(w)).map(_apRole).join(' or '))}</span>`);
       if (canReverse && W.counts(w)) act.push(`<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="writeOffReverse('${_esc(w.id)}')">↩️ Reverse</button>`);
       return `<tr style="${['rejected', 'reversed', 'refused'].includes(w.status) ? 'opacity:.65' : ''}">
         <td style="font-size:11px">${_esc(String(w.requestedAt || '').slice(0, 10))}</td>
@@ -8080,8 +8151,10 @@ async function _writeOffAsk(w) {
     outletId: w.outletId || '', customer: String(w.customer || '').slice(0, 120), ...(w.invoiceId ? { invoiceId: w.invoiceId, invoiceNo: w.invoiceNo || '' } : {}),
     ...(w.zoneId ? { zoneId: w.zoneId } : {}), amount: window.WriteOffs.r2(w.amount), reason: String(w.reason).trim().slice(0, 200),
     status: 'pending', requestedBy: uid(), requestedByName: _user?.name || '', requestedAt: new Date().toISOString(),
+    // Chain of command: it starts with the role right above whoever asks.
+    atRole: window.ApprovalMatrix.startRole('write_off', window.ApprovalMatrix.roleOf(_apMe())), steps: [],
   });
-  showToast('Write-off asked — waiting for an ERP admin to approve', 'success');
+  showToast(`Write-off asked — waiting for ${_apWho('write_off', w.amount)}`, 'success');
   return true;
 }
 window.writeOffSubmitForm = async function() {
@@ -8111,8 +8184,22 @@ window.writeOffDecide = async function(id, approve) {
     const w = s.data() || {};
     if (w.status !== 'pending') return showToast('Already decided', 'info');
     let note = '';
+    const AM = window.ApprovalMatrix, cfg = await _apCfg(true), me = _apMe();
+    const item = { amount: w.amount, requestedBy: w.requestedBy, atRole: w.atRole || '' };
+    if (!AM.mayApprove(cfg, 'write_off', item, me)) return showToast(`This one waits for ${_apWho('write_off', w.amount, item.atRole || 'finance')} (and nobody decides their own request)`, 'warn');
+    if (approve && !AM.finalises(cfg, 'write_off', item, me)) {
+      // Over my limit: approving passes it one step up the finance chain.
+      const next = AM.nextRole('write_off', item.atRole);
+      const n = prompt(`${fmt(w.amount || 0)} is over your limit for write-offs. Approve and pass it up to ${_apRole(next)}?\n\nA note for them (optional):`, '');
+      if (n === null) return;
+      const step = { role: item.atRole, by: uid(), name: _user?.name || _user?.email || '', at: new Date().toISOString() };
+      if (n.trim()) step.note = n.trim().slice(0, 200);
+      window.__apDeciding = true;
+      try { await updateDoc(s.ref, { atRole: next, steps: [...(w.steps || []), step] }); } finally { window.__apDeciding = false; }
+      showToast(`Passed up to ${_apRole(next)} ✓`, 'success');
+      return writeOffsPage();
+    }
     if (approve) {
-      if (!window.ApprovalMatrix.mayApprove(await _apCfg(true), 'write_off', { amount: w.amount, requestedBy: w.requestedBy }, _apMe())) return showToast(`The Approval Rules give this one to: ${_apWho('write_off', w.amount)} (and nobody approves their own request)`, 'warn');
       if (!confirm(`Write off ${fmt(w.amount || 0)} owed by ${w.customer || 'the customer'}${w.invoiceNo ? ' on ' + w.invoiceNo : ''}?\nReason: ${w.reason}\n\nThe customer then owes that much less (ERP and Sales App), and it is booked as a bad-debt expense.`)) return;
     } else {
       note = prompt('Turn down this write-off? Note for Finance (required):');
@@ -8197,7 +8284,7 @@ function _ptpCards() {
   const open = all.filter(p => p.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const c = window.Promises.settings(window.__ptpCfg), can = _appRole === 'erp', dis = can ? '' : ' disabled';
   const ck = (k, label) => `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptp_${k}" ${c[k] ? 'checked' : ''}${dis}> ${label}</label>`;
-  const canCancel = ['erp', 'finance'].includes(_appRole);
+  const canCancel = _appRole === 'erp' || _finMode();
   return `<div class="card" style="margin-top:14px;padding:14px"><div style="font-weight:700;margin-bottom:8px">🤝 Payment promises</div>
     ${open.length ? `<div class="twrap" style="margin-bottom:12px"><table><thead><tr><th>Outlet</th><th style="text-align:right">Promised</th><th style="text-align:right">Paid since</th><th>By</th><th>Rep</th><th>Note</th><th></th></tr></thead><tbody>
       ${open.map(p => `<tr><td>${_esc(p.outletName || p.outletId)}</td><td style="text-align:right">${fmt(p.amount)}</td><td style="text-align:right">${fmt(p.paid || 0)}</td>
@@ -8307,7 +8394,7 @@ function _rcvRender() {
     <div class="kpi-grid" style="margin-bottom:14px">${kpi}</div>
     <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th>${B.map(b => `<th style="text-align:right">${b.label}</th>`).join('')}<th style="text-align:right">Total</th>${lpOn ? '<th title="Days late lately vs usually">Pay habit</th>' : ''}${ptpOn ? '<th>Promise</th>' : ''}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${B.length + 2 + extraCols}" style="text-align:center;color:var(--tx3);padding:30px">${st.broken ? 'No broken promises 🎉' : st.slipping ? 'Nobody is paying later than usual 🎉' : 'Nothing outstanding 🎉'}</td></tr>`}</tbody></table></div></div>
-    ${['erp', 'finance', 'director', 'saleshead'].includes(_appRole) ? _ptpCards() + _lpSettingsCard() : ''}`;
+    ${['erp', 'finance', 'accounts', 'assistant', 'director', 'saleshead'].includes(_appRole) ? _ptpCards() + _lpSettingsCard() : ''}`;
 }
 window.rcvExport = async function() {
   const A = window.__rcvAging; if (!A) return;
@@ -8326,7 +8413,7 @@ async function collections() {
   try {
     const snap = await getDocs(query(collection(_db, C('collections')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
     let rows='',pending=0,accepted=0,flagged=0,voidWaiting=0;
-    const canAskVoid = ['erp', 'finance'].includes(_appRole), canDecide = _appRole === 'erp';
+    const canAskVoid = _appRole === 'erp' || _finMode(), canDecide = _appRole === 'erp';
     const byId = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
     snap.forEach(d=>{
       const v=d.data();

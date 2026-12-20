@@ -1410,7 +1410,7 @@ describe('collections audit: no double posting, no silent edits, voids with reas
 
 describe('bad-debt write-offs: a reason, asked by Finance, approved by an ERP admin, never deleted', () => {
   const ask = (by, extra = {}) => ({ outletId: 'out1', customer: 'Kedai A', amount: 120, reason: 'Shop closed, owner gone', status: 'pending',
-    requestedBy: by, requestedByName: by, requestedAt: '2026-12-17T10:00:00Z', ...extra });
+    requestedBy: by, requestedByName: by, requestedAt: '2026-12-17T10:00:00Z', atRole: by === 'finance' ? 'head_of_accounts' : 'finance', steps: [], ...extra });
   const decide = (status, by, extra = {}) => ({ status, decidedBy: by, decidedByName: by, decidedAt: 'now', ...extra });
   beforeEach(async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -1434,6 +1434,7 @@ describe('bad-debt write-offs: a reason, asked by Finance, approved by an ERP ad
     await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { outletId: '' })), 'a customer or an invoice');
     await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { status: 'approved' })), 'not approved already');
     await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { appliedAt: 'x' })), 'the server applies it');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_writeoffs/n3'), ask('finance', { atRole: 'director' })), 'starts right above them');
     await assertFails(getDoc(doc(as('rep'), 'stsb_writeoffs/p1')), 'not for the field');
   });
   test('deciding: an ERP admin, not the person who asked (except the owner); turning down needs a note', async () => {
@@ -1534,106 +1535,162 @@ describe('fixed assets: Finance records, the server depreciates, never deleted',
   });
 });
 
-describe('roles and the Approval Rules (stsb_config/approvals)', () => {
+describe('roles and the Approval Rules: chain of command (stsb_config/approvals)', () => {
   const rules = (cfg) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_config/approvals'), cfg));
-  const pend = (by) => ({ status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now' });
+  const pend = (by, atRole, extra = {}) => ({ status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole, steps: [], ...extra });
   const bill = (total, extra = {}) => ({ billNo: 'B1', supplierId: 's1', supplierName: 'S', total, status: 'unpaid', paidAmount: 0, returnedAmount: 0, balance: total, createdBy: 'x', createdAt: 'now', ...extra });
   const decide = (by, ok, note = '') => ({ 'approval.status': ok ? 'approved' : 'rejected', 'approval.decidedBy': by, 'approval.decidedByName': by, 'approval.decidedAt': 'now', 'approval.note': note });
+  const step = (role, by) => ({ role, by, name: by, at: 'now' });
+  const passUp = (to, steps) => ({ 'approval.atRole': to, 'approval.steps': steps });
 
-  test('no rules set: Finance posts at once; an Accounts Assistant\'s entries always wait, for the Head of Accounts', async () => {
+  test('no limits set: Finance posts at once; an Accounts Assistant\'s entries wait for Finance (not skipped to the Head of Accounts)', async () => {
     await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/f1'), bill(90000)));
     await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_purchase_invoices/h1'), bill(90000)));
     await assertFails(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10)), 'an assistant never posts at once');
-    await assertFails(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10, { approval: pend('hoa') })), 'asked in their own name');
-    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10, { approval: pend('aa') })));
+    await assertFails(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10, { approval: pend('hoa', 'finance') })), 'asked in their own name');
+    await assertFails(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10, { approval: pend('aa', 'head_of_accounts') })), 'starts right above them');
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), bill(10, { approval: pend('aa', 'finance') })));
     await assertFails(updateDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), decide('aa', true)), 'not their own');
     await assertFails(updateDoc(doc(as('aa2'), 'stsb_purchase_invoices/a1'), decide('aa2', true)), 'an assistant does not approve');
-    await assertFails(updateDoc(doc(as('director'), 'stsb_purchase_invoices/a1'), decide('director', true)), 'not named by the rules');
-    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/a1'), decide('finance', true)), 'decided in their own name');
-    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/a1'), decide('hoa', true)));
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/a1'), decide('hoa', true)), 'it waits for Finance, not the Head of Accounts');
+    await assertFails(updateDoc(doc(as('director'), 'stsb_purchase_invoices/a1'), decide('director', true)), 'not their step');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/a1'), decide('hoa', true)), 'decided in their own name');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/a1'), decide('finance', true)));
     await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/a1'), decide('finance', false, 'no')), 'decided once');
     await assertFails(updateDoc(doc(as('aa'), 'stsb_purchase_invoices/a1'), { total: 99 }), 'an assistant does not change an approved bill');
   });
 
-  test('levels by amount: small ones post, big ones wait for the Director', async () => {
-    await rules({ supplier_bill: { upTo1: 1000, roles1: [], upTo2: -1, roles2: [], roles3: ['director'] } });
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), bill(500)));
-    await assertFails(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b'), bill(5000)), 'over the limit');
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b'), bill(5000, { approval: pend('finance') })));
-    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_purchase_invoices/o'), bill(5000)), 'the owner may always');
-    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/b'), decide('hoa', true)), 'the Director\'s level');
-    await assertFails(updateDoc(doc(as('director'), 'stsb_purchase_invoices/b'), decide('director', false)), 'turning down needs a note');
-    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_purchase_invoices/b'), { ...decide('director', false, 'Wrong price'), status: 'void' }));
-    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), { total: 5000, balance: 5000 }), 'raised over the limit');
+  test('limits: RM 30,000 from an Accounts Assistant climbs Finance → Head of Accounts → Director, one step at a time', async () => {
+    await rules({ supplier_bill: { limits: { finance: 5000, head_of_accounts: 20000, director: -1 } } });
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), bill(500)), 'within Finance\'s limit');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b'), bill(9000)), 'over Finance\'s limit');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b'), bill(9000, { approval: pend('finance', 'director') })), 'no skipping the Head of Accounts');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_purchase_invoices/b'), bill(9000, { approval: pend('finance', 'head_of_accounts') })));
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/b'), decide('hoa', true)), 'within the Head of Accounts\' limit: final');
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_purchase_invoices/o'), bill(50000)), 'the owner has no limit');
+
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_purchase_invoices/big'), bill(30000, { approval: pend('aa', 'finance') })));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/big'), decide('finance', true)), 'over Finance\'s limit: cannot be final');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/big'), passUp('director', [step('finance', 'finance')])), 'passes to the next role only');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/big'), passUp('head_of_accounts', [step('finance', 'hoa')])), 'the step in their own name');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/big'), passUp('head_of_accounts', [step('finance', 'finance')])));
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/big'), passUp('director', [step('finance', 'finance'), step('head_of_accounts', 'finance')])), 'no longer Finance\'s step');
+    await assertFails(updateDoc(doc(as('director'), 'stsb_purchase_invoices/big'), decide('director', true)), 'not the Director\'s step yet');
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/big'), passUp('director', [step('head_of_accounts', 'hoa')])), 'earlier steps are kept');
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/big'), passUp('director', [step('finance', 'finance'), step('head_of_accounts', 'hoa')])));
+    await assertFails(updateDoc(doc(as('director'), 'stsb_purchase_invoices/big'), decide('director', false)), 'turning down needs a note');
+    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_purchase_invoices/big'), decide('director', true)));
+
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_purchase_invoices/no'), bill(30000, { approval: pend('aa', 'finance') })));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/no'), { ...decide('finance', false, 'Wrong price'), status: 'void' }), 'a no at any step ends it');
+    await assertFails(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), { total: 9000, balance: 9000 }), 'raised over the limit');
     await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), { total: 800, balance: 800 }));
-    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_purchase_invoices/s'), { paidAmount: 800, balance: 0, status: 'paid' }), 'paid');
   });
 
-  test('payments to suppliers, expenses and journals', async () => {
-    await rules({ supplier_payment: { upTo1: -1, upTo2: -1, roles3: ['director'] }, expense: { upTo1: 100, roles1: [], roles3: ['head_of_accounts'] },
-      journal: { upTo1: -1, upTo2: -1, roles3: ['head_of_accounts'] } });
+  test('the owner and ERP super admins decide at any step; asked before the chain: any approver, once', async () => {
+    await rules({ supplier_bill: { limits: { finance: 0, head_of_accounts: 0, director: 0 } } });
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_purchase_invoices/x1'), bill(100, { approval: pend('aa', 'finance') })));
+    await assertSucceeds(updateDoc(doc(as('sa'), 'stsb_purchase_invoices/x1'), decide('sa', true)));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_purchase_invoices/old'),
+      bill(100, { approval: { status: 'pending', requestedBy: 'aa', requestedByName: 'aa', requestedAt: 'now' } })));
+    await assertFails(updateDoc(doc(as('aa2'), 'stsb_purchase_invoices/old'), decide('aa2', true)));
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_purchase_invoices/old'), decide('hoa', true)), 'waiting from before the chain: still valid');
+  });
+
+  test('payments to suppliers, expenses and journals follow the same chain', async () => {
+    await rules({ supplier_payment: { limits: { finance: 0, head_of_accounts: 0, director: -1 } }, expense: { limits: { finance: 100, head_of_accounts: -1 } },
+      journal: { limits: { finance: 0, head_of_accounts: -1 } } });
     const pay = (extra = {}) => ({ supplierId: 's1', supplierName: 'S', amount: 300, method: 'transfer', allocations: [], unapplied: 0, createdBy: 'finance', ...extra });
-    await assertFails(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay()), 'the Director approves payments');
-    await assertFails(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay({ approval: pend('finance'), allocations: [{ billId: 'b', amount: 300 }] })), 'spread only once approved');
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay({ approval: pend('finance') })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay()), 'over Finance\'s limit');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay({ approval: pend('finance', 'head_of_accounts'), allocations: [{ billId: 'b', amount: 300 }] })), 'spread only once approved');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_supplier_payments/p1'), pay({ approval: pend('finance', 'head_of_accounts') })));
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_supplier_payments/p1'), decide('hoa', true)), 'the Head of Accounts\' limit is 0');
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_supplier_payments/p1'), passUp('director', [step('head_of_accounts', 'hoa')])));
     await assertFails(updateDoc(doc(as('director'), 'stsb_supplier_payments/p1'), { ...decide('director', true), unapplied: 300 }), 'only the decision');
     await assertSucceeds(updateDoc(doc(as('director'), 'stsb_supplier_payments/p1'), decide('director', true)));
     const exp = (amount, extra = {}) => ({ date: '2026-12-18', amount, account: 6900, status: 'posted', createdBy: 'x', ...extra });
     await assertSucceeds(setDoc(doc(as('finance'), 'stsb_expenses/e1'), exp(50)));
     await assertFails(setDoc(doc(as('finance'), 'stsb_expenses/e2'), exp(500)));
-    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_expenses/e2'), exp(500)), 'within their own level');
-    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_expenses/e3'), exp(50, { approval: pend('aa') })));
-    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_expenses/e3'), { ...decide('hoa', false, 'No receipt'), status: 'void' }));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_expenses/e2'), exp(500)), 'within their own limit');
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_expenses/e3'), exp(50, { approval: pend('aa', 'finance') })));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_expenses/e3'), { ...decide('finance', false, 'No receipt'), status: 'void' }));
     const jr = (total, extra = {}) => ({ date: '2026-12-18', ref: '', memo: 'x', lines: [{ account: 1010, debit: total, credit: 0 }, { account: 1000, debit: 0, credit: total }], total, createdBy: 'finance', createdByName: 'f', createdAt: 'now', ...extra });
     const { total, ...noTotal } = jr(10);
     await assertFails(setDoc(doc(as('owner'), 'stsb_journal_requests/j0'), { ...noTotal, createdBy: 'owner' }), 'the total is needed');
-    await assertFails(setDoc(doc(as('finance'), 'stsb_journal_requests/j1'), jr(10)), 'Head of Accounts approves journals');
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_journal_requests/j1'), jr(10, { approval: pend('finance') })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_journal_requests/j1'), jr(10)), 'over Finance\'s limit');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_journal_requests/j1'), jr(10, { approval: pend('finance', 'head_of_accounts') })));
     await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_journal_requests/j1'), decide('hoa', true)));
-    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_journal_requests/j2'), jr(10, { approval: pend('finance'), status: 'refused' })));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_journal_requests/j2'), jr(10, { approval: pend('finance', 'head_of_accounts'), status: 'refused' })));
     await assertFails(updateDoc(doc(as('hoa'), 'stsb_journal_requests/j2'), decide('hoa', true)), 'refused by the server');
   });
 
-  test('the Director sees the books and decides; changes nothing else', async () => {
+  test('the Director sees the books and decides at their step; write-offs climb to the owner by default', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const d = ctx.firestore();
       await setDoc(doc(d, 'stsb_journal/j1'), { date: '2026-12-18', lines: [] });
       await setDoc(doc(d, 'stsb_invoices/i1'), { total: 10 });
       await setDoc(doc(d, 'stsb_config/whatsapp'), { token: 'secret' });
-      await setDoc(doc(d, 'stsb_writeoffs/w1'), { status: 'pending', amount: 50, requestedBy: 'finance', customer: 'A', reason: 'Closed' });
+      await setDoc(doc(d, 'stsb_writeoffs/w1'), { status: 'pending', amount: 50, requestedBy: 'finance', customer: 'A', reason: 'Closed', atRole: 'head_of_accounts', steps: [] });
     });
-    await rules({ write_off: { upTo1: -1, upTo2: -1, roles3: ['director'] } });
     for (const p of ['stsb_journal/j1', 'stsb_invoices/i1', 'stsb_orders/e1', 'stsb_config/approvals', 'stsb_writeoffs/w1']) await assertSucceeds(getDoc(doc(as('director'), p)), p);
     await assertFails(getDoc(doc(as('director'), 'stsb_config/whatsapp')), 'not the settings with keys');
     await assertFails(setDoc(doc(as('director'), 'stsb_purchase_invoices/x'), bill(10)), 'enters nothing');
     await assertFails(updateDoc(doc(as('director'), 'stsb_invoices/i1'), { total: 1 }));
     const wo = (by) => ({ status: 'approved', decidedBy: by, decidedByName: by, decidedAt: 'now' });
-    await assertFails(updateDoc(doc(as('sa'), 'stsb_writeoffs/w1'), wo('sa')), 'the rules give write-offs to the Director');
-    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_writeoffs/w1'), wo('director')));
+    await assertFails(updateDoc(doc(as('director'), 'stsb_writeoffs/w1'), wo('director')), 'waits for the Head of Accounts');
+    await assertFails(updateDoc(doc(as('hoa'), 'stsb_writeoffs/w1'), wo('hoa')), 'no limit set: the Head of Accounts passes it up');
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_writeoffs/w1'), { atRole: 'director', steps: [step('head_of_accounts', 'hoa')] }));
+    await assertFails(updateDoc(doc(as('director'), 'stsb_writeoffs/w1'), wo('director')), 'the Director passes it up too');
+    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_writeoffs/w1'), { atRole: 'super_admin', steps: [step('head_of_accounts', 'hoa'), step('director', 'director')] }));
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_writeoffs/w1'), wo('owner')));
     await assertFails(updateDoc(doc(as('director'), 'stsb_writeoffs/w1'), { status: 'reversed', reversedBy: 'director', reversedByName: 'd', reversedAt: 'now', reverseReason: 'Paid' }), 'reversing stays with ERP admins');
+    const ask = (by, atRole) => ({ outletId: 'o1', customer: 'A', amount: 20, reason: 'Shop closed', status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole, steps: [] });
+    await assertFails(setDoc(doc(as('aa'), 'stsb_writeoffs/w2'), ask('aa', 'head_of_accounts')), 'an assistant\'s starts with Finance');
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_writeoffs/w2'), ask('aa', 'finance')));
   });
 
-  test('Head of Sales: orders and sales data, discounts by the rules; not the books', async () => {
+  test('Head of Sales: discounts at their step of the sales chain; not the books', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const d = ctx.firestore();
-      await setDoc(doc(d, 'stsb_orders/d1'), { repId: 'rep', total: 900, discount: 80, discountStatus: 'pending', status: 'pending_discount' });
+      await setDoc(doc(d, 'stsb_orders/d1'), { repId: 'rep', total: 900, discount: 80, discountStatus: 'pending', status: 'pending_discount', discountAtRole: 'head_of_sales', discountSteps: [] });
+      await setDoc(doc(d, 'stsb_orders/d2'), { repId: 'rep', total: 900, discount: 800, discountStatus: 'pending', status: 'pending_discount', discountAtRole: 'head_of_sales', discountSteps: [] });
       await setDoc(doc(d, 'stsb_journal/j1'), { date: '2026-12-18', lines: [] });
     });
     await assertSucceeds(getDoc(doc(as('hos'), 'stsb_orders/e1')));
     await assertFails(getDoc(doc(as('hos'), 'stsb_journal/j1')), 'not the books');
     const ok = { discountStatus: 'approved', status: 'processing', discountReviewedBy: 'hos', discountReviewedByName: 'Siti', discountReviewedAt: 'now', discountComment: '' };
-    await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d1'), ok), 'no rules: the owner / super admins decide');
-    await rules({ discount: { upTo1: 100, roles1: ['head_of_sales'], upTo2: -1, roles2: [], roles3: ['director'] } });
+    await rules({ discount: { limits: { sub_admin: 50, head_of_sales: 100, director: -1 } } });
+    await assertFails(updateDoc(doc(as('director'), 'stsb_orders/d1'), { ...ok, discountReviewedBy: 'director' }), 'waits for the Head of Sales');
     await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d1'), { ...ok, total: 1 }), 'only the decision');
     await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d1'), { ...ok, status: 'delivered' }), 'approved goes to processing');
     await assertSucceeds(updateDoc(doc(as('hos'), 'stsb_orders/d1'), ok));
+    await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d2'), ok), 'over their limit');
+    await assertSucceeds(updateDoc(doc(as('hos'), 'stsb_orders/d2'), { discountAtRole: 'director', discountSteps: [step('head_of_sales', 'hos')] }));
+    await assertSucceeds(updateDoc(doc(as('director'), 'stsb_orders/d2'), { ...ok, discountReviewedBy: 'director' }));
   });
 
-  test('stock approvals by value; an Accounts Assistant does not close a day; only the owner gives ERP roles', async () => {
-    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_stock_requests/r1'), { status: 'pending_approval', estimatedValue: 5000, requestedBy: 'wm', invId: 'i', type: 'damage' }));
+  test('Sales App: a discount passed up to the Head of Sales, then the Director', async () => {
+    await rules({ discount: { limits: { sub_admin: 50, head_of_sales: 100, director: -1 } } });
+    const disc = (amount, atRole, steps = []) => ({ createdBy: 'rep', status: 'Pending', erpHeld: true, subtotal: 1000, total: 1000, zoneId: 'z1',
+      discount: { amount, type: 'amount', status: 'pending', atRole, steps } });
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'orders/sd1'), disc(500, 'head_of_sales', [step('sub_admin', 'sub')])));
+    await assertSucceeds(getDoc(doc(as('hos'), 'orders/sd1')));
+    const decided = (by, status, total) => ({ discount: { amount: 500, type: 'amount', status, atRole: 'head_of_sales', steps: [step('sub_admin', 'sub')], decidedBy: by }, status: 'Confirmed', total, erpHeld: false });
+    await assertFails(updateDoc(doc(as('director'), 'orders/sd1'), decided('director', 'approved', 500)), 'not the Director\'s step yet');
+    await assertFails(updateDoc(doc(as('hos'), 'orders/sd1'), decided('hos', 'approved', 500)), 'over the Head of Sales\' limit');
+    await assertFails(updateDoc(doc(as('hos'), 'orders/sd1'), { discount: { amount: 500, type: 'amount', status: 'pending', atRole: 'super_admin', steps: [step('sub_admin', 'sub'), step('head_of_sales', 'hos')] } }), 'no skipping the Director');
+    await assertSucceeds(updateDoc(doc(as('hos'), 'orders/sd1'), { discount: { amount: 500, type: 'amount', status: 'pending', atRole: 'director', steps: [step('sub_admin', 'sub'), step('head_of_sales', 'hos')] } }));
+    await assertFails(updateDoc(doc(as('director'), 'orders/sd1'), { discount: { amount: 1, type: 'amount', status: 'approved', atRole: 'director', steps: [], decidedBy: 'director' } }), 'the amount stays');
+    await assertSucceeds(updateDoc(doc(as('director'), 'orders/sd1'), { discount: { amount: 500, type: 'amount', status: 'approved', atRole: 'director', steps: [step('sub_admin', 'sub'), step('head_of_sales', 'hos')], decidedBy: 'director' }, status: 'Confirmed', total: 500, erpHeld: false }));
+  });
+
+  test('stock approvals climb the warehouse chain; an Accounts Assistant does not close a day; only the owner gives ERP roles', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'stsb_stock_requests/r1'), { status: 'pending_approval', estimatedValue: 5000, requestedBy: 'store', invId: 'i', type: 'damage', atRole: 'warehouse_manager', steps: [] }));
     const st = (by) => ({ status: 'approved', approvedBy: by, approvedByName: by, decidedAt: 'now', decisionNote: '' });
-    await rules({ stock: { upTo1: 1000, roles1: ['warehouse_manager'], upTo2: -1, roles2: [], roles3: ['director'] } });
-    await assertFails(updateDoc(doc(as('sa'), 'stsb_stock_requests/r1'), st('sa')), 'over 1000: the Director');
+    await rules({ stock: { limits: { warehouse_manager: 1000, director: -1 } } });
+    await assertFails(updateDoc(doc(as('director'), 'stsb_stock_requests/r1'), st('director')), 'the Warehouse Manager\'s step first');
+    await assertFails(updateDoc(doc(as('wm'), 'stsb_stock_requests/r1'), st('wm')), 'over 1000');
+    await assertSucceeds(updateDoc(doc(as('wm'), 'stsb_stock_requests/r1'), { atRole: 'director', steps: [step('warehouse_manager', 'wm')] }));
     await assertSucceeds(updateDoc(doc(as('director'), 'stsb_stock_requests/r1'), st('director')));
     const close = (by) => ({ date: '2026-12-18', bookCash: 10, countedCash: 10, difference: 0, by });
     await assertFails(setDoc(doc(as('aa'), 'stsb_day_closes/2026-12-18'), close('aa')));
@@ -1669,16 +1726,17 @@ describe('Month-end close: closed months are locked', () => {
   };
   const closeNov = () => env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'stsb_period_close/state'), { through: '2026-11', prev: '', action: 'close', month: '2026-11', by: 'hoa', logId: 'L0' }));
 
-  test('closing: Finance or the Head of Accounts, a month that has ended, with its log entry', async () => {
+  test('closing: the Head of Accounts (chain of command: Finance prepares), a month that has ended, with its log entry', async () => {
     await assertFails(pc('aa', 'close', '2026-10', '', '2026-10'), 'an Accounts Assistant does not close');
+    await assertFails(pc('finance', 'close', '2026-10', '', '2026-10'), 'Finance does not close');
     await assertFails(pc('director', 'close', '2026-10', '', '2026-10'), 'a Director reopens, not closes');
     await assertFails(pc('rep', 'close', '2026-10', '', '2026-10'));
     await assertFails(pc('hoa', 'close', '2099-01', '', '2099-01'), 'a month that has not ended');
     await assertFails(pc('hoa', 'close', '2026-10', '', '2026-10', { log: { to: '2026-09' } }), 'the log must match');
     await assertSucceeds(pc('hoa', 'close', '2026-10', '', '2026-10'));
-    await assertFails(pc('finance', 'close', '2026-09', '2026-10', '2026-09'), 'closing goes forward only');
-    await assertFails(pc('finance', 'close', '2026-11', '', '2026-11'), 'prev must be what was closed');
-    await assertSucceeds(pc('finance', 'close', '2026-11', '2026-10', '2026-11'));
+    await assertFails(pc('hoa', 'close', '2026-09', '2026-10', '2026-09'), 'closing goes forward only');
+    await assertFails(pc('hoa', 'close', '2026-11', '', '2026-11'), 'prev must be what was closed');
+    await assertSucceeds(pc('hoa', 'close', '2026-11', '2026-10', '2026-11'));
     // A state change without its log entry
     await assertFails(setDoc(doc(as('owner'), 'stsb_period_close/state'), { through: '2026-11', prev: '2026-11', action: 'close', month: '2026-11', by: 'owner', logId: 'nope', at: 't' }));
     await assertSucceeds(getDoc(doc(as('director'), 'stsb_period_close/state')));
@@ -1729,8 +1787,8 @@ describe('Month-end close: closed months are locked', () => {
 describe('Budget vs Actual: who sets budgets', () => {
   const bud = (uid, extra = {}) => ({ year: '2026', lines: { 6100: [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000] }, alertAt: 90, whatsapp: false,
     updatedBy: uid, updatedByName: uid, updatedAt: '2026-12-20T02:00:00.000Z', ...extra });
-  test('Finance, the Head of Accounts or the owner set them; the Director and the finance roles read them', async () => {
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance')));
+  test('the Head of Accounts or the owner set them; Finance, the Director and the Accounts Assistant read them', async () => {
+    await assertFails(setDoc(doc(as('finance'), 'stsb_budgets/2026'), bud('finance')), 'Finance reads only');
     await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_budgets/2026'), bud('hoa')));
     await assertSucceeds(setDoc(doc(as('owner'), 'stsb_budgets/2027'), bud('owner', { year: '2027' })));
     await assertFails(setDoc(doc(as('aa'), 'stsb_budgets/2026'), bud('aa')), 'an Accounts Assistant reads only');
@@ -1820,7 +1878,7 @@ describe('Bank statement import', () => {
   test('Finance imports a statement and its lines; the Director reads; nobody changes or deletes a statement', async () => {
     await seed();
     await assertSucceeds(setDoc(doc(as('finance'), 'stsb_bank_statements/s2'), stmt('finance')));
-    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_bank_statements/s3'), stmt('aa')));
+    await assertFails(setDoc(doc(as('aa'), 'stsb_bank_statements/s3'), stmt('aa')), 'not an Accounts Assistant');
     await assertFails(setDoc(doc(as('director'), 'stsb_bank_statements/s4'), stmt('director')));
     await assertFails(setDoc(doc(as('finance'), 'stsb_bank_statements/s5'), stmt('hoa')), 'in someone else\'s name');
     await assertFails(setDoc(doc(as('finance'), 'stsb_bank_statements/s6'), stmt('finance', { lineCount: 9000 })));
@@ -1844,7 +1902,8 @@ describe('Bank statement import', () => {
     await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('hoa', { status: 'matched', entryIds: ['e1'] })), 'in someone else\'s name');
     await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'matched', entryIds: ['e1'], amount: -20 })), 'the amount stays');
     await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'gone' })));
-    await assertSucceeds(updateDoc(doc(as('aa'), 'stsb_bank_lines/L1'), by('aa', { status: 'posted', journalRequestId: 'j1' })));
+    await assertFails(updateDoc(doc(as('aa'), 'stsb_bank_lines/L1'), by('aa', { status: 'posted', journalRequestId: 'j1' })), 'bank work is not an Accounts Assistant\'s');
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'posted', journalRequestId: 'j1' })));
     await assertFails(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'ignored', note: '' })), 'a reason to set aside');
     await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_bank_lines/L1'), by('finance', { status: 'ignored', note: 'reversed next day' })));
     await assertFails(updateDoc(doc(as('director'), 'stsb_bank_lines/L1'), by('director', { status: 'open' })), 'the Director only looks');
@@ -1891,19 +1950,20 @@ describe('Cash forecast plan and weekly snapshots', () => {
   const plan = (by, extra = {}) => ({ minBalance: 20000, payDay: 7, newSales: true, newPurchases: true,
     items: [{ id: 'a', label: 'Loan', dir: 'out', amount: 3000, date: '2027-01-05', repeat: 'monthly' }], updatedBy: by, updatedByName: by, updatedAt: 'now', ...extra });
   const snap = (by, extra = {}) => ({ weekStart: '2026-12-14', at: 'now', by, opening: 10000, weeks: [{ from: '2026-12-16', to: '2026-12-20', in: 1, out: 2, close: 3 }], ...extra });
-  test('Finance sets the plan; the Director reads it; others cannot', async () => {
+  test('the Head of Accounts sets the plan; Finance and the Director read it; others cannot', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const d = ctx.firestore();
       await setDoc(doc(d, 'stsb_users/finance'), { role: 'finance', status: 'active' });
       await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
       await setDoc(doc(d, 'stsb_users/asst'), { role: 'accounts_assistant', status: 'active' });
     });
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance')));
-    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/other'), plan('finance')), 'only main');
-    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { payDay: 40 })), 'a real pay day');
-    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { minBalance: -5 })));
-    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('someone')), 'stamped with who');
-    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance', { extra: 1 })));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_cash_plan/main'), plan('hoa')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_cash_plan/main'), plan('finance')), 'Finance reads only');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_cash_plan/other'), plan('hoa')), 'only main');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_cash_plan/main'), plan('hoa', { payDay: 40 })), 'a real pay day');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_cash_plan/main'), plan('hoa', { minBalance: -5 })));
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_cash_plan/main'), plan('someone')), 'stamped with who');
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_cash_plan/main'), plan('hoa', { extra: 1 })));
     await assertFails(setDoc(doc(as('director'), 'stsb_cash_plan/main'), plan('director')), 'the Director only reads');
     await assertFails(setDoc(doc(as('asst'), 'stsb_cash_plan/main'), plan('asst')), 'an Accounts Assistant only reads');
     await assertSucceeds(getDoc(doc(as('director'), 'stsb_cash_plan/main')));
@@ -1924,7 +1984,7 @@ describe('Cash forecast plan and weekly snapshots', () => {
 describe('Supplier payment runs', () => {
   const run = (by, extra = {}) => ({ no: 'PR-261221-0900', payDate: '2026-12-21', method: 'transfer', note: '',
     lines: [{ billId: 'b1', billNo: 'B1', supplierId: 's1', supplierName: 'Dairy', due: '2026-12-01', amount: 500 }], total: 500, count: 1, suppliers: 1,
-    status: 'submitted', approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now' }, createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+    status: 'submitted', approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole: 'head_of_accounts', steps: [] }, createdBy: by, createdByName: by, createdAt: 'now', ...extra });
   test('Finance submits; the approver decides; Finance can cancel while it waits', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const d = ctx.firestore();
@@ -1939,6 +1999,7 @@ describe('Supplier payment runs', () => {
     await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r5'), run('finance', { method: 'crypto' })));
     await assertFails(setDoc(doc(as('finance'), 'stsb_pay_runs/r6'), run('finance', { postedAt: 'x' })), 'server fields');
     await assertFails(setDoc(doc(as('rep'), 'stsb_pay_runs/r7'), run('rep')));
+    await assertFails(setDoc(doc(as('aa'), 'stsb_pay_runs/r8'), run('aa', { approval: { status: 'pending', requestedBy: 'aa', requestedByName: 'aa', requestedAt: 'now', atRole: 'finance', steps: [] } })), 'payment runs are not an Accounts Assistant\'s');
     await assertSucceeds(getDoc(doc(as('director'), 'stsb_pay_runs/r1')));
     await assertFails(getDoc(doc(as('rep'), 'stsb_pay_runs/r1')));
     // Nobody approves their own; the Head of Accounts may
@@ -2018,7 +2079,7 @@ describe('Credit review', () => {
   const from = { paymentType: 'credit', creditLimit: 5000, creditTerm: '30', creditCustomDays: 0 };
   const chg = (by, extra = {}) => ({ outletId: 'out1', outletName: 'Kedai', zoneId: 'z1', repId: 'rep', action: 'raise', suggested: true, from,
     to: { ...from, creditLimit: 6500 }, increase: 1500, reasons: [], note: '', status: 'submitted', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
-  const pending = (by) => ({ approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now' } });
+  const pending = (by, atRole) => ({ approval: { status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole, steps: [] } });
   test('Finance asks; a raise follows the Approval Rules against the real limit; only the server changes the outlet', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const d = ctx.firestore();
@@ -2027,15 +2088,16 @@ describe('Credit review', () => {
       await setDoc(doc(d, 'stsb_users/director'), { role: 'director', status: 'active' });
       await setDoc(doc(d, 'stsb_users/hos'), { role: 'head_of_sales', status: 'active' });
       await setDoc(doc(d, 'outlets/out1'), { name: 'Kedai', paymentType: 'credit', creditLimit: 5000, creditTerm: '30', zoneId: 'z1' });
-      await setDoc(doc(d, 'stsb_config/approvals'), { credit_limit: { upTo1: 1000, roles1: [], upTo2: -1, roles2: [], roles3: ['director'] } });
+      await setDoc(doc(d, 'stsb_config/approvals'), { credit_limit: { limits: { finance: 1000, head_of_accounts: 0, director: -1 } } });
     });
-    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance')), 'a 1,500 raise needs the Director');
-    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance', pending('finance'))));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance')), 'a 1,500 raise is over Finance\'s limit');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance', pending('finance', 'director'))), 'it starts with the Head of Accounts');
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c1'), chg('finance', pending('finance', 'head_of_accounts'))));
     await assertSucceeds(setDoc(doc(as('finance'), 'stsb_credit_changes/c2'), chg('finance', { to: { ...from, creditLimit: 5800 }, increase: 800 })), 'small raise: no approval');
     await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c3'), chg('finance', { from: { ...from, creditLimit: 6000 }, increase: 500 })), 'from must be the real limit');
     await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c4'), chg('finance', { increase: 0 })), 'the increase can\'t be understated');
     await assertFails(setDoc(doc(as('aa'), 'stsb_credit_changes/c5'), chg('aa', { to: { ...from, creditLimit: 5500 }, increase: 500 })), 'an Accounts Assistant always asks');
-    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_credit_changes/c5'), chg('aa', { to: { ...from, creditLimit: 5500 }, increase: 500, ...pending('aa') })));
+    await assertSucceeds(setDoc(doc(as('aa'), 'stsb_credit_changes/c5'), chg('aa', { to: { ...from, creditLimit: 5500 }, increase: 500, ...pending('aa', 'finance') })));
     await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c6'), chg('finance', { status: 'applied', to: { ...from, creditLimit: 4000 }, increase: 0 })));
     await assertFails(setDoc(doc(as('finance'), 'stsb_credit_changes/c7'), chg('finance', { appliedAt: 'x', to: { ...from, creditLimit: 4000 }, increase: 0 })));
     await assertFails(setDoc(doc(as('rep'), 'stsb_credit_changes/c8'), chg('rep', { to: { ...from, creditLimit: 4000 }, increase: 0 })));
@@ -2043,7 +2105,10 @@ describe('Credit review', () => {
     for (const who of ['director', 'hos', 'finance']) await assertSucceeds(getDoc(doc(as(who), 'stsb_credit_changes/c1')), who);
     await assertFails(getDoc(doc(as('rep'), 'stsb_credit_changes/c1')));
     const decide = (who, status) => updateDoc(doc(as(who), 'stsb_credit_changes/c1'), { 'approval.status': status, 'approval.decidedBy': who, 'approval.decidedByName': who, 'approval.decidedAt': 'now', 'approval.note': status === 'rejected' ? 'no' : '' });
-    await assertFails(decide('finance', 'approved'), 'not the Director');
+    await assertFails(decide('finance', 'approved'), 'not their own');
+    await assertFails(decide('director', 'approved'), 'the Head of Accounts\' step first');
+    await assertFails(decide('hoa', 'approved'), 'over the Head of Accounts\' limit');
+    await assertSucceeds(updateDoc(doc(as('hoa'), 'stsb_credit_changes/c1'), { 'approval.atRole': 'director', 'approval.steps': [{ role: 'head_of_accounts', by: 'hoa', name: 'hoa', at: 'now' }] }));
     await assertFails(updateDoc(doc(as('finance'), 'stsb_credit_changes/c1'), { increase: 0 }));
     await assertSucceeds(decide('director', 'approved'));
     await assertFails(deleteDoc(doc(as('owner'), 'stsb_credit_changes/c2')));

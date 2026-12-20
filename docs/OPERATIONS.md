@@ -1094,3 +1094,34 @@ On the product screen of New Order, **📷 / 📋** (next to the category list) 
 - **Director dashboard:** a **😴 Outlets stopped ordering** card: sales at risk, lost, not asked why, won back this month and the biggest ones.
 - Stored in `stsb_quiet_outlets`, `stsb_quiet_reasons` and `stsb_quiet_wins`; settings `stsb_config/quietOutlets`; logic: `functions/quiet-outlets.js` (copy: `js/quiet-outlets.js`; tests: `tests/quiet-outlets.test.js`).
 
+
+## 54. Chain of command (ERP → Approval Rules, Approvals inbox, Sales App)
+
+- **What it is:** every request climbs one step at a time. Nobody skips a step, and nobody decides their own request (the owner excepted).
+  - **Finance:** Accounts Assistant (enters) → Finance → Head of Accounts → Director → Owner. Kinds: supplier bills, supplier payments, expenses, journals, credit limits, write-offs.
+  - **Sales:** Sales Rep → Regional Manager → Head of Sales → Director → Owner. Kind: discounts.
+  - **Warehouse:** Storeman → Warehouse Manager → Director → Owner. Kind: stock requests.
+- **How a request moves:**
+  - it starts with the first role above the person who asked;
+  - each step approves finally when the amount is within its limit; otherwise **Approve** passes it to the next role, and the step is kept (who, when, any note);
+  - a rejection at any step is final;
+  - the owner and ERP super admins can decide at any step, with no limit.
+- **Limits:** ERP → Approval Rules shows each chain with a limit per role:
+  - blank means no limit (that role always finalises);
+  - 0 means the role checks and passes everything up;
+  - limits cannot go down as you climb the chain.
+  - Defaults keep the old behaviour, except write-offs: Finance, the Head of Accounts and the Director check and pass up, so the owner decides.
+- **Alerts** (`approvalAlerts`, `discountChainAlert`):
+  - each step tells only the people holding the next role (a Regional Manager only for their own zone);
+  - when nobody holds a role, the item moves up automatically ("passed up: nobody holds the role");
+  - with **Escalate after N reminders** set, an item nobody decides moves up by itself.
+- **ERP:** the Approvals inbox, write-offs, stock approvals and discounts show the trail ("Passed up by …") and the button reads **Approve → Head of Accounts** when it passes up. Approval history adds a **via** column.
+- **Sales App:**
+  - a rep's discount waits for the Regional Manager first;
+  - a Regional Manager above their limit passes it up from the order;
+  - the Regional Manager, Head of Sales and Director get a **🏷️ Discounts to approve** tile: approve (final or passed up) or reject. The order goes to the ERP only once it is final.
+- **Who does what:**
+  - Accounts Assistant: enters bills, expenses, receipts, journals and write-offs. Every entry waits for Finance. No bank import or matching, payment runs, budgets, month close or approving;
+  - Finance: posts and matches bank statements, makes payment runs and approves within its limit. Budgets and the cash plan are read-only;
+  - Head of Accounts: closes the month, sets budgets and the cash plan, approves within its limit.
+- Settings: `stsb_config/approvals` (`{kind: {limits: {role: amount}}}`, `alerts.escalateAfter`); logic: `functions/approval-matrix.js` (copy: `js/approval-matrix.js`; Sales App: `js/discount-chain.js`); tests: `tests/approval-matrix.test.js`, `tests/chain-of-command.test.js`, emulator `rules.test.js`.

@@ -485,6 +485,8 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read: if isSignedIn() && (
           _isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isDic(ud()) || _isCashier(ud())
+          // Chain of command: discounts passed up to them (Sales App → Discounts to approve).
+          || stsbActive('head_of_sales') || stsbActive('director')
           || (_isDriver(ud()) && resource.data.get('driverId', '') == request.auth.uid)
           // Portal: can only read their own orders
           || (isPortalUser() && resource.data.createdBy == request.auth.uid)
@@ -496,6 +498,31 @@ service cloud.firestore {
         );
       allow update: if isSignedIn() && (
           _isAdminOrSub(ud())
+          // Chain of command: the Head of Sales or the Director decides a
+          // discount passed up to them (discount.atRole) — finally when it is
+          // within their limit, else one step up — never their own order.
+          || (
+            (stsbActive('head_of_sales') || stsbActive('director'))
+            && resource.data.get('discount', null) != null
+            && resource.data.discount.get('status', '') == 'pending'
+            && resource.data.discount.get('atRole', '') == stsbProfile().get('role', '')
+            && resource.data.get('createdBy', '') != request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['discount', 'status', 'total', 'erpHeld', 'approvedBy', 'approvedAt', 'approvedByName', 'updatedAt'])
+            && request.resource.data.discount.get('amount', 0) == resource.data.discount.get('amount', 0)
+            && (
+              (request.resource.data.discount.get('status', '') == 'rejected'
+                && request.resource.data.discount.get('decidedBy', '') == request.auth.uid)
+              || (request.resource.data.discount.get('status', '') == 'approved'
+                && request.resource.data.discount.get('decidedBy', '') == request.auth.uid
+                && _chCovers('discount', stsbProfile().get('role', ''), resource.data.discount.get('amount', 0)))
+              || (request.resource.data.discount.get('status', '') == 'pending'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['discount', 'updatedAt'])
+                && !_chCovers('discount', stsbProfile().get('role', ''), resource.data.discount.get('amount', 0))
+                && _chPassed('discount', resource.data.discount.get('atRole', ''), request.resource.data.discount.get('atRole', ''),
+                     resource.data.discount.get('steps', []), request.resource.data.discount.get('steps', [])))
+            )
+          )
           || (
             _isSalesRep(ud())
             && resource.data.createdBy == request.auth.uid
@@ -1414,73 +1441,124 @@ service cloud.firestore {
     function isStsbHrAdmin() { return isStsbERPAdmin() || isStsbHr(); }
     function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic() || isStsbWarehouseMgr(); }
 
-    // ── Approval Rules (stsb_config/approvals; functions/approval-matrix.js
-    // does the same in the ERP and on the server: keep them in step).
-    // Per kind: amount <= upTo1 → roles1, <= upTo2 → roles2, else roles3
-    // (upTo -1: level not used). For the finance entries an empty list means
-    // no approval is needed. 'super_admin' stands for the ERP super admins.
+    // ── Approval Rules: chain of command (stsb_config/approvals;
+    // functions/approval-matrix.js does the same in the ERP and on the
+    // server: keep them in step). A request climbs one step at a time:
+    //   finance    accounts_assistant → finance → head_of_accounts → director → super_admin
+    //   sales      sales_rep → sub_admin → head_of_sales → director → super_admin
+    //   warehouse  storeman → warehouse_manager → director → super_admin
+    // The waiting step is atRole; the person at that step finalises it when
+    // the amount is within their limit (cfg[kind].limits[role]; -1 = no
+    // limit), else approving passes it to the next role up and adds a step.
+    // 'super_admin' stands for the owner and the ERP super admins: they may
+    // decide at any step. Items asked for before the chain (no atRole) are
+    // decided once by any approver of their chain.
     function _apCfg() {
       return exists(/databases/$(database)/documents/stsb_config/approvals)
         ? get(/databases/$(database)/documents/stsb_config/approvals).data : {};
     }
     function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit']; }
-    function _apDefault(kind) {
-      return _apFinanceKind(kind) ? [] : (kind == 'stock' ? ['super_admin', 'warehouse_manager'] : ['super_admin']);
+    // Finance entries: posted at once within the person's limit, else they wait.
+    function _chArea(kind) { return kind == 'discount' ? 'sales' : (kind == 'stock' ? 'warehouse' : 'finance'); }
+    // The next role up, by area (the key: the role now).
+    function _chNextMap(kind) {
+      return _chArea(kind) == 'finance'
+        ? {'accounts_assistant': 'finance', 'finance': 'head_of_accounts', 'head_of_accounts': 'director', 'director': 'super_admin'}
+        : (_chArea(kind) == 'sales'
+          ? {'sales_rep': 'sub_admin', 'sub_admin': 'head_of_sales', 'head_of_sales': 'director', 'director': 'super_admin'}
+          : {'storeman': 'warehouse_manager', 'warehouse_manager': 'director', 'director': 'super_admin'});
     }
-    // The roles of the level the amount falls in, as set (may be empty).
-    function _apLevel(kind, amt) {
-      let m = _apCfg().get(kind, {});
-      return amt <= m.get('upTo1', -1) ? m.get('roles1', [])
-        : (amt <= m.get('upTo2', -1) ? m.get('roles2', []) : m.get('roles3', _apDefault(kind)));
+    function _chDeciders(kind) {
+      return _chArea(kind) == 'finance' ? ['finance', 'head_of_accounts', 'director']
+        : (_chArea(kind) == 'sales' ? ['sub_admin', 'head_of_sales', 'director'] : ['warehouse_manager', 'director']);
     }
-    // Who approves (never empty): an empty level falls back to Finance /
-    // the defaults.
-    function _apApprovers(kind, amt) {
-      let r = _apLevel(kind, amt);
-      return r.size() > 0 ? r : (_apFinanceKind(kind) ? ['head_of_accounts', 'finance', 'super_admin'] : _apDefault(kind));
+    function _chNext(kind, role) { return _chNextMap(kind).get(role, ''); }
+    // The role the signed-in person counts as ('' when not active).
+    function _chRole() { return isSignedIn() ? _chRoleOf(stsbProfile()) : ''; }
+    function _chRoleOf(p) {
+      return _isOwner(p) ? 'super_admin' : (p.get('status', 'active') == 'active' ? p.get('role', '') : '');
     }
-    // Is the signed-in person one of these roles (ERP admins count as super_admin)?
-    function _apInRoles(roles) {
-      return isSignedIn() && (
-        stsbProfile().get('isOwner', false) == true && isStsbERPAdmin()
-        || ('super_admin' in roles && isStsbERPAdmin())
-        || (stsbProfile().get('role', '') in roles
-            && stsbProfile().get('role', '') in ['director', 'head_of_accounts', 'finance', 'head_of_sales', 'warehouse_manager']
-            && stsbProfile().get('status', 'active') == 'active'));
+    // Where a request by someone of this role starts: the role right above them.
+    function _chStart(kind, me) { return _chNextMap(kind).get(me, _chDeciders(kind)[0]); }
+    // A role's limit when none is set: write-offs climb to the owner;
+    // everything else is finalised by the first step (what happened before).
+    function _chDefault(kind) { return kind == 'write_off' ? 0 : -1; }
+    // May this role finalise this amount?
+    function _chCovers(kind, role, amt) {
+      let l = _apCfg().get(kind, {}).get('limits', {}).get(role, _chDefault(kind));
+      return role == 'super_admin'
+        || (role in _chDeciders(kind) && (l == -1 || (l is number && l >= 0 && amt <= l)));
     }
-    // May they decide this item? Nobody approves their own, except the owner.
-    function _apMay(kind, amt, requester) {
-      return _apInRoles(_apApprovers(kind, amt))
-        && (requester != request.auth.uid || (stsbProfile().get('isOwner', false) == true && isStsbERPAdmin()));
+    // May someone of role me act on an item waiting at atRole ('' before
+    // the chain)? Nobody acts on their own request, except the owner.
+    function _chMay(kind, me, atRole, requester) {
+      return me != ''
+        && (requester != request.auth.uid || (me == 'super_admin' && stsbProfile().get('isOwner', false) == true))
+        && (me == 'super_admin' || (atRole == '' ? me in _chDeciders(kind) : me == atRole));
     }
-    // A finance entry posted at once: not by an Accounts Assistant, and the
-    // amount's level needs nobody or names the person who enters it.
+    // Is approving final (else it must pass up)?
+    function _chFinal(kind, me, atRole, amt) { return me == 'super_admin' || atRole == '' || _chCovers(kind, atRole, amt); }
+    // A step of a status-kept item (write-offs, stock requests, ERP order
+    // discounts). _chDecideOk: a decision (approve: it approves, which must
+    // be within the step's limit). _chPassOk: passed one step up.
+    function _chDecideOk(kind, atRole, requester, amt, approve) {
+      let me = _chRole();
+      return _chMay(kind, me, atRole, requester) && (!approve || _chFinal(kind, me, atRole, amt));
+    }
+    function _chPassOk(kind, atRole, requester, amt, oSteps, nAt, nSteps) {
+      let me = _chRole();
+      return _chMay(kind, me, atRole, requester) && !_chFinal(kind, me, atRole, amt) && _chPassed(kind, atRole, nAt, oSteps, nSteps);
+    }
+    // Passing up: the next role, and exactly one new step by the signed-in person.
+    function _chPassed(kind, oAt, nAt, oSteps, nSteps) {
+      return oAt != '' && nAt == _chNext(kind, oAt) && nAt != ''
+        && nSteps is list && nSteps.size() == oSteps.size() + 1 && nSteps.size() <= 6
+        && nSteps == oSteps.concat([nSteps[oSteps.size()]])
+        && nSteps[oSteps.size()].get('by', '') == request.auth.uid
+        && nSteps[oSteps.size()].get('role', '') == oAt;
+    }
+    // A finance entry posted at once: not by an Accounts Assistant, and
+    // within the person's own limit (the owner and ERP super admins: any).
     function _apDirectOk(kind, amt) {
-      return !isStsbAcctAsst() && (_apLevel(kind, amt).size() == 0 || _apInRoles(_apApprovers(kind, amt)));
+      return !isStsbAcctAsst() && _chCovers(kind, _chRole(), amt);
     }
-    // A new finance entry: posted at once (no approval) or waiting, asked in
-    // the person's own name.
+    function _apPendingOk(kind, a) {
+      return a.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps'])
+        && a.status == 'pending' && a.requestedBy == request.auth.uid
+        && a.get('atRole', '') == _chStart(kind, _chRole()) && a.get('steps', []) == [];
+    }
+    // A new finance entry: posted at once (no approval) or waiting with the
+    // person right above whoever asked, in their own name.
     function _apCreateOk(kind, amt) {
       let a = request.resource.data.get('approval', null);
-      return amt is number && (a == null ? _apDirectOk(kind, amt)
-        : (a.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt'])
-           && a.status == 'pending' && a.requestedBy == request.auth.uid));
+      return amt is number && (a == null ? _apDirectOk(kind, amt) : _apPendingOk(kind, a));
     }
-    // Approving or turning down a waiting entry: only the approval (and, for
-    // a bill or expense turned down, status void) changes.
+    // Deciding a waiting entry: only the approval (and, for a bill or expense
+    // turned down, status void) changes. Final (approved / rejected) at a
+    // step that covers the amount, or passed one step up.
     function _apDecision(kind, amt) {
       let o = resource.data.get('approval', null);
       let n = request.resource.data.get('approval', null);
       return o != null && n != null && o.get('status', '') == 'pending'
-        && n.get('status', '') in ['approved', 'rejected']
-        && n.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'decidedBy', 'decidedByName', 'decidedAt', 'note'])
+        && n.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps', 'decidedBy', 'decidedByName', 'decidedAt', 'note'])
         && n.requestedBy == o.requestedBy && n.get('requestedAt', '') == o.get('requestedAt', '')
-        && n.decidedBy == request.auth.uid
-        && (n.status == 'approved' || n.get('note', '') is string && n.get('note', '').size() > 0)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approval', 'status', 'updatedAt'])
-        && (request.resource.data.get('status', '') == resource.data.get('status', '')
-            || (n.status == 'rejected' && request.resource.data.status == 'void'))
-        && _apMay(kind, amt, o.requestedBy);
+        && _apDecided(kind, amt, o, n, o.get('atRole', ''), _chRole());
+    }
+    function _apDecided(kind, amt, o, n, at, me) {
+      return _chMay(kind, me, at, o.requestedBy)
+        && (
+          (n.get('status', '') in ['approved', 'rejected']
+            && n.get('atRole', '') == at && n.get('steps', []) == o.get('steps', [])
+            && n.decidedBy == request.auth.uid
+            && (n.status == 'approved' ? _chFinal(kind, me, at, amt) : (n.get('note', '') is string && n.get('note', '').size() > 0))
+            && (request.resource.data.get('status', '') == resource.data.get('status', '')
+                || (n.status == 'rejected' && request.resource.data.status == 'void')))
+          || (n.get('status', '') == 'pending' && !_chFinal(kind, me, at, amt)
+            && !n.keys().hasAny(['decidedBy', 'decidedByName', 'decidedAt', 'note'])
+            && _chPassed(kind, at, n.get('atRole', ''), o.get('steps', []), n.get('steps', []))
+            && request.resource.data.get('status', '') == resource.data.get('status', ''))
+        );
     }
     // Other changes to a bill or expense: the approval stays as it is, and the
     // amount changes only as a new entry of that amount could be made. An
@@ -1516,7 +1594,8 @@ service cloud.firestore {
       let t = request.time + duration.value(8, 'h');
       return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month());
     }
-    function _pcMayClose() { return isStsbERPAdmin() || stsbActive('finance') || stsbActive('head_of_accounts'); }
+    // Chain of command: the Head of Accounts closes the month (Finance prepares it).
+    function _pcMayClose() { return isStsbERPAdmin() || stsbActive('head_of_accounts'); }
     function _pcMayReopen() { return isStsbERPAdmin() || isStsbDirector() || stsbActive('head_of_accounts'); }
 
     // ── Staff chat: private and group, end-to-end encrypted ──────────────
@@ -1725,15 +1804,18 @@ service cloud.firestore {
         || (isStsbCashier()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collectionStatus', 'updatedAt'])
             && request.resource.data.collectionStatus in ['collection_accepted', 'collection_rejected'])
-        // A discount decided by whoever the Approval Rules name for its size
-        // (ERP admins change orders anyway): approved → processing, turned down → back to the rep.
+        // A discount decided at its step of the sales chain of command
+        // (ERP admins change orders anyway): approved → processing, turned
+        // down → back to the rep; or passed one step up (discountAtRole).
         || (resource.data.get('discountStatus', '') == 'pending'
-            && request.resource.data.discountStatus in ['approved', 'rejected']
-            && request.resource.data.status == (request.resource.data.discountStatus == 'approved' ? 'processing' : 'discount_rejected')
-            && request.resource.data.discountReviewedBy == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['discountStatus', 'discountComment', 'discountReviewedBy', 'discountReviewedByName', 'discountReviewedAt', 'status', 'updatedAt'])
-            && _apMay('discount', resource.data.get('discount', 0), resource.data.get('repId', '')));
+            && ((request.resource.data.discountStatus in ['approved', 'rejected']
+                && request.resource.data.status == (request.resource.data.discountStatus == 'approved' ? 'processing' : 'discount_rejected')
+                && request.resource.data.discountReviewedBy == request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys()
+                     .hasOnly(['discountStatus', 'discountComment', 'discountReviewedBy', 'discountReviewedByName', 'discountReviewedAt', 'status', 'updatedAt'])
+                && _chDecideOk('discount', resource.data.get('discountAtRole', ''), resource.data.get('repId', ''), resource.data.get('discount', 0), request.resource.data.discountStatus == 'approved'))
+              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['discountAtRole', 'discountSteps', 'updatedAt'])
+                && _chPassOk('discount', resource.data.get('discountAtRole', ''), resource.data.get('repId', ''), resource.data.get('discount', 0), resource.data.get('discountSteps', []), request.resource.data.get('discountAtRole', ''), request.resource.data.get('discountSteps', [])))));
       allow delete: if isStsbERPAdmin();
     }
 
@@ -1806,15 +1888,17 @@ service cloud.firestore {
         && request.resource.data.requestedBy == request.auth.uid
         && request.resource.data.requestedByRole == 'storeman'
         && request.resource.data.type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in', 'transfer'];
-      // Decided by whoever the Approval Rules name for the value (the server
-      // checks an approval again before posting).
-      allow update: if _apInRoles(_apApprovers('stock', resource.data.get('estimatedValue', 0)))
-        && resource.data.status == 'pending_approval'
-        && request.resource.data.status in ['approved', 'rejected']
+      // Decided at its step of the warehouse chain of command (atRole; the
+      // server checks an approval again before posting), or passed one step up.
+      allow update: if resource.data.status == 'pending_approval'
         && resource.data.requestedBy != request.auth.uid
-        && request.resource.data.approvedBy == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'approvedBy', 'approvedByName', 'decidedAt', 'decisionNote']);
+        && ((request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.approvedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'approvedBy', 'approvedByName', 'decidedAt', 'decisionNote'])
+            && _chDecideOk('stock', resource.data.get('atRole', ''), resource.data.requestedBy, resource.data.get('estimatedValue', 0), request.resource.data.status == 'approved'))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['atRole', 'steps'])
+            && _chPassOk('stock', resource.data.get('atRole', ''), resource.data.requestedBy, resource.data.get('estimatedValue', 0), resource.data.get('steps', []), request.resource.data.get('atRole', ''), request.resource.data.get('steps', []))));
       allow delete: if false;
     }
 
@@ -2122,7 +2206,8 @@ service cloud.firestore {
     // records the payments (payRunPost). Finance may cancel a run that still waits.
     match /stsb_pay_runs/{runId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_payment', request.resource.data.get('total', null))
+      // Payment runs are Finance's and the Head of Accounts' (not an Accounts Assistant's).
+      allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst() && _apCreateOk('supplier_payment', request.resource.data.get('total', null))
         && _booksOpen(request.resource.data.get('payDate', null))
         && request.resource.data.keys().hasOnly(['no', 'payDate', 'method', 'lines', 'total', 'count', 'suppliers', 'note', 'status', 'approval', 'createdBy', 'createdByName', 'createdAt'])
         && request.resource.data.status == 'submitted'
@@ -2224,7 +2309,7 @@ service cloud.firestore {
     // aside; the amounts and dates stay as the bank printed them.
     match /stsb_bank_statements/{stmtId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin()
+      allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst()
         && request.resource.data.keys().hasOnly(['fileName', 'from', 'to', 'lineCount', 'moneyIn', 'moneyOut', 'closingBalance', 'importedBy', 'importedByName', 'importedAt'])
         && request.resource.data.importedBy == request.auth.uid
         && request.resource.data.from is string && request.resource.data.to is string
@@ -2233,13 +2318,13 @@ service cloud.firestore {
     }
     match /stsb_bank_lines/{lineId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create: if isStsbFinanceAdmin()
+      allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst()
         && request.resource.data.keys().hasOnly(['statementId', 'date', 'desc', 'ref', 'amount', 'balance', 'status'])
         && request.resource.data.status == 'open'
         && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.amount is number
         && exists(/databases/$(database)/documents/stsb_bank_statements/$(request.resource.data.statementId));
-      allow update: if isStsbFinanceAdmin()
+      allow update: if isStsbFinanceAdmin() && !isStsbAcctAsst()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt'])
         && request.resource.data.status in ['open', 'matched', 'posted', 'ignored']
@@ -2251,7 +2336,7 @@ service cloud.firestore {
     // Bank lines ticked as seen on the bank statement.
     match /stsb_bank_recon/{entryId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create, delete: if isStsbFinanceAdmin();
+      allow create, delete: if isStsbFinanceAdmin() && !isStsbAcctAsst();
       allow update: if false;
     }
     match /stsb_hq_orders/{orderId} {
@@ -2337,22 +2422,25 @@ service cloud.firestore {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
       allow delete: if false;
       allow create: if isStsbFinanceAdmin()
-        && request.resource.data.keys().hasOnly(['outletId', 'customer', 'invoiceId', 'invoiceNo', 'zoneId', 'amount', 'reason', 'status', 'requestedBy', 'requestedByName', 'requestedAt'])
+        && request.resource.data.keys().hasOnly(['outletId', 'customer', 'invoiceId', 'invoiceNo', 'zoneId', 'amount', 'reason', 'status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps'])
         && request.resource.data.status == 'pending'
+        && request.resource.data.get('atRole', '') == _chStart('write_off', _chRole())
+        && request.resource.data.get('steps', []) == []
         && request.resource.data.requestedBy == request.auth.uid
         && request.resource.data.amount is number && request.resource.data.amount > 0
         && _woReasonOk(request.resource.data.reason)
         && (request.resource.data.get('outletId', '') != '' || request.resource.data.get('invoiceId', '') != '');
-      // Approved or turned down by whoever the Approval Rules name for the
-      // amount (not the person who asked, unless they are the owner);
-      // reversed by an ERP admin.
+      // Approved or turned down at its step of the finance chain of command
+      // (atRole; not by the person who asked, unless they are the owner), or
+      // passed one step up; reversed by an ERP admin.
       allow update: if (resource.data.status == 'pending'
-            && request.resource.data.status in ['approved', 'rejected']
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'])
-            && request.resource.data.decidedBy == request.auth.uid
-            && (request.resource.data.status == 'approved'
-                ? _apMay('write_off', resource.data.amount, resource.data.requestedBy)
-                : (_apInRoles(_apApprovers('write_off', resource.data.amount)) && _woReasonOk(request.resource.data.get('decisionNote', '')))))
+            && ((request.resource.data.status in ['approved', 'rejected']
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'])
+                && request.resource.data.decidedBy == request.auth.uid
+                && (request.resource.data.status == 'approved' || _woReasonOk(request.resource.data.get('decisionNote', '')))
+                && _chDecideOk('write_off', resource.data.get('atRole', ''), resource.data.requestedBy, resource.data.amount, request.resource.data.status == 'approved'))
+              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['atRole', 'steps'])
+                && _chPassOk('write_off', resource.data.get('atRole', ''), resource.data.requestedBy, resource.data.amount, resource.data.get('steps', []), request.resource.data.get('atRole', ''), request.resource.data.get('steps', [])))))
         || isStsbERPAdmin() && (
           (resource.data.status == 'approved' && request.resource.data.status == 'reversed'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reversedBy', 'reversedByName', 'reversedAt', 'reverseReason'])
@@ -2481,11 +2569,11 @@ service cloud.firestore {
     }
 
     // Budgets (ERP → Budget vs Actual; functions/budget.js): one doc per year,
-    // lines { account: [12 monthly amounts] }. Set by Finance, the Head of
-    // Accounts or an ERP admin (an Accounts Assistant only reads them).
+    // lines { account: [12 monthly amounts] }. Set by the Head of Accounts
+    // or an ERP admin (Finance and an Accounts Assistant only read them).
     match /stsb_budgets/{year} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create, update: if (isStsbERPAdmin() || stsbActive('finance') || stsbActive('head_of_accounts'))
+      allow create, update: if (isStsbERPAdmin() || stsbActive('head_of_accounts'))
         && year.matches('^20[0-9]{2}$')
         && request.resource.data.keys().hasOnly(['year', 'lines', 'alertAt', 'whatsapp', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.year == year
@@ -2497,11 +2585,11 @@ service cloud.firestore {
       allow delete: if false;
     }
     // Cash forecast (ERP → Cash forecast; functions/cash-forecast.js).
-    // The plan (minimum balance, pay day, planned items) is set by Finance,
-    // the Head of Accounts or an ERP admin; the Director only reads it.
+    // The plan (minimum balance, pay day, planned items) is set by the Head
+    // of Accounts or an ERP admin; Finance and the Director only read it.
     match /stsb_cash_plan/{id} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector();
-      allow create, update: if (isStsbERPAdmin() || stsbActive('finance') || stsbActive('head_of_accounts'))
+      allow create, update: if (isStsbERPAdmin() || stsbActive('head_of_accounts'))
         && id == 'main'
         && request.resource.data.keys().hasOnly(['minBalance', 'payDay', 'newSales', 'newPurchases', 'items', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.minBalance is number && request.resource.data.minBalance >= 0 && request.resource.data.minBalance <= 1000000000
@@ -2679,7 +2767,8 @@ service cloud.firestore {
         // Company name and address on top sheets and cash pay lists.
         || (configId == 'company' && (isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbDirector()))
         // The Approval Rules: everyone who enters or decides what they cover.
-        || (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()))
+        || (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()
+            || stsbActive('sub_admin') || stsbActive('admin') || isStsbStoreman()))
         // Posting past records: its progress on the Journal page.
         || (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()))
         // The Monday summary switch (ERP → Director Dashboard).

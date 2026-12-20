@@ -1,78 +1,110 @@
-// ═══════════════ APPROVAL MATRIX ═══════════════
-// Who approves what, by amount, for each kind of item (ERP → Approval Rules,
-// stored in stsb_config/approvals). Each kind has up to three levels:
+// ═══════════════ APPROVAL RULES: CHAIN OF COMMAND ═══════════════
+// Every request climbs the chain of command one step at a time (ERP →
+// Approval Rules, stored in stsb_config/approvals):
 //
-//   amount ≤ upTo1  → roles1
-//   amount ≤ upTo2  → roles2
-//   above           → roles3
+//   Finance    Accounts Assistant → Finance → Head of Accounts → Director → Owner
+//   Sales      Sales Rep → Regional Manager → Head of Sales → Director → Owner
+//   Warehouse  Storeman → Warehouse Manager → Director → Owner
 //
-// An upTo of -1 means the level is not used. For the finance entries
-// (supplier bills, payments to suppliers, expenses, manual journals) an
-// empty role list means "no approval needed": the entry posts at once.
-// Entries made by an Accounts Assistant always wait for approval.
-// Whoever is in the level's roles may also enter such an item directly
-// (it is within their own limit). Nobody approves their own request,
-// except the owner. The owner may always approve.
+// A request starts with the person right above whoever asked (an Accounts
+// Assistant's bill goes to Finance; Finance's goes to the Head of Accounts).
+// Each approver finalises it when the amount is within their own limit for
+// that kind; above it, approving passes it to the next person up. Nobody is
+// skipped, every step is kept (approval.steps), a "no" at any step ends it,
+// and nobody decides their own request. The owner (and the ERP super
+// admins) may decide at any step and have no limit.
 //
-// firestore.rules (_ap* functions) apply the same rules on the server; keep
-// both in step. Shared by the server (functions/index.js), the ERP portal
-// (/vendor/approval-matrix.js) and tests/approval-matrix.test.js.
+// Per kind the settings hold each role's limit: cfg[kind].limits[role] is an
+// amount, or -1 for no limit. A person also enters an item directly when it
+// is within their own limit (an Accounts Assistant never does).
+//
+// The waiting step is stored on the item: approval.atRole (finance entries),
+// atRole (write-offs, stock requests) or discountAtRole (orders). Items asked
+// for before the chain have no step: any approver of their chain may decide
+// them, once (they stay valid until decided).
+//
+// firestore.rules (_ch* / _ap* functions) apply the same rules on the
+// server; keep both in step. Shared by the server (functions/index.js), the
+// ERP portal (/vendor/approval-matrix.js) and tests/approval-matrix.test.js.
 (function (root) {
   'use strict';
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const r2 = (n) => Math.round(num(n) * 100) / 100;
 
-  /** Roles that can be named as approvers. 'super_admin' is the owner and the ERP super admins. */
-  const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'warehouse_manager'];
-  /** Who approves an Accounts Assistant's entry when its level needs no approval. */
-  const FINANCE_APPROVERS = ['head_of_accounts', 'finance', 'super_admin'];
+  /** Each chain from the bottom (who asks) to the top (the owner). */
+  const CHAINS = {
+    finance: ['accounts_assistant', 'finance', 'head_of_accounts', 'director', 'super_admin'],
+    sales: ['sales_rep', 'sub_admin', 'head_of_sales', 'director', 'super_admin'],
+    warehouse: ['storeman', 'warehouse_manager', 'director', 'super_admin'],
+  };
+  const CHAIN_LABELS = { finance: 'Finance', sales: 'Sales', warehouse: 'Warehouse' };
+  /** Roles that decide somewhere in a chain. 'super_admin' is the owner and the ERP super admins. */
+  const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager'];
   const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit'];
 
-  // field: the amount the levels are compared with.
+  // field: the amount the limits are compared with. chain: which chain.
+  // defaults: each role's limit when nothing is set (-1: no limit, 0: always
+  // passes it up). The defaults keep what happened before the chain: Finance
+  // posts its own entries and decides an Accounts Assistant's; the Regional
+  // Manager decides a rep's discount; the Warehouse Manager decides stock;
+  // write-offs (owner only before) climb every step to the owner.
   const KINDS = {
-    supplier_bill: { label: 'Supplier bills', icon: '📑', field: 'total', page: 'purchaseBills', defaults: [] },
-    supplier_payment: { label: 'Payments to suppliers', icon: '💸', field: 'amount', page: 'purchaseBills', defaults: [] },
-    expense: { label: 'Expenses', icon: '🧾', field: 'amount', page: 'expenses', defaults: [] },
-    journal: { label: 'Manual journal entries', icon: '📒', field: 'total', page: 'journal', defaults: [] },
-    write_off: { label: 'Bad-debt write-offs', icon: '✂️', field: 'amount', page: 'writeOffs', defaults: ['super_admin'] },
-    discount: { label: 'Order discounts', icon: '🏷️', field: 'discount', page: 'discounts', defaults: ['super_admin'] },
-    stock: { label: 'Stock adjustments', icon: '📦', field: 'estimatedValue', page: 'stockApprovals', defaults: ['super_admin', 'warehouse_manager'] },
+    supplier_bill: { label: 'Supplier bills', icon: '📑', field: 'total', page: 'purchaseBills', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    supplier_payment: { label: 'Payments to suppliers', icon: '💸', field: 'amount', page: 'purchaseBills', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    expense: { label: 'Expenses', icon: '🧾', field: 'amount', page: 'expenses', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    journal: { label: 'Manual journal entries', icon: '📒', field: 'total', page: 'journal', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
+    write_off: { label: 'Bad-debt write-offs', icon: '✂️', field: 'amount', page: 'writeOffs', chain: 'finance', defaults: { finance: 0, head_of_accounts: 0, director: 0 } },
+    discount: { label: 'Order discounts', icon: '🏷️', field: 'discount', page: 'discounts', chain: 'sales', defaults: { sub_admin: -1, head_of_sales: -1, director: -1 } },
+    stock: { label: 'Stock adjustments', icon: '📦', field: 'estimatedValue', page: 'stockApprovals', chain: 'warehouse', defaults: { warehouse_manager: -1, director: -1 } },
     // Credit review (functions/credit-review.js): the amount is how much the limit goes up (0 for a cut).
-    credit_limit: { label: 'Customer credit limit changes', icon: '💳', field: 'increase', page: 'creditReview', defaults: [] },
+    credit_limit: { label: 'Customer credit limit changes', icon: '💳', field: 'increase', page: 'creditReview', chain: 'finance', defaults: { finance: -1, head_of_accounts: -1, director: -1 } },
   };
   const isFinanceKind = (kind) => FINANCE_KINDS.includes(kind);
-
-  /** One kind's levels as stored, with the defaults (today's behaviour) filled in. */
-  function levels(cfg, kind) {
+  const kindOf = (kind) => {
     const k = KINDS[kind];
     if (!k) throw new Error(`Unknown approval kind: ${kind}`);
-    const m = (cfg && cfg[kind]) || {};
-    const list = (v, d) => (Array.isArray(v) ? v.filter((r) => APPROVER_ROLES.includes(r)) : d);
-    const lim = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 && v !== null && v !== '' ? r2(v) : -1);
-    return { upTo1: lim(m.upTo1), roles1: list(m.roles1, []), upTo2: lim(m.upTo2), roles2: list(m.roles2, []), roles3: list(m.roles3, k.defaults.slice()) };
+    return k;
+  };
+  const chainOf = (kind) => CHAINS[kindOf(kind).chain];
+  /** The roles that decide in a kind's chain, bottom up (the owner last). */
+  const deciders = (kind) => chainOf(kind).slice(1);
+  /** The roles with a limit to set (everyone who decides but the owner). */
+  const limitRoles = (kind) => deciders(kind).filter((r) => r !== 'super_admin');
+
+  /** One kind's limits, with the defaults filled in: { role: amount | -1 }. */
+  function limits(cfg, kind) {
+    const k = kindOf(kind);
+    const m = (cfg && cfg[kind] && cfg[kind].limits) || {};
+    const out = {};
+    for (const r of limitRoles(kind)) {
+      const v = m[r];
+      out[r] = v === -1 || v === '-1' ? -1 : (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0 ? r2(v) : k.defaults[r]);
+    }
+    return out;
+  }
+  /** A role's limit for a kind: -1 no limit; the owner has none; a role outside the chain 0. */
+  function limitOf(cfg, kind, role) {
+    if (role === 'super_admin') return -1;
+    const l = limits(cfg, kind);
+    return role in l ? l[role] : 0;
+  }
+  /** May this role finalise this amount? */
+  function covers(cfg, kind, role, amount) {
+    const l = limitOf(cfg, kind, role);
+    return l === -1 || (l >= 0 && r2(amount) <= l && limitRoles(kind).concat('super_admin').includes(role));
+  }
+  /** The next role up the chain ('' at the top). */
+  function nextRole(kind, role) {
+    const c = chainOf(kind), i = c.indexOf(role);
+    return i >= 0 && i < c.length - 1 ? c[i + 1] : '';
+  }
+  /** Where a request by someone of this role starts: the role right above them. */
+  function startRole(kind, role) {
+    const c = chainOf(kind), i = c.indexOf(role);
+    return i >= 0 && i < c.length - 1 ? c[i + 1] : c[1];
   }
 
-  /** The roles of the level an amount falls in, as set (may be empty). */
-  function levelRoles(cfg, kind, amount) {
-    const l = levels(cfg, kind), a = r2(amount);
-    if (l.upTo1 >= 0 && a <= l.upTo1) return l.roles1;
-    if (l.upTo2 >= 0 && a <= l.upTo2) return l.roles2;
-    return l.roles3;
-  }
-
-  /** True when the amount's level needs nobody's approval (finance entries only). */
-  function free(cfg, kind, amount) {
-    return isFinanceKind(kind) && levelRoles(cfg, kind, amount).length === 0;
-  }
-
-  /** Who may approve an item of this kind and amount (never empty). */
-  function approvers(cfg, kind, amount) {
-    const r = levelRoles(cfg, kind, amount);
-    if (r.length) return r;
-    return isFinanceKind(kind) ? FINANCE_APPROVERS.slice() : KINDS[kind].defaults.slice();
-  }
-
-  /** The role a person counts as in the matrix: ERP admins and owners count as super_admin. */
+  /** The role a person counts as: ERP admins and owners count as super_admin. */
   function roleOf(person) {
     const p = person || {};
     if (p.role === 'super_admin' || (p.role === 'admin' && p.isOwner)) return 'super_admin';
@@ -80,35 +112,75 @@
   }
   const isOwner = (p) => !!(p && p.isOwner);
 
+  /** Who an item waits for now. item: { amount, requestedBy, atRole }. */
+  function waitingFor(cfg, kind, item) {
+    const at = item && item.atRole;
+    if (at) return [at];
+    return deciders(kind); // asked before the chain: any of them
+  }
+
   /**
-   * May this person approve this item? item: { amount, requestedBy }.
-   * The owner always may (also their own); nobody else approves their own.
+   * May this person decide this item now? The owner and ERP super admins
+   * may at any step (the owner even their own); everyone else only at their
+   * own step, and never their own request.
    */
   function mayApprove(cfg, kind, item, person) {
     const p = person || {};
     if (isOwner(p)) return true;
     if (item && item.requestedBy && p.uid && item.requestedBy === p.uid) return false;
     const role = roleOf(p);
-    return !!role && approvers(cfg, kind, item ? item.amount : 0).includes(role);
+    if (!role) return false;
+    if (role === 'super_admin') return true;
+    return waitingFor(cfg, kind, item).includes(role);
+  }
+  /** Would this person's "approve" be the final one (else it passes up)? */
+  function finalises(cfg, kind, item, person) {
+    const role = roleOf(person);
+    if (isOwner(person) || role === 'super_admin') return true;
+    if (!item || !item.atRole) return true; // asked before the chain: one decision
+    return covers(cfg, kind, item.atRole, item.amount);
   }
 
   /**
-   * Does a new finance entry made by this person wait for approval?
-   * No when the level needs nobody, or the person may approve it themselves.
-   * An Accounts Assistant's entries always wait.
+   * The approval after this person decides. approval: the stored one
+   * ({ status, requestedBy, ..., atRole, steps }). ok: approve or turn down.
+   * Returns the new approval: approved / rejected (final), or still pending
+   * one step up, with the step kept in steps.
+   */
+  function decide(cfg, kind, approval, amount, person, ok, note, nowIso) {
+    const a = approval || {};
+    const p = person || {};
+    const by = p.uid || '', name = p.name || p.email || '';
+    const item = { amount, requestedBy: a.requestedBy, atRole: a.atRole };
+    if (!ok || finalises(cfg, kind, item, p)) {
+      const out = { ...a, status: ok ? 'approved' : 'rejected', decidedBy: by, decidedByName: name, decidedAt: nowIso };
+      if (note) out.note = String(note);
+      return out;
+    }
+    const step = { role: a.atRole, by, name, at: nowIso };
+    if (note) step.note = String(note);
+    return { ...a, atRole: nextRole(kind, a.atRole), steps: (a.steps || []).concat([step]) };
+  }
+
+  /**
+   * Does a new entry made by this person wait for approval? No when the
+   * amount is within their own limit (or they are the owner / an ERP super
+   * admin). An Accounts Assistant's entries always wait.
    */
   function needsApproval(cfg, kind, amount, person) {
     const p = person || {};
     if (p.role === 'accounts_assistant') return true;
-    if (free(cfg, kind, amount)) return false;
-    if (isOwner(p)) return false;
-    return !approvers(cfg, kind, amount).includes(roleOf(p));
+    const role = roleOf(p);
+    if (isOwner(p) || role === 'super_admin') return false;
+    return !covers(cfg, kind, role, amount);
   }
 
-  /** The approval to store on an entry that waits. */
-  function pending(person, nowIso) {
+  /** The approval to store on an entry that waits: it starts right above the person. */
+  function pending(person, nowIso, kind) {
     const p = person || {};
-    return { status: 'pending', requestedBy: p.uid || '', requestedByName: p.name || p.email || '', requestedAt: nowIso };
+    const out = { status: 'pending', requestedBy: p.uid || '', requestedByName: p.name || p.email || '', requestedAt: nowIso };
+    if (kind) { out.atRole = startRole(kind, roleOf(p)); out.steps = []; }
+    return out;
   }
 
   /** Is the entry waiting, turned down, or fine to count? */
@@ -118,34 +190,47 @@
   /** Counts in balances and the books: no approval, or approved. */
   const counts = (d) => !isPending(d) && !isRejected(d);
 
-  /** Clean up settings typed in the editor; returns { cfg, errors }. */
+  /**
+   * Clean up settings typed in the editor; returns { cfg, errors }. Limits
+   * must not go down as the chain goes up (a higher role finalises at least
+   * what the one below does). Reminders and escalation are in the alert
+   * settings (functions/approval-alerts.js).
+   */
   function validate(input) {
     const cfg = {}, errors = [];
     for (const kind of Object.keys(KINDS)) {
-      const l = levels(input, kind);
-      if (l.upTo1 < 0 && l.upTo2 >= 0) { l.upTo1 = l.upTo2; l.roles1 = l.roles2; l.upTo2 = -1; l.roles2 = []; }
-      if (l.upTo1 >= 0 && l.upTo2 >= 0 && l.upTo2 <= l.upTo1) errors.push(`${KINDS[kind].label}: the second amount must be more than the first.`);
-      if (!isFinanceKind(kind)) {
-        for (const [i, r] of [[1, l.roles1], [2, l.roles2], [3, l.roles3]]) {
-          const used = i === 3 || (i === 1 ? l.upTo1 >= 0 : l.upTo2 >= 0);
-          if (used && !r.length) errors.push(`${KINDS[kind].label}: choose who approves at every level (these always need approval).`);
-        }
+      const l = limits(input, kind);
+      const roles = limitRoles(kind);
+      let prev = 0;
+      for (const r of roles) {
+        const v = l[r];
+        if (prev === -1 && v !== -1) errors.push(`${KINDS[kind].label}: a role higher up must have at least the limit of the one below it.`);
+        else if (prev !== -1 && v !== -1 && v < prev) errors.push(`${KINDS[kind].label}: a role higher up must have at least the limit of the one below it.`);
+        prev = v === -1 ? -1 : Math.max(prev, v);
       }
-      if (l.upTo1 < 0) l.roles1 = [];
-      if (l.upTo2 < 0) l.roles2 = [];
-      cfg[kind] = l;
+      cfg[kind] = { limits: l };
     }
     return { cfg, errors: [...new Set(errors)] };
   }
 
-  /** One line per level, for the settings page and the inbox. */
+  /** One line per step, for the settings page and the inbox. */
   function describe(cfg, kind, label = (r) => r, money = (n) => n.toFixed(2)) {
-    const l = levels(cfg, kind);
-    const who = (r) => (r.length ? r.map(label).join(' or ') : isFinanceKind(kind) ? 'no approval needed' : KINDS[kind].defaults.map(label).join(' or '));
-    const out = [];
-    if (l.upTo1 >= 0) out.push(`Up to ${money(l.upTo1)}: ${who(l.roles1)}`);
-    if (l.upTo2 >= 0) out.push(`Up to ${money(l.upTo2)}: ${who(l.roles2)}`);
-    out.push(`${out.length ? 'Above' : 'Any amount'}: ${who(l.roles3)}`);
+    const l = limits(cfg, kind);
+    const chain = chainOf(kind);
+    const out = [`Asked by ${label(chain[0])} → starts with ${label(chain[1])}`];
+    for (const r of limitRoles(kind)) {
+      out.push(`${label(r)}: ${l[r] === -1 ? 'finalises any amount' : l[r] === 0 ? 'checks and passes it up' : `finalises up to ${money(l[r])}, passes up above`}`);
+    }
+    out.push(`${label('super_admin')}: any amount, at any step`);
+    return out;
+  }
+
+  /** The steps an item went through, oldest first, for the inbox and history. */
+  function trail(approval, label = (r) => r) {
+    const a = approval || {};
+    const out = (a.steps || []).map((s) => `${label(s.role)} ${s.name || ''} ✔ passed up${s.note ? ` (${s.note})` : ''}`.replace(/\s+/g, ' ').trim());
+    if (a.status === 'pending' && a.atRole) out.push(`Waiting: ${label(a.atRole)}`);
+    if (a.status === 'approved' || a.status === 'rejected') out.push(`${a.status === 'approved' ? '✅ Approved' : '❌ Turned down'} by ${a.decidedByName || ''}`.trim());
     return out;
   }
 
@@ -172,8 +257,9 @@
     return { allocations, unapplied: Math.max(0, left) };
   }
 
-  const api = { KINDS, APPROVER_ROLES, FINANCE_APPROVERS, FINANCE_KINDS, isFinanceKind, levels, levelRoles, free, approvers, roleOf, mayApprove,
-    needsApproval, pending, state, isPending, isRejected, counts, validate, describe, billState, allocate };
+  const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, isFinanceKind, chainOf, deciders, limitRoles, limits, limitOf, covers,
+    nextRole, startRole, roleOf, waitingFor, mayApprove, finalises, decide, needsApproval, pending, state, isPending, isRejected, counts,
+    validate, describe, trail, billState, allocate };
   root.ApprovalMatrix = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

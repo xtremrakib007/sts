@@ -31,7 +31,7 @@
     const a = ap(d);
     if (!['approved', 'rejected'].includes(a.status)) return null;
     return { outcome: a.status, amount: amount(d), what: what(d), askedBy: a.requestedBy, askedByName: a.requestedByName, askedAt: a.requestedAt,
-      decidedBy: a.decidedBy, decidedByName: a.decidedByName, decidedAt: a.decidedAt, note: a.note };
+      decidedBy: a.decidedBy, decidedByName: a.decidedByName, decidedAt: a.decidedAt, note: a.note, steps: a.steps };
   };
   const decided = ['approved', 'rejected'];
 
@@ -51,18 +51,18 @@
     write_off: { col: 'writeoffs', label: 'Bad-debt write-off', icon: '✂️', page: 'writeOffs', where: ['status', 'in', decided],
       row: (d) => (decided.includes(d.status) ? { outcome: d.status, amount: num(d.amount), what: [d.customer, d.invoiceNo && `invoice ${d.invoiceNo}`],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.requestedAt, decidedBy: d.decidedBy, decidedByName: d.decidedByName,
-        decidedAt: d.decidedAt, note: d.decisionNote } : null) },
+        decidedAt: d.decidedAt, note: d.decisionNote, steps: d.steps } : null) },
     discount: { col: 'orders', label: 'Order discount', icon: '🏷️', page: 'discounts', where: ['discountStatus', 'in', decided],
       row: (d) => (decided.includes(d.discountStatus) ? { outcome: d.discountStatus, amount: num(d.discount || d.discountAmount),
         what: [d.customer || d.outletName, d.orderId, d.total ? `order ${num(d.total).toFixed(2)}` : ''],
         askedBy: d.repId || d.createdBy, askedByName: d.repName || d.createdByName, askedAt: d.createdAt,
-        decidedBy: d.discountReviewedBy, decidedByName: d.discountReviewedByName, decidedAt: d.discountReviewedAt, note: d.discountComment } : null) },
+        decidedBy: d.discountReviewedBy, decidedByName: d.discountReviewedByName, decidedAt: d.discountReviewedAt, note: d.discountComment, steps: d.discountSteps } : null) },
     // Approved stock requests go on to posted (or failed): still approved.
     stock: { col: 'stock_requests', label: 'Stock adjustment', icon: '📦', page: 'stockApprovals', where: ['status', 'in', ['approved', 'rejected', 'posted', 'failed']],
       row: (d) => (d.approvedBy && ['approved', 'rejected', 'posted', 'failed'].includes(d.status) ? { outcome: d.status === 'rejected' ? 'rejected' : 'approved',
         amount: num(d.estimatedValue), what: [d.itemName || d.name || d.invId, d.type, d.qty != null ? `qty ${d.qty}` : ''],
         askedBy: d.requestedBy, askedByName: d.requestedByName, askedAt: d.createdAt, decidedBy: d.approvedBy, decidedByName: d.approvedByName,
-        decidedAt: d.decidedAt, note: d.decisionNote } : null) },
+        decidedAt: d.decidedAt, note: d.decisionNote, steps: d.steps } : null) },
     // A supplier payment run: one decision (under the supplier-payment rules) for many bills.
     pay_run: { col: 'pay_runs', label: 'Supplier payment run', icon: '💸', page: 'paymentRun', where: ['approval.status', 'in', decided], extra: true,
       row: finance((d) => num(d.total), (d) => [d.no, d.count && `${d.count} bill(s)`, d.payDate && `pay ${d.payDate}`]) },
@@ -92,6 +92,8 @@
       askedMs, decidedMs, day: dayOf(decidedMs || askedMs),
       waitHours: askedMs && decidedMs && decidedMs >= askedMs ? r2((decidedMs - askedMs) / 3600e3) : null,
       note: str(x.note),
+      // Chain of command: who passed it up on the way (oldest first).
+      via: (Array.isArray(x.steps) ? x.steps : []).map((s) => (s && s.auto ? `${str(s.role)} (${s.auto === 'nobody' ? 'nobody in the role' : 'waited too long'})` : str(s && s.name) || str(s && s.role))).filter(Boolean).join(' → '),
     };
   }
 
@@ -107,7 +109,7 @@
     const q = str(f && f.q).toLowerCase();
     return (rows || []).filter((r) => (!f.from || r.day >= f.from) && (!f.to || r.day <= f.to)
       && (!f.kind || r.kind === f.kind) && (!f.approver || r.decidedBy === f.approver) && (!f.outcome || r.outcome === f.outcome)
-      && (!q || [r.what, r.askedByName, r.decidedByName, r.note, r.label].join(' ').toLowerCase().includes(q)));
+      && (!q || [r.what, r.askedByName, r.decidedByName, r.note, r.label, r.via].join(' ').toLowerCase().includes(q)));
   }
 
   const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); if (!s.length) return null; const m = Math.floor(s.length / 2); return r2(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2); };
