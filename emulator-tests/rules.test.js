@@ -1621,7 +1621,7 @@ describe('roles and the Approval Rules (stsb_config/approvals)', () => {
     });
     await assertSucceeds(getDoc(doc(as('hos'), 'stsb_orders/e1')));
     await assertFails(getDoc(doc(as('hos'), 'stsb_journal/j1')), 'not the books');
-    const ok = { discountStatus: 'approved', status: 'processing', discountReviewedBy: 'hos', discountReviewedAt: 'now', discountComment: '' };
+    const ok = { discountStatus: 'approved', status: 'processing', discountReviewedBy: 'hos', discountReviewedByName: 'Siti', discountReviewedAt: 'now', discountComment: '' };
     await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d1'), ok), 'no rules: the owner / super admins decide');
     await rules({ discount: { upTo1: 100, roles1: ['head_of_sales'], upTo2: -1, roles2: [], roles3: ['director'] } });
     await assertFails(updateDoc(doc(as('hos'), 'stsb_orders/d1'), { ...ok, total: 1 }), 'only the decision');
