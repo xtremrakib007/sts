@@ -174,3 +174,20 @@ test('reps have one Order tile: route → outlet → products, everything else i
   // Each outlet card: details, WhatsApp, directions, order
   assert.match(js, /onclick="viewOutlet\('\$\{escH\(o\.id\)\}'\)" title="Outlet details"/);
 });
+
+test('a rep asks only for their own routes and outlets, never another rep\'s', () => {
+  const own = A.requestable({ routes, outlets, repId: 'ali' });
+  assert.deepEqual([...own.routeIds].sort(), ['north', 'south']);
+  assert.deepEqual([...own.outletIds].sort(), ['e2', 'n1', 's1', 'x1'], 'own routes, assigned to them, or made by them; not deleted');
+  const bob = A.requestable({ routes, outlets, repId: 'bob' });
+  assert.deepEqual([...bob.routeIds].sort(), ['east', 'west']);
+  assert.deepEqual([...bob.outletIds].sort(), ['e1', 'e2', 'w1', 'w2', 'x2']);
+  assert.equal(A.requestable({ routes, outlets, repId: '' }).routeIds.size, 0);
+  assert.equal(A.requestable({ routes, outlets, repId: 'nobody' }).outletIds.size, 0);
+  // The page lists only these, and New Order does not offer to ask for someone else's outlet.
+  const ui = read('js/route-access-ui.js');
+  assert.match(ui, /const own=RouteAccess\.requestable\(\{routes:allRoutes,outlets:allOutlets,repId:CU\.uid\}\)/);
+  assert.match(ui, /allRoutes\.filter\(r=>own\.routeIds\.has\(r\.id\)/);
+  assert.match(ui, /allOutlets\.filter\(o=>own\.outletIds\.has\(o\.id\)/);
+  assert.match(read('js/orders.js'), /requestable\(\{routes:allRoutes,outlets:allOutlets,repId:CU\.uid\}\)\.outletIds\.has\(id\)/);
+});

@@ -382,7 +382,7 @@ function _ocRenderPick(){
       (cards.length?`<div class="ocp-routes">${cards.join('')}</div>`:'<div style="padding:16px;color:var(--tx3);font-size:13px">No routes to show.</div>'));
     if(_ocRestricted()){
       const mine=_ocMyRequests.map(r=>`<div style="font-size:12px;padding:6px 0;border-top:1px solid var(--bdr)">${r.status==='approved'?'✅':r.status==='rejected'?'❌':'⏳'} ${escH(RouteAccess.requestLabel(r))} <span style="color:var(--tx3)">· ${r.status==='approved'?'opened':r.status==='rejected'?'declined'+(r.note?': '+escH(r.note):''):'waiting for approval'}</span></div>`).join('');
-      parts.push(`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRoutePermission()">🔐 Ask to open another route or outlet for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`);
+      parts.push(`<div style="margin-top:16px">${v.mode==='all'?'':`<button class="btn btn-ghost" style="width:100%" onclick="openRoutePermission()">🔐 Ask to open one of your routes or outlets for today</button>`}${mine?`<div style="margin-top:8px">${mine}</div>`:''}</div>`);
     }
     html=parts.join('');
   }
@@ -436,6 +436,10 @@ function ocChangeOutlet(){
 function _ocNotOpen(id){
   const o=allOutlets.find(x=>x.id===id)||{};
   const mode=RouteAccess.modeOf(_visitRules);
+  // Another rep's outlet: reps ask only for their own routes and outlets.
+  if(!RouteAccess.requestable({routes:allRoutes,outlets:allOutlets,repId:CU.uid}).outletIds.has(id)){
+    showToast(`${o.name||'This outlet'} belongs to another rep's route. Ask your admin if you need to cover it.`,'warn');return;
+  }
   if(confirm(`${o.name||'This outlet'} is not on your ${mode==='today'?"routes for today":'routes'}.\n\nAsk an admin to open it for you today?`))openRoutePermission(id);
 }
 

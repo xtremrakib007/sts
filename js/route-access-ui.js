@@ -1,6 +1,6 @@
 // ═══════════════ 🔐 ROUTE PERMISSION (home tile) ═══════════════
-// Sales reps: two tabs, Routes and Outlets, listing every route and every
-// outlet. Tick the ones to open for today and send one request (with a
+// Sales reps: two tabs, Routes and Outlets, listing the rep's own routes
+// and outlets (RouteAccess.requestable; never other reps'). Tick the ones to open for today and send one request (with a
 // reason); an admin approves or declines it. What is already open shows ✅.
 // Admins and regional managers: the requests waiting, with Open / Decline,
 // and what was decided today.
@@ -45,6 +45,10 @@ function _rpRender(){
   const box=document.getElementById('rpBody');
   if(!box||!_ocAccess)return;
   const v=_ocAccess, pend=_rpPending(), q=_rp.q.trim().toLowerCase();
+  // Only the rep's own routes and outlets can be asked for.
+  const own=RouteAccess.requestable({routes:allRoutes,outlets:allOutlets,repId:CU.uid});
+  [..._rp.routes].forEach(id=>{if(!own.routeIds.has(id))_rp.routes.delete(id);});
+  [..._rp.outlets].forEach(id=>{if(!own.outletIds.has(id))_rp.outlets.delete(id);});
   // Already open or already asked for: not ticked
   [..._rp.routes].forEach(id=>{const r=allRoutes.find(x=>x.id===id);if(!r||_rpRouteOpen(r)||pend.r.has(id))_rp.routes.delete(id);});
   [..._rp.outlets].forEach(id=>{const o=allOutlets.find(x=>x.id===id);if(!o||v.ids.has(id)||pend.o.has(id)||pend.r.has(o.routeId))_rp.outlets.delete(id);});
@@ -53,7 +57,7 @@ function _rpRender(){
   const hit=(...xs)=>!q||xs.some(x=>String(x||'').toLowerCase().includes(q));
   let list='';
   if(_rp.tab==='routes'){
-    const rows=allRoutes.filter(r=>hit(r.name,r.description)).slice().sort((a,b)=>_rpRouteOpen(a)-_rpRouteOpen(b)||String(a.name||'').localeCompare(String(b.name||'')));
+    const rows=allRoutes.filter(r=>own.routeIds.has(r.id)&&hit(r.name,r.description)).slice().sort((a,b)=>_rpRouteOpen(a)-_rpRouteOpen(b)||String(a.name||'').localeCompare(String(b.name||'')));
     list=rows.map(r=>{
       const n=allOutlets.filter(o=>_rpLive(o)&&o.routeId===r.id).length;
       const open=_rpRouteOpen(r), asked=pend.r.has(r.id), on=_rp.routes.has(r.id);
@@ -64,10 +68,10 @@ function _rpRender(){
         <input type="checkbox" ${on?'checked':''} ${can?'':'disabled'} onchange="_rpToggle('routes','${escH(r.id)}',this.checked)">
         <div style="flex:1;min-width:0"><div class="rp-name">🗺️ ${escH(r.name||'')}</div>
           <div class="rp-sub">${n} outlet${n===1?'':'s'}${(allUsers.find(u=>u.uid===r.repId)||{}).name?' · '+escH(allUsers.find(u=>u.uid===r.repId).name):''} ${chips}</div></div></label>`;
-    }).join('')||'<div class="rp-empty">No route found.</div>';
+    }).join('')||`<div class="rp-empty">${q?'No route found.':'You have no routes of your own. Ask an admin to give you a route.'}</div>`;
   }else{
     const rName=id=>(allRoutes.find(r=>r.id===id)||{}).name||'No route';
-    const rows=allOutlets.filter(o=>_rpLive(o)&&hit(o.name,o.area,o.phone,rName(o.routeId)))
+    const rows=allOutlets.filter(o=>own.outletIds.has(o.id)&&hit(o.name,o.area,o.phone,rName(o.routeId)))
       .sort((a,b)=>v.ids.has(a.id)-v.ids.has(b.id)||rName(a.routeId).localeCompare(rName(b.routeId))||String(a.name||'').localeCompare(String(b.name||'')));
     list=rows.slice(0,300).map(o=>{
       const open=v.ids.has(o.id), asked=pend.o.has(o.id)||pend.r.has(o.routeId), on=_rp.outlets.has(o.id)||_rp.routes.has(o.routeId);
@@ -83,7 +87,7 @@ function _rpRender(){
   const mine=_ocMyRequests.map(r=>`<div class="rp-req">${r.status==='approved'?'✅':r.status==='rejected'?'❌':'⏳'} ${escH(RouteAccess.requestLabel(r))}
     <span style="color:var(--tx3)">· ${r.status==='approved'?'opened':r.status==='rejected'?'declined'+(r.note?': '+escH(r.note):''):'waiting for approval'}</span></div>`).join('');
   box.innerHTML=`${_rpCss()}
-    <div class="card" style="padding:10px 12px;font-size:12px;color:var(--tx2);margin-bottom:10px">You can take orders on <strong>${escH(modeTxt)}</strong>${v.recent.length?`, and at ${v.recent.length} outlet${v.recent.length===1?'':'s'} you visited lately`:''}. Tick other routes or outlets and ask an admin to open them <strong>for today</strong>.</div>
+    <div class="card" style="padding:10px 12px;font-size:12px;color:var(--tx2);margin-bottom:10px">You can take orders on <strong>${escH(modeTxt)}</strong>${v.recent.length?`, and at ${v.recent.length} outlet${v.recent.length===1?'':'s'} you visited lately`:''}. Below are <strong>your own</strong> routes and outlets: tick the ones not open yet and ask an admin to open them <strong>for today</strong>.</div>
     <div class="rtabs" style="margin-bottom:10px">
       <div class="rtab${_rp.tab==='routes'?' active':''}" onclick="_rp.tab='routes';_rpRender()">🗺️ Routes${nR?` (${nR})`:''}</div>
       <div class="rtab${_rp.tab==='outlets'?' active':''}" onclick="_rp.tab='outlets';_rpRender()">🏪 Outlets${nO?` (${nO})`:''}</div>
