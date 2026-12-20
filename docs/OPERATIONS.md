@@ -404,9 +404,28 @@ every new order (`functions/index.js` `_creditHold`, using
 
 ## 26. New Order: routes first, route requests, visits this week
 
-**New Order** opens on route cards. Tap a route to see its outlets, then
-**📦 Order** on an outlet. The search box finds an outlet on any route you can
-see. The check-in rule (§ Rep Monitoring → Check-ins) still applies per outlet.
+**New Order** opens on route cards for admins. Tap a route to see its
+outlets, then **📦 Order** on an outlet. The search box finds an outlet on any
+route you can see. The check-in rule (§ Rep Monitoring → Check-ins) still
+applies per outlet.
+
+**Sales reps open on 📅 Today's outlets**: one grid of outlet cards, like the
+Outlets page (photo, name, visit state, distance, category, route, and
+📦 Order, WhatsApp, Direction, ℹ️ details), nearest not-yet-visited first, with
+"N/M visited" at the top. The list holds:
+
+- the outlets of the routes planned for them today (the route's rep is them
+  and its **visit days** include today), marked **📅 Today's route**;
+- for today only, marked **⏳ Today only** (dashed border): routes and outlets
+  an admin opened for them today, outlets they checked in at today, and any
+  route or outlet they open themselves from **🗺️ All routes**, search or the
+  Outlets page. Their own additions show as chips under "Added for today",
+  with ✕ to take one off. They are kept on the phone for that day only and
+  are gone the next morning.
+
+**📅 Today's outlets / 🗺️ All routes** switches between this grid and the
+route cards. With nothing planned or opened today, a rep opens on the route
+cards as before. Logic: `RouteAccess.todayList` (`js/route-access.js`).
 
 **Sales reps have one tile: 🛒 Order** (Order → route → outlet → products).
 The separate Orders, Routes and Outlets tiles are gone for reps; at the top of
