@@ -722,6 +722,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/batches.js"></script>
 <script defer src="/vendor/free-goods.js"></script>
 <script defer src="/vendor/outlet-feedback.js"></script>
+<script defer src="/vendor/must-sell.js"></script>
 <script defer src="/vendor/freezers.js"></script>
 <script defer src="/vendor/cash-handover.js"></script>
 <script defer src="/vendor/stock-take.js"></script>
@@ -1035,8 +1036,8 @@ const MODE_PAGES = {
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'priceLists', 'collections', 'purchaseBills', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'monthClose', 'approvalRules', 'approvalHistory', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'staffChat'],
-  saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'freeGoods', 'approvalRules', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'invoices', 'collections', 'purchaseBills', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'accessReview', 'mustSell', 'staffChat'],
+  saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'supplierPrices', 'stockValue', 'staffChat'],
@@ -1386,6 +1387,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
       <div class="sb-item" data-page="outletFeedback" onclick="goPage('outletFeedback')"><span class="ico">💬</span> Outlet Feedback <span class="sb-badge" id="badgeFeedback" style="display:none">0</span></div>
+      <div class="sb-item" data-page="mustSell" onclick="goPage('mustSell')"><span class="ico">⭐</span> Must-sell</div>
       <div class="sb-item" data-page="freezers" onclick="goPage('freezers')"><span class="ico">🧊</span> Freezers at Outlets <span class="sb-badge" id="badgeFreezers" style="display:none">0</span></div>
       <div class="sb-item" data-page="freeGoods" onclick="goPage('freeGoods')"><span class="ico">🎁</span> Free Goods <span class="sb-badge" id="badgeFree" style="display:none">0</span></div>
       <div class="sb-section">Accounting</div>
@@ -1473,6 +1475,7 @@ const pageConfig = {
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
   freeGoods: {title:'Free samples & display gifts', icon:'🎁', action:null},
   outletFeedback: {title:'Outlet feedback', icon:'💬', action:null},
+  mustSell:       {title:'Must-sell items', icon:'⭐', action:null},
   freezers: {title:'Freezers at outlets', icon:'🧊', action:null},
   coldChain: {title:'Cold Chain — temperature checks', icon:'🌡️', action:null},
   reorder: {title:'Reorder Suggestions', icon:'🧮', action:null},
@@ -1600,6 +1603,7 @@ window.goPage = function(page) {
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
     outletFeedback: () => window.outletFeedback(),
+    mustSell: () => window.mustSellPage(),
     freezers: () => window.freezers(),
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
@@ -8249,6 +8253,58 @@ window.outletFeedback = async function(days) {
       <div class="card" style="padding:14px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${kindBtns}</div>
         ${shown.map(f => card(f, true)).join('') || '<div style="text-align:center;color:var(--tx3);padding:30px;font-size:13px">No feedback in this period. Reps record it in the Sales App at a visit (💬 on the visit bar) or from the outlet page.</div>'}</div>`;
   } catch (e) { mc.innerHTML = _errBox(e); }
+};
+
+// ── Must-sell items (/vendor/must-sell.js) ──
+// How often the must-sell products (set in the Sales App, Products →
+// ⭐ Must-sell) went into orders: by rep, route and product, and why reps
+// skipped them. Reads the ERP orders' mustSell (copied from the Sales App).
+window.mustSellPage = async function(days) {
+  days = days || window.__msDays || 30; window.__msDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof MustSell === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  try {
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const snap = await getDocs(query(collection(_db, C('orders')), where('date', '>=', since), limit(5000)));
+    const orders = snap.docs.map(d => d.data()).filter(o => o.mustSell);
+    const R = MustSell.report(orders);
+    window.__msReport = R;
+    const pctCell = (b) => b.pct == null ? '—' : `<strong style="color:${b.pct >= 80 ? 'var(--acc)' : b.pct >= 50 ? 'var(--ylw)' : 'var(--red)'}">${b.pct}%</strong>`;
+    const table = (title, rows, extra) => `<div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:8px">${title}</div>
+      <div class="twrap"><table><thead><tr><th>${title.replace(/^\S+\s/, '')}</th>${extra ? '' : '<th style="text-align:right">Orders</th>'}<th style="text-align:right">Due</th><th style="text-align:right">Sold</th><th style="text-align:right">Coverage</th>${extra ? '<th>Main reason skipped</th>' : ''}</tr></thead>
+      <tbody>${rows.map(b => `<tr><td>${_esc(b.label)}</td>${extra ? '' : `<td style="text-align:right">${b.orders}</td>`}<td style="text-align:right">${b.due}</td><td style="text-align:right">${b.met}</td><td style="text-align:right">${pctCell(b)}</td>${extra ? `<td style="font-size:12px;color:var(--tx2)">${_esc(b.topReason || '—')}</td>` : ''}</tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--tx3)">Nothing yet</td></tr>'}</tbody></table></div></div>`;
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="mustSellPage(${d})">${d} days</button>`).join('')}
+        <span style="flex:1"></span><button class="btn btn-ghost" onclick="msExport('xlsx')">📥 Excel</button><button class="btn btn-ghost" onclick="msExport('csv')">CSV</button></div>
+      <div class="kpi-grid" style="margin-bottom:14px">
+        <div class="kpi"><div class="kpi-lbl">Coverage</div><div class="kpi-val">${R.pct == null ? '—' : R.pct + '%'}</div><div class="kpi-delta">${R.met} of ${R.due} must-sell lines sold</div></div>
+        <div class="kpi"><div class="kpi-lbl">Orders with must-sell items</div><div class="kpi-val">${R.orders}</div><div class="kpi-delta">last ${days} days</div></div>
+        <div class="kpi"><div class="kpi-lbl">Main reason skipped</div><div class="kpi-val" style="font-size:16px">${_esc(R.reasons[0] ? R.reasons[0].label : '—')}</div><div class="kpi-delta">${R.reasons[0] ? R.reasons[0].count + ' times' : 'no reasons given'}</div></div>
+      </div>
+      ${R.orders ? '' : '<div class="card" style="padding:14px;margin-bottom:14px;font-size:13px;color:var(--tx2)">No orders with must-sell items in this period. Admins choose the products in the Sales App: <strong>Products → ⭐ Must-sell</strong>. Orders placed after that count here.</div>'}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px">
+        ${table('📦 Product', R.products, true)}
+        <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:8px">Why reps skipped</div>
+          ${R.reasons.map(r => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-top:1px solid var(--bdr)"><span>${_esc(r.label)}</span><strong>${r.count}</strong></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">No reasons given yet.</div>'}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px">${table('👤 Rep', R.reps)}${table('🗺️ Route', R.routes)}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+window.msExport = async function(kind) {
+  const R = window.__msReport; if (!R) return;
+  const header = ['Group', 'Name', 'Orders', 'Due', 'Sold', 'Coverage %', 'Main reason skipped'];
+  const body = [
+    ...R.products.map(b => ['Product', _xlSafe(b.label), '', b.due, b.met, b.pct ?? '', _xlSafe(b.topReason || '')]),
+    ...R.reps.map(b => ['Rep', _xlSafe(b.label), b.orders, b.due, b.met, b.pct ?? '', '']),
+    ...R.routes.map(b => ['Route', _xlSafe(b.label), b.orders, b.due, b.met, b.pct ?? '', '']),
+    ...R.reasons.map(r => ['Reason skipped', _xlSafe(r.label), '', '', r.count, '', '']),
+  ];
+  const name = `must-sell-${window.__msDays || 30}-days-to-${_localDate()}`;
+  if (kind === 'csv' || typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, body);
+  const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
+    { fileName: name + '.xlsx', columns: [{ width: 14 }, { width: 32 }, { width: 9 }, { width: 8 }, { width: 8 }, { width: 11 }, { width: 26 }] });
+  if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
 };
 
 window.resolveFeedback = async function(id) {

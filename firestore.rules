@@ -963,9 +963,15 @@ service cloud.firestore {
       // (js/feature-access.js). Read by everyone signed in; set by admins.
       // config/subscription (the plan, and whether sign-in codes are on) is
       // read before the code is asked, so anyone signed in may read it.
-      allow read: if isSignedIn() && docId in ['featureAccess', 'coldChain', 'subscription'];
+      // config/mustSell: the must-sell list (js/must-sell.js), read on New Order.
+      allow read: if isSignedIn() && docId in ['featureAccess', 'coldChain', 'subscription', 'mustSell'];
       allow write: if isSignedIn() && docId == 'featureAccess' && (_isAdmin(ud()) || isStsbERPAdmin())
         && request.resource.data.keys().hasOnly(['coldChain', 'freeGoods', 'updatedBy', 'updatedAt']);
+      // config/mustSell: admins set the list (at most 40 products), stamped with who.
+      allow write: if isSignedIn() && docId == 'mustSell' && (_isAdmin(ud()) || isStsbERPAdmin())
+        && request.resource.data.keys().hasOnly(['items', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.items is list && request.resource.data.items.size() <= 40
+        && request.resource.data.updatedBy == request.auth.uid;
     }
 
     // May this person use a feature (js/feature-access.js can())? Roles from

@@ -160,6 +160,9 @@ function buildErpOrder({order: o, erpCurrent = null, docId, zoneId, outlet = {},
     // them to the order if restocked.
     requestedItems: Array.isArray(o.requestedItems) && o.requestedItems.length ?
       o.requestedItems.map((it) => mapItem(it)) : undefined,
+    // Must-sell items for this outlet: due, met, skipped with the reason
+    // (js/must-sell.js; the ERP's Must-sell report reads them).
+    mustSell: o.mustSell && Array.isArray(o.mustSell.due) ? o.mustSell : undefined,
     subtotal: num(o.subtotal != null ? o.subtotal : o.total),
     discount: discountAmt,
     discountStatus: o.discount ? (o.discount.status || 'pending') : 'not_required',

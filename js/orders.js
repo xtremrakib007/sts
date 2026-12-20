@@ -586,7 +586,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   ordItems=[];
   ordRequests=[];
   _ocDraft={};
-  _ocDraftArmed=''; _ocSignReset();
+  _ocDraftArmed=''; _ocSignReset(); _mustWhy={}; _mustLoad();
   VisitProof.warmUp(); // GPS ready by the time the order is saved
   // Promotions (js/promo-admin.js): the cart adds free goods and promotion prices.
   if(typeof PromoUI!=='undefined')PromoUI.load().then(_ocPromosLoaded);
@@ -622,6 +622,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
       document.getElementById('ocStep3').style.display='none';
       document.getElementById('ocOutletLabel').textContent=targetOutlet.name;
       await _ocDraftCheck(preselectedOutletId);
+      await _mustLoad();
       ocRenderCatalog();
       _ocRenderBanner();
       showToast(`📦 Order for ${targetOutlet.name}`,'info');
@@ -794,6 +795,7 @@ async function ocGoProducts(){
   const outletId=document.getElementById('ordOutlet').value;
   if(!outletId){showToast('Select an outlet first','warn');return;}
   await _ocDraftCheck(outletId);
+  await _mustLoad();
   const outName=outletName(outletId);
   document.getElementById('ocOutletLabel').textContent=outName;
   document.getElementById('ocStep1').style.display='none';
@@ -1006,7 +1008,7 @@ function ocProductCard(p){
     <div class="oc-row-main">
       <div class="oc-row-photo">${photo}</div>
       <div class="oc-row-info">
-        <div class="oc-row-name">${escH(p.name)}<button class="oc-fav" onclick="event.stopPropagation();ocToggleFav('${p.id}')" aria-label="Favourite" style="background:none;border:none;padding:0 0 0 6px;font-size:15px;cursor:pointer;color:${_ocFavs&&_ocFavs.has(p.id)?'var(--ylw)':'var(--tx3)'}">${_ocFavs&&_ocFavs.has(p.id)?'★':'☆'}</button></div>
+        <div class="oc-row-name">${escH(p.name)}${_mustBadge(p.id)}<button class="oc-fav" onclick="event.stopPropagation();ocToggleFav('${p.id}')" aria-label="Favourite" style="background:none;border:none;padding:0 0 0 6px;font-size:15px;cursor:pointer;color:${_ocFavs&&_ocFavs.has(p.id)?'var(--ylw)':'var(--tx3)'}">${_ocFavs&&_ocFavs.has(p.id)?'★':'☆'}</button></div>
         <div class="oc-row-price">${fmt(mainPrice)}${ctnSz > 0 && ctnPr ? '<span>/ctn</span>' : ''}</div>
         ${subPrice}
         <div class="oc-row-cat">${escH(p.category || '')} ${stockTag}</div>
@@ -1350,7 +1352,7 @@ function ocUpdateCartBtn(){
   bar.style.display=lines||reqs||_ocSheetOn()?'flex':'none';
   const t=document.getElementById('ocBarText');
   if(t)t.innerHTML=`<div>${escH(OrderSheet.summaryText(S,fmt))}</div>`
-    +`<div class="oc-bar-sub">${[S.discount?`discount ${fmt(S.discount)}`:'',S.free?`🎁 ${S.free} pcs free`:'',S.requested?`🔔 ${S.requested} requested`:'',
+    +`<div class="oc-bar-sub">${[_mustBarHtml(),S.discount?`discount ${fmt(S.discount)}`:'',S.free?`🎁 ${S.free} pcs free`:'',S.requested?`🔔 ${S.requested} requested`:'',
       S.creditLimit?`<span style="color:${S.overCredit?'var(--red)':'var(--grn)'}">${S.overCredit?`⚠️ ${fmt(-S.creditLeft)} over the credit limit`:`credit left after this order ${fmt(S.creditLeft)}`}</span>`:''].filter(Boolean).join(' · ')}</div>`;
   const go=document.getElementById('ocBarGo');
   if(go)go.disabled=!(lines||reqs);
@@ -1412,7 +1414,7 @@ function _ocSheetRow(p) {
       value="${val || ''}" placeholder="${ph || ''}" aria-label="${unit.toUpperCase()} ${escH(p.name)}" onfocus="this.select()" onchange="ocSheetQty('${escH(p.id)}')" onkeydown="_ocSheetKey(event)">`;
   return `<div class="oc-sh-row${line ? ' in' : ''}${out ? ' out' : ''}" id="ocSh-${escH(p.id)}">
     <div class="oc-sh-info">
-      <div class="oc-sh-name">${escH(p.name)}</div>
+      <div class="oc-sh-name">${escH(p.name)}${_mustBadge(p.id)}</div>
       <div class="oc-sh-sub">${price}${size > 1 ? ` · ${size}/ctn` : ''} ${stock}</div>
       ${hist ? `<div class="oc-sh-hist">${hist}</div>` : ''}
       ${_ocPromos().length ? _ocPromoTag(p.id) : ''}
@@ -1441,9 +1443,12 @@ function _ocSheetHtml(products, flat) {
       <span>Type CTN / PCS: it is in the order at once · 0 takes it out · discounts in the cart</span></div>`;
   if (flat) return tools + `<div class="oc-sh">${sorted.map(_ocSheetRow).join('')}</div>`;
   const groups = [];
-  const usual = sorted.filter(p => ctx.hist[p.id]);
+  const must = new Set(_mustList().map(x => x.pid));
+  const mustP = sorted.filter(p => must.has(p.id));
+  if (mustP.length) groups.push(['⭐ Must-sell', mustP, '__must']);
+  const usual = sorted.filter(p => ctx.hist[p.id] && !must.has(p.id));
   if (usual.length) groups.push(['🔁 Usually ordered here', usual, '__usual']);
-  const rest = sorted.filter(p => !ctx.hist[p.id]);
+  const rest = sorted.filter(p => !ctx.hist[p.id] && !must.has(p.id));
   const byCat = {};
   rest.forEach(p => { const c = p.category || 'Other'; (byCat[c] = byCat[c] || []).push(p); });
   Object.keys(byCat).sort().forEach(c => groups.push([`${getCatEmoji(c)} ${c}`, byCat[c], c]));
@@ -1817,6 +1822,73 @@ function ocRemoveItem(i){
 }
 
 
+// ═══════════════ MUST-SELL ITEMS (js/must-sell.js) ═══════════════
+// config/mustSell, set by admins (⭐ Must-sell on Products, js/must-sell-ui.js).
+// New Order marks them, counts them on the running bar and asks about the
+// missing ones on the review; the order keeps mustSell for the ERP report.
+let _mustCfg=null, _mustAt=0, _mustWhy={};
+async function _mustLoad(force){
+  if(typeof MustSell==='undefined')return null;
+  if(!force&&_mustCfg&&Date.now()-_mustAt<5*60*1000)return _mustCfg;
+  try{
+    const d=await window.__SF.getDoc(window.__SF.doc(window.__SF.db,'config','mustSell'));
+    _mustCfg=MustSell.clean(d.exists()?d.data():{});_mustAt=Date.now();
+  }catch(e){console.warn('[must-sell]',e.message);_mustCfg=_mustCfg||{items:[]};}
+  return _mustCfg;
+}
+function _mustList(){
+  if(typeof MustSell==='undefined'||!_mustCfg)return[];
+  const id=document.getElementById('ordOutlet')?.value||'';
+  const o=allOutlets.find(x=>x.id===id);
+  if(!o)return[];
+  const date=document.getElementById('ordDate')?.value||todayStr();
+  return MustSell.forOutlet(_mustCfg,o,date).filter(it=>allProducts.some(p=>p.id===it.pid))
+    .map(it=>({...it,name:(allProducts.find(p=>p.id===it.pid)||{}).name||it.name}));
+}
+function _mustSt(){return typeof MustSell==='undefined'?null:MustSell.status(_mustList(),ordItems,ordRequests);}
+function _mustBadge(pid){
+  const it=_mustList().find(x=>x.pid===pid);
+  return it?` <span class="oc-must" title="${escH(it.note||'Must-sell for this outlet')}">⭐ Must-sell${it.minQty>1?' · min '+it.minQty:''}</span>`:'';
+}
+function _mustBarHtml(){
+  const st=_mustSt();
+  if(!st||!st.total)return'';
+  return`<span style="color:${st.met===st.total?'var(--grn)':'var(--ylw)'}">${escH(MustSell.barText(st))}</span>`;
+}
+// The review: what is missing, with Add and why it is skipped.
+function _mustReviewHtml(){
+  const st=_mustSt();
+  if(!st||!st.total)return'';
+  if(!st.missing.length)return`<div class="card oc-must-box ok">⭐ All ${st.total} must-sell item${st.total===1?'':'s'} are in this order</div>`;
+  const opts=r=>`<option value="">Why not?</option>`+Object.entries(MustSell.REASONS).map(([k,l])=>`<option value="${k}"${_mustWhy[r.pid]===k?' selected':''}>${escH(l)}</option>`).join('');
+  return`<div class="card oc-must-box">
+    <div style="font-weight:700;font-size:13px;margin-bottom:4px">⭐ Must-sell: ${st.met} of ${st.total} in this order</div>
+    ${st.missing.map(r=>`<div class="oc-must-row"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(r.name)}</div>
+      <div style="font-size:11px;color:var(--tx3)">${r.qty?`${r.qty} pcs in the order · needs ${r.min}`:`at least ${r.min} pcs`}</div></div>
+      <button class="btn btn-primary btn-xs" onclick="ocMustAdd('${escH(r.pid)}')">+ Add</button>
+      <select class="finp" onchange="_mustWhy['${escH(r.pid)}']=this.value" aria-label="Why not ${escH(r.name)}">${opts(r)}</select></div>`).join('')}
+  </div>`;
+}
+function ocMustAdd(pid){
+  const p=allProducts.find(x=>x.id===pid);if(!p)return;
+  const it=_mustList().find(x=>x.pid===pid)||{minQty:1};
+  const cur=ordItems.find(x=>x.pid===pid);
+  const min=Math.max(it.minQty||1,1);
+  if(_ocIsOut(p)){
+    const line=_ocBuildItem(p,0,min);
+    if(line&&!ordRequests.some(x=>x.pid===pid))ordRequests.push(_ocRequestLine(line));
+    showToast(`${p.name} is out of stock — requested 🔔`,'warn');
+  }else{
+    // Enough pieces for the minimum, keeping cartons already in the order.
+    const size=_ocCtnSize(p);
+    const ctn=cur?cur.ctnQty:0, pcs=Math.max(cur?cur.pcsQty:0,min-ctn*size);
+    _ocSetItem(p,ctn,pcs);
+    showToast(`⭐ ${p.name} added`,'success');
+  }
+  delete _mustWhy[pid];
+  ocRenderCart();ocUpdateCartBtn();
+}
+
 // ═══════════════ ORDER DRAFTS, REVIEW, SIGN-OFF, PROFORMA ═══════════════
 // js/order-draft.js. Every change to an order is kept on this phone, one
 // draft per outlet (stfm_oc_drafts_<uid>), so a closed app or a flat phone
@@ -1925,7 +1997,7 @@ function _ocReviewHead(){
 }
 function _ocReviewFoot(){
   if(!ordItems.length)return'';
-  return`<div class="card oc-rv-sign" id="ocSignBox">${_ocSignBoxHtml()}</div>
+  return`${_mustReviewHtml()}<div class="card oc-rv-sign" id="ocSignBox">${_ocSignBoxHtml()}</div>
     <button class="btn btn-ghost" style="width:100%;margin:2px 0 12px" onclick="ocSendProforma()">📄 Send proforma to the outlet (PDF)</button>`;
 }
 
@@ -2120,6 +2192,12 @@ async function saveOrder() {
   const gateErr=exempt?'':OrderGate.saveError({mode:OrderGate.modeOf(_visitRules),exempt,fields:channel});
   if(gateErr){showToast(gateErr,'error');return;}
 
+  // Must-sell items (js/must-sell.js): missing ones without a reason are asked about.
+  const mustSt=_mustSt();
+  const noWhy=mustSt?MustSell.unexplained(mustSt,_mustWhy):[];
+  if(noWhy.length&&!confirm(`⭐ ${noWhy.length} must-sell item${noWhy.length===1?' is':'s are'} not in this order:\n\n${noWhy.map(x=>'• '+x.name).join('\n')}\n\nPlace the order without ${noWhy.length===1?'it':'them'}? (Cancel to add ${noWhy.length===1?'it':'them'} or choose why on the review.)`))return;
+  const mustRec=mustSt?MustSell.record(mustSt,_mustWhy):null;
+
   // The outlet's sign-off from the review screen, if it still matches the order.
   const sign=_ocSignFor();
   if(sign.error){showToast(sign.error,'error');return;}
@@ -2143,6 +2221,7 @@ async function saveOrder() {
       ...(promoIds.length?{promoIds}:{}),
       ...(vanSale?{vanSale:true}:{}),
       ...(sign.signoff?{signoff:sign.signoff}:{}),
+      ...(mustRec?{mustSell:mustRec}:{}),
       requestedItems:ordRequests.map(r=>({...r})),
       discount:discountRequest||null,
       date:orderDate,
