@@ -16,7 +16,7 @@ let _hrReceipt = '';
 // Chain of command (js/approval-matrix.js, chain 'hr'): a request starts
 // with the requester's line manager, then HR Manager → Director → Owner.
 const _hrFirstStep = (kind) => (window.ApprovalMatrix ? { atRole: ApprovalMatrix.startRole(kind, (CU && CU.role) || ''), steps: [] } : {});
-const _hrRoleName = (r) => ({ sub_admin: 'Regional Manager', head_of_sales: 'Head of Sales', warehouse_manager: 'Warehouse Manager', head_of_accounts: 'Head of Accounts', hr_manager: 'HR Manager', director: 'Director', super_admin: 'Owner' })[r] || r;
+const _hrRoleName = (r) => ({ sub_admin: 'Regional Manager', head_of_sales: 'Head of Sales', warehouse_manager: 'Warehouse Manager', purchase_manager: 'Purchase Manager', head_of_accounts: 'Head of Accounts', hr_manager: 'HR Manager', director: 'Director', super_admin: 'Owner' })[r] || r;
 const _hrDates = (r) => `${fmtD(r.from)}${r.to && r.to !== r.from ? ' – ' + fmtD(r.to) : ''}${r.half ? ` (${r.half === 'am' ? 'morning' : 'afternoon'})` : ''}`;
 
 async function loadMyHr() {

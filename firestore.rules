@@ -214,7 +214,7 @@ service cloud.firestore {
             // Storemen see ERP-wide orders and stock, the ERP roles see money
             // or the books, super_admin is the owner: only the owner grants
             // them (js/roles.js OWNER_ONLY).
-            && (!(request.resource.data.get('role','') in ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'head_of_sales', 'director'])
+            && (!(request.resource.data.get('role','') in ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'purchase_manager', 'head_of_sales', 'director'])
                 || request.resource.data.get('role','') == resource.data.get('role',''))
             && request.resource.data.get('role','') != 'super_admin'
             && resource.data.get('role','') != 'super_admin'
@@ -1470,9 +1470,11 @@ service cloud.firestore {
     function isStsbHr() { return stsbActive('hr_manager'); }
     function isStsbSupport() { return stsbActive('support'); }
     function isStsbWarehouseMgr() { return stsbActive('warehouse_manager'); }
+    // Purchasing: suppliers and purchase orders (js/roles.js purchase_manager).
+    function isStsbPurchaseMgr() { return stsbActive('purchase_manager'); }
     function isStsbFinanceAdmin() { return isStsbERPAdmin() || isStsbFinance(); }
     function isStsbHrAdmin() { return isStsbERPAdmin() || isStsbHr(); }
-    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic() || isStsbWarehouseMgr(); }
+    function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic() || isStsbWarehouseMgr() || isStsbPurchaseMgr(); }
 
     // ── Approval Rules: chain of command (stsb_config/approvals;
     // functions/approval-matrix.js does the same in the ERP and on the
@@ -1568,7 +1570,14 @@ service cloud.firestore {
     // A finance entry posted at once: not by an Accounts Assistant, and
     // within the person's own limit (the owner and ERP super admins: any).
     function _apDirectOk(kind, amt) {
-      return !isStsbAcctAsst() && _chCovers(kind, _chRole(), amt);
+      return !isStsbAcctAsst() && (_chCovers(kind, _chRole(), amt) || _apOwnOk(kind, amt));
+    }
+    // Outside the chain with a limit of their own (approval-matrix.js OWN_LIMITS):
+    // the Purchase Manager places purchase orders up to theirs (default 0).
+    function _apOwnOk(kind, amt) {
+      let l = _apCfg().get(kind, {}).get('limits', {}).get('purchase_manager', 0);
+      return kind == 'purchase_order' && _chRole() == 'purchase_manager'
+        && (l == -1 || (l is number && l >= 0 && amt <= l));
     }
     function _apPendingOk(kind, a) {
       return a.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps'])
@@ -1656,7 +1665,7 @@ service cloud.firestore {
       return isSignedIn()
         && chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep',
              'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager',
-             'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales']
+             'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales', 'purchase_manager']
         && chatProfile().get('status', 'active') == 'active';
     }
     function chatManager() {
@@ -2324,8 +2333,10 @@ service cloud.firestore {
     }
 
     match /stsb_suppliers/{supplierId} {
-      allow read: if isStsbFinanceAdmin() || isStsbWarehouseMgr() || isStsbDirector();
+      allow read: if isStsbFinanceAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr() || isStsbDirector();
       allow create, update, delete: if isStsbERPAdmin();
+      // The Purchase Manager adds and keeps suppliers up to date (never deletes).
+      allow create, update: if isStsbPurchaseMgr();
     }
 
     match /stsb_transfers/{transferId} {
@@ -2598,18 +2609,19 @@ service cloud.firestore {
     match /stsb_hq_orders/{orderId} {
       allow read: if isStsbERPAdmin() || isStsbDirector();
       // The Warehouse Manager raises orders too (drafts, placing, cancelling one still waiting).
-      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr()) && _poPlaceOk(request.resource.data);
+      // The Purchase Manager raises and places them too (within their own limit, else they wait).
+      allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr()) && _poPlaceOk(request.resource.data);
       allow update: if _poDecision();
       allow update: if (isStsbERPAdmin() && _poUpdateOk())
-        || (isStsbWarehouseMgr() && resource.data.get('status', 'ordered') == 'draft' && _poPlaceOk(request.resource.data))
-        || (isStsbWarehouseMgr() && resource.data.get('status', '') == 'pending_approval' && request.resource.data.get('status', '') == 'cancelled'
+        || ((isStsbWarehouseMgr() || isStsbPurchaseMgr()) && resource.data.get('status', 'ordered') == 'draft' && _poPlaceOk(request.resource.data))
+        || ((isStsbWarehouseMgr() || isStsbPurchaseMgr()) && resource.data.get('status', '') == 'pending_approval' && request.resource.data.get('status', '') == 'cancelled'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'updatedAt']));
       // Finance records the bill for received goods: only the notes' bill links change.
       allow update: if isStsbFinance() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grns', 'updatedAt'])
         && request.resource.data.grns is list && request.resource.data.grns.size() == resource.data.get('grns', []).size();
-      allow delete: if (isStsbERPAdmin() || isStsbWarehouseMgr()) && resource.data.get('status', 'ordered') in ['draft', 'cancelled'];
+      allow delete: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr()) && resource.data.get('status', 'ordered') in ['draft', 'cancelled'];
       // Warehouse Manager receives goods (goods-received notes) on placed orders
-      allow read: if isStsbWarehouseMgr();
+      allow read: if isStsbWarehouseMgr() || isStsbPurchaseMgr();
       // Finance reads them for supplier prices (js/supplier-prices.js)
       allow read: if isStsbFinance();
       allow update: if isStsbWarehouseMgr() && resource.data.status in ['ordered', 'partially_received']
@@ -3058,7 +3070,7 @@ service cloud.firestore {
         // Company name and address on top sheets and cash pay lists.
         || (configId == 'company' && (isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbDirector()))
         // The Approval Rules: everyone who enters or decides what they cover.
-        || (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()
+        || (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbPurchaseMgr()
             || stsbActive('sub_admin') || stsbActive('admin') || isStsbStoreman()))
         // Posting past records: its progress on the Journal page.
         || (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()))
@@ -3068,7 +3080,7 @@ service cloud.firestore {
         || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()))
         || (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()))
         // Three-way match tolerance (ERP → Supplier Bills).
-        || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr()))
+        || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr() || isStsbPurchaseMgr()))
         // Which customers and suppliers are group companies (ERP → Group).
         || (configId == 'groupParties' && isStsbDirector())
         // Customers billed in another currency (js/fx.js, 💱 Exchange rates).

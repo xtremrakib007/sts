@@ -1946,5 +1946,11 @@
     'Sales Invoice (VOID)': 'Invois Jualan (BATAL)',
     // Customer languages.
     'Invoices and receipts print in each customer\'s language. Others print in English.': 'Invois dan resit dicetak dalam bahasa setiap pelanggan. Yang lain dicetak dalam bahasa Inggeris.',
+    // Purchase Manager and departments.
+    'Purchase Manager': 'Pengurus Pembelian',
+    'Purchase Manager (PM)': 'Pengurus Pembelian (PM)',
+    'Purchasing': 'Pembelian',
+    'Customer support': 'Sokongan pelanggan',
+    'Outside the chain: places their own without approval up to this limit (0 = every one waits; empty = no limit).': 'Di luar rantaian: membuat pesanan sendiri tanpa kelulusan sehingga had ini (0 = semua menunggu; kosong = tiada had).',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -926,7 +926,7 @@ window.selectTenant = function(tenantId) {
 const PORTAL_ROLES = {
   // Every role with its own ERP pages (js/roles.js PORTAL_MODES) signs in here.
   erp: ['admin','sub_admin','erp_user','super_admin','storeman','dic','cashier','finance','hr_manager','support','warehouse_manager',
-    'director','head_of_accounts','accounts_assistant','head_of_sales'],
+    'director','head_of_accounts','accounts_assistant','head_of_sales','purchase_manager'],
   sales: ['sales_rep','delivery_man','admin','sub_admin','super_admin'],
 };
 const ROLE_SPELLINGS = { superadmin: 'super_admin', 'super-admin': 'super_admin', 'super admin': 'super_admin',
@@ -1109,7 +1109,7 @@ window.doLogout = async () => {
 // so the portal does the same. Each works in its own set of pages
 // (js/roles.js PORTAL_MODES).
 const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finance: 'finance', hr_manager: 'hr', support: 'support', warehouse_manager: 'warehouse',
-  head_of_accounts: 'accounts', accounts_assistant: 'assistant', director: 'director', head_of_sales: 'saleshead' };
+  head_of_accounts: 'accounts', accounts_assistant: 'assistant', director: 'director', head_of_sales: 'saleshead', purchase_manager: 'purchasing' };
 // Chain of command: Finance, the Head of Accounts and the Accounts Assistant
 // each have their own mode (js/roles.js PORTAL_MODES).
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
@@ -1129,10 +1129,12 @@ const MODE_PAGES = {
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
+  // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
+  purchasing: ['approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', accounts: 'approvals', assistant: 'purchaseBills', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders' };
+const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', accounts: 'approvals', assistant: 'purchaseBills', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders', purchasing: 'hqOrders' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
-const MODE_SECTIONS = { finance: 'Finance', accounts: 'Head of Accounts', assistant: 'Accounts Assistant', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales' };
+const MODE_SECTIONS = { finance: 'Finance', accounts: 'Head of Accounts', assistant: 'Accounts Assistant', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales', purchasing: 'Purchasing' };
 const _limited = () => !!MODE_PAGES[_appRole];
 async function _resolveStoreman() {
   if (!_user || !_db || _user._profileChecked) return;
@@ -8845,7 +8847,8 @@ window.approvalRulesPage = async function() {
       return `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:4px">${k.icon} ${_esc(k.label)} <span class="badge badge-gray">${_esc(AM.CHAIN_LABELS[k.chain])} chain</span></div>
         <div style="font-size:12px;color:var(--tx2);margin-bottom:8px">${AM.describe(cfg, kind, _apRole, fmt).map(_esc).join('<br>')}</div>
         ${canEdit ? `<div style="font-size:11px;color:var(--tx3)">Each role finalises up to its limit; above it, approving passes it to the next role. Empty = no limit; 0 = always checks and passes it up.${AM.isFinanceKind(kind) ? ' Entries within the person\'s own limit post at once (an Accounts Assistant\'s always wait for Finance).' : ''}</div>
-        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;margin-top:6px">${AM.limitRoles(kind).map(r => box(kind, r, l[r])).join('<span style="color:var(--tx3);margin-right:14px">→</span>')}</div>` : ''}</div>`;
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;margin-top:6px">${AM.limitRoles(kind).map(r => box(kind, r, l[r])).join('<span style="color:var(--tx3);margin-right:14px">→</span>')}</div>
+        ${AM.ownRoles(kind).length ? `<div style="font-size:11px;color:var(--tx3);margin-top:6px">Outside the chain: places their own without approval up to this limit (0 = every one waits; empty = no limit).</div><div style="display:flex;flex-wrap:wrap">${AM.ownRoles(kind).map(r => box(kind, r, l[r])).join('')}</div>` : ''}` : ''}</div>`;
     }).join('');
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">Approval Rules: chain of command</div><div class="page-sub">Every request goes to the person right above whoever asked, one step at a time. Nobody is skipped, every step is kept, a "no" at any step ends it, and nobody decides their own request. The owner may decide at any step. The database checks these rules too.</div></div>
         ${canEdit ? '<div class="srch-bar"><button class="btn btn-primary" onclick="saveApprovalRules()">💾 Save rules</button></div>' : ''}</div>
@@ -8860,7 +8863,7 @@ window.saveApprovalRules = async function() {
   const AM = window.ApprovalMatrix, input = {};
   for (const kind of Object.keys(AM.KINDS)) {
     const limits = {};
-    for (const r of AM.limitRoles(kind)) { const v = document.getElementById(`ap_${kind}_${r}`).value; limits[r] = v === '' ? -1 : Number(v); }
+    for (const r of AM.limitRoles(kind).concat(AM.ownRoles(kind))) { const v = document.getElementById(`ap_${kind}_${r}`).value; limits[r] = v === '' ? -1 : Number(v); }
     input[kind] = { limits };
   }
   const { cfg, errors } = AM.validate(input);
@@ -13895,7 +13898,7 @@ async function hqOrders() {
     const st = window.__poState = window.__poState || { show: 'open' };
     const byId = Object.fromEntries(pos.map(o => [o.id, o]));
     const shown = rows.filter(r => st.show === 'all' || (st.show === 'open' ? !['received', 'closed', 'cancelled'].includes(r.status) || r.notBilled > 0.005 : st.show === 'late' ? r.late : st.show === 'notBilled' ? r.notBilled > 0.005 : r.status === 'pending_approval'));
-    const canPlace = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || _user?.role === 'warehouse_manager';
+    const canPlace = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['warehouse_manager', 'purchase_manager'].includes(_user?.role);
     const canBill = (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['finance', 'head_of_accounts', 'accounts_assistant'].includes(_user?.role);
     const btn = (cls, label, on, title) => `<button class="btn ${cls}" style="padding:4px 9px;font-size:11px;margin:1px 2px"${title ? ` title="${title}"` : ''} onclick="${on}">${label}</button>`;
     const tile = (lbl, val, sub, color, show) => `<div class="kpi" style="--kpi-color:${color};cursor:pointer" onclick="window.__poState.show='${show}';hqOrders()"><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;

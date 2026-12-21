@@ -2280,7 +2280,7 @@ async function _importShopSignups(sdb) {
 // cannot read each other's profiles, so the chat's "New chat" list comes from
 // here; people who have not opened Staff Chat yet can be invited.
 const _CHAT_ROLES = ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager',
-  'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales'];
+  'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales', 'purchase_manager'];
 function _chatEntry(d) {
   if (!d || !_CHAT_ROLES.includes(d.role) || (d.status === undefined ? 'active' : d.status) !== 'active') return null;
   return { name: String(d.name || 'Staff').slice(0, 80), role: d.role };

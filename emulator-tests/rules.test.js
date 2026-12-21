@@ -2481,3 +2481,38 @@ describe('Languages: each person\'s choice and the customers\' print languages',
     await assertFails(getDoc(doc(as('rep'), 'stsb_config/customerLanguages')));
   });
 });
+
+describe('Purchase Manager: suppliers and purchase orders', () => {
+  const items = [{ product: 'Milo', qty: 10, unitCost: 20 }];
+  const po = (extra = {}) => ({ ref: 'ORD-9', supplier: 'ABC', items, total: 200, createdBy: 'pm', ...extra });
+  const pend = (by, atRole) => ({ status: 'pending', requestedBy: by, requestedByName: by, requestedAt: 'now', atRole, steps: [] });
+  const seed = (pmLimit) => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [u, role] of [['finance', 'finance'], ['pm', 'purchase_manager'], ['pm2', 'purchase_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    await setDoc(doc(d, 'stsb_config/approvals'), { purchase_order: { limits: { finance: 1000, head_of_accounts: 5000, director: -1, ...(pmLimit == null ? {} : { purchase_manager: pmLimit }) } } });
+    await setDoc(doc(d, 'stsb_suppliers/s1'), { name: 'ABC' });
+  });
+  test('with no limit set, every order waits for Finance', async () => {
+    await seed(null);
+    await assertFails(setDoc(doc(as('pm'), 'stsb_hq_orders/a1'), po({ status: 'ordered' })));
+    await assertSucceeds(setDoc(doc(as('pm'), 'stsb_hq_orders/a2'), po({ status: 'pending_approval', approval: pend('pm', 'finance') })));
+    await assertFails(updateDoc(doc(as('pm2'), 'stsb_hq_orders/a2'), { status: 'ordered', 'approval.status': 'approved', 'approval.decidedBy': 'pm2', 'approval.decidedByName': 'p', 'approval.decidedAt': 'now', 'approval.note': '' }), 'a Purchase Manager does not decide others\' orders');
+    await assertSucceeds(updateDoc(doc(as('pm'), 'stsb_hq_orders/a2'), { status: 'cancelled', cancelledBy: 'pm', cancelledAt: 'now' }), 'cancels one still waiting');
+    await assertSucceeds(getDoc(doc(as('pm'), 'stsb_hq_orders/a2')));
+  });
+  test('places their own orders up to their limit; above it they wait', async () => {
+    await seed(500);
+    await assertSucceeds(setDoc(doc(as('pm'), 'stsb_hq_orders/b1'), po({ status: 'ordered' })), 'within 500');
+    await assertFails(setDoc(doc(as('pm'), 'stsb_hq_orders/b2'), po({ status: 'ordered', total: 800 })), 'above it');
+    await assertSucceeds(setDoc(doc(as('pm'), 'stsb_hq_orders/b3'), po({ status: 'pending_approval', total: 800, approval: pend('pm', 'finance') })));
+    await assertFails(updateDoc(doc(as('pm'), 'stsb_hq_orders/b1'), { status: 'received', receivedAt: 'now', receivedBy: 'pm', items }), 'the warehouse receives the goods');
+  });
+  test('keeps suppliers up to date but cannot delete them', async () => {
+    await seed(0);
+    await assertSucceeds(getDoc(doc(as('pm'), 'stsb_suppliers/s1')));
+    await assertSucceeds(setDoc(doc(as('pm'), 'stsb_suppliers/s2'), { name: 'New Supplier' }));
+    await assertSucceeds(updateDoc(doc(as('pm'), 'stsb_suppliers/s1'), { phone: '0123' }));
+    await assertFails(deleteDoc(doc(as('pm'), 'stsb_suppliers/s1')));
+    await assertFails(getDoc(doc(as('pm'), 'stsb_purchase_invoices/x')), 'supplier bills stay with Finance');
+  });
+});

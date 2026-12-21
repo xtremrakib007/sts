@@ -1946,5 +1946,11 @@
     'Sales Invoice (VOID)': 'বিক্রয় ইনভয়েস (বাতিল)',
     // Customer languages.
     'Invoices and receipts print in each customer\'s language. Others print in English.': 'ইনভয়েস ও রসিদ প্রতিটি গ্রাহকের ভাষায় প্রিন্ট হয়। অন্যগুলো ইংরেজিতে প্রিন্ট হয়।',
+    // Purchase Manager and departments.
+    'Purchase Manager': 'ক্রয় ব্যবস্থাপক',
+    'Purchase Manager (PM)': 'ক্রয় ব্যবস্থাপক (PM)',
+    'Purchasing': 'ক্রয়',
+    'Customer support': 'গ্রাহক সহায়তা',
+    'Outside the chain: places their own without approval up to this limit (0 = every one waits; empty = no limit).': 'চেইনের বাইরে: এই সীমা পর্যন্ত নিজের অর্ডার অনুমোদন ছাড়াই দেন (0 = সবগুলো অপেক্ষা করে; খালি = কোনো সীমা নেই)।',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

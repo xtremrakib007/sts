@@ -1343,3 +1343,27 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - Not yet in the customer's language: purchase orders, payslips and statements.
 - **Checks:** `npm run test:i18n-coverage` reads every text on the ERP pages. It fails when a new text has no Malay or Bangla translation. Add the translation to both lists (`js/i18n/erp/ms.js`, `bn.js`) in the same change.
 - Translations are machine-quality until a native speaker checks them. That is why a language shows to everyone only once it is ticked "checked" in Settings. Until then, admins see it marked with a *.
+
+## 66. Departments and the Purchase Manager
+
+- **Departments:** each role belongs to one department, and each department works in its own ERP pages. The role picker groups the roles by department.
+
+  | Department | Roles |
+  |---|---|
+  | Management | Owner, Admin, Director |
+  | Sales | Head of Sales, Regional Manager, Sales Rep |
+  | Distribution | Distribution In-charge, Delivery Man, Driver |
+  | Warehouse | Warehouse Manager, Storeman |
+  | Purchasing | Purchase Manager |
+  | Finance | Head of Accounts, Finance, Accounts Assistant, Cashier |
+  | HR | HR Manager |
+  | Customer support | Support Agent |
+
+  The list is `js/roles.js` `DEPARTMENTS`.
+- **Purchase Manager** (Purchasing; only the owner gives the role). The ERP opens on HQ Orders.
+  - **Pages:** Suppliers, HQ Orders (purchase orders), Reorder Suggestions, Supplier Prices, and Inventory, Stock Movements and Stock Value (view only).
+  - **Suppliers:** adds suppliers and keeps them up to date, but cannot delete them.
+  - **Purchase orders:** raises them, and places their own orders without approval up to their own limit. Above the limit, an order waits for Finance and goes up the finance chain as usual. They never decide anyone else's order.
+  - **The limit:** set in Approval Rules → Purchase orders → "Outside the chain". The default is 0, so every order waits.
+  - **Not theirs:** receiving goods (Warehouse), supplier bills and payments (Finance), stock counts and picking.
+- **Alongside the Warehouse Manager:** the Warehouse Manager keeps raising purchase orders and seeing supplier prices, as before. Companies without a Purchase Manager work as they did.
