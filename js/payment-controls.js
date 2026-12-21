@@ -27,7 +27,15 @@
   /** The ERP's word on a payment: on the ERP record (status) or the Sales App copy (erpStatus). */
   const statusOf = (c) => str(c && (c.erpStatus || c.status));
   /** Does this payment count towards what the customer has paid? */
-  const counts = (c) => !!c && !c._deleted && !NOT_COUNTED.includes(statusOf(c));
+  /**
+   * A QR (or other bank) payment the customer made to the company's account:
+   * it waits for finance to see the money in the bank (the ERP accepts it)
+   * before it counts as paid. Pending or failed never marks anything paid.
+   */
+  const awaiting = (c) => !!c && c.awaitConfirm === true && statusOf(c) !== 'accepted' && !NOT_COUNTED.includes(statusOf(c));
+  /** Entered and not rejected or voided (counted, or waiting to be confirmed). */
+  const live = (c) => !!c && !c._deleted && !NOT_COUNTED.includes(statusOf(c));
+  const counts = (c) => live(c) && !awaiting(c);
   /** The amount it counts for. */
   const amountOf = (c) => (counts(c) ? num(c.amount) : 0);
 
@@ -50,7 +58,7 @@
     if (!p || !(num(c.amount) > 0)) return [];
     const out = [];
     for (const o of others || []) {
-      if (!o || o.id === c.id || !counts(o) || partyKey(o) !== p) continue;
+      if (!o || o.id === c.id || !live(o) || partyKey(o) !== p) continue;
       const k = refKey(c);
       if (k.length >= 3 && k === refKey(o)) { out.push({ id: o.id, why: 'same reference ' + k }); continue; }
       if (Math.abs(num(o.amount) - num(c.amount)) < 0.005 && str(o.date) === str(c.date) && modeOf(o) === modeOf(c)) {
@@ -121,7 +129,7 @@
   const LABEL = { pending_erp: '⏳ Waiting', accepted: '✅ Accepted', rejected: '✕ Rejected', void: '🚫 Void' };
   const label = (c) => LABEL[statusOf(c)] || '';
 
-  const api = { NOT_COUNTED, LOCKED, MAX_REASON, statusOf, counts, amountOf, modeOf, refKey, duplicatesOf, lockPatch,
+  const api = { NOT_COUNTED, LOCKED, MAX_REASON, statusOf, awaiting, live, counts, amountOf, modeOf, refKey, duplicatesOf, lockPatch,
     voidRequestProblem, relayVoidRequest, appStatus, sameAppStatus, label, r2 };
   root.PaymentControls = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

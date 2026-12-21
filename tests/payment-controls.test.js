@@ -93,7 +93,7 @@ test('every place that adds up payments leaves out rejected and voided ones', ()
   assert.equal(DC.money({ collections: cols, handovers: [], date: '2026-12-17' }).byMode.cash.amount, 30);
   // The Sales App's own totals use payCounts (js/core.js)
   const core = read('js/core.js');
-  assert.match(core, /function payCounts\(c\) \{ return !!c && !\['rejected', 'void'\]\.includes/);
+  assert.match(core, /function payCounts\(c\) \{[^}]*if \(!c \|\| \['rejected', 'void'\]\.includes\(st\)\) return false;/);
   for (const f of ['js/collections.js', 'js/outlets.js', 'js/dashboard.js', 'js/orders.js', 'js/reports.js', 'js/misc.js', 'js/products.js']) {
     assert.match(read(f), /payCounts|'rejected','void'/, `${f} leaves out rejected / void payments`);
   }

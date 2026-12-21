@@ -77,7 +77,7 @@ test('Stripe events → what happens to the plan', () => {
   assert.deepEqual(B.stripeAction(ev('checkout.session.completed', { metadata: { company: 'acme' }, customer: 'cus_1', subscription: 'sub_1' })), { company: 'acme', kind: 'started', customer: 'cus_1', subscription: 'sub_1' });
   const paid = B.stripeAction(ev('invoice.paid', { subscription_details: { metadata: { company: 'acme' } }, amount_paid: 11900, currency: 'usd', lines: { data: [{ period: { end: Date.UTC(2027, 0, 5) / 1000 } }] } }));
   assert.deepEqual([paid.kind, paid.paidUntil, paid.amount, paid.currency], ['paid', '2027-01-05', 119, 'USD']);
-  assert.deepEqual(B.stripeAction(ev('invoice.payment_failed', { subscription_details: { metadata: { company: 'acme' } }, hosted_invoice_url: 'https://invoice.stripe.com/i/x' })), { company: 'acme', kind: 'failed', payUrl: 'https://invoice.stripe.com/i/x' });
+  assert.deepEqual(B.stripeAction(ev('invoice.payment_failed', { subscription_details: { metadata: { company: 'acme' } }, hosted_invoice_url: 'https://invoice.stripe.com/i/x' })), { company: 'acme', kind: 'failed', payUrl: 'https://invoice.stripe.com/i/x', attempts: 1, nextTry: '', amount: 0, currency: '' });
   assert.equal(B.stripeAction(ev('customer.subscription.deleted', { metadata: { company: 'acme' }, current_period_end: Date.UTC(2027, 1, 1) / 1000 })).until, '2027-02-01');
   assert.equal(B.stripeAction(ev('invoice.paid', { lines: { data: [] } })), null, 'not one of ours');
   assert.equal(B.stripeAction(ev('customer.created', { metadata: { company: 'acme' } })), null);
@@ -195,7 +195,20 @@ test('Other countries: Stripe Checkout; set up when the checkout completes; paid
   assert.deepEqual(w.dispatched().at(-1), { wf: 'saas-set-plan.yml', id: 'rahman', status: 'active', due: '2027-01-05', pay_url: '' });
 
   await send('invoice.payment_failed', { subscription_details: { metadata: { company: 'rahman' } }, hosted_invoice_url: 'https://invoice.stripe.com/i/acct/x?s=ap' });
-  assert.deepEqual(w.dispatched().at(-1), { wf: 'saas-set-plan.yml', id: 'rahman', status: 'due', due: '2026-11-21', pay_url: 'https://invoice.stripe.com/i/acct/x?s=ap' });
+  assert.deepEqual(w.dispatched().at(-1), { wf: 'saas-set-plan.yml', id: 'rahman', status: 'due', due: '2026-11-21', pay_url: 'https://invoice.stripe.com/i/acct/x?s=ap', message: 'The card payment failed. It will not be tried again: pay now with the link.' });
+  assert.equal(w.docs.get('companies/rahman').lastFailure.provider, 'stripe');
+
+  // The same event twice (Stripe retries) is handled once; a payment clears the failure.
+  const n = w.dispatched().length;
+  const evt = JSON.stringify({ id: 'evt_9', type: 'invoice.payment_failed', data: { object: { subscription_details: { metadata: { company: 'rahman' } }, attempt_count: 2, next_payment_attempt: Date.UTC(2026, 11, 24) / 1000, amount_due: 399900, currency: 'inr', hosted_invoice_url: 'https://invoice.stripe.com/i/y' } } });
+  assert.equal((await w.h.stripeWebhook(evt, stripeSign(evt, 'whsec_t', now))).status, 200);
+  assert.equal(w.dispatched().length, n + 1);
+  assert.match(w.dispatched().at(-1).message, /INR 3999\.00 failed \(try 2\)\. It is tried again on 2026-12-24/);
+  assert.equal((await w.h.stripeWebhook(evt, stripeSign(evt, 'whsec_t', now))).text, 'OK (already done)');
+  assert.equal(w.dispatched().length, n + 1, 'a repeated event does nothing');
+  assert.equal(w.docs.get('companies/rahman').lastFailure.attempts, 2);
+  await send('invoice.paid', { subscription_details: { metadata: { company: 'rahman' } }, amount_paid: 399900, currency: 'inr', lines: { data: [{ period: { end: Date.UTC(2027, 0, 5) / 1000 } }] } });
+  assert.equal(w.docs.get('companies/rahman').lastFailure, null);
 
   await send('customer.subscription.deleted', { metadata: { company: 'rahman' }, current_period_end: Date.UTC(2027, 1, 5) / 1000 });
   assert.deepEqual(w.dispatched().at(-1), { wf: 'saas-set-plan.yml', id: 'rahman', status: 'active', due: '2027-02-05' });

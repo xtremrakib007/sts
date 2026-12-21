@@ -226,13 +226,26 @@ async function startDelivery(ordDocId) {
 const FAIL_REASONS=['Customer not available','Shop closed','Customer refused','Wrong address','Payment not ready','Other'];
 const PAY_METHODS={cash:'💵 Cash',cheque:'🧾 Cheque',online:'🏦 Online',pending:'📒 Credit (not paid)'};
 const PAY_MODE={cash:'Cash',cheque:'Cheque',online:'Online Transfer'}; // collection "mode", as in the Collection page
-let _podPhoto='', _cdOrder=null, _cdSigned=false;
+let _podPhoto='', _cdOrder=null, _cdSigned=false, _cdMerchant=null;
+// The company's own QR (js/merchant.js, ERP → Settings → 💳 Collections):
+// offered only when approved. The customer pays into the company's account;
+// finance confirms it reached the bank before it counts as paid.
+async function _merchantCfg() {
+  try { const s=await window.__SF.getDoc(rootDocRef('stsb_config','merchant')); return s.exists()?s.data():null; }
+  catch(e){ return null; }
+}
+function _cdModeName(m) { return m==='qr' ? (window.Merchant?window.Merchant.config(_cdMerchant).qrName:'DuitNow QR') : PAY_MODE[m]; }
+function _cdPayMethods() {
+  const M=window.Merchant, qr=M&&M.qrReady(_cdMerchant);
+  return qr ? {cash:PAY_METHODS.cash, qr:'📱 '+M.config(_cdMerchant).qrName, cheque:PAY_METHODS.cheque, online:PAY_METHODS.online, pending:PAY_METHODS.pending} : PAY_METHODS;
+}
 
 async function openCompleteDelivery(ordDocId) {
   const snap=await window.__SF.getDoc(docRef('orders',ordDocId));
   if(!snap.exists()){showToast('Order not found','error');return;}
   const o=snap.data();
   _podPhoto=''; _cdOrder=o; _cdSigned=false;
+  _cdMerchant=await _merchantCfg();
   const credit=o.payTerms&&!/^(cod|cash)$/i.test(String(o.payTerms));
   document.getElementById('mCompleteDelivery')?.remove();
   const el=document.createElement('div');
@@ -256,12 +269,16 @@ async function openCompleteDelivery(ordDocId) {
         <select class="finp" id="cdReason">${FAIL_REASONS.map(r=>`<option>${r}</option>`).join('')}</select></div>
       <div id="cdPay" class="cd-pay">
         <div class="flbl" style="margin-bottom:6px">💰 Payment <span id="cdDue" style="float:right;color:var(--acc)"></span></div>
-        <div class="cd-pay-opts">${Object.entries(PAY_METHODS).map(([k,l])=>`<label><input type="radio" name="cdPayM" value="${k}" ${k===(credit?'pending':'cash')?'checked':''} onchange="_cdPayM()"><span>${l}</span></label>`).join('')}</div>
+        <div class="cd-pay-opts">${Object.entries(_cdPayMethods()).map(([k,l])=>`<label><input type="radio" name="cdPayM" value="${k}" ${k===(credit?'pending':'cash')?'checked':''} onchange="_cdPayM()"><span>${l}</span></label>`).join('')}</div>
         <div id="cdAmtRow" class="fgrp" style="margin:10px 0 0"><label class="flbl">Amount received (RM)</label><input class="finp" id="cdAmt" type="number" min="0" step="0.01" inputmode="decimal"></div>
         <div id="cdChq" style="display:none;margin-top:8px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <input class="finp" id="cdChqNo" placeholder="Cheque no. *"><input class="finp" id="cdChqBank" placeholder="Bank"></div>
           <label class="flbl" style="margin-top:6px">Cheque date</label><input class="finp" id="cdChqDate" type="date"></div>
         <div id="cdOnl" style="display:none;margin-top:8px"><input class="finp" id="cdRef" placeholder="Transfer reference / TNG / DuitNow ID *"></div>
+        <div id="cdQr" style="display:none;margin-top:8px;text-align:center">${window.Merchant&&window.Merchant.qrReady(_cdMerchant)?`<img src="${escH(window.Merchant.config(_cdMerchant).qrImage)}" alt="" style="width:220px;max-width:100%;border-radius:10px;background:#fff;padding:6px">
+          <div style="font-size:12px;color:var(--tx2);margin:6px 0">${escH(window.Merchant.config(_cdMerchant).qrAccount)}</div>
+          <div style="font-size:12px;color:var(--tx3);margin-bottom:6px">The customer scans and pays the amount above. Enter the reference from their banking app. Finance confirms it reached the bank before it counts as paid.</div>
+          <input class="finp" id="cdQrRef" placeholder="Payment reference from the customer's app *">`:''}</div>
         <div id="cdPayHint" style="font-size:11px;color:var(--tx3);margin-top:6px"></div>
       </div>
       <div class="fgrp"><label class="flbl" id="cdReceiverLbl">Received by *</label><input class="finp" id="cdReceiver" placeholder="Name of person who received the goods"></div>
@@ -305,6 +322,7 @@ function _cdPayM() {
   document.getElementById('cdAmtRow').style.display=m==='pending'?'none':'';
   document.getElementById('cdChq').style.display=m==='cheque'?'':'none';
   document.getElementById('cdOnl').style.display=m==='online'?'':'none';
+  const q=document.getElementById('cdQr'); if(q) q.style.display=m==='qr'?'':'none';
   _cdPayHint();
 }
 function _cdPayHint() {
@@ -312,6 +330,7 @@ function _cdPayHint() {
   const m=document.querySelector('input[name="cdPayM"]:checked')?.value||'cash';
   const due=_cdDeliveredValue(), amt=Number(document.getElementById('cdAmt')?.value)||0;
   h.textContent=m==='pending'?`Nothing collected — ${fmt(due)} stays on the outlet's dues.`
+    :m==='qr'?'⏳ Counts as paid once finance confirms it reached the bank.'
     :amt<due?`Part payment — ${fmt(due-amt)} stays on the outlet's dues.`
     :amt>due?'⚠️ More than the delivered value — check the amount.':'Paid in full ✅';
 }
@@ -372,11 +391,13 @@ async function saveCompleteDelivery(ordDocId) {
     const amt=m==='pending'?0:Math.round((Number(document.getElementById('cdAmt').value)||0)*100)/100;
     if(m!=='pending'&&!(amt>0)){showToast('Enter the amount received, or choose "Credit"','error');return;}
     if(amt>due+0.009){showToast(`Amount is more than the delivered value (${fmt(due)})`,'error');return;}
-    const ref=m==='cheque'?document.getElementById('cdChqNo').value.trim():m==='online'?document.getElementById('cdRef').value.trim():'';
+    const ref=m==='cheque'?document.getElementById('cdChqNo').value.trim():m==='online'?document.getElementById('cdRef').value.trim():m==='qr'?(document.getElementById('cdQrRef')?.value||'').trim():'';
     if(m==='cheque'&&!ref){showToast('Enter the cheque number','error');return;}
+    if(m==='qr'&&!ref){showToast('Enter the payment reference from the customer\'s app','error');return;}
     if(m==='online'&&!ref){showToast('Enter the transfer reference','error');return;}
     Object.assign(patch,{paymentMethod:m,paymentAmount:amt,paymentAt:now,
-      paymentStatus:amt<=0?'pending':amt+0.009<due?'part_paid':'paid'});
+      // A QR payment is not paid until finance has seen it in the bank.
+      paymentStatus:amt<=0?'pending':m==='qr'?'to_confirm':amt+0.009<due?'part_paid':'paid'});
     if(ref)patch.paymentRef=ref;
     if(m==='cheque'){patch.chequeBank=document.getElementById('cdChqBank').value.trim();patch.chequeDate=document.getElementById('cdChqDate').value||'';}
   }
@@ -398,7 +419,8 @@ async function saveCompleteDelivery(ordDocId) {
     if(patch.paymentAmount>0){
       try {
         await sfAdd('collections',{
-          id:'COL-'+uid6(), outletId:o.outletId, amount:patch.paymentAmount, mode:PAY_MODE[patch.paymentMethod],
+          id:'COL-'+uid6(), outletId:o.outletId, amount:patch.paymentAmount, mode:_cdModeName(patch.paymentMethod),
+          ...(patch.paymentMethod==='qr'?{awaitConfirm:true,payChannel:'qr'}:{}),
           date:_localDay(now), notes:`Delivery ${o.id||ordDocId}${patch.paymentRef?' · ref '+patch.paymentRef:''}`,
           orderId:o.id||ordDocId, orderDocId:ordDocId, source:'delivery',
           paymentRef:patch.paymentRef||'', chequeBank:patch.chequeBank||'', chequeDate:patch.chequeDate||'',
@@ -408,7 +430,7 @@ async function saveCompleteDelivery(ordDocId) {
     }
     invalidateDashCache();
     closeM('mCompleteDelivery');
-    showToast(outcome==='failed'?'Issue reported. Admin has been notified.':(outcome==='partial'?`Partial delivery saved — ${fmt(patch.deliveredTotal)} delivered`:'Delivery confirmed ✅')+(patch.paymentAmount>0?` · ${fmt(patch.paymentAmount)} ${PAY_MODE[patch.paymentMethod].toLowerCase()} received`:' · payment pending'),outcome==='failed'?'warn':'success');
+    showToast(outcome==='failed'?'Issue reported. Admin has been notified.':(outcome==='partial'?`Partial delivery saved — ${fmt(patch.deliveredTotal)} delivered`:'Delivery confirmed ✅')+(patch.paymentAmount>0?` · ${fmt(patch.paymentAmount)} ${_cdModeName(patch.paymentMethod).toLowerCase()} ${patch.paymentMethod==='qr'?'— waiting for finance to confirm':'received'}`:' · payment pending'),outcome==='failed'?'warn':'success');
     loadMyDeliveries();
   } catch(e) {
     showToast('Could not save: '+e.message,'error');

@@ -4,10 +4,10 @@
 // man's app records the outcome and the payment taken at the door:
 //   status: Assigned → In Transit → Delivered | Failed
 //   partial, deliveredItems, deliveredTotal, receiverName, failureReason,
-//   paymentMethod: cash | cheque | online | pending, paymentAmount,
-//   paymentStatus: paid | part_paid | pending, paymentRef, chequeBank, chequeDate
+//   paymentMethod: cash | cheque | online | qr | pending, paymentAmount,
+//   paymentStatus: paid | part_paid | to_confirm (QR) | pending, paymentRef, chequeBank, chequeDate
 (function (root) {
-  const PAY_METHODS = { cash: 'Cash', cheque: 'Cheque', online: 'Online', pending: 'Pending' };
+  const PAY_METHODS = { cash: 'Cash', cheque: 'Cheque', online: 'Online', qr: 'QR (finance confirms)', pending: 'Pending' };
   const n = (v) => Number(v) || 0;
   const rm = (v) => Math.round(v * 100) / 100;
 
@@ -64,11 +64,11 @@
     const out = all.filter((r) => r.outcome === 'assigned' || r.outcome === 'in_transit')
       .sort((a, b) => String(a.planned).localeCompare(String(b.planned)));
     const blank = () => ({ done: 0, full: 0, partial: 0, failed: 0, ordered: 0, delivered: 0, shortValue: 0, failedValue: 0,
-      cash: 0, cheque: 0, online: 0, collected: 0, pending: 0, cheques: 0 });
+      cash: 0, cheque: 0, online: 0, qr: 0, collected: 0, pending: 0, cheques: 0 });
     const add = (t, r) => {
       t.done++; t[r.outcome]++;
       t.ordered += r.ordered; t.delivered += r.delivered; t.shortValue += r.shortValue; t.failedValue += r.failedValue;
-      if (r.method === 'cash' || r.method === 'cheque' || r.method === 'online') t[r.method] += r.collected;
+      if (r.method === 'cash' || r.method === 'cheque' || r.method === 'online' || r.method === 'qr') t[r.method] += r.collected;
       if (r.method === 'cheque' && r.collected > 0) t.cheques++;
       t.collected += r.collected; t.pending += r.pending;
     };

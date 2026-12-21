@@ -6022,3 +6022,22 @@ exports.supplyStopDaily = functions.runWith({ timeoutSeconds: 300, memory: '512M
   console.log(`[supply stop] auto: ${plan.length} stopped`);
   return null;
 });
+
+// ═══════════════════════════════════════════════════════════════
+// PAYMENT AUDIT (functions/payment-audit.js) — stsb_payment_audit/{eventId}.
+// Every change to the company's merchant settings and every payment's
+// entry, acceptance, rejection or void, kept for good: the event id is the
+// entry id (a retried event cannot write twice) and the rules let nobody
+// change or delete one.
+// ═══════════════════════════════════════════════════════════════
+const PAUDIT = require('./payment-audit');
+async function _payAudit(eventId, entry) {
+  if (!entry) return null;
+  return db().doc(`${erp.erpCol('payment_audit')}/${eventId}`)
+    .create({ ...entry, at: new Date().toISOString(), atTs: FieldValue.serverTimestamp() })
+    .catch((e) => { if (e.code !== 6 && !/already exists/i.test(e.message || '')) throw e; });
+}
+exports.paymentAuditMerchant = functions.firestore.document(`${erp.erpCol('config')}/merchant`).onWrite((ch, ctx) =>
+  _payAudit(ctx.eventId, PAUDIT.merchantEvent(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null)));
+exports.paymentAuditCollection = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite((ch, ctx) =>
+  _payAudit(ctx.eventId, PAUDIT.collectionEvent(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null, ctx.params.id)));

@@ -2602,3 +2602,42 @@ describe('Rep targets: the Head of Sales reads and sets targets from the ERP', (
     await assertFails(getDoc(doc(as('wm'), 'targets/r1-2026-12')));
   });
 });
+
+describe('Payments core: merchant settings, the locked QR mark, the payment audit', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const cfg = (by, extra = {}) => ({ status: 'approved', provider: 'bank_qr', merchantId: '', methods: ['qr'], qrName: 'DuitNow QR', qrImage: PNG, qrAccount: 'Kedai Sdn Bhd',
+    settlementBank: 'Maybank', settlementLast4: '4321', note: '', updatedBy: by, updatedByName: by, updatedAt: 'now', ...extra });
+  test('who keeps the settings, who reads them, nobody writes the audit', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['dir', 'director'], ['hoa', 'head_of_accounts'], ['fin', 'finance'], ['wm9', 'warehouse_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'users/rep'), { role: 'sales_rep', status: 'active', name: 'Rep' });
+      await setDoc(doc(d, 'stsb_payment_audit/e1'), { kind: 'payment', action: 'entered' });
+    });
+    await assertSucceeds(setDoc(doc(as('dir'), 'stsb_config/merchant'), cfg('dir')));
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_config/merchant'), cfg('hoa')));
+    await assertFails(setDoc(doc(as('fin'), 'stsb_config/merchant'), cfg('fin')), 'Finance reads, does not change');
+    await assertFails(setDoc(doc(as('dir'), 'stsb_config/merchant'), cfg('hoa')), 'in their own name');
+    await assertFails(setDoc(doc(as('dir'), 'stsb_config/merchant'), cfg('dir', { apiKey: 'sk_live_x' })), 'no keys');
+    await assertFails(setDoc(doc(as('dir'), 'stsb_config/merchant'), cfg('dir', { qrImage: 'x'.repeat(400001) })), 'picture size');
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_config/merchant')), 'delivery staff see the QR');
+    await assertSucceeds(getDoc(doc(as('fin'), 'stsb_config/merchant')));
+    await assertFails(getDoc(doc(as('wm9'), 'stsb_config/merchant')));
+
+    await assertSucceeds(getDoc(doc(as('fin'), 'stsb_payment_audit/e1')));
+    await assertFails(getDoc(doc(as('wm9'), 'stsb_payment_audit/e1')));
+    await assertFails(setDoc(doc(as('dir'), 'stsb_payment_audit/e2'), { kind: 'payment' }), 'only the server writes');
+    await assertFails(updateDoc(doc(as('dir'), 'stsb_payment_audit/e1'), { action: 'x' }));
+    await assertFails(deleteDoc(doc(as('dir'), 'stsb_payment_audit/e1')));
+  });
+  test('a QR payment cannot lose its mark', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'users/rep'), { role: 'sales_rep', status: 'active', name: 'Rep' });
+      await setDoc(doc(d, 'collections/q1'), { id: 'Q-1', outletId: 'out1', amount: 50, mode: 'DuitNow QR', date: '2026-12-21', createdBy: 'rep', awaitConfirm: true, payChannel: 'qr' });
+    });
+    await assertFails(updateDoc(doc(as('rep'), 'collections/q1'), { awaitConfirm: false }));
+    await assertFails(updateDoc(doc(as('rep'), 'collections/q1'), { payChannel: 'cash' }));
+    await assertSucceeds(setDoc(doc(as('rep'), 'collections/q2'), { id: 'Q-2', outletId: 'out1', amount: 20, mode: 'DuitNow QR', date: '2026-12-21', createdBy: 'rep', awaitConfirm: true, payChannel: 'qr' }));
+  });
+});

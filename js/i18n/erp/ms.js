@@ -2081,5 +2081,23 @@
     '📥 Download all our data': '📥 Muat turun semua data kami',
     'One Excel file with a sheet each for customers, products, orders and their lines, invoices, payments, stock, staff, suppliers, purchase invoices and expenses. Every field is included except passwords, log-in tokens and pictures. Keep it somewhere safe: it holds your customers\' and staff\'s details.': 'Satu fail Excel dengan helaian berasingan untuk pelanggan, produk, pesanan dan barisnya, invois, bayaran, stok, kakitangan, pembekal, invois belian dan perbelanjaan. Semua maklumat disertakan kecuali kata laluan, token log masuk dan gambar. Simpan di tempat selamat: ia mengandungi butiran pelanggan dan kakitangan anda.',
     'Still loading — try again in a moment': 'Masih dimuatkan — cuba lagi sebentar',
+    // Payments core: merchant settings, QR payments, payment audit (docs §73)
+    '📱 Paid by QR into your account. Accept it only after your bank shows': '📱 Dibayar melalui QR ke akaun anda. Terima hanya selepas bank anda menunjukkan',
+    '💳 How customers pay you': '💳 Cara pelanggan membayar anda',
+    '· Provider:': '· Penyedia:',
+    'Delivery staff can take:': 'Kakitangan penghantaran boleh terima:',
+    'Cards and phone wallets need an app kit from the card provider. They are not offered in the app yet.': 'Kad dan dompet telefon memerlukan kit aplikasi daripada penyedia kad. Ia belum ditawarkan dalam aplikasi.',
+    'Provider': 'Penyedia',
+    'Merchant id from the provider': 'ID peniaga daripada penyedia',
+    'Settlement bank': 'Bank penyelesaian',
+    'Account: last 4 digits only': 'Akaun: 4 digit terakhir sahaja',
+    'QR name': 'Nama QR',
+    'Shown under the QR (account name)': 'Dipaparkan di bawah QR (nama akaun)',
+    'QR picture from your bank': 'Gambar QR daripada bank anda',
+    'Never enter passwords, API keys or card numbers here.': 'Jangan masukkan kata laluan, kunci API atau nombor kad di sini.',
+    '📜 Payment audit': '📜 Audit pembayaran',
+    'Written by the server, never changed: every payment entered, accepted, rejected or voided, and every change to how customers pay you. The latest 60.': 'Ditulis oleh pelayan, tidak pernah diubah: setiap bayaran dimasukkan, diterima, ditolak atau dibatalkan, dan setiap perubahan cara pelanggan membayar anda. 60 terkini.',
+    'The QR picture is too big: use one under 280 KB': 'Gambar QR terlalu besar: guna yang bawah 280 KB',
+    'Saved. The change is in the payment audit.': 'Disimpan. Perubahan ada dalam audit pembayaran.',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -131,6 +131,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
       <div class="facts"><div class="fact"><span class="muted">Staff</span><b>${esc(C.staffText(r))}</b></div><div class="fact"><span class="muted">Orders</span><b>${r.orders == null ? '—' : r.orders}</b></div><div class="fact"><span class="muted">Locks after</span><b>${esc(r.lockDay || '—')}</b></div></div>
       <div class="chips">${r.modules.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}</div>
       ${r.error || r.warning ? `<div class="note" style="margin-bottom:10px">⚠️ ${esc(r.error || r.warning)}</div>` : ''}
+      ${r.payNote ? `<div class="note" style="margin-bottom:10px">💳 ${esc(r.payNote)}</div>` : ''}
       ${r.own
         ? `<div class="row"><button class="btn" data-act="sairahSite" data-id="${esc(r.id)}">Deploy site</button><button class="btn" data-act="sairahBackend" data-id="${esc(r.id)}">Deploy backend</button><button class="btn" data-act="sairahApk" data-id="${esc(r.id)}">Android app</button></div>`
         : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>`}

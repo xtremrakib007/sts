@@ -55,6 +55,8 @@
         orders: s.orders == null ? null : s.orders,
         error: s.error || '',
         warning: s.warning || '',
+        // A failed subscription payment, as the company's admins see it (the platform's note).
+        payNote: (s.plan && s.plan.message) || '',
       };
     }).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
   }

@@ -58,7 +58,7 @@ test('ERP portal has the Delivery Report page; the Sales App records payment and
   assert.match(read('build.js'), /'js\/delivery-report\.js': 'vendor\/delivery-report\.js'/);
   const d = read('js/deliveries.js');
   assert.match(d, /name="cdPayM" value="\$\{k\}"/);
-  assert.match(d, /paymentStatus:amt<=0\?'pending':amt\+0\.009<due\?'part_paid':'paid'/);
+  assert.match(d, /paymentStatus:amt<=0\?'pending':m==='qr'\?'to_confirm':amt\+0\.009<due\?'part_paid':'paid'/);
   assert.match(d, /source:'delivery'/, 'payment becomes a collection');
   assert.match(d, /function _dmDirections\(ordDocId\)/);
   assert.match(d, /function _dmWhatsApp\(ordDocId\)/);
