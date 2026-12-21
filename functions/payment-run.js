@@ -64,6 +64,8 @@
       if (bal <= 0.005) continue;
       // Held by the three-way match (functions/three-way-match.js) until the difference is approved.
       if (v.matchHold) continue;
+      // A bill in a foreign currency (js/fx.js) is paid on its own, at the day's rate.
+      if (v.currency) continue;
       const due = isDay(v.dueDate) ? v.dueDate : isDay(v.date) ? v.date : payDate;
       out.push({
         billId: id, billNo: str(v.billNo) || id, supplierId: str(v.supplierId), supplierName: str(v.supplierName) || '—',

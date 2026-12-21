@@ -298,11 +298,13 @@
     const status = bill.status === 'void' ? 'void' : balance <= 0.005 ? 'paid' : p + r > 0.005 ? 'partial' : 'unpaid';
     return { paidAmount: p, returnedAmount: r, balance, status };
   }
-  function allocate(amount, bills) {
+  function allocate(amount, bills, currency) {
+    // Only bills in the payment's currency ('' = the company's own; js/fx.js).
+    const cur = currency || '';
     let left = r2(amount);
     const allocations = [];
     // A bill held by the three-way match (functions/three-way-match.js) is not paid.
-    const open = bills.filter((b) => b.status !== 'void' && counts(b) && !b.matchHold && num(b.balance) > 0.005)
+    const open = bills.filter((b) => b.status !== 'void' && counts(b) && !b.matchHold && (b.currency || '') === cur && num(b.balance) > 0.005)
       .sort((a, b) => String(a.dueDate || a.date || '').localeCompare(String(b.dueDate || b.date || '')) || String(a.billNo || '').localeCompare(String(b.billNo || '')));
     for (const b of open) {
       if (left <= 0.005) break;
