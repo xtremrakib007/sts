@@ -223,8 +223,25 @@
     })).filter((l) => l.checked || isAdmin);
   }
 
+  // A new company's default language, from its country (saas/plan.js writes it
+  // to config/subscription.language at sign-up; the company can change it in
+  // Settings). Countries where business is done in English stay English.
+  const COUNTRY_LANG = { BD: 'bn', NP: 'ne', TH: 'th', PK: 'ur' };
+  const forCountry = (country) => COUNTRY_LANG[String(country || '').toUpperCase()] || 'en';
+
+  /**
+   * The language to open in: the person's own choice (kept on their account),
+   * else the one picked on this device, else the company's default.
+   * Only English and languages that have a list (available) count.
+   */
+  function startLang({ mine, device, company, available } = {}) {
+    const ok = (c) => typeof c === 'string' && (c === 'en' || (available || []).includes(c));
+    for (const c of [mine, device, company]) if (ok(c)) return c;
+    return 'en';
+  }
+
   const I18N = {
-    LANGS, DICT, add, t, lookup, translate: translateLoose, apply, set, choices,
+    LANGS, DICT, add, t, lookup, translate: translateLoose, apply, set, choices, forCountry, startLang,
     get lang() { return lang; },
     collect: false, missing,
     start,

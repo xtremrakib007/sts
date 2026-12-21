@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const { makeRunner, validId } = require('./provision.js');
 const Plan = require('../js/plan.js');
+const I18N = require('../js/i18n.js');
 
 const TENANTS = path.join(__dirname, 'tenants');
 
@@ -41,6 +42,8 @@ function subscriptionOf(t) {
     payUrl: p.payUrl || '',
     // Admin sign-in codes (js/admin-otp.js): only for companies that asked.
     adminOtp: p.adminOtp === true,
+    // The company's default language (new staff start in it): chosen at sign-up, else by country.
+    language: (t.locale && t.locale.language) || I18N.forCountry(t.locale && t.locale.country),
   };
   return doc;
 }

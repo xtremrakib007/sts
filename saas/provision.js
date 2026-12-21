@@ -82,7 +82,7 @@ function newTenant(id, o) {
     plan: { id: o.plan || 'pro', userLimit: Number(o.users) || 30 },
     invoice: { name: name.toUpperCase(), branchName: '', address: '', phone: '', email: '', chequePayee: name.toUpperCase(), bankAcc: '', bankName: '' },
     contact: { email: o.email || `admin@${domain}`, address: o.address || '' },
-    locale: { country: (o.country || 'MY').toUpperCase() },
+    locale: { country: (o.country || 'MY').toUpperCase(), ...(o.language ? { language: String(o.language) } : {}) },
   };
   // A plan from saas/prices.json sets the modules and staff limit (stage 6 sign-ups).
   const prices = readPrices();
@@ -99,6 +99,8 @@ function newTenant(id, o) {
     // No Android Sales App without the Sales App; no website project without the website.
     if (!t.modules.includes('shop')) delete t.firebase.shop;
   }
+  // The ERP's starting language (default: by country, js/i18n.js forCountry).
+  if (o.language && !['en', 'ms', 'bn', 'hi', 'ur', 'ne', 'th'].includes(String(o.language))) throw new Error('--language is en, ms, bn, hi, ur, ne or th');
   if (o.region && !REGIONS[o.region]) throw new Error(`--region is one of ${Object.keys(REGIONS).join(', ')}`);
   t.dataRegion = o.region || regionFor(t.locale.country);
   if (o.color) { if (!/^#[0-9a-f]{6}$/i.test(o.color)) throw new Error('--color is like #16a34a'); t.company.color = o.color.toLowerCase(); }
@@ -278,7 +280,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

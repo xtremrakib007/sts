@@ -3040,6 +3040,16 @@ service cloud.firestore {
     match /stsb_group_keys/{id} {
       allow read, write: if false;
     }
+    // Each person's own ERP settings (the language they chose), kept on their
+    // account so it follows them to any browser. Only their own document.
+    match /stsb_user_prefs/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['lang', 'updatedAt'])
+        && request.resource.data.lang is string
+        && request.resource.data.lang.matches('^[a-z]{2}$');
+      allow delete: if false;
+    }
 
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
@@ -3062,7 +3072,9 @@ service cloud.firestore {
         // Which customers and suppliers are group companies (ERP → Group).
         || (configId == 'groupParties' && isStsbDirector())
         // Customers billed in another currency (js/fx.js, 💱 Exchange rates).
-        || (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()));
+        || (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()))
+        // The language each customer's invoices and receipts print in.
+        || (configId == 'customerLanguages' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbStoreman()));
       allow create, update, delete: if isStsbERPAdmin();
       // The Head of Accounts sets the three-way match tolerance.
       allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');

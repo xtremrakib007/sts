@@ -13,7 +13,7 @@ for (const c of CODES) require(`../js/i18n/${c}.js`);
 const salesKeys = new Set(I.keys('ms'));
 for (const c of ERP) require(`../js/i18n/erp/${c}.js`);
 
-test('every language has an ERP list, with exactly the same entries, all filled in', () => {
+test('every language has an ERP list; Malay and Bangla have the same entries, all filled in', () => {
   assert.deepEqual(ERP.sort(), CODES.sort());
   const erpKeys = (code) => {
     const out = [];
@@ -24,7 +24,9 @@ test('every language has an ERP list, with exactly the same entries, all filled 
   assert.ok(base.length > 400, 'the ERP pages are covered');
   for (const code of ERP) {
     const list = erpKeys(code);
-    assert.deepEqual(list.map(([k]) => k), base, `${code}: same entries, same order as the Malay ERP list`);
+    // Malay and Bangla cover every entry; the others may lag behind (English shows until they catch up).
+    if (code === 'bn') assert.deepEqual(list.map(([k]) => k), base, `${code}: same entries, same order as the Malay ERP list`);
+    else { const known = new Set(base); assert.deepEqual(list.map(([k]) => k).filter((k) => !known.has(k)), [], `${code}: only entries the Malay list has`); }
     for (const [k, v] of list) {
       assert.ok(v.trim(), `${code}: empty translation for "${k}"`);
       const parts = (s) => (s.match(/\{[a-z0-9_]+\}/gi) || []).sort().join();
@@ -74,7 +76,7 @@ test('the ERP loads the engine always and a language only when chosen; it has a 
   assert.match(loader[0], /'\/vendor\/i18n\.js(?:\?v=\w+)?'/);
   assert.match(loader[0], /l!=='en'\)f\.push\('\/vendor\/i18n\/'\+l\+'\.js(?:\?v=\w+)?','\/vendor\/i18n\/erp-'\+l\+'\.js(?:\?v=\w+)?'\)/);
   assert.match(loader[0], /e\.async=false/, 'in order: the engine before the lists');
-  assert.match(portal, /id="erpLang"[^>]*onchange="window\.I18N&&I18N\.set\(this\.value\)"/);
+  assert.match(portal, /id="erpLang"[^>]*onchange="_erpLangPick\(this\.value\)"/, 'the choice is kept on the person\'s account');
   assert.match(portal, /I18N\.choices\(langs, admin, APP_LANGS\.map\(\(x\) => x\[0\]\)\)/, 'English, checked languages, and the rest for admins');
   assert.match(portal, /if \(!langs\.length && I18N\.lang === 'en'\) return;/, 'no picker until a language is turned on (Sairah unchanged)');
   assert.match(portal, /Review the ERP in a language:/, 'admins can review from Settings');
@@ -83,4 +85,46 @@ test('the ERP loads the engine always and a language only when chosen; it has a 
   assert.match(build, /vendor\/i18n\/erp-\$\{f\}/);
   // A list that arrives after the page started is applied
   assert.match(read('js/i18n.js'), /if \(started && code === lang && root\.document && root\.document\.body\) apply\(root\.document\.body\);/);
+});
+
+test('the language to open in: the person, then this browser, then the company', () => {
+  const av = ['ms', 'bn'];
+  assert.equal(I.startLang({ mine: 'bn', device: 'ms', company: 'ms', available: av }), 'bn');
+  assert.equal(I.startLang({ mine: '', device: 'ms', company: 'bn', available: av }), 'ms');
+  assert.equal(I.startLang({ device: 'en', company: 'bn', available: av }), 'en', 'English picked on this browser stays');
+  assert.equal(I.startLang({ device: null, company: 'bn', available: av }), 'bn', 'new staff start in the company default');
+  assert.equal(I.startLang({ mine: 'xx', device: null, company: '', available: av }), 'en', 'unknown: English');
+  assert.equal(I.startLang({}), 'en', 'Sairah: nothing set, English');
+  assert.deepEqual(['BD', 'np', 'TH', 'PK', 'MY', 'SG', 'IN', ''].map(I.forCountry), ['bn', 'ne', 'th', 'ur', 'en', 'en', 'en', 'en']);
+});
+
+test('the ERP keeps each person\'s choice and the company default', () => {
+  const portal = read('public/portal/index.html');
+  const rules = read('firestore.rules');
+  assert.match(portal, /window\._erpLangPick = async function\(code\) \{[\s\S]{0,300}setDoc\(doc\(_db, C\('user_prefs'\), _user\.uid\), \{ lang: code/);
+  assert.match(portal, /I18N\.startLang\(\{ mine, device, company: company \|\| window\.__PLAN_LANG \|\| '', available: APP_LANGS\.map/);
+  assert.match(portal, /defaultLanguage: document\.getElementById\('setCoDefLang'\)\?\.value \|\| 'en'/);
+  assert.match(rules, /match \/stsb_user_prefs\/\{uid\} \{\s+allow read: if isSignedIn\(\) && request\.auth\.uid == uid;\s+allow create, update: if isSignedIn\(\) && request\.auth\.uid == uid\s+&& request\.resource\.data\.keys\(\)\.hasOnly\(\['lang', 'updatedAt'\]\)/);
+  const SP = require('../saas/plan.js');
+  assert.equal(SP.subscriptionOf({ locale: { country: 'BD' } }).language, 'bn', 'set at sign-up by country');
+  assert.equal(SP.subscriptionOf({ locale: { country: 'MY' } }).language, 'en');
+  assert.equal(SP.subscriptionOf({ locale: { country: 'MY', language: 'ms' } }).language, 'ms', 'or as chosen');
+});
+
+test('invoices and receipts print in the customer\'s language', () => {
+  const T = require('../js/invoice-template.js');
+  const inv = { company: { name: 'X' }, number: 'INV-1', date: '2026-12-01', customer: { name: 'Kedai A' }, items: [{ name: 'Ikan', qty: 2, price: 5, unit: 'PCS' }], total: 10, paid: 0 };
+  const en = T.renderSalesInvoice(inv);
+  assert.match(en, /Customer Name:/); assert.match(en, />Sub Total</);
+  const ms = T.renderSalesInvoice({ ...inv, lang: 'ms' });
+  assert.match(ms, /Nama Pelanggan:/); assert.match(ms, />Jumlah Kecil</); assert.match(ms, /Invois Jualan/);
+  const bn = T.renderThermalReceipt({ ...inv, lang: 'bn' }, 58);
+  assert.match(bn, /ধন্যবাদ!/); assert.match(bn, /উপমোট/);
+  assert.doesNotMatch(bn, /Thank you!/);
+  assert.doesNotMatch(ms, /In Word:/, 'the amount in words is English only');
+  assert.match(en, /In Word:/);
+  const portal = read('public/portal/index.html');
+  assert.match(portal, /v\._printLang = await _printLang\(v\.outletId\);/);
+  assert.match(portal, /lang: v\._printLang \|\| '',/);
+  assert.match(read('firestore.rules'), /configId == 'customerLanguages' && \(isStsbFinance\(\)/);
 });

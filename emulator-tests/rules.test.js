@@ -2464,3 +2464,20 @@ describe('Sales invoices and customer payments in another currency (js/fx.js)', 
     await assertFails(getDoc(doc(as('rep'), 'stsb_config/customerCurrencies')));
   });
 });
+
+describe('Languages: each person\'s choice and the customers\' print languages', () => {
+  test('a person keeps their own language, and only theirs', async () => {
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_user_prefs/finance'), { lang: 'bn', updatedAt: '2026-12-21T00:00:00Z' }));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_user_prefs/finance')));
+    await assertFails(getDoc(doc(as('director'), 'stsb_user_prefs/finance')));
+    await assertFails(setDoc(doc(as('director'), 'stsb_user_prefs/finance'), { lang: 'ms' }), 'not someone else\'s');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_user_prefs/finance'), { lang: 'bn', role: 'owner' }), 'nothing else in it');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_user_prefs/finance'), { lang: '<script>' }));
+  });
+  test('who sees and sets the customers\' languages', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_config/customerLanguages'), { map: { out1: 'bn' } }));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_config/customerLanguages')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_config/customerLanguages'), { map: {} }), 'the owner sets them');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/customerLanguages')));
+  });
+});
