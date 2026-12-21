@@ -718,6 +718,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/delivery-feedback.js"></script>
 <script defer src="/vendor/urgent-delivery.js"></script>
 <script defer src="/vendor/route-profit.js"></script>
+<script defer src="/vendor/leaver.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1132,9 +1133,9 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
-  hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'staffChat'],
   // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
@@ -1491,6 +1492,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="hrPayroll" onclick="goPage('hrPayroll')"><span class="ico">💼</span> Payroll</div>
       <div class="sb-item" data-page="hrLeave" onclick="goPage('hrLeave')"><span class="ico">🌴</span> Leave <span class="sb-badge" id="badgeHrLeave" style="display:none">0</span></div>
       <div class="sb-item" data-page="hrClaims" onclick="goPage('hrClaims')"><span class="ico">🧾</span> Claims &amp; Overtime <span class="sb-badge" id="badgeHrClaims" style="display:none">0</span></div>
+      <div class="sb-item" data-page="leavers" onclick="goPage('leavers')"><span class="ico">🚪</span> Leavers</div>
       <div class="sb-item" data-page="hrSettings" onclick="goPage('hrSettings')"><span class="ico">🛠️</span> HR Settings</div>
       <div class="sb-section">Operations</div>
       <div class="sb-item" data-page="deliveryPlanner" onclick="goPage('deliveryPlanner')"><span class="ico">🗓️</span> Delivery Planner</div>
@@ -1635,6 +1637,7 @@ const pageConfig = {
   einvoiceRequests:{title:'e-Invoice Requests', icon:'🏛️', action:null},
   staffAdvances:  {title:'Staff Advances', icon:'💵', action:'+ New Advance'},
   hrEmployees:    {title:'Employees',      icon:'👥', action:null},
+  leavers:        {title:'Leavers',        icon:'🚪', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
@@ -1767,6 +1770,7 @@ window.goPage = function(page) {
     salesDashboard, myOrders, myCollections, myDeliveries, products,
     picking, storeRequests, einvoiceRequests, staffAdvances,
     // HR & Payroll: /vendor/hr-portal.js (js/hr-portal.js)
+    leavers: () => window.leaversPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
@@ -8890,11 +8894,19 @@ window.assetForm = function(id) {
       <div class="fgrp"><label class="flbl">Supplier</label><input class="finp" id="faSup" maxlength="80" value="${_esc(a.supplier || '')}"></div></div>
     <div class="frow" id="faOpenRow" style="${a.fundedBy === 'opening' ? '' : 'display:none'}"><div class="fgrp"><label class="flbl">Depreciation already taken</label><input class="finp" id="faOpenDep" type="number" min="0" step="0.01" value="${a.openingDepreciation || 0}" ${dis}></div>
       <div class="fgrp"><label class="flbl">Depreciate from (month)</label><input class="finp" id="faStart" type="month" value="${_esc(a.startMonth || '')}" ${dis}></div></div>
-    <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="faNotes" maxlength="200" value="${_esc(a.notes || '')}"></div>`,
+    <div class="frow"><div class="fgrp"><label class="flbl">Held by (phone, laptop, vehicle…)</label><select class="finp" id="faHeld"><option value="">— the company / nobody —</option>${a.heldBy ? `<option value="${_esc(a.heldBy)}" selected>${_esc(a.heldByName || a.heldBy)}</option>` : ''}</select></div>
+      <div class="fgrp"><label class="flbl">Notes</label><input class="finp" id="faNotes" maxlength="200" value="${_esc(a.notes || '')}"></div></div>`,
     `<button class="btn btn-ghost" onclick="closeModal('mAsset')">Cancel</button><button class="btn btn-primary" id="faSave">Save</button>`, true);
+  // Who can hold it: the staff list (staffDirectory/all).
+  getDoc(doc(_db, 'staffDirectory', 'all')).then((dir) => {
+    const sel = document.getElementById('faHeld'); if (!sel || !dir.exists()) return;
+    const people = Object.entries(dir.data().people || {}).map(([k, p]) => ({ uid: k, name: p.name || k })).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    sel.innerHTML = '<option value="">— the company / nobody —</option>' + people.map(p => `<option value="${_esc(p.uid)}"${p.uid === a.heldBy ? ' selected' : ''}>${_esc(p.name)}</option>`).join('');
+  }).catch(_soft(() => null, 'Staff list'));
   document.getElementById('faSave').onclick = async () => {
     const v = (x) => document.getElementById(x).value;
-    const d = { name: v('faName').trim(), category: v('faCat'), assetNo: v('faNo').trim(), serialNo: v('faSerial').trim(), location: v('faLoc').trim(), supplier: v('faSup').trim(), notes: v('faNotes').trim() };
+    const d = { name: v('faName').trim(), category: v('faCat'), assetNo: v('faNo').trim(), serialNo: v('faSerial').trim(), location: v('faLoc').trim(), supplier: v('faSup').trim(), notes: v('faNotes').trim(),
+      heldBy: v('faHeld'), heldByName: v('faHeld') ? document.getElementById('faHeld').selectedOptions[0].textContent.slice(0, 80) : '' };
     if (!locked) Object.assign(d, { cost: Math.round((parseFloat(v('faCost')) || 0) * 100) / 100, residual: Math.round((parseFloat(v('faRes')) || 0) * 100) / 100, lifeMonths: parseInt(v('faLife'), 10) || 0,
       purchaseDate: v('faDate'), fundedBy: v('faFund'), openingDepreciation: v('faFund') === 'opening' ? Math.round((parseFloat(v('faOpenDep')) || 0) * 100) / 100 : 0, startMonth: v('faFund') === 'opening' ? v('faStart') : '' });
     const err = FA.problem({ ...a, ...d });
@@ -10830,6 +10842,101 @@ window.dcResolve = async function(id) {
     showToast('Resolved ✓', 'success');
     deliveryCases();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── 🚪 Leavers (/vendor/leaver.js) ──
+// Who is leaving, and what they still hold or owe: cash, shortages, advances,
+// outlets, routes, open orders, the van, approvals and company assets. The
+// server works the list out (myJobsApi/leaver), hands things over and keeps
+// HR's ticks; it reminds HR and the Directors 3 days before the last day and
+// switches the account off the day after it.
+async function _lvCall(path, body) {
+  const t = await _auth.currentUser.getIdToken();
+  const r = await fetch(`https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/myJobsApi/leaver${path}`, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`);
+  return j;
+}
+window.leaversPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const j = await _lvCall('/list');
+    const bdg = (c, t) => `<span class="badge ${c}">${t}</span>`;
+    const when = (p) => {
+      if (p.closedAt) return bdg('badge-gray', 'Account closed');
+      if (p.daysLeft < 0) return bdg('badge-gray', 'Has left');
+      if (p.daysLeft === 0) return bdg('badge-red', 'Last day today');
+      return bdg(p.daysLeft <= 3 ? 'badge-red' : 'badge-amber', `${p.daysLeft} day(s) left`);
+    };
+    const openTxt = p => p.open == null ? '<span style="color:var(--tx3)">Not checked yet</span>' : p.open ? `<strong style="color:var(--red)">${p.open} open</strong>` : '<span style="color:var(--grn)">All handed back</span>';
+    const rows = j.people.map(p => `<tr><td><strong>${_esc(p.name)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(p.position)}</div></td>
+      <td>${_esc(p.leaveDate)}</td><td>${when(p)}</td><td>${openTxt(p)}</td><td style="text-align:right">${p.owed ? fmt(p.owed) : '—'}</td>
+      <td style="text-align:right"><button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="lvOpen('${_esc(p.uid)}')">📋 Checklist</button></td></tr>`).join('');
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🚪 Leavers</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">People serving notice or who left in the last 60 days. Set the last day in Employees → Job (Serving notice). HR and the Directors are reminded 3 days before if anything is still open; the account is switched off the day after the last day.</div>
+      ${j.people.length ? `<div class="twrap"><table><thead><tr><th>Name</th><th>Last day</th><th></th><th>Still to hand back</th><th style="text-align:right">Owed</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : '<div style="padding:20px;text-align:center;color:var(--tx3)">Nobody is leaving.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load leavers: ${_esc(e.message)}</div>`; }
+};
+window.lvOpen = async function(id) {
+  if (!document.getElementById('mLeaver')) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="moverlay" id="mLeaver"><div class="modal" style="max-width:720px"><div class="mhead"><div class="mhead-title" id="lvTitle">📋 Checklist</div><button class="mclose" onclick="closeModal(\'mLeaver\')">✕</button></div><div class="mbody" id="lvBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal(\'mLeaver\')">Close</button></div></div></div>');
+  }
+  const body = document.getElementById('lvBody');
+  body.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">Checking what they still hold…</div>';
+  openModal('mLeaver');
+  try {
+    const [j, dir] = await Promise.all([_lvCall('', { uid: id }), getDoc(doc(_db, 'staffDirectory', 'all')).catch(_soft(() => null, 'Staff list'))]);
+    const people = Object.entries((dir && dir.exists() && dir.data().people) || {}).map(([k, p]) => ({ uid: k, ...p })).filter(p => p.uid !== id)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const name = ((window.__lvPeople || {})[id] || {}).name || (Object.entries((dir && dir.exists() && dir.data().people) || {}).find(([k]) => k === id) || [0, {}])[1].name || '';
+    document.getElementById('lvTitle').textContent = '📋 ' + (name || 'Checklist');
+    const pick = (key) => {
+      const ok = people.filter(p => !['outlets', 'routes', 'van'].includes(key) || Leaver.FIELD_ROLES.includes(p.role));
+      return `<select class="finp" id="lvTo_${key}" style="width:auto;padding:4px 8px;font-size:12px"><option value="">Give to…</option>${ok.map(p => `<option value="${_esc(p.uid)}">${_esc(p.name)} (${_esc(typeof StaffRoles !== 'undefined' ? StaffRoles.label(p.role) : p.role)})</option>`).join('')}</select>
+        <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="lvHand('${_esc(id)}','${key}')">🤝 Hand over</button>`;
+    };
+    const bdg = (c, t) => `<span class="badge ${c}">${t}</span>`;
+    const lvBadge = (i) => !i.has ? bdg('badge-green', 'Nothing') : i.tick ? bdg('badge-green', 'Settled') : bdg('badge-red', `${i.count || ''}${i.amount ? ' · ' + fmt(i.amount) : ''}`);
+    const item = (i) => `<div style="border:1px solid var(--bdr);border-radius:8px;padding:10px 12px;margin-bottom:8px;${i.open ? 'border-left:4px solid var(--red)' : ''}">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:18px">${i.icon}</span><strong style="flex:1">${_esc(i.label)}</strong>
+        ${lvBadge(i)}</div>
+      ${i.has ? `<div style="font-size:12px;color:var(--tx2);margin:6px 0 0 30px">${(i.lines || []).slice(0, 8).map(x => `<div>${_esc(x)}</div>`).join('')}${(i.lines || []).length > 8 ? `<div style="color:var(--tx3)">and ${i.lines.length - 8} more</div>` : ''}</div>` : ''}
+      ${i.tick ? `<div style="font-size:12px;color:var(--grn);margin:6px 0 0 30px">✓ ${_esc(i.tick.note)} (${_esc(i.tick.byName || '')}, ${_esc(String(i.tick.at || '').slice(0, 10))}) <a href="#" onclick="lvUntick('${_esc(id)}','${i.key}');return false" style="color:var(--tx3)">undo</a></div>` : ''}
+      ${i.open ? `<div style="font-size:12px;color:var(--tx3);margin:6px 0 0 30px">${_esc(i.how)}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0 30px;align-items:center">
+          ${i.handover ? pick(i.key) : ''}
+          ${i.page ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="closeModal('mLeaver');goPage('${i.page}')">Open ↗</button>` : ''}
+          <input class="finp" id="lvNote_${i.key}" maxlength="200" placeholder="How it was settled" style="width:200px;padding:4px 8px;font-size:12px">
+          <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="lvTick('${_esc(id)}','${i.key}')">✓ Settled</button></div>` : ''}
+    </div>`;
+    const log = (j.log || []).slice().reverse().map(l => `<div>${_esc(String(l.at).slice(0, 10))}: ${l.count} × ${_esc(l.kind)} → ${_esc(l.toName)} (${_esc(l.byName)})</div>`).join('');
+    body.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+        <div class="card" style="flex:1;min-width:140px;padding:10px"><div style="font-size:11px;color:var(--tx3)">Still open</div><div style="font-size:20px;font-weight:700;color:${j.open ? 'var(--red)' : 'var(--grn)'}">${j.open}</div></div>
+        <div class="card" style="flex:1;min-width:140px;padding:10px"><div style="font-size:11px;color:var(--tx3)">Cash and advances owed</div><div style="font-size:20px;font-weight:700">${fmt(j.owed)}</div></div></div>
+      ${j.closedAt ? `<div class="alert alert-blue" style="margin-bottom:10px">Account switched off on ${_esc(String(j.closedAt).slice(0, 10))}.</div>` : ''}
+      ${j.items.map(item).join('')}
+      ${log ? `<div style="font-size:12px;color:var(--tx3);margin-top:10px"><strong>Handed over</strong>${log}</div>` : ''}`;
+  } catch (e) { body.innerHTML = `<div style="padding:20px">Could not check: ${_esc(e.message)}</div>`; }
+};
+window.lvHand = async function(id, key) {
+  const to = document.getElementById('lvTo_' + key)?.value;
+  if (!to) return showToast('Choose who takes it over', 'warn');
+  try {
+    const r = await _lvCall('/handover', { uid: id, kind: key, to });
+    showToast(`${r.count} handed to ${r.toName}`, 'success');
+    lvOpen(id);
+  } catch (e) { showToast(e.message, 'error'); }
+};
+window.lvTick = async function(id, key) {
+  const note = (document.getElementById('lvNote_' + key)?.value || '').trim();
+  const why = Leaver.tickProblem(key, note);
+  if (why) return showToast(why, 'warn');
+  try { await _lvCall('/tick', { uid: id, key, note }); lvOpen(id); } catch (e) { showToast(e.message, 'error'); }
+};
+window.lvUntick = async function(id, key) {
+  try { await _lvCall('/tick', { uid: id, key, clear: true }); lvOpen(id); } catch (e) { showToast(e.message, 'error'); }
 };
 
 // ── 🛣️ Route profit (/vendor/route-profit.js) ──
