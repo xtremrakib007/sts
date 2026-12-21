@@ -2154,6 +2154,15 @@ async function ocSendProforma(){
 
 // ── Save Order + ERP Sync + Stock Reservation ────────────────────────────────
 let _ordSaving=false;
+// Route minimum orders (stsb_config/routeProfit), read once every 10 minutes.
+let _routeMinCache=null;
+async function _routeMinCfg(){
+  if(_routeMinCache&&Date.now()-_routeMinCache.at<600000)return _routeMinCache.cfg;
+  let cfg=null;
+  try{const s=await window.__SF.getDoc(window.__SF.doc(db(),'stsb_config','routeProfit'));cfg=s.exists()?s.data():null;}catch(e){cfg=null;}
+  _routeMinCache={at:Date.now(),cfg};
+  return cfg;
+}
 async function saveOrder() {
   const outletId=document.getElementById('ordOutlet').value;
   if(!outletId){showToast('Select an outlet','error');return;}
@@ -2201,6 +2210,12 @@ async function saveOrder() {
     creditHold={status:'pending',reason:'stopped',stopReason:stopOutlet.supplyStopReason||'',stoppedAt:stopOutlet.supplyStoppedAt||'',orderTotal:Number(total)||0,limit:0,outstanding:0,exceededBy:0};
   } else creditHold=await _creditLimitCheck(outletId,total);
   if(creditHold&&creditHold.reason!=='stopped'&&!confirm(`⚠️ This order needs admin approval\n\n${_creditHoldWhy(creditHold)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
+  // 🛣️ Below the route's minimum order (ERP → Route profit; js/route-profit.js): the rep is asked.
+  if(typeof RouteProfit!=='undefined'){
+    const rpCfg=await _routeMinCfg();
+    const min=RouteProfit.belowMin(rpCfg,stopOutlet&&stopOutlet.route,total);
+    if(min&&!confirm(`🛣️ This order (${fmt(total)}) is below the minimum order for route ${(stopOutlet&&stopOutlet.route)||'—'} (${fmt(min)}).\n\nA smaller order costs more to deliver than it earns. Place it anyway?`))return;
+  }
   const held=hasDiscount||!!creditHold;
   // Van sale (js/van-ui.js): the rep's van must hold every line.
   const vanSale=typeof vanSaleChecked==='function'&&vanSaleChecked();
