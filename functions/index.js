@@ -5517,6 +5517,39 @@ exports.accessSwitch = functions.firestore.document(`${erp.erpCol('access_switch
 });
 
 // ─────────────────────────────────────────────────────────────
+// Changing a staff member's role (functions/role-change.js): the owner, a
+// Director, the HR Manager or an admin asks with stsb_role_changes/{id}
+// { uid, role, zoneId?, reason, by, byName, requestedAt }. The server checks
+// it again, sets the role in users and stsb_users (stamped updatedBy, so
+// audit_trail records who), signs the person out everywhere so the new role
+// applies at their next sign-in, tells them, and writes the result on the
+// request (status done | refused), which stays as the log.
+// ─────────────────────────────────────────────────────────────
+const RC = require('./role-change');
+async function _bothProfiles(uid) {
+  const [u, s] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`${erp.erpCol('users')}/${uid}`).get()]);
+  const ud = u.exists ? u.data() : null, sd = s.exists ? s.data() : null;
+  const merged = ud || sd ? { ...(ud || {}), ...(sd || {}), uid, isOwner: !!((ud && ud.isOwner) || (sd && sd.isOwner)), zoneId: (ud && ud.zoneId) || (sd && sd.zoneId) || '' } : null;
+  return { u, s, merged };
+}
+exports.roleChange = functions.firestore.document(`${erp.erpCol('role_changes')}/{id}`).onCreate(async (snap) => {
+  const r = snap.data();
+  const nowIso = new Date().toISOString();
+  const [by, target] = await Promise.all([_bothProfiles(String(r.by || '')), _bothProfiles(String(r.uid || ''))]);
+  const opts = { reason: r.reason, zoneId: r.zoneId };
+  const why = RC.problem(by.merged || { uid: r.by }, target.merged, String(r.role || ''), opts);
+  if (why) { await snap.ref.update({ status: 'refused', error: why, doneAt: nowIso }); return null; }
+  const p = RC.patch(by.merged, target.merged, r.role, opts, nowIso);
+  if (target.u.exists) await target.u.ref.update(p.users);
+  if (target.s.exists) await target.s.ref.update(p.erp);
+  await admin.auth().revokeRefreshTokens(r.uid).catch((e) => console.error('[role change] sign out', e.message));
+  await snap.ref.update({ status: 'done', from: p.users.previousRole, name: String(target.merged.name || ''), doneAt: nowIso });
+  const label = String(r.role).replace(/_/g, ' ');
+  await _sendPush(await _aaTokens([r.uid]), '👥 Your role has changed', `You are now ${label}. Sign in again to see your new pages.`, { screen: 'home' }).catch(() => {});
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // Director Dashboard: the Monday summary (functions/director-dash.js).
 // Every Monday at 08:00 a push to the Directors and the owner: last week's
 // sales against the week before, payments collected, what is overdue, cash

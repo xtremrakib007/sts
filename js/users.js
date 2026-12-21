@@ -66,6 +66,7 @@ function renderUserCards(){
         ${u.role==='sales_rep'?`<button class="btn btn-ghost btn-xs" onclick="viewRepDevices('${escH(u.uid)}','${nm}')" title="Trusted devices">Devices</button>`:''}
         <button class="btn btn-ghost btn-xs" onclick="showUserId('${escH(u.uid)}','${nm}','${escH(u.role||'')}')" title="Full user ID">🪪</button>
         ${isOwner()&&!isOwnerUser&&!isMe?`<button class="btn btn-ghost btn-xs" onclick="reassignUserZone('${escH(u.uid)}','${nm}')" title="Change zone">🗂️</button>`:''}
+        ${_canChangeRoleOf(u)?`<button class="btn btn-ghost btn-xs" onclick="changeUserRole('${escH(u.uid)}')" title="Change role">🔁 Role</button>`:''}
       </div>
       <div class="uc-act">
         <button class="btn btn-ghost btn-sm" style="border-color:var(--blu);color:var(--blu)" onclick="openAdminResetPassword('${nm}','${escH(u.email||'')}')">🔒 Reset Password</button>
@@ -414,4 +415,47 @@ async function resetMyOtp(){
     const SF=window.__SF;
     await AdminOtp.resetSelf({user:SF.auth.currentUser,projectId:SF.db.app.options.projectId,signOut:()=>doLogout()});
   }catch(e){showToast('Could not reset: '+e.message,'error');}
+}
+
+// ── 🔁 Change a person's role (js/role-change.js) ──
+// The owner, a Director, the HR Manager and admins ask with a reason; the
+// server (functions roleChange) checks it, sets the role and signs the
+// person out so it applies at their next sign-in.
+function _canChangeRoleOf(u){
+  if(typeof RoleChange==='undefined'||!CU||u.uid===CU.uid||u.isOwner===true)return false;
+  const me={...CU,uid:CU.uid};
+  if(!RoleChange.canChange(me))return false;
+  if(RoleChange.OWNER_ONLY.includes(u.role)&&!RoleChange.isOwner(me))return false;
+  return !(CU.role==='hr_manager'&&u.role==='hr_manager');
+}
+function changeUserRole(id){
+  const u=_usrList.find(x=>x.uid===id);if(!u)return;
+  const can=RoleChange.grantable({...CU,uid:CU.uid}).filter(r=>r!==u.role);
+  if(!document.getElementById('mRoleChange')){
+    document.body.insertAdjacentHTML('beforeend',`<div class="moverlay" id="mRoleChange" style="display:none"><div class="modal"><div class="mhdr"><div class="mttl" id="rcTitle">🔁 Change role</div><button class="mcls" onclick="closeM('mRoleChange')">✕</button></div><div class="mbody" id="rcBody"></div></div></div>`);
+  }
+  document.getElementById('rcTitle').textContent='🔁 Change role: '+(u.name||'');
+  document.getElementById('rcBody').innerHTML=`
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Now: ${StaffRoles.icon(u.role)} ${escH(StaffRoles.label(u.role,{owner:u.isOwner===true}))}</div>
+    <div class="fgrp"><label class="flbl">New role</label><select class="finp" id="rcRole" onchange="document.getElementById('rcZoneGrp').style.display=RoleChange.ZONE_ROLES.includes(this.value)&&!${JSON.stringify(!!u.zoneId)}?'':'none'">${StaffRoles.options(can,'')}</select></div>
+    <div class="fgrp" id="rcZoneGrp" style="display:none"><label class="flbl">Zone</label><select class="finp" id="rcZone"><option value="">Choose…</option>${allZones.map(z=>`<option value="${escH(z.id)}">${escH(z.name)}</option>`).join('')}</select></div>
+    <div class="fgrp"><label class="flbl">Reason</label><input class="finp" id="rcReason" maxlength="200" placeholder="e.g. Promoted to Head of Sales from 1 January"></div>
+    <div style="font-size:12px;color:var(--tx3);margin:6px 0 10px">They are signed out everywhere and see their new pages at their next sign-in.</div>
+    <button class="btn btn-primary" style="width:100%" onclick="saveUserRole('${escH(id)}')">💾 Change role</button>`;
+  document.getElementById('rcRole').dispatchEvent(new Event('change'));
+  openM('mRoleChange');
+}
+async function saveUserRole(id){
+  const u=_usrList.find(x=>x.uid===id);if(!u)return;
+  const role=document.getElementById('rcRole').value;
+  const reason=document.getElementById('rcReason').value.trim();
+  const zoneId=document.getElementById('rcZone').value||'';
+  const why=RoleChange.problem({...CU,uid:CU.uid},{...u,uid:id},role,{reason,zoneId});
+  if(why){showToast(why,'error');return;}
+  try{
+    await window.__SF.addDoc(window.__SF.collection(db(),'stsb_role_changes'),{uid:id,role,zoneId,reason:reason.slice(0,200),by:CU.uid,byName:String(CU.name||'').slice(0,80),requestedAt:new Date().toISOString()});
+    closeM('mRoleChange');
+    showToast(`Changing the role of ${u.name||'this person'}…`,'info');
+    setTimeout(()=>loadUsers(),4000);
+  }catch(e){showToast(e.code==='permission-denied'?'Not allowed: only the owner, a Director, the HR Manager or an admin.':'Could not ask: '+e.message,'error');}
 }

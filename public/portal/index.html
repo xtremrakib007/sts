@@ -703,6 +703,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/hr-leave.js"></script>
 <script defer src="/vendor/hr-portal.js"></script>
 <script defer src="/vendor/roles.js"></script>
+<script defer src="/vendor/role-change.js"></script>
 <script defer src="/vendor/admin-otp.js"></script>
 <script defer src="/vendor/receivables.js"></script>
 <script defer src="/vendor/payment-controls.js"></script>
@@ -1131,9 +1132,9 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'repTargets', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'repTargets', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
-  hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'staffChat'],
   // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
@@ -1533,6 +1534,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="approvalHistory" onclick="goPage('approvalHistory')"><span class="ico">🗂️</span> Approval History</div>
       <div class="sb-item" data-page="approvalDelays" onclick="goPage('approvalDelays')"><span class="ico">⏱️</span> Approval Delays</div>
       <div class="sb-item" data-page="accessReview" onclick="goPage('accessReview')"><span class="ico">🔑</span> Who has access</div>
+      <div class="sb-item" data-page="staffRoles" onclick="goPage('staffRoles')"><span class="ico">👥</span> Staff roles</div>
       <div class="sb-item" data-page="security" onclick="goPage('security')"><span class="ico">🔒</span> Security</div>
       <div class="sb-item" data-page="group" onclick="goPage('group')"><span class="ico">🌐</span> Group</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
@@ -1582,6 +1584,7 @@ const pageConfig = {
   approvalHistory:{title:'Approval History', icon:'🗂️'},
   approvalDelays:{title:'Approval Delays', icon:'⏱️'},
   accessReview:   {title:'Who has access', icon:'🔑'},
+  staffRoles:     {title:'Staff roles', icon:'👥'},
   security:       {title:'Security', icon:'🔒'},
   group:          {title:'Group', icon:'🌐'},
   myJobs:         {title:'My jobs', icon:'✅'},
@@ -1738,6 +1741,7 @@ window.goPage = function(page) {
     approvalHistory: () => window.approvalHistoryPage(),
     approvalDelays: () => window.approvalDelaysPage(),
     accessReview: () => window.accessReviewPage(),
+    staffRoles: () => window.staffRolesPage(),
     security: () => window.securityPage(),
     group: () => window.groupPage(),
     myJobs: () => window.myJobsPage(),
@@ -10822,6 +10826,86 @@ window.dcResolve = async function(id) {
     showToast('Resolved ✓', 'success');
     deliveryCases();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── 👥 Staff roles (/vendor/role-change.js) ──
+// The owner, a Director, the HR Manager and admins change a person's role
+// with a reason. The server checks and does it (functions roleChange): the
+// Sales App and ERP profiles both, and the person is signed out so the new
+// role applies at their next sign-in. Requests stay below as the log.
+window.staffRolesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof RoleChange === 'undefined' || typeof StaffRoles === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  try {
+    const [dir, zs, log] = await Promise.all([
+      getDoc(doc(_db, 'staffDirectory', 'all')).catch(_soft(() => null, 'Staff list')),
+      getDocs(collection(_db, 'zones')).catch(_soft(() => ({ docs: [] }), 'Zones')),
+      getDocs(query(collection(_db, C('role_changes')), orderBy('requestedAt', 'desc'), limit(50))).catch(_soft(() => ({ docs: [] }), 'Role changes')),
+    ]);
+    const people = Object.entries((dir && dir.exists() && dir.data().people) || {}).map(([id, p]) => ({ uid: id, ...p }))
+      .filter(p => p.uid !== uid()).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const zones = zs.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
+    window.__rcPeople = Object.fromEntries(people.map(p => [p.uid, p]));
+    window.__rcZones = zones;
+    const me = { ..._user, uid: uid() };
+    const can = RoleChange.grantable(me);
+    const st = window.__rcState = window.__rcState || { q: '', role: '' };
+    const q = st.q.toLowerCase();
+    const list = people.filter(p => (!q || String(p.name).toLowerCase().includes(q)) && (!st.role || p.role === st.role));
+    const roleOpts = [...new Set(people.map(p => p.role))].sort().map(r => `<option value="${_esc(r)}"${st.role === r ? ' selected' : ''}>${_esc(StaffRoles.label(r))}</option>`).join('');
+    const locked = p => RoleChange.OWNER_ONLY.includes(p.role) && !RoleChange.isOwner(me) ? 'Only the owner changes this role' : (p.role === 'hr_manager' && me.role === 'hr_manager' ? 'Only the owner, a Director or an admin' : '');
+    const rows = list.map(p => `<tr><td><strong>${_esc(p.name)}</strong></td><td>${StaffRoles.icon(p.role)} ${_esc(StaffRoles.label(p.role))}</td>
+      <td style="text-align:right">${locked(p) ? `<span style="font-size:11px;color:var(--tx3)">${_esc(locked(p))}</span>` : can.length ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="rcChange('${_esc(p.uid)}')">🔁 Change role</button>` : ''}</td></tr>`).join('');
+    const bdg = (c, t) => `<span class="badge ${c}">${t}</span>`;
+    const stLbl = { done: bdg('badge-green', 'Done'), refused: bdg('badge-red', 'Refused') };
+    const logRows = log.docs.map(d => d.data()).map(r => `<tr><td style="font-size:11px;white-space:nowrap">${_esc(new Date(r.requestedAt).toLocaleString(LOC.locale))}</td>
+      <td>${_esc(r.name || (window.__rcPeople[r.uid] || {}).name || r.uid)}</td><td style="font-size:12px">${r.from ? _esc(StaffRoles.label(r.from)) + ' → ' : ''}<strong>${_esc(StaffRoles.label(r.role))}</strong></td>
+      <td style="font-size:12px">${_esc(r.reason || '')}</td><td style="font-size:12px">${_esc(r.byName || r.by)}</td>
+      <td>${stLbl[r.status] || '<span class="badge badge-gray">Working…</span>'}${r.error ? `<div style="font-size:11px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td></tr>`).join('');
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Staff roles</div><div class="page-sub">Change what a person does. They are signed out and see their new pages at their next sign-in.</div></div>
+        <div class="srch-bar"><input class="finp" placeholder="Search by name" value="${_esc(st.q)}" style="width:200px" oninput="__rcState.q=this.value;clearTimeout(window.__rcT);window.__rcT=setTimeout(staffRolesPage,300)">
+          <select class="finp" style="width:auto" onchange="__rcState.role=this.value;staffRolesPage()"><option value="">All roles</option>${roleOpts}</select></div></div>
+      ${can.length ? '' : '<div class="card" style="padding:14px;margin-bottom:12px;color:var(--tx3)">Only the owner, a Director, the HR Manager or an admin can change roles.</div>'}
+      <div class="card" style="margin-bottom:14px"><div class="twrap"><table><thead><tr><th>Name</th><th>Role now</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" style="color:var(--tx3);padding:14px">Nobody matches.</td></tr>'}</tbody></table></div></div>
+      <div class="card"><div style="padding:10px 12px;font-weight:700">🗒️ Role changes</div><div class="twrap"><table><thead><tr><th>When</th><th>Person</th><th>Role</th><th>Reason</th><th>By</th><th>Result</th></tr></thead><tbody>${logRows || '<tr><td colspan="6" style="color:var(--tx3);padding:14px">No role changes yet.</td></tr>'}</tbody></table></div></div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px;color:var(--red)">Could not load staff roles: ${_esc(e.message || e)}</div>`; }
+};
+window.rcChange = function(id) {
+  const p = window.__rcPeople[id];
+  if (!p) return;
+  const can = RoleChange.grantable({ ..._user, uid: uid() }).filter(r => r !== p.role);
+  if (!document.getElementById('mRoleChange')) {
+    document.body.insertAdjacentHTML('beforeend', `<div class="moverlay" id="mRoleChange"><div class="modal"><div class="mhead"><div class="mhead-title" id="mRoleChangeTitle">🔁 Change role</div><button class="mclose" onclick="closeModal('mRoleChange')">✕</button></div><div class="mbody" id="mRoleChangeBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal('mRoleChange')">Cancel</button><button class="btn btn-primary" id="rcSaveBtn">💾 Change role</button></div></div></div>`);
+  }
+  document.getElementById('mRoleChangeTitle').textContent = '🔁 Change role: ' + p.name;
+  document.getElementById('rcSaveBtn').onclick = () => rcSave(id);
+  document.getElementById('mRoleChangeBody').innerHTML = `
+
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Now: ${StaffRoles.icon(p.role)} ${_esc(StaffRoles.label(p.role))}</div>
+    <div class="fgrp"><label class="flbl">New role</label><select class="finp" id="rcRole" onchange="document.getElementById('rcZoneGrp').style.display=RoleChange.ZONE_ROLES.includes(this.value)?'':'none'">${StaffRoles.options(can, '')}</select></div>
+    <div class="fgrp" id="rcZoneGrp" style="display:none"><label class="flbl">Zone (if they have none yet)</label><select class="finp" id="rcZone"><option value="">Keep their zone</option>${(window.__rcZones || []).map(z => `<option value="${_esc(z.id)}">${_esc(z.name)}</option>`).join('')}</select></div>
+    <div class="fgrp"><label class="flbl">Reason</label><input class="finp" id="rcReason" maxlength="200" placeholder="e.g. Promoted to Head of Sales from 1 January"></div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">They are signed out everywhere and see their new pages at their next sign-in. Everything they did before stays in their name.</div>
+`;
+  openModal('mRoleChange');
+  const sel = document.getElementById('rcRole');
+  if (sel) sel.dispatchEvent(new Event('change'));
+};
+window.rcSave = async function(id) {
+  const p = window.__rcPeople[id];
+  const role = document.getElementById('rcRole').value;
+  const reason = document.getElementById('rcReason').value.trim();
+  const zoneId = (document.getElementById('rcZone') || {}).value || '';
+  const why = RoleChange.problem({ ..._user, uid: uid() }, { ...p, zoneId: zoneId || 'unknown' }, role, { reason, zoneId });
+  if (why) { showToast(why, 'error'); return; }
+  try {
+    await addDoc(collection(_db, C('role_changes')), { uid: id, role, zoneId, reason: reason.slice(0, 200), by: uid(), byName: String(_user?.name || '').slice(0, 80), requestedAt: new Date().toISOString() });
+    closeModal('mRoleChange');
+    showToast(`Changing the role of ${p.name}…`, 'info');
+    setTimeout(staffRolesPage, 4000);
+  } catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed: only the owner, a Director, the HR Manager or an admin.' : 'Could not ask: ' + e.message, 'error'); }
 };
 
 // ── ⚡ Urgent deliveries (/vendor/urgent-delivery.js) ──

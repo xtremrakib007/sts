@@ -1582,3 +1582,21 @@ The ERP invoice shows it as its own line, "Urgent delivery charge (rented transp
 **The page** also shows, for 7, 30 or 90 days: the urgent orders, what customers were charged, and the rental cost against it (the margin on trips sent). The Delivery Planner marks urgent orders with ⚡ and where they are.
 
 **On the online shop.** Checkout explains the charge before the customer picks ⚡ Urgent. Each time the quote moves (quoted, agreed, declined, not possible, sent), `shopOrderStatus` copies its state, charge and transporter to the shop order as `urgent` (`shop-sync.js` `shopUrgentPatch`; never the rental cost). Track your order then shows the quote, and an agreed charge is added to the total there. The shop's admin orders list shows the state next to URGENT.
+
+## 77. Changing a staff member's role (ERP → 👥 Staff roles; Sales App → Users → 🔁 Role)
+
+The owner, a **Director**, the **HR Manager** and **admins** change what a person does. Choose the new role, give a reason (and the zone, for field roles when the person has none), and press **Change role**.
+
+| Who | May give | May not touch |
+|---|---|---|
+| Owner (and the super admin) | every role, admin and Director included | the owner account |
+| Director, admin | every staff role | Admin, Director, Owner (and people who hold them) |
+| HR Manager | every staff role | the same, and HR Manager |
+
+- An admin changes roles only for people in their own zone (or with no zone).
+- Nobody changes their own role.
+- Field roles (Regional Manager, rep, delivery man, driver, DIC, cashier) need a zone.
+
+How it works: the request is saved in `stsb_role_changes`. The server (`roleChange`, rules in `js/role-change.js`) checks it again, sets the role on the Sales App profile (`users`) and the ERP profile (`stsb_users`) with `previousRole`, `roleChangedAt` and `roleChangedBy` (the audit trail records who), signs the person out everywhere, and tells them by push. They see their new pages at their next sign-in. The request keeps the result (**Done** or **Refused** with the reason) and is the log shown at the bottom of the page; nobody can edit or delete it.
+
+Creating new accounts is unchanged (Sales App → Users → Add User).
