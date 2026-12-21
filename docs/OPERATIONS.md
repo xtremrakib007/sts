@@ -1601,3 +1601,21 @@ The server works the month out at 02:40 every night (and last month until the 10
 **Minimum orders.** The Director or the Head of Accounts can type a minimum for each route (or **Use the suggestions**), tick **Warn reps…** and save (`stsb_config/routeProfit`). The Sales App then asks the rep to confirm an order below its route's minimum; it never blocks it. The online shop keeps its own single minimum order (shop admin → Settings).
 
 Notes on the page say what could not be put on a route (road spending on days without deliveries, expenses in a month without deliveries) and how many orders have no cost of goods in the ledger.
+
+## 77. Changing a staff member's role (ERP → 👥 Staff roles; Sales App → Users → 🔁 Role)
+
+The owner, a **Director**, the **HR Manager** and **admins** change what a person does. Choose the new role, give a reason (and the zone, for field roles when the person has none), and press **Change role**.
+
+| Who | May give | May not touch |
+|---|---|---|
+| Owner (and the super admin) | every role, admin and Director included | the owner account |
+| Director, admin | every staff role | Admin, Director, Owner (and people who hold them) |
+| HR Manager | every staff role | the same, and HR Manager |
+
+- An admin changes roles only for people in their own zone (or with no zone).
+- Nobody changes their own role.
+- Field roles (Regional Manager, rep, delivery man, driver, DIC, cashier) need a zone.
+
+How it works: the request is saved in `stsb_role_changes`. The server (`roleChange`, rules in `js/role-change.js`) checks it again, sets the role on the Sales App profile (`users`) and the ERP profile (`stsb_users`) with `previousRole`, `roleChangedAt` and `roleChangedBy` (the audit trail records who), signs the person out everywhere, and tells them by push. They see their new pages at their next sign-in. The request keeps the result (**Done** or **Refused** with the reason) and is the log shown at the bottom of the page; nobody can edit or delete it.
+
+Creating new accounts is unchanged (Sales App → Users → Add User).

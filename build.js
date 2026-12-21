@@ -30,6 +30,7 @@ const JS_FILES = [
   'js/i18n/th.js',                         // Thai
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
+  'js/role-change.js',                     // Who may change a role (tests/role-change.test.js)
   'js/admin-otp.js',                       // Admin sign-in codes (tests/otp.test.js)
   'js/visit-proof.js',                     // Was the rep at the outlet (tests/visit-proof.test.js)
   'js/outlet-visits.js',                   // Outlet check-in / check-out (tests/outlet-visits.test.js)
@@ -143,6 +144,7 @@ const VENDOR_FILES = {
   'js/rep-reports.js': 'vendor/rep-reports.js',
   'js/hr-portal.js': 'vendor/hr-portal.js',
   'js/roles.js': 'vendor/roles.js',
+  'js/role-change.js': 'vendor/role-change.js',
   'js/payment-controls.js': 'vendor/payment-controls.js',
   'js/write-offs.js': 'vendor/write-offs.js',
   'js/approvals.js': 'vendor/approvals.js',
