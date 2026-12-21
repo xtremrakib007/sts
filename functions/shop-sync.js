@@ -518,6 +518,11 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     deliveryMethod: o.method || '',
     deliveryAddress: address,
     deliveryDate: d.date || undefined,
+    // ⚡ Urgent: rented transport, the charge is quoted to the customer (js/urgent-delivery.js).
+    urgent: /URGENT/i.test(String(o.method || '')) ? true : undefined,
+    urgentReason: /URGENT/i.test(String(o.method || '')) && d.reason ? String(d.reason).slice(0, 200) : undefined,
+    urgentNeededBy: /URGENT/i.test(String(o.method || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))
+      ? String(d.date) + (/^\d{2}:\d{2}$/.test(String(d.time || '')) ? 'T' + d.time : '') : undefined,
     items,
     requestedItems: [],
     subtotal,

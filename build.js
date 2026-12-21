@@ -62,6 +62,7 @@ const JS_FILES = [
   'js/tracking.js',
   'js/targets.js',
   'js/merchant.js',                        // The company's own QR for collections (tests/merchant.test.js)
+  'js/urgent-delivery.js',                 // Urgent delivery by rented transport, charge quoted (tests/urgent-delivery.test.js)
   'js/dashboard.js',
   'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',
@@ -177,6 +178,7 @@ const VENDOR_FILES = {
   'js/targets.js': 'vendor/targets.js',
   'js/merchant.js': 'vendor/merchant.js',
   'functions/delivery-feedback.js': 'vendor/delivery-feedback.js',
+  'js/urgent-delivery.js': 'vendor/urgent-delivery.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

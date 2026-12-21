@@ -7,6 +7,7 @@
 // Firebase dependency so they can be unit-tested with plain Node.
 // ═══════════════════════════════════════════════════════════════
 
+const URG = require('./urgent-delivery');
 const ERP_PREFIX = 'stsb';
 const erpCol = (name) => `${ERP_PREFIX}_${name}`;
 
@@ -185,6 +186,11 @@ function buildErpOrder({order: o, erpCurrent = null, docId, zoneId, outlet = {},
     cancelledBy: o.cancelledBy || '',
     stockDeducted: !!o.stockDeducted,
     deliveryDate: o.deliveryDate || undefined,
+    // Urgent delivery asked for (Sales App or the website's URGENT method);
+    // the quote itself is the ERP's (js/urgent-delivery.js), never sent from here.
+    urgent: URG.isUrgent(o) ? true : undefined,
+    urgentReason: URG.isUrgent(o) && o.urgentReason ? String(o.urgentReason).slice(0, 200) : undefined,
+    urgentNeededBy: URG.isUrgent(o) && o.urgentNeededBy ? String(o.urgentNeededBy).slice(0, 16) : undefined,
     deliveryOutcome: o.deliveryOutcome || '',
     partial: !!o.partial,
     deliveredItems: Array.isArray(o.deliveredItems) ? o.deliveredItems.map((it) => mapItem(it, !o.discount || o.discount.status !== 'rejected')) : undefined,
@@ -352,6 +358,8 @@ function appPatchFromErp(before, after, appStatus, appOrder = {}) {
   if (changed('pickStatus')) patch.pickStatus = after.pickStatus || '';
   // e-Invoice request token, so the app's invoice shows the same QR code.
   if (changed('einvoiceToken')) patch.einvoiceToken = after.einvoiceToken || '';
+  // Urgent delivery: the quote, the customer's answer and the transport (js/urgent-delivery.js).
+  if (URG.QUOTE_FIELDS.some(changed)) for (const k of URG.QUOTE_FIELDS) if (after[k] !== undefined) patch[k] = after[k];
   if (patch.status === appStatus) delete patch.status;
   if (changed('status')) patch.erpStatus = after.status || '';
   if (!Object.keys(patch).length) return null;

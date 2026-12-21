@@ -1333,7 +1333,7 @@ async function viewOutlet(id) {
 function outletLedger(orders, cols, opening, writtenOff) {
   writtenOff=Number(writtenOff)||0; // approved bad-debt write-offs clear the oldest bills, like a payment
   const r2=v=>Math.round(v*100)/100;
-  const due=o=>Math.max(0,(o.deliveredTotal!=null?Number(o.deliveredTotal):Number(o.total)||0)-(Number(o.returnedTotal)||0));
+  const due=o=>Math.max(0,(o.deliveredTotal!=null?Number(o.deliveredTotal):Number(o.total)||0)-(Number(o.returnedTotal)||0))+(window.UrgentDelivery?UrgentDelivery.chargeOf(o):0); // + agreed urgent charge
   const day=o=>o.date||(typeof o.createdAt==='string'?o.createdAt.slice(0,10):'');
   const live=orders.filter(o=>o.status!=='Cancelled'&&!o.appDeleted).sort((a,b)=>String(day(a)).localeCompare(String(day(b))));
   // Payments the ERP rejected or voided do not count (js/payment-controls.js).

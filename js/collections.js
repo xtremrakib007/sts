@@ -53,10 +53,11 @@ async function openNewCollection(outletId='') {
 }
 
 // What an order still counts for in the outlet balance: its delivered value
-// (after a partial delivery) less goods returned on credit notes.
+// (after a partial delivery) less goods returned on credit notes, plus an
+// urgent delivery charge the customer agreed to (js/urgent-delivery.js).
 function _orderAmountDue(o){
   const base=o.deliveredTotal!=null?Number(o.deliveredTotal):Number(o.total);
-  return Math.max(0,(base||0)-(Number(o.returnedTotal)||0));
+  return Math.max(0,(base||0)-(Number(o.returnedTotal)||0))+(window.UrgentDelivery?UrgentDelivery.chargeOf(o):0);
 }
 
 // ── Outlet dues: what each outlet still owes, largest first ──────────

@@ -175,7 +175,9 @@ async function _queueWhatsApp(orderId, before, after, zoneId) {
     const plan = wa.outboxPlan({ cfg, event, orderId, order: after, outlet, company });
     if (!plan.doc) { await _waTrace(orderId, after, event, plan.reason, plan.phone); return; }
     if (!(await _waOn())) { await _waTrace(orderId, after, event, 'not_in_plan', plan.doc.to); return; }
-    await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(plan.doc);
+    // A new quote for an urgent delivery is a new message (one per amount).
+    if (event === 'urgentQuote') await db().doc(`waOutbox/${wa.outboxId(orderId, event)}_${Math.round(Number(after.urgentCharge) * 100)}`).create(plan.doc);
+    else await db().doc(`waOutbox/${wa.outboxId(orderId, event)}`).create(plan.doc);
     await _waTrace(orderId, after, event, 'queued', plan.doc.to);
   } catch (e) {
     if (e.code === 6 || /already exists/i.test(e.message || '')) return; // the other copy queued it
@@ -1825,6 +1827,53 @@ async function _deliveryFeedback(req, res, od, outlet, zid) {
   res.json({ ok: true, case: e.status === 'open' });
 }
 
+// The customer agrees to an urgent delivery's quoted charge, or says no
+// (customer.html, POST { action: 'urgent', order, answer, reason }). The ERP
+// order is the one that changes (erpOrderToApp copies it to the app order);
+// the Distribution In-charge gets a push either way.
+const URGD = require('./urgent-delivery');
+async function _urgentAnswer(req, res, od, zid) {
+  const b = req.body || {};
+  const oid = String(b.order || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(oid)) { res.status(400).json({ error: 'Not found.' }); return; }
+  const [ro, zo] = await Promise.all([
+    db().doc(`orders/${oid}`).get(),
+    zid ? db().doc(`zones/${zid}/orders/${oid}`).get().catch(() => null) : null,
+  ]);
+  const ord = (ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+  if (!ord || ord.outletId !== od.id) { res.status(404).json({ error: 'Not found.' }); return; }
+  const q = await db().collection(erp.erpCol('orders')).where('appDocId', '==', oid).limit(1).get();
+  if (q.empty) { res.status(404).json({ error: 'Not found.' }); return; }
+  const ref = q.docs[0].ref;
+  const nowIso = new Date().toISOString();
+  let done = null;
+  try {
+    done = await db().runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const e = s.data() || {};
+      if (!URGD.canRespond(e)) throw Object.assign(new Error('This quote is no longer open.'), { http: 409 });
+      if (Math.round(Number(b.charge) * 100) !== Math.round(Number(e.urgentCharge) * 100)) throw Object.assign(new Error('The charge has changed. Refresh the page to see it.'), { http: 409 });
+      const r = URGD.respond(String(b.answer || ''), b.reason, nowIso);
+      if (r.error) throw Object.assign(new Error(r.error), { http: 400 });
+      tx.update(ref, { ...r.patch, updatedAt: nowIso });
+      return { ...e, ...r.patch };
+    });
+  } catch (err) {
+    if (err.http) { res.status(err.http).json({ error: err.message }); return; }
+    throw err;
+  }
+  const roles = (JOBS.DEPARTMENTS.distribution || { head: [] }).head;
+  const none = { docs: [] };
+  const [u, s] = await Promise.all([
+    db().collection('users').where('role', 'in', roles).get().catch(() => none),
+    db().collection(erp.erpCol('users')).where('role', 'in', roles).get().catch(() => none),
+  ]);
+  const to = [...new Set([...u.docs, ...s.docs].filter((d) => { const p = d.data(); return (!p.status || p.status === 'active') && p.active !== false; }).map((d) => d.id))];
+  const a = URGD.answerAlert(done);
+  if (to.length) await _sendPush(await _aaTokens(to), a.title, a.body, { screen: 'urgentDeliveries', type: 'urgent_delivery', notifId: `ug-${oid}` }).catch(() => {});
+  res.json({ ok: true, state: done.urgentState });
+}
+
 exports.customerPortal = functions.https.onRequest(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('X-Content-Type-Options', 'nosniff');
@@ -1846,6 +1895,7 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
     if (!od) { res.status(404).json({ error: 'This link is not valid any more — ask your salesman for a new one.' }); return; }
     const outlet = od.data();
     zid = zid || outlet._zoneId || outlet.zoneId || null;
+    if (req.method === 'POST' && req.body && req.body.action === 'urgent') { await _urgentAnswer(req, res, od, zid); return; }
     if (req.method === 'POST') { await _deliveryFeedback(req, res, od, outlet, zid); return; }
     // One order's delivery photo (?pod=orderDocId): only for this outlet's own order.
     const pod = String(req.query.pod || '');

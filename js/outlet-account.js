@@ -24,7 +24,9 @@
     const d = typeof v.toDate === 'function' ? v.toDate() : typeof v.seconds === 'number' ? new Date(v.seconds * 1000) : v instanceof Date ? v : null;
     return d && !isNaN(d) ? LOC.dayStr(d) : '';
   }
-  const amountDue = (o) => Math.max(0, n(o.deliveredTotal != null ? o.deliveredTotal : o.total) - n(o.returnedTotal));
+  // An agreed urgent delivery charge is owed too (js/urgent-delivery.js).
+  const urgentCharge = (o) => { const U = root.UrgentDelivery || (typeof require === 'function' ? require('./urgent-delivery.js') : null); return U ? U.chargeOf(o) : 0; };
+  const amountDue = (o) => Math.max(0, n(o.deliveredTotal != null ? o.deliveredTotal : o.total) - n(o.returnedTotal)) + urgentCharge(o);
   const daysBetween = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400e3));
   const live = (o) => o && o.status !== 'Cancelled';
 

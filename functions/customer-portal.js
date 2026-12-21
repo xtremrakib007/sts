@@ -8,6 +8,7 @@
 // payments and balance are returned.
 // ═══════════════════════════════════════════════════════════════
 const FB = require('./delivery-feedback');
+const URG = require('./urgent-delivery');
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -15,7 +16,8 @@ const TOKEN_RE = /^[a-f0-9]{32}$/;
 const isValidToken = (t) => typeof t === 'string' && TOKEN_RE.test(t);
 
 // Delivered value less returns (same as dues and the Sales App).
-const orderValue = (o) => Math.max(0, (o.deliveredTotal != null ? n(o.deliveredTotal) : n(o.total)) - n(o.returnedTotal));
+// Plus an urgent delivery charge the customer agreed to (functions/urgent-delivery.js).
+const orderValue = (o) => Math.max(0, (o.deliveredTotal != null ? n(o.deliveredTotal) : n(o.total)) - n(o.returnedTotal)) + URG.chargeOf(o);
 const dayOf = (o) => o.date || (typeof o.createdAt === 'string' ? o.createdAt.slice(0, 10) :
   o.createdAt && o.createdAt.toDate ? require('./countries').LOC.dayStr(o.createdAt.toDate()) : ''); // the company's date date
 
@@ -141,6 +143,9 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           pod: o.hasProof === true && !!o._docId ? String(o._docId) : '',
           // Rate the delivery or report a problem (&rate=): rated: the stars given.
           rate: o._docId && (feedback[o._docId] || FB.canRate(o, nowMs)) ? {id: String(o._docId), rated: n(feedback[o._docId])} : null,
+          // ⚡ Urgent delivery: where it is, and the charge to agree to (&urgent=).
+          urgent: o._docId && URG.isUrgent(o) && o.status !== 'Cancelled' ? {id: String(o._docId), state: URG.stateOf(o), charge: r2(n(o.urgentCharge)),
+            neededBy: String(o.urgentNeededBy || ''), transporter: URG.stateOf(o) === 'sent' ? String(o.urgentVehicle || '') : ''} : null,
           due: ln ? r2(ln.amount - ln.paid) : 0,
           reorder: reorderLines(o.items || o.deliveredItems || []),
           items: (o.deliveredItems || o.items || []).slice(0, 40).map((it) => ({

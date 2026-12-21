@@ -11,12 +11,12 @@
 //
 // Pure logic, tested in tests/whatsapp.test.js; triggers in index.js.
 // ═══════════════════════════════════════════════════════════════
-const EVENTS = ['confirmed', 'outForDelivery', 'onTheWay', 'delivered', 'cancelled'];
+const EVENTS = ['confirmed', 'outForDelivery', 'onTheWay', 'delivered', 'cancelled', 'urgentQuote'];
 const DEFAULT_CONFIG = {
   enabled: false,
   // How messages are signed (ERP → Settings → WhatsApp → Name in messages).
   senderName: 'SAIRAH TRADING SDN BHD',
-  events: { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true },
+  events: { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true },
   portalBase: 'https://sales.stfreshmart.my/customer?t=',
   // A website guest has no portal: their updates link to the shop's order
   // tracking page instead (order number + their phone).
@@ -33,6 +33,9 @@ const DEFAULT_CONFIG = {
  */
 function eventFor(before, after) {
   if (!after || after.appDeleted) return null;
+  // ⚡ The charge for an urgent delivery was quoted (or changed): ask the customer.
+  if (after.urgentState === 'quoted' && Number(after.urgentCharge) > 0
+    && !(before && before.urgentState === 'quoted' && Number(before.urgentCharge) === Number(after.urgentCharge))) return 'urgentQuote';
   const was = before ? before.status : null;
   const now = after.status;
   if (was === now) return null;
@@ -93,6 +96,12 @@ function buildMessage(event, o, ctx) {
     // Rate the delivery or report a problem (functions/delivery-feedback.js).
     const rate = c.rateUrl ? `\n\n⭐ How was the delivery? Rate it or tell us about a problem:\n${c.rateUrl}` : '';
     return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*${by}\n\nThank you for your order!${pod}${rate}${sign}`;
+  }
+  if (event === 'urgentQuote') {
+    // Rented transport: the customer agrees to the charge (or not) on their page.
+    const by = o.urgentNeededBy ? `\nNeeded by: ${String(o.urgentNeededBy).replace('T', ' ')}` : '';
+    const ask = c.urgentUrl ? `\n\n👉 Agree or say no here:\n${c.urgentUrl}` : link || `\n\nPlease reply to agree or say no.`;
+    return `${hi}\n\n⚡ You asked for urgent delivery of order *${id}*.${by}\n\nWe send urgent orders by rented transport. The charge is *${money(o.urgentCharge)}*, added to your bill.\n\nIf you say no, the order comes on our normal delivery schedule at no extra charge.${ask}${sign}`;
   }
   if (event === 'cancelled') {
     const failed = o.status === 'Failed';
@@ -176,7 +185,8 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   const liveUrl = portalUrl && oid && (event === 'outForDelivery' || event === 'onTheWay') ? `${portalUrl}&track=${oid}` : '';
   const podUrl = portalUrl && oid && event === 'delivered' ? `${portalUrl}&pod=${oid}` : '';
   const rateUrl = portalUrl && oid && event === 'delivered' ? `${portalUrl}&rate=${oid}` : '';
-  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, liveUrl, podUrl, rateUrl, guest: !!outlet.guest });
+  const urgentUrl = portalUrl && oid && event === 'urgentQuote' ? `${portalUrl}&urgent=${oid}` : '';
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, liveUrl, podUrl, rateUrl, urgentUrl, guest: !!outlet.guest });
   if (!text) return { doc: null, reason: 'no_text' };
   return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };

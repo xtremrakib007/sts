@@ -16,7 +16,8 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // delivery) less goods returned on credit notes. Same as the Sales App.
 function orderAmountDue(o) {
   const base = o.deliveredTotal != null ? n(o.deliveredTotal) : n(o.total);
-  return Math.max(0, base - n(o.returnedTotal));
+  // Plus an urgent delivery charge the customer agreed to.
+  return Math.max(0, base - n(o.returnedTotal)) + require('./urgent-delivery').chargeOf(o);
 }
 
 // The salesman responsible for an outlet.
