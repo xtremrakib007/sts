@@ -13,6 +13,7 @@
 // ═══════════════════════════════════════════════════════════════
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round(v * 100) / 100;
+const URG = require('./urgent-delivery');
 // Firestore rejects undefined values.
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 const key = (v) => String(v || '').trim().toLowerCase();
@@ -574,7 +575,41 @@ function shopStatusPatch(appOrder, shopOrder) {
   return patch;
 }
 
+/**
+ * Urgent delivery quote → the shop order (`urgent`), so Track your order and
+ * the shop's admin show it. Null for a normal order or when nothing changed.
+ * Only what the customer may see: state, charge, transporter (never the rental cost).
+ * @param {object} appOrder
+ * @param {object} shopOrder
+ * @return {object|null}
+ */
+function shopUrgentPatch(appOrder, shopOrder) {
+  const state = URG.stateOf(appOrder);
+  if (!state) return null;
+  const urgent = {
+    state,
+    charge: Math.max(0, r2(n(appOrder.urgentCharge))),
+    transporter: String(appOrder.urgentTransporter || ''),
+    at: String(appOrder.urgentSentAt || appOrder.urgentRespondedAt || appOrder.urgentQuotedAt || ''),
+  };
+  const cur = (shopOrder && shopOrder.urgent) || {};
+  if (cur.state === urgent.state && n(cur.charge) === urgent.charge && (cur.transporter || '') === urgent.transporter) return null;
+  return {urgent};
+}
+
+/**
+ * Whether the app order moved in a way the shop order should hear about.
+ * @param {object} before
+ * @param {object} after
+ * @return {boolean}
+ */
+function shopNeedsUpdate(before, after) {
+  if (before.status !== after.status) return true;
+  return ['urgentState', 'urgentCharge', 'urgentTransporter'].some((k) => before[k] !== after[k]);
+}
+
 module.exports = {
+  shopUrgentPatch, shopNeedsUpdate,
   barcodesOf,
   guestPrice,
   keepShopPrice,
