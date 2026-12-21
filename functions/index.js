@@ -579,6 +579,7 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
 }
 
 const SS = require('./supply-stop');
+const ONB = require('./onboarding');
 const ETA = require('./delivery-eta');
 
 // Credit outlets: hold a salesman's order that would take the outlet past
@@ -594,10 +595,13 @@ async function _creditHold(order, zid) {
   // Too many broken payment promises, with "hold credit orders" on (promise to pay).
   const ph = order.outletId ? await db().doc(`${erp.erpCol('promise_holds')}/${order.outletId}`).get().catch(() => null) : null;
   const broken = ph && ph.exists && ph.data().hold === true ? ph.data() : null;
-  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken) return null;
+  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken && outlet.creditStatus !== 'pending') return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
   if (role === 'admin' || role === 'sub_admin') return null;
+  // Credit applied for but not decided yet (functions/onboarding.js).
+  const notYet = ONB.pendingHold(outlet, order.total);
+  if (notYet) return notYet;
   const [ords, cols, cns] = await Promise.all([
     db().collection('orders').where('outletId', '==', order.outletId).get(),
     db().collection('collections').where('outletId', '==', order.outletId).get(),
@@ -6074,6 +6078,64 @@ exports.clearanceAction = functions.firestore.document(`${erp.erpCol('clearance'
     await _clStart(ch.after.ref, { ...a, id: ch.after.id }, pct, by);
   } else if (a.action === 'stop' && a.status === 'live') await _clStop(ch.after.ref, a, 'Stopped by ' + by.name, by);
   else if (a.action === 'dismiss' && a.status === 'proposed') await ch.after.ref.update({ status: 'dismissed', endedAt: new Date().toISOString(), endedBy: by.uid });
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// NEW OUTLET CREDIT APPLICATION (functions/onboarding.js): the rep applies
+// with documents; the server scores it and looks for the same business
+// elsewhere; Finance decides in ERP → 🆕 Credit applications; the server
+// changes the outlet and tells the rep. Until then credit orders are held.
+// ─────────────────────────────────────────────────────────────
+const _ONB_COL = () => db().collection(erp.erpCol('credit_applications'));
+const _ONB_DECIDERS = ['finance', 'head_of_accounts', 'director', 'admin', 'super_admin'];
+
+async function _onbHistory(app, outletId) {
+  const all = await db().collection('outlets').get();
+  const same = ONB.sameBusiness(app, all.docs.map((d) => ({ id: d.id, ...d.data() })), outletId);
+  let owes = 0, overdue = 0, writtenOff = 0;
+  const matches = [];
+  for (const o of same.slice(0, 5)) {
+    const [ords, cols] = await Promise.all([
+      db().collection('orders').where('outletId', '==', o.id).get(),
+      db().collection('collections').where('outletId', '==', o.id).get()]);
+    const p = { orders: ords.docs.map((d) => d.data()), collections: cols.docs.map((d) => d.data()), outlet: o, today: _todayLocal() };
+    const dues = OA.outletDues(p), late = OA.overdue(p);
+    owes += dues.due; overdue += late ? late.overdueAmount : 0; writtenOff += _num(o.writtenOff);
+    matches.push({ id: o.id, name: String(o.name || '').slice(0, 80), owes: dues.due, overdue: late ? late.overdueAmount : 0, writtenOff: _num(o.writtenOff), paymentType: o.paymentType || '' });
+  }
+  return { outlets: same.length, owes: Math.round(owes * 100) / 100, overdue: Math.round(overdue * 100) / 100, writtenOff, matches };
+}
+
+exports.creditApplicationNew = functions.firestore.document(`${erp.erpCol('credit_applications')}/{outletId}`).onCreate(async (snap, ctx) => {
+  const app = snap.data();
+  const h = await _onbHistory(app, ctx.params.outletId).catch((e) => { console.warn('[onboarding]', e.message); return { outlets: 0, matches: [] }; });
+  const s = ONB.score(app, h);
+  await snap.ref.update({ check: { ...s, history: h, at: new Date().toISOString() } });
+  const fin = (await _aaStaff()).filter((x) => (!x.status || x.status === 'active') && ['finance', 'head_of_accounts'].includes(x.role));
+  await _sendPush(await _aaTokens(fin.map((x) => x.uid)), '🆕 Credit application', `${String(app.company || app.outletName || 'An outlet').slice(0, 60)} asks for ${app.requestedLimit} credit. Score ${s.score}/100.`,
+    { screen: 'creditApps', type: 'credit_application' }).catch(() => {});
+  return null;
+});
+
+exports.creditApplicationDecided = functions.firestore.document(`${erp.erpCol('credit_applications')}/{outletId}`).onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (!a.decidedAt || a.decidedAt === b.decidedAt || a.status !== 'pending') return null;
+  const p = await _staffProfile(a.decidedBy);
+  const ok = (!p.status || p.status === 'active') && (AR.isOwner(p) || _ONB_DECIDERS.includes(p.role));
+  const d = { decision: a.decision, limit: a.decisionLimit, term: a.decisionTerm, note: a.decisionNote };
+  const bad = !ok ? 'Not allowed' : ONB.decisionProblem(d);
+  if (bad) { await ch.after.ref.update({ error: bad, decidedAt: FieldValue.delete() }); return null; }
+  const nowIso = new Date().toISOString();
+  const patch = { ...ONB.outletPatch(d, a.decidedBy, nowIso), updatedAt: nowIso };
+  const id = ctx.params.outletId;
+  const refs = [db().doc(`outlets/${id}`)];
+  (await db().collection('zones').get().catch(() => ({ docs: [] }))).docs.forEach((z) => refs.push(db().doc(`zones/${z.id}/outlets/${id}`)));
+  for (const r of refs) { const s = await r.get(); if (s.exists) await r.update(patch); }
+  await ch.after.ref.update({ status: d.decision === 'approve' ? 'approved' : d.decision === 'cash' ? 'cash' : 'rejected', decidedByName: p.name || p.email || '', error: FieldValue.delete() });
+  const msg = d.decision === 'approve' ? `Credit approved: ${Math.round(Number(d.limit))}, ${d.term === 'bill_to_bill' ? 'bill to bill' : d.term + ' days'}. Held orders can now be approved.`
+    : d.decision === 'cash' ? `Cash only for now: ${String(d.note || '').slice(0, 120)}` : `Credit turned down: ${String(d.note || '').slice(0, 120)}`;
+  await _sendPush(await _getTokenForUid(a.createdBy, null), `🆕 ${String(a.company || a.outletName || 'Outlet').slice(0, 60)}`, msg, { screen: 'outlets', type: 'credit_application' }).catch(() => {});
   return null;
 });
 

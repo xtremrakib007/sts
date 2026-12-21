@@ -66,6 +66,8 @@ const JS_FILES = [
   'js/urgent-delivery.js',                 // Urgent delivery by rented transport, charge quoted (tests/urgent-delivery.test.js)
   'js/route-profit.js',                    // Route profit, minimum order per route (tests/route-profit.test.js)
   'js/load-order.js',                      // Stop order and load sheet (tests/load-order.test.js)
+  'js/onboarding.js',                      // Credit application score and decision (tests/onboarding.test.js)
+  'js/credit-app.js',                      // Credit application form for reps
   'js/dashboard.js',
   'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',
@@ -187,6 +189,7 @@ const VENDOR_FILES = {
   'js/leaver.js': 'vendor/leaver.js',
   'js/load-order.js': 'vendor/load-order.js',
   'js/clearance.js': 'vendor/clearance.js',
+  'js/onboarding.js': 'vendor/onboarding.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

@@ -2961,6 +2961,27 @@ service cloud.firestore {
         && resource.data.uid != request.auth.uid;
     }
 
+    // 🆕 Credit applications (functions/onboarding.js): the rep (or an
+    // admin) applies once per outlet with documents; Finance, the Head of
+    // Accounts or the Director decides; the server changes the outlet.
+    function _creditDecider() { return isStsbERPAdmin() || isStsbDirector() || (isStsbFinance() && !isStsbAcctAsst()); }
+    match /stsb_credit_applications/{outletId} {
+      allow read: if _creditDecider() || isStsbAcctAsst() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+        && request.resource.data.keys().hasOnly(['outletId', 'outletName', 'company', 'regNo', 'ownerIc', 'phone', 'businessType', 'yearsTrading', 'ownership', 'bankRef',
+             'requestedLimit', 'requestedTerm', 'photos', 'note', 'status', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.outletId == outletId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.requestedLimit is number && request.resource.data.requestedLimit >= 100 && request.resource.data.requestedLimit <= 200000
+        && request.resource.data.photos is map;
+      allow update: if _creditDecider() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['decision', 'decisionLimit', 'decisionTerm', 'decisionNote', 'decidedBy', 'decidedAt'])
+        && request.resource.data.decision in ['approve', 'cash', 'reject']
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.decidedAt is string;
+      allow delete: if false;
+    }
     // 🏷️ Expiry clearance (functions/clearance.js): the server proposes and
     // runs them; the Warehouse Manager, the Head of Sales or the Director
     // presses Start (with the %), Stop or Dismiss.

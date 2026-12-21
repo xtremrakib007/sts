@@ -2335,6 +2335,8 @@ async function _creditLimitCheck(outletId, orderTotal) {
   // Too many broken payment promises, with "hold credit orders" on.
   await loadMyPromises();
   const broken=promiseHoldOf(outletId);
+  // Credit applied for but not decided by Finance yet (js/onboarding.js).
+  if(typeof Onboarding!=='undefined'){const notYet=Onboarding.pendingHold(outlet,orderTotal);if(notYet)return notYet;}
   if(limit<=0&&OutletAccount.termDays(outlet)==null&&!slipping&&!broken)return null;
   try {
     const {where}=window.__SF;
@@ -2369,6 +2371,7 @@ function _creditHoldWhy(h) {
   if(!h)return '';
   const lines=[];
   if(h.reason==='stopped')lines.push(`Supply stopped by Finance: ${h.stopReason||'—'}`);
+  if(h.reason==='not_approved')lines.push('Credit not approved by Finance yet (credit application waiting)');
   if(h.exceededBy>0)lines.push(`Over credit limit by ${fmt(h.exceededBy)} (limit ${fmt(h.limit)}, owes ${fmt(h.outstanding)}, this order ${fmt(h.orderTotal)})`);
   if(h.overdueDays>0)lines.push(`Bills overdue: ${fmt(h.overdueAmount)}, oldest ${h.overdueDays} days (${OutletAccount.termLabel(h.termDays)})`);
   if(h.slipping)lines.push(`Paying later than usual: lately ${h.recentLate} days late, usually ${h.usualLate}`);
@@ -2378,6 +2381,7 @@ function _creditHoldWhy(h) {
 function _creditHoldShort(h) {
   if(!h)return '';
   if(h.reason==='stopped')return 'Supply stopped';
+  if(h.reason==='not_approved')return 'Credit not approved yet';
   return h.exceededBy>0&&h.overdueDays>0?'Over limit + overdue':h.overdueDays>0?`Overdue ${h.overdueDays}d`:h.exceededBy>0?'Over credit limit':h.slipping?'Paying late':h.promisesBroken>0?'Broken promises':'Over credit limit';
 }
 

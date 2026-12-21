@@ -57,6 +57,13 @@ service firebase.storage {
       allow delete: if isAdmin() && profile().get('role', '') != 'sub_admin';
     }
 
+    // Credit application documents (shop front, SSM, owner's IC): field
+    // staff upload them once; Finance sees them through the saved link.
+    match /credit_docs/{outletId}/{file} {
+      allow read: if isStaff();
+      allow create: if isStaff() && resource == null && isImage(5 * 1024 * 1024);
+    }
+
     // Employee documents (ERP → HR → Employees → Documents): HR Managers and the owner only.
     function erpProfile() {
       return firestore.exists(/databases/(default)/documents/stsb_users/$(request.auth.uid))

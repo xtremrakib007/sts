@@ -968,6 +968,7 @@ async function saveOutlet() {
       }
       await sfUpdate('outlets',editId,data);
       showToast('Outlet updated','success');
+      if(data.creditStatus==='pending'&&typeof openCreditApp==='function')setTimeout(()=>openCreditApp(editId,data),400);
     } else {
       data.createdBy=CU.uid;data.createdByName=CU.name;data.createdAt=new Date().toISOString();
       if(paymentType==='credit'){
@@ -983,6 +984,8 @@ async function saveOutlet() {
       const newRef=await sfAdd('outlets',data);
       const msg=paymentType==='credit'&&!isAdmin()?'Outlet added — credit terms pending admin approval.':'Outlet added';
       showToast(msg,'success');
+      // Credit asked for: the credit application for Finance (js/credit-app.js).
+      if(newRef&&data.creditStatus==='pending'&&typeof openCreditApp==='function')setTimeout(()=>openCreditApp(newRef.id,data),400);
       // Approved: the shop account gets customer prices (shopSignupDecision).
       if(signup&&newRef){
         _signupForOutlet=null;
@@ -1310,6 +1313,7 @@ async function viewOutlet(id) {
       ${hasPinned?`<a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" style="font-size:11px;color:var(--blu);text-decoration:none;white-space:nowrap">🗺️ View</a>`:''}
     </div>
 
+    ${o.paymentType==='credit'&&o.creditStatus==='pending'?`<button class="btn btn-ghost" style="width:100%;margin-bottom:12px;border-color:var(--amb);color:var(--amb)" onclick="openCreditApp('${o.id}')">🆕 Credit not approved yet · application</button>`:''}
     <!-- Stats -->
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:14px">
       <button class="od-stat" data-tab="orders" onclick="_odTab('orders')"><div style="color:var(--acc)">${fmt(totalSales)}</div><span>Total Sales · ${led.orders.length} ›</span></button>

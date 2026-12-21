@@ -722,6 +722,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/leaver.js"></script>
 <script defer src="/vendor/load-order.js"></script>
 <script defer src="/vendor/clearance.js"></script>
+<script defer src="/vendor/onboarding.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1130,13 +1131,13 @@ const MODE_PAGES = {
   dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1485,6 +1486,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="creditReview" onclick="goPage('creditReview')"><span class="ico">💳</span> Credit review</div>
+      <div class="sb-item" data-page="creditApps" onclick="goPage('creditApps')"><span class="ico">🆕</span> Credit applications</div>
       <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
@@ -1645,6 +1647,7 @@ const pageConfig = {
   hrEmployees:    {title:'Employees',      icon:'👥', action:null},
   leavers:        {title:'Leavers',        icon:'🚪', action:null},
   clearance:      {title:'Clearance',      icon:'🏷️', action:null},
+  creditApps:     {title:'Credit applications', icon:'🆕', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
@@ -1780,6 +1783,7 @@ window.goPage = function(page) {
     // HR & Payroll: /vendor/hr-portal.js (js/hr-portal.js)
     leavers: () => window.leaversPage(),
     clearance: () => window.clearancePage(),
+    creditApps: () => window.creditAppsPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
@@ -10932,6 +10936,77 @@ window.dcResolve = async function(id) {
     showToast('Resolved ✓', 'success');
     deliveryCases();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── 🆕 Credit applications (/vendor/onboarding.js) ──
+// New outlets that asked for credit, with documents, a score, the
+// recommended limit and anything known about the same business. The server
+// (creditApplicationDecided) changes the outlet and tells the rep.
+window.creditAppsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(query(collection(_db, C('credit_applications')), orderBy('createdAt', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Credit applications'));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__caAll = all;
+    const open = all.filter(a => a.status === 'pending'), done = all.filter(a => a.status !== 'pending').slice(0, 40);
+    const band = (c) => {
+      if (!c) return '<span class="badge badge-gray">Checking…</span>';
+      if (c.band === 'good') return `<span class="badge badge-green">${c.score}/100</span>`;
+      if (c.band === 'fair') return `<span class="badge badge-amber">${c.score}/100</span>`;
+      return `<span class="badge badge-red">${c.score}/100</span>`;
+    };
+    const term = (t) => (t === 'bill_to_bill' ? 'Bill to bill' : `${t} days`);
+    const res = (s) => {
+      if (s === 'approved') return '✅ Approved';
+      if (s === 'cash') return '💵 Cash only';
+      return '⛔ Turned down';
+    };
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🆕 Credit applications</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">New outlets that asked to buy on credit. Their credit orders wait for approval until you decide here. The score uses years trading, the premises, a bank reference and what the same business (same SSM no., IC or phone) owes or had written off elsewhere.</div>
+      ${open.length ? `<div class="twrap"><table><thead><tr><th>Outlet</th><th>Asked for</th><th>Score</th><th>Recommended</th><th>Rep</th><th></th></tr></thead><tbody>${open.map(a => `<tr>
+        <td><strong>${_esc(a.company)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(a.outletName)} · SSM ${_esc(a.regNo)}</div>${a.error ? `<div style="font-size:11px;color:var(--red)">${_esc(a.error)}</div>` : ''}</td>
+        <td>${fmt(a.requestedLimit)}<div style="font-size:11px;color:var(--tx3)">${_esc(term(a.requestedTerm))}</div></td>
+        <td>${band(a.check)}</td>
+        <td>${a.check ? fmt(a.check.recommendedLimit) + `<div style="font-size:11px;color:var(--tx3)">${_esc(term(a.check.recommendedTerm))}</div>` : '—'}</td>
+        <td style="font-size:12px">${_esc(a.createdByName)}<div style="font-size:11px;color:var(--tx3)">${_esc(String(a.createdAt || '').slice(0, 10))}</div></td>
+        <td><button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="caOpen('${_esc(a.id)}')">Review</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">No applications waiting.</div>'}
+      ${done.length ? `<h4 style="margin:14px 0 6px">Decided</h4><div style="font-size:12px;color:var(--tx3)">${done.map(a => `<div>${_esc(a.company)}: ${res(a.status)}${a.status === 'approved' ? ' ' + fmt(a.decisionLimit) : ''} · ${_esc(a.decidedByName || '')} ${_esc(String(a.decidedAt || '').slice(0, 10))}</div>`).join('')}</div>` : ''}
+    </div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+window.caOpen = function(id) {
+  const a = (window.__caAll || []).find(x => x.id === id);
+  if (!a) return;
+  document.getElementById('caModal')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="moverlay" id="caModal"><div class="modal"><div class="mhead"><div class="mhead-title">🆕 Credit application</div><button class="mclose" onclick="closeModal(\'caModal\')">✕</button></div><div class="mbody" id="caModalBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal(\'caModal\')">Close</button><button class="btn btn-primary" onclick="caDecide(\'' + _esc(id) + '\')">Save decision</button></div></div></div>');
+  const c = a.check || {}, h = c.history || {};
+  const ph = Object.keys(Onboarding.PHOTOS).map(k => a.photos && a.photos[k] ? `<a href="${_esc(a.photos[k])}" target="_blank" rel="noopener"><img src="${_esc(a.photos[k])}" alt="${_esc(Onboarding.PHOTOS[k])}" style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--bdr)"></a>` : '').join(' ');
+  const opt = (t) => `<option value="${t}"${t === (c.recommendedTerm || a.requestedTerm) ? ' selected' : ''}>${t === 'bill_to_bill' ? 'Bill to bill' : t + ' days'}</option>`;
+  document.getElementById('caModalBody').innerHTML = `
+    <div style="font-weight:700">${_esc(a.company)}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">${_esc(a.outletName)} · SSM ${_esc(a.regNo)} · IC ${_esc(String(a.ownerIc || '').replace(/^(\\d{6})\\d{2}/, '$1-**'))} · ${_esc(a.businessType)} · ${_esc(a.yearsTrading)} year(s) · ${_esc(a.ownership)}${a.bankRef ? ' · bank ' + _esc(a.bankRef) : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${ph}</div>
+    ${a.note ? `<div style="font-size:12px;margin-bottom:8px">Note: ${_esc(a.note)}</div>` : ''}
+    <div style="font-size:12px;margin-bottom:8px"><strong>Score ${c.score == null ? '…' : c.score}/100</strong>${(c.why || []).map(w => `<div>• ${_esc(w)}</div>`).join('')}</div>
+    ${(h.matches || []).length ? `<div style="font-size:12px;margin-bottom:8px;color:var(--amb)"><strong>Same business elsewhere</strong>${h.matches.map(m => `<div>• ${_esc(m.name)}: owes ${fmt(m.owes)}${m.overdue > 0 ? ', overdue ' + fmt(m.overdue) : ''}${m.writtenOff > 0 ? ', written off ' + fmt(m.writtenOff) : ''}</div>`).join('')}</div>` : ''}
+    <div class="fgrp"><label class="flbl">Decision</label><select class="finp" id="caDec"><option value="approve">Approve credit</option><option value="cash">Cash only for now</option><option value="reject">Turn down</option></select></div>
+    <div style="display:flex;gap:8px"><div class="fgrp" style="flex:1"><label class="flbl">Limit</label><input class="finp" id="caLim" type="number" min="100" value="${c.recommendedLimit || a.requestedLimit}"></div>
+      <div class="fgrp" style="flex:1"><label class="flbl">Term</label><select class="finp" id="caTrm">${Onboarding.TERMS.map(opt).join('')}</select></div></div>
+    <div class="fgrp"><label class="flbl">Note to the rep (needed for cash only or turn down)</label><input class="finp" id="caNoteF"></div>`;
+  openModal('caModal');
+};
+window.caDecide = async function(id) {
+  const d = { decision: document.getElementById('caDec').value, limit: Number(document.getElementById('caLim').value), term: document.getElementById('caTrm').value, note: document.getElementById('caNoteF').value.trim() };
+  const bad = Onboarding.decisionProblem(d);
+  if (bad) return showToast(bad, 'warn');
+  try {
+    await updateDoc(doc(_db, C('credit_applications'), id), { decision: d.decision, decisionLimit: Math.round(d.limit) || 0, decisionTerm: d.term, decisionNote: d.note.slice(0, 300), decidedBy: uid(), decidedAt: new Date().toISOString() });
+    closeModal('caModal');
+    showToast('Saved. The outlet is updated in a moment.', 'success');
+    setTimeout(() => creditAppsPage(), 3000);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
 // ── 🏷️ Clearance (/vendor/clearance.js) ──
