@@ -2964,6 +2964,29 @@ service cloud.firestore {
       allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr() || _isOwner(ud());
       allow write: if false;
     }
+    // 👥 Changing a staff member's role (js/role-change.js): the owner, a
+    // Director, the HR Manager or an admin asks with a reason; the server
+    // (roleChange) checks who may give what, sets the role and writes the
+    // result here. Never your own role; requests are kept as the log.
+    function _roleChanger() {
+      return isStsbERPAdmin() || isStsbDirector() || isStsbHr()
+        || (isSignedIn() && (_isOwner(ud()) || (ud().get('role', '') == 'admin' && ud().get('status', 'active') == 'active')));
+    }
+    match /stsb_role_changes/{id} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr()
+        || (isSignedIn() && (_isOwner(ud()) || resource.data.by == request.auth.uid));
+      allow create: if _roleChanger()
+        && request.resource.data.keys().hasOnly(['uid', 'role', 'zoneId', 'reason', 'by', 'byName', 'requestedAt'])
+        && request.resource.data.uid is string && request.resource.data.uid != request.auth.uid
+        && request.resource.data.role is string && request.resource.data.role.size() <= 40
+        && request.resource.data.get('zoneId', '') is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 5 && request.resource.data.reason.size() <= 200
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.get('byName', '') is string
+        && request.resource.data.requestedAt is string;
+      allow update, delete: if false;
+    }
     match /stsb_access_switch/{uid} {
       allow read: if isStsbERPAdmin();
       allow create, update: if isStsbERPAdmin()

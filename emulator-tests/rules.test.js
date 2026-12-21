@@ -2722,6 +2722,34 @@ describe('Route profit: only the server writes the figures; the Director and the
   });
 });
 
+describe('Staff roles: the Director, HR and admins ask; only the server changes the role', () => {
+  const ask = (by, uid, extra = {}) => ({ uid, role: 'finance', zoneId: '', reason: 'Moved to Finance', by, byName: by, requestedAt: 'now', ...extra });
+  test('who may ask, and the request stays as the log', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['dirR', 'director'], ['hrR', 'hr_manager'], ['finR', 'finance']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'users/admR'), { role: 'admin', status: 'active', zoneId: 'z1' });
+      await setDoc(doc(d, 'users/repR'), { role: 'sales_rep', status: 'active', zoneId: 'z1' });
+      await setDoc(doc(d, 'users/repR2'), { role: 'sales_rep', status: 'active', zoneId: 'z1' });
+    });
+    await assertSucceeds(setDoc(doc(as('dirR'), 'stsb_role_changes/c1'), ask('dirR', 'repR')));
+    await assertSucceeds(setDoc(doc(as('hrR'), 'stsb_role_changes/c2'), ask('hrR', 'repR')));
+    await assertSucceeds(setDoc(doc(as('admR'), 'stsb_role_changes/c3'), ask('admR', 'repR')));
+    await assertFails(setDoc(doc(as('finR'), 'stsb_role_changes/c4'), ask('finR', 'repR')), 'not Finance');
+    await assertFails(setDoc(doc(as('repR'), 'stsb_role_changes/c5'), ask('repR', 'repR2')), 'not reps');
+    await assertFails(setDoc(doc(as('dirR'), 'stsb_role_changes/c6'), ask('dirR', 'dirR')), 'never your own');
+    await assertFails(setDoc(doc(as('dirR'), 'stsb_role_changes/c7'), ask('hrR', 'repR')), 'in their own name');
+    await assertFails(setDoc(doc(as('dirR'), 'stsb_role_changes/c8'), ask('dirR', 'repR', { reason: 'x' })), 'a reason');
+    await assertFails(setDoc(doc(as('dirR'), 'stsb_role_changes/c9'), ask('dirR', 'repR', { status: 'done' })), 'never the result');
+    await assertFails(updateDoc(doc(as('dirR'), 'stsb_role_changes/c1'), { role: 'admin' }), 'kept as asked');
+    await assertFails(deleteDoc(doc(as('dirR'), 'stsb_role_changes/c1')), 'never deleted');
+    await assertSucceeds(getDoc(doc(as('hrR'), 'stsb_role_changes/c1')));
+    await assertSucceeds(getDoc(doc(as('admR'), 'stsb_role_changes/c3')), 'an admin reads their own');
+    await assertFails(getDoc(doc(as('admR'), 'stsb_role_changes/c1')), 'not others');
+    await assertFails(updateDoc(doc(as('dirR'), 'users/repR'), { role: 'finance', updatedBy: 'dirR' }), 'the role itself only through the server');
+  });
+});
+
 describe('Leavers: the checklist is the server\'s; HR, the Director and admins read it', () => {
   test('read, never written by the apps', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
