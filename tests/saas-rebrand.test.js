@@ -106,6 +106,9 @@ test("the shop's address and map link: Sairah's own, another company's or none",
   // The shop's real file
   const shopFile = path.join(ROOT, '..', 'stfreshmart', 'src/lib/company.ts');
   if (fs.existsSync(shopFile)) assert.doesNotMatch(R.setCompany('src/lib/company.ts', fs.readFileSync(shopFile, 'utf8'), demo), /Menglembu|K9vY6/);
+  const signedUp = R.setCompany('src/lib/company.ts', file, { company: {}, contact: { address: 'House 1, Road 2, Dhaka' } });
+  assert.match(signedUp, /ADDRESS = "House 1, Road 2, Dhaka";/, 'the address given at sign-up');
+  assert.match(R.setCompany('src/lib/company.ts', file, { company: { address: 'Office' }, contact: { address: 'Other' } }), /ADDRESS = "Office";/, 'the company address first');
   const none = R.setCompany('src/lib/company.ts', file, { company: {} });
   assert.match(none, /ADDRESS = "";/);
   assert.match(none, /MAP_URL = "";/);
