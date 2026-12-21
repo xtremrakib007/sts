@@ -714,6 +714,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/scorecard.js"></script>
 <script defer src="/vendor/supply-stop.js"></script>
 <script defer src="/vendor/targets.js"></script>
+<script defer src="/vendor/merchant.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -9836,7 +9837,7 @@ async function collections() {
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
     const snap = await getDocs(query(collection(_db, C('collections')), orderBy('createdAt','desc'))).catch(_soft(()=>({forEach:()=>{},size:0,empty:true,docs:[]})));
-    let rows='',pending=0,accepted=0,flagged=0,voidWaiting=0;
+    let rows='',pending=0,accepted=0,flagged=0,voidWaiting=0,qrWaiting=0;
     const canAskVoid = _appRole === 'erp' || _finMode(), canDecide = _appRole === 'erp';
     const byId = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
     snap.forEach(d=>{
@@ -9852,6 +9853,8 @@ async function collections() {
         if (!v.dupClearedBy) flagged++;
         notes.push(`<span style="color:${v.dupClearedBy ? 'var(--tx3)' : 'var(--ylw)'}">⚠️ Possible duplicate of ${v.dupOf.map(id => { const o = byId[id] || {}; return `${_esc(o.date || '')} ${fmt(o.amount || 0)} ${_esc(o.method || '')}`; }).join(', ')} — ${_esc((v.dupWhy || []).join('; '))}${v.dupClearedBy ? ' · checked, accepted' : ''}</span>`);
       }
+      // Paid by QR into the company's account (js/merchant.js): accept only once the bank shows it.
+      if (v.awaitConfirm === true && v.status === 'pending_erp') { qrWaiting++; notes.push(_mcQrNote(v)); }
       if (v.appEditBlocked) notes.push(`<span style="color:var(--red)">🔒 A Sales App change was refused (${_esc(Object.keys(v.appEditBlocked.fields || {}).join(', '))}) — accepted payments are voided, not edited</span>`);
       if (v.appDeletedAt) notes.push('<span style="color:var(--red)">🔒 Deleted in the Sales App after acceptance — it still counts; void it if it is wrong</span>');
       if (v.status === 'rejected' && v.rejectReason) notes.push(`<span style="color:var(--tx3)">Rejected: ${_esc(v.rejectReason)}</span>`);
@@ -9882,10 +9885,95 @@ async function collections() {
       <div class="page-sub">Accepted: <strong style="color:var(--acc)">${fmt(accepted)}</strong>${pending>0?` · <strong style="color:var(--ylw)">${pending} pending ERP acceptance</strong>`:''}</div></div></div>
       ${pending>0?`<div class="alert alert-yellow">⏳ <strong>${pending}</strong> collection(s) from Sales App are waiting acceptance. <strong>Delivery cannot be confirmed until collection is accepted for COD orders.</strong></div>`:''}
       ${flagged>0?`<div class="alert alert-yellow">⚠️ <strong>${flagged}</strong> payment(s) may have been entered twice — check them before accepting.</div>`:''}
+      ${qrWaiting>0?`<div class="alert alert-yellow">${_mcQrAlert(qrWaiting)}</div>`:''}
       ${voidWaiting>0?`<div class="alert alert-yellow">🚫 <strong>${voidWaiting}</strong> void request(s) ${_appRole === 'erp' ? 'waiting for your approval' : 'waiting for an ERP admin'}.</div>`:''}
       <div class="card"><div class="twrap"><table><thead><tr><th>Customer</th><th>Amount</th><th>Method</th><th>Order Ref</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
-      <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No collections yet</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:var(--tx3);padding:30px">No collections yet</td></tr>'}</tbody></table></div></div>
+      <div class="card" style="padding:14px;margin-top:12px" id="mcCard"></div>
+      <div class="card" style="padding:14px;margin-top:12px" id="mcAudit"></div>`;
+    _merchantCard();
+    _payAuditCard();
   } catch(e) { mc.innerHTML=`${_errBox(e)}`; }
+}
+
+// ── 💳 How customers pay the company, and the payment audit (/vendor/merchant.js) ──
+// One merchant arrangement for the whole company, settling to its own
+// account. The Director, the Head of Accounts and ERP admins change it
+// (firestore.rules). Every change and every payment decision is in the
+// audit, written by the server (functions/payment-audit.js).
+const _mcCan = () => (_appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role)) || ['director', 'head_of_accounts'].includes(_user?.role);
+function _mcQrNote(v) {
+  return `<span style="color:var(--ylw)">📱 Paid by QR into your account. Accept it only after your bank shows ${fmt(v.amount || 0)}${v.ref ? ' with reference ' + _esc(v.ref) : ''}.</span>`;
+}
+function _mcQrAlert(n) {
+  return `📱 <strong>${n}</strong> QR payment(s) waiting: check your bank statement, then accept them. Until then they do not count as paid.`;
+}
+async function _merchantCard() {
+  const el = document.getElementById('mcCard'); const M = window.Merchant;
+  if (!el || !M) return;
+  const raw = (await getDoc(doc(_db, C('config'), 'merchant')).catch(_soft(() => null, 'Merchant settings')))?.data() || null;
+  window.__mcRaw = raw;
+  const c = M.config(raw), live = M.liveMethods(raw);
+  const liveText = live.length ? live.map(m => (m === 'qr' ? c.qrName : M.METHODS[m])).join(', ') : 'nothing yet';
+  let h = '<div style="font-weight:700;margin-bottom:6px">💳 How customers pay you</div>';
+  h += '<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">One arrangement for the whole company: every outlet and delivery uses it, and the money goes straight to your own account. A bank account alone switches nothing on; a method works once the provider or your bank has approved it.</div>';
+  h += `<div style="font-size:13px">Status: <strong>${_esc(M.STATUSES[c.status])}</strong> · Provider: ${_esc(M.PROVIDERS[c.provider])}${c.merchantId ? ' · Merchant id ' + _esc(M.mask(c.merchantId)) : ''}${c.settlementLast4 ? ' · Pays into ' + _esc(c.settlementBank) + ' ••' + _esc(c.settlementLast4) : ''}</div>`;
+  h += `<div style="font-size:13px;margin-top:4px">Delivery staff can take: <strong>${_esc(liveText)}</strong></div>`;
+  if (c.methods.some(m => !M.LIVE_METHODS.includes(m))) h += '<div style="font-size:12px;color:var(--ylw);margin-top:4px">Cards and phone wallets need an app kit from the card provider. They are not offered in the app yet.</div>';
+  if (_mcCan()) h += '<button class="btn btn-primary" style="margin-top:10px;padding:5px 12px;font-size:12px" onclick="mcEdit()">✏️ Change</button><div id="mcForm"></div>';
+  el.innerHTML = h;
+}
+window.mcEdit = function() {
+  const M = window.Merchant, c = M.config(window.__mcRaw), f = document.getElementById('mcForm');
+  if (!f) return;
+  const opt = (map, cur) => Object.entries(map).map(([k, l]) => `<option value="${_esc(k)}" ${k === cur ? 'selected' : ''}>${_esc(l)}</option>`).join('');
+  const box = (k) => `<label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" class="mcM" value="${k}" ${c.methods.includes(k) ? 'checked' : ''}> ${_esc(M.METHODS[k])}</label>`;
+  f.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px">
+    <div class="fgrp"><label class="flbl">Provider</label><select class="finp" id="mcProv">${opt(M.PROVIDERS, c.provider)}</select></div>
+    <div class="fgrp"><label class="flbl">Approval</label><select class="finp" id="mcStatus">${opt(M.STATUSES, c.status)}</select></div>
+    <div class="fgrp"><label class="flbl">Merchant id from the provider</label><input class="finp" id="mcMid" maxlength="60" value="${_esc(c.merchantId)}"></div>
+    <div class="fgrp"><label class="flbl">Settlement bank</label><input class="finp" id="mcBank" maxlength="60" value="${_esc(c.settlementBank)}"></div>
+    <div class="fgrp"><label class="flbl">Account: last 4 digits only</label><input class="finp" id="mcLast4" maxlength="4" inputmode="numeric" value="${_esc(c.settlementLast4)}"></div>
+    <div class="fgrp"><label class="flbl">QR name</label><input class="finp" id="mcQrName" maxlength="40" value="${_esc(c.qrName)}"></div>
+    <div class="fgrp"><label class="flbl">Shown under the QR (account name)</label><input class="finp" id="mcQrAcc" maxlength="80" value="${_esc(c.qrAccount)}"></div>
+    <div class="fgrp"><label class="flbl">QR picture from your bank</label><input type="file" accept="image/png,image/jpeg,image/webp" id="mcQrFile" style="font-size:12px"></div></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0">${box('qr')}${box('card')}${box('wallet')}</div>
+    <div class="fgrp"><label class="flbl">Note</label><input class="finp" id="mcNote" maxlength="300" value="${_esc(c.note)}"></div>
+    <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">Never enter passwords, API keys or card numbers here.</div>
+    <button class="btn btn-primary" style="padding:5px 12px;font-size:12px" onclick="mcSave()">Save</button>`;
+};
+window.mcSave = async function() {
+  const M = window.Merchant, cur = M.config(window.__mcRaw), val = (id) => (document.getElementById(id)?.value || '').trim();
+  let qrImage = cur.qrImage;
+  const file = document.getElementById('mcQrFile')?.files?.[0];
+  if (file) {
+    if (file.size > 290000) return showToast('The QR picture is too big: use one under 280 KB', 'warn');
+    qrImage = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(file); });
+  }
+  const input = { provider: val('mcProv'), status: val('mcStatus'), merchantId: val('mcMid'), settlementBank: val('mcBank'), settlementLast4: val('mcLast4'),
+    qrName: val('mcQrName'), qrAccount: val('mcQrAcc'), qrImage, note: val('mcNote'),
+    methods: [...document.querySelectorAll('.mcM:checked')].map(x => x.value) };
+  const chk = M.validate(input);
+  if (!chk.ok) return showToast(chk.errors.join(' '), 'warn');
+  const me = _ssMe();
+  try {
+    await setDoc(doc(_db, C('config'), 'merchant'), { ...chk.value, updatedBy: me.uid, updatedByName: me.name, updatedAt: new Date().toISOString() });
+    showToast('Saved. The change is in the payment audit.', 'success');
+    _merchantCard(); setTimeout(_payAuditCard, 4000);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+const _PA_ACTION = { entered: 'Entered', accepted: 'Accepted', rejected: 'Rejected', void: 'Voided', pending_erp: 'Back to waiting', deleted_in_app: 'Deleted in the Sales App', app_edit_refused: 'Sales App change refused', created: 'Set up', changed: 'Changed', removed: 'Removed' };
+async function _payAuditCard() {
+  const el = document.getElementById('mcAudit'); if (!el) return;
+  const snap = await getDocs(query(collection(_db, C('payment_audit')), orderBy('at', 'desc'), limit(60))).catch(_soft(() => ({ docs: [] }), 'Payment audit'));
+  const rows = snap.docs.map(d => d.data()).map(e => {
+    const what = e.kind === 'merchant'
+      ? '💳 Merchant settings: ' + (e.changes || []).map(x => `${x.field} ${x.from} → ${x.to}`).join('; ')
+      : `${e.qr ? '📱 ' : ''}${fmt(e.amount || 0)} ${e.method || ''} · ${e.customer || e.outletId || ''}${e.reason ? ' · ' + e.reason : ''}`;
+    return `<tr><td style="font-size:11px;white-space:nowrap">${_esc(String(e.at || '').replace('T', ' ').slice(0, 16))}</td><td style="font-size:12px">${_esc(_PA_ACTION[e.action] || e.action || '')}</td><td style="font-size:12px">${_esc(what)}</td><td style="font-size:11px;color:var(--tx3)">${_esc(e.byName || e.by || '')}</td></tr>`;
+  }).join('');
+  el.innerHTML = '<div style="font-weight:700;margin-bottom:6px">📜 Payment audit</div><div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Written by the server, never changed: every payment entered, accepted, rejected or voided, and every change to how customers pay you. The latest 60.</div>'
+    + (rows ? `<div class="twrap"><table><thead><tr><th>When</th><th>What</th><th>Details</th><th>Who</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3)">Nothing yet.</div>');
 }
 
 // ═══════════════════════════════════════════
@@ -9896,7 +9984,7 @@ async function collections() {
 // ═══════════════════════════════════════════
 const _DR_OUT = { full: ['badge-green', '✅ Full'], partial: ['badge-yellow', '🟡 Partial'], failed: ['badge-red', '❌ Not delivered'],
   in_transit: ['badge-blue', '🚚 On the way'], assigned: ['badge-gray', '📋 Assigned'] };
-const _DR_PAY = { cash: '💵 Cash', cheque: '🧾 Cheque', online: '🏦 Online', pending: '⏳ Not paid', unrecorded: '— not recorded' };
+const _DR_PAY = { cash: '💵 Cash', cheque: '🧾 Cheque', online: '🏦 Online', qr: '📱 QR (finance confirms)', pending: '⏳ Not paid', unrecorded: '— not recorded' };
 
 async function deliveryReport() {
   const mc = document.getElementById('mainContent');

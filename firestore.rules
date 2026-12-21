@@ -116,7 +116,7 @@ service cloud.firestore {
         ? !request.resource.data.keys().hasAny(_outletServerKeys())
         : !request.resource.data.diff(resource.data).affectedKeys().hasAny(_outletServerKeys());
     }
-    function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo']; }
+    function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo', 'awaitConfirm', 'payChannel']; }
     function _payServerKeys() { return ['erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus']; }
     function _payCreateClean() { return !request.resource.data.keys().hasAny(_payServerKeys().concat(['voidRequest'])); }
     function _payVoidRequestOk() {
@@ -3087,6 +3087,14 @@ service cloud.firestore {
             && request.resource.data.releasedBy == request.auth.uid);
       allow delete: if false;
     }
+    // Payment audit (functions/index.js paymentAudit*): written only by the
+    // server, never changed. Merchant settings changes and every payment's
+    // accept / reject / void.
+    match /stsb_payment_audit/{id} {
+      allow read: if isStsbFinance() || isStsbDirector() || isStsbERPAdmin();
+      allow write: if false;
+    }
+
     match /stsb_supply_stop_log/{id} {
       allow read: if _ssRead();
       allow create: if _ssWho() && request.resource.data.by == request.auth.uid
@@ -3145,8 +3153,17 @@ service cloud.firestore {
         // When the server stops supply by itself (ERP → Credit review → ⛔ Stop supply).
         || (configId == 'supplyStop' && (isStsbFinance() || isStsbDirector()))
         // Scorecard targets (ERP → ✅ My jobs → 🎯 Targets).
-        || (configId == 'scorecard' && isStsbDirector());
+        || (configId == 'scorecard' && isStsbDirector())
+        // The company's own QR for collections (js/merchant.js): delivery staff show it.
+        || (configId == 'merchant' && (isStfmUser() || isStsbFinance() || isStsbDirector()));
       allow create, update, delete: if isStsbERPAdmin();
+      // The Director and the Head of Accounts keep the merchant settings
+      // (never keys or card numbers: the form keeps ids and approvals only).
+      allow create, update: if configId == 'merchant' && (isStsbDirector() || stsbActive('head_of_accounts'))
+        && request.resource.data.keys().hasOnly(['status', 'provider', 'merchantId', 'methods', 'qrName', 'qrImage', 'qrAccount',
+             'settlementBank', 'settlementLast4', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.get('qrImage', '') is string && request.resource.data.get('qrImage', '').size() <= 400000;
       // The Director sets the scorecard targets (not the Monday push switch).
       // The Head of Accounts sets when the server stops supply by itself.
       allow create, update: if configId == 'supplyStop' && stsbActive('head_of_accounts');

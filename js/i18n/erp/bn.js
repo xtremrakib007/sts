@@ -2081,5 +2081,23 @@
     '📥 Download all our data': '📥 আমাদের সব ডেটা ডাউনলোড করুন',
     'One Excel file with a sheet each for customers, products, orders and their lines, invoices, payments, stock, staff, suppliers, purchase invoices and expenses. Every field is included except passwords, log-in tokens and pictures. Keep it somewhere safe: it holds your customers\' and staff\'s details.': 'গ্রাহক, পণ্য, অর্ডার ও তার লাইন, ইনভয়েস, পেমেন্ট, স্টক, কর্মী, সরবরাহকারী, ক্রয় ইনভয়েস এবং খরচ — প্রতিটির জন্য আলাদা শিট সহ একটি Excel ফাইল। পাসওয়ার্ড, লগ-ইন টোকেন ও ছবি ছাড়া সব তথ্য থাকে। নিরাপদ জায়গায় রাখুন: এতে আপনার গ্রাহক ও কর্মীদের তথ্য আছে।',
     'Still loading — try again in a moment': 'এখনও লোড হচ্ছে — একটু পরে আবার চেষ্টা করুন',
+    // Payments core: merchant settings, QR payments, payment audit (docs §73)
+    '📱 Paid by QR into your account. Accept it only after your bank shows': '📱 QR দিয়ে আপনার অ্যাকাউন্টে পরিশোধ। ব্যাংকে দেখার পরেই গ্রহণ করুন',
+    '💳 How customers pay you': '💳 গ্রাহকরা কীভাবে আপনাকে পরিশোধ করেন',
+    '· Provider:': '· প্রদানকারী:',
+    'Delivery staff can take:': 'ডেলিভারি কর্মীরা নিতে পারেন:',
+    'Cards and phone wallets need an app kit from the card provider. They are not offered in the app yet.': 'কার্ড ও ফোন ওয়ালেটের জন্য কার্ড প্রদানকারীর অ্যাপ কিট দরকার। অ্যাপে এখনো এগুলো নেই।',
+    'Provider': 'প্রদানকারী',
+    'Merchant id from the provider': 'প্রদানকারীর দেওয়া মার্চেন্ট আইডি',
+    'Settlement bank': 'সেটেলমেন্ট ব্যাংক',
+    'Account: last 4 digits only': 'অ্যাকাউন্ট: শুধু শেষ ৪ সংখ্যা',
+    'QR name': 'QR-এর নাম',
+    'Shown under the QR (account name)': 'QR-এর নিচে দেখানো হয় (অ্যাকাউন্টের নাম)',
+    'QR picture from your bank': 'আপনার ব্যাংকের QR ছবি',
+    'Never enter passwords, API keys or card numbers here.': 'এখানে কখনো পাসওয়ার্ড, API কী বা কার্ড নম্বর দেবেন না।',
+    '📜 Payment audit': '📜 পেমেন্ট অডিট',
+    'Written by the server, never changed: every payment entered, accepted, rejected or voided, and every change to how customers pay you. The latest 60.': 'সার্ভার লেখে, কখনো বদলায় না: প্রতিটি পেমেন্ট এন্ট্রি, গ্রহণ, প্রত্যাখ্যান বা বাতিল, এবং গ্রাহকরা কীভাবে পরিশোধ করেন তার প্রতিটি পরিবর্তন। সর্বশেষ ৬০টি।',
+    'The QR picture is too big: use one under 280 KB': 'QR ছবিটি খুব বড়: ২৮০ KB-এর কম ব্যবহার করুন',
+    'Saved. The change is in the payment audit.': 'সংরক্ষিত। পরিবর্তনটি পেমেন্ট অডিটে আছে।',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

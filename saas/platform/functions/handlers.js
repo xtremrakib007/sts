@@ -9,7 +9,10 @@
 //                   reads it from GET /api/brand/<id> to make the company's pictures
 //   companies/{id}  country, provider, plan, period, paidUntil,
 //                   stripeCustomer, stripeSubscription, billplzBillId, billFor,
-//                   pos (RsPOS added), posCompanyId, posUsername, posError
+//                   pos (RsPOS added), posCompanyId, posUsername, posError,
+//                   lastFailure { at, provider, attempts, nextTry, amount, currency }
+//   paymentEvents/{provider_eventId}  every payment event handled, once: a
+//                   provider resending the same event changes nothing twice
 //
 // RsPOS (repository rspos) added to a plan: its shop is created through
 // RsPOS's payApi/platform when the company is set up, and every payment of
@@ -181,12 +184,20 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
 
   // ───────── Billplz (Malaysia) ─────────
   /** POST /api/billplz — Billplz's callback when a bill is paid. */
+  /** Has this provider event been handled already? Records it when not. */
+  async function firstTime(key, entry) {
+    if (await db.get(`paymentEvents/${key}`)) return false;
+    await db.set(`paymentEvents/${key}`, { ...entry, at: new Date().toISOString() });
+    return true;
+  }
+
   async function billplzCallback(fields) {
     if (!B.billplzVerify(fields, env.BILLPLZ_X_SIGNATURE)) return { status: 401, text: 'bad signature' };
     if (!B.billplzPaid(fields)) return { status: 200, text: 'OK' };
     const c = (await db.find('companies', 'billplzBillId', fields.id)) || (await db.find('pending', 'billplzBillId', fields.id));
     if (!c) return { status: 200, text: 'OK (unknown bill)' };
     if (c.lastBillPaid === fields.id) return { status: 200, text: 'OK (already done)' };
+    if (!(await firstTime(`billplz_${String(fields.id).replace(/[^\w-]/g, '')}`, { provider: 'billplz', company: c.id, kind: 'paid', amount: Number(fields.paid_amount || 0) / 100 }))) return { status: 200, text: 'OK (already done)' };
     const until = B.periodEnd(today(), c.paidUntil, c.period);
     if (await startIfPending(c.id, until)) { await db.update(`companies/${c.id}`, { lastBillPaid: fields.id }); return { status: 200, text: 'OK' }; }
     await paidUntil(c.id, until, { lastBillPaid: fields.id });
@@ -214,8 +225,11 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   /** POST /api/stripe — Stripe's webhook. rawBody is the exact request body. */
   async function stripeWebhook(rawBody, signature) {
     if (!B.stripeVerify(rawBody, signature, env.STRIPE_WEBHOOK_SECRET)) return { status: 400, text: 'bad signature' };
-    const a = B.stripeAction(JSON.parse(rawBody));
+    const evt = JSON.parse(rawBody);
+    const a = B.stripeAction(evt);
     if (!a) return { status: 200, text: 'ignored' };
+    // Stripe may send an event more than once: handle each one once.
+    if (evt.id && !(await firstTime(`stripe_${String(evt.id).replace(/[^\w-]/g, '')}`, { provider: 'stripe', type: String(evt.type || ''), company: a.company, kind: a.kind }))) return { status: 200, text: 'OK (already done)' };
     if (a.kind === 'started') {
       const pending = await db.get(`pending/${a.company}`);
       if (!pending && !(await db.get(`companies/${a.company}`))) return { status: 200, text: 'OK (unknown company)' };
@@ -226,9 +240,15 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     }
     if (a.kind === 'paid') {
       if (await startIfPending(a.company, a.paidUntil)) return { status: 200, text: 'OK' };
-      await paidUntil(a.company, a.paidUntil);
+      await paidUntil(a.company, a.paidUntil, { lastFailure: null });
     }
-    if (a.kind === 'failed') { await setPlan(a.company, { status: 'due', due: today(), pay_url: a.payUrl }); await posFollow(a.company, { op: 'due', payUrl: a.payUrl }); }
+    if (a.kind === 'failed') {
+      const failure = { at: today(), provider: 'stripe', attempts: a.attempts || 1, nextTry: a.nextTry || '', amount: a.amount || 0, currency: a.currency || '' };
+      await db.update(`companies/${a.company}`, { lastFailure: failure });
+      // The company's admins see this with the "Pay now" button; the owner console shows it too.
+      await setPlan(a.company, { status: 'due', due: today(), pay_url: a.payUrl, message: B.failureNote(failure) });
+      await posFollow(a.company, { op: 'due', payUrl: a.payUrl });
+    }
     if (a.kind === 'cancelled') { await db.update(`companies/${a.company}`, { cancelled: true }); await setPlan(a.company, { status: 'active', due: a.until || today() }); }
     return { status: 200, text: 'OK' };
   }

@@ -89,7 +89,9 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
   const lines = live.map((o) => ({o, amount: r2(orderValue(o)), paid: 0}));
   if (opening > 0) lines.unshift({opening: true, amount: r2(opening), paid: 0});
   // A payment the ERP rejected or voided does not count (js/payment-controls.js).
-  const counted = (c) => !!c && !c._deleted && !['rejected', 'void'].includes(String(c.erpStatus || c.status || ''));
+  const counted = (c) => !!c && !c._deleted && !['rejected', 'void'].includes(String(c.erpStatus || c.status || ''))
+    // A QR payment still being checked is not paid yet.
+    && !(c.awaitConfirm === true && String(c.erpStatus || c.status || '') !== 'accepted');
   // Bad debt written off with approval (js/write-offs.js) clears the oldest bills.
   const writtenOff = Math.max(0, n(outlet.writtenOff));
   let free = 0;

@@ -61,6 +61,7 @@ const JS_FILES = [
   'js/fcm.js',
   'js/tracking.js',
   'js/targets.js',
+  'js/merchant.js',                        // The company's own QR for collections (tests/merchant.test.js)
   'js/dashboard.js',
   'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',
@@ -174,6 +175,7 @@ const VENDOR_FILES = {
   'functions/scorecard.js': 'vendor/scorecard.js',
   'functions/supply-stop.js': 'vendor/supply-stop.js',
   'js/targets.js': 'vendor/targets.js',
+  'js/merchant.js': 'vendor/merchant.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

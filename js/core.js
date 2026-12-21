@@ -318,7 +318,12 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 // Bad debt written off with approval in the ERP (js/write-offs.js): the
 // server keeps the outlet's total in outlets/{id}.writtenOff; it is owed no more.
 function outletWrittenOff(o) { return Math.max(0, Number(o && o.writtenOff) || 0); }
-function payCounts(c) { return !!c && !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')); }
+function payCounts(c) {
+  const st = String((c && (c.erpStatus || c.status)) || '');
+  if (!c || ['rejected', 'void'].includes(st)) return false;
+  // A QR payment counts once finance has confirmed it reached the bank (js/payment-controls.js).
+  return !(c.awaitConfirm === true && st !== 'accepted');
+}
 
 async function sfAdd(colName, data) {
   const SF = window.__SF;

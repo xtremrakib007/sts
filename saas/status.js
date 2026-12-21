@@ -61,7 +61,7 @@ function companyStatus(t, run, today, account = '') {
   const sairah = t.id === 'sairah';
   return {
     ...out,
-    plan: { modules: plan.modules, userLimit: plan.userLimit === Infinity ? null : plan.userLimit, status: plan.status, dueDate: plan.dueDate || '', graceDays: plan.graceDays },
+    plan: { modules: plan.modules, userLimit: plan.userLimit === Infinity ? null : plan.userLimit, status: plan.status, dueDate: plan.dueDate || '', graceDays: plan.graceDays, message: plan.message || '' },
     standing: standing.state, lockDay: standing.lastDay || '',
     staff: Plan.staffCount(users), orders,
     ...(sub || sairah ? {} : { warning: 'no plan in the app yet (deploy it, or run "SaaS: set plan")' }),

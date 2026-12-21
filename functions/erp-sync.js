@@ -240,6 +240,9 @@ function buildErpCollection({collection: c, erpCurrent = null, docId, zoneId, ou
     ref: c.paymentRef || c.chequeNo || c.ref || undefined,
     date: c.date || '',
     notes: c.notes || '',
+    // Paid into the company's account by QR: finance confirms it reached the bank.
+    awaitConfirm: c.awaitConfirm === true ? true : undefined,
+    payChannel: c.payChannel ? String(c.payChannel).slice(0, 20) : undefined,
     repId: c.createdBy || '',
     repName: c.createdByName || '',
     submittedBy: c.createdBy || '',

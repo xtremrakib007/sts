@@ -170,7 +170,7 @@
   /**
    * What a Stripe event does to the company's plan (its id is in metadata.company):
    *   paid  → active, due date = the period's end
-   *   failed → due now, with the invoice's payment link
+   *   failed → due now, with the invoice's payment link, the tries so far and the next one
    *   cancelled → due at the period's end
    */
   function stripeAction(event) {
@@ -188,7 +188,9 @@
         return company ? { company, kind: 'paid', paidUntil: day(line.period && line.period.end), amount: (o.amount_paid || 0) / 100, currency: String(o.currency || '').toUpperCase() } : null;
       }
       case 'invoice.payment_failed':
-        return company ? { company, kind: 'failed', payUrl: o.hosted_invoice_url || '' } : null;
+        // How many tries so far, and when Stripe tries again (none: it has given up).
+        return company ? { company, kind: 'failed', payUrl: o.hosted_invoice_url || '', attempts: Number(o.attempt_count) || 1,
+          nextTry: o.next_payment_attempt ? day(o.next_payment_attempt) : '', amount: (o.amount_due || 0) / 100, currency: String(o.currency || '').toUpperCase() } : null;
       case 'customer.subscription.deleted':
         return company ? { company, kind: 'cancelled', until: day(o.current_period_end) } : null;
       default:
@@ -229,7 +231,15 @@
     return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos, quote: q };
   }
 
-  const api = { COUNTRIES, DATA_REGIONS, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, signupInput };
+  /** The line the company's admins see after a failed card payment (at most 200 characters). */
+  function failureNote(f) {
+    const amt = f && f.amount ? `${f.currency || ''} ${Number(f.amount).toFixed(2)} `.trimStart() : '';
+    const tries = f && f.attempts > 1 ? ` (try ${f.attempts})` : '';
+    const next = f && f.nextTry ? ` It is tried again on ${f.nextTry}, or pay now with the link.` : ' It will not be tried again: pay now with the link.';
+    return (`The card payment ${amt ? 'of ' + amt : ''}failed${tries}.` + next).replace(/\s+/g, ' ').slice(0, 200);
+  }
+
+  const api = { COUNTRIES, DATA_REGIONS, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, failureNote, signupInput };
   root.SaasBilling = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

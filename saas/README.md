@@ -146,13 +146,14 @@ Companies sign up and pay by themselves on `https://<project>.web.app/` (the pla
 2. **Other countries:** the company goes to Stripe Checkout. It is set up once its card is saved and the trial has started.
 3. **Setting up** runs **"SaaS: new company"**, which creates the projects and opens a pull request. **You still approve each company by merging that pull request**, then you deploy it ("SaaS: deploy company", or the console).
 4. **A payment arrives:** the plan becomes *active* and is paid up to the end of the period ("SaaS: set plan" runs by itself).
-5. **A Stripe payment fails:** the company's admins see "Payment due" with a **Pay now** button. The app locks after the grace days.
+5. **A Stripe payment fails:** the company's admins see "Payment due" with a **Pay now** button and a note saying which try failed and when Stripe tries again. The owner console shows the same note (💳) on the company's card, and the platform keeps the last failure on the company (`lastFailure`, cleared by the next payment). The app locks after the grace days.
 6. **Each day,** Malaysian companies whose paid period ends within 7 days get a new Billplz bill and a Pay now button.
 
 **Guards:**
 - at most `SIGNUP_DAILY_LIMIT` sign-ups a day (10 by default), and 3 per internet address;
 - reserved ids such as `sairah` cannot be used;
 - Billplz and Stripe messages are checked against their signatures;
+- each Billplz bill and Stripe event is handled once: a repeat (providers resend) is noted in `paymentEvents` and does nothing;
 - if a payment provider's keys are not set up, sign-up stays closed for those countries.
 
 **Setting it up (on top of the console's settings):**

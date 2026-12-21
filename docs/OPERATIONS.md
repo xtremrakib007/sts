@@ -1481,3 +1481,32 @@ One button gives the company its own records as **one Excel file**, with a sheet
 **Keep the file safe.** It holds customers' and staff's personal details.
 
 The nightly database backup (§ Backups, in Sync Monitor) is still the copy used to restore the system. This file is the copy people can open and read.
+
+## 73. Payments core: merchant account, QR collection, payment audit
+
+**Where:** ERP → Collections (the bottom of the page): **💳 How customers pay you** and **📜 Payment audit**.
+
+**How customers pay you (the merchant settings).** One record per company: `stsb_config/merchant`.
+- It holds the provider (bank QR, n2Tap, Curlec, Billplz or other), the approval status (not started → submitted → approved, or rejected / suspended), the merchant id, the methods delivery staff can take, the settlement bank, the account's last 4 digits, and the company's own QR picture.
+- Only the **Director** and the **Head of Accounts** can change it. Finance and the Sales App can read it.
+- It never holds passwords, API keys or card numbers. The form refuses an id that looks like a full account number.
+- Money goes straight to the company's own account. Nothing passes through us.
+
+**QR at delivery.** When the status is *approved*, "QR" is a method and a QR picture is saved, delivery staff see a **📱 QR** option when they complete a delivery.
+- The app shows the company's QR to the customer and asks for the bank reference.
+- The payment is saved as normal but marked `awaitConfirm`. The delivery shows "to confirm".
+- **It does not count as paid** — not in the Sales App balance, the customer page or ERP — until finance **accepts** it in Collections. Accept it only after it shows in the bank. Collections shows how many QR payments are waiting.
+- If finance rejects it, it never counts. The mark is locked when the payment is saved, so nobody can remove it to skip the check.
+- WhatsApp dues reminders treat a QR payment that is waiting as paid, so a customer who has just paid is not chased.
+
+**Cards and phone wallets (n2Tap SoftPOS) and Curlec automatic debit** can be recorded in the settings but are **not live**. They wait for the providers' written confirmation of their terms, settlement and SDK (PRD §13). The app offers QR only.
+
+**Payment audit** (`stsb_payment_audit`). The server writes one entry for each of these:
+- a payment entered;
+- a payment accepted, rejected or voided (with who did it and the reason);
+- a payment deleted in the app, or an edit the app refused;
+- every change to the merchant settings (ids shown as the last 4 characters only; the QR picture as "a picture").
+
+Each entry's id is the event's id, so a retried event never writes twice. Nobody can change or delete an entry. Finance, the Director and ERP admins can read it. The page shows the latest 60.
+
+**Subscriptions (SaaS platform).** A failed Stripe payment now tells the company's admins which try failed and when Stripe tries again. The owner console shows the same note. A repeated Billplz or Stripe message is handled once. See `saas/README.md`.
