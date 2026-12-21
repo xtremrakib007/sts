@@ -2099,5 +2099,22 @@
     'Written by the server, never changed: every payment entered, accepted, rejected or voided, and every change to how customers pay you. The latest 60.': 'Ditulis oleh pelayan, tidak pernah diubah: setiap bayaran dimasukkan, diterima, ditolak atau dibatalkan, dan setiap perubahan cara pelanggan membayar anda. 60 terkini.',
     'The QR picture is too big: use one under 280 KB': 'Gambar QR terlalu besar: guna yang bawah 280 KB',
     'Saved. The change is in the payment audit.': 'Disimpan. Perubahan ada dalam audit pembayaran.',
+    // Delivery ratings and customer problems (docs §74)
+    'Customer problems': 'Masalah pelanggan',
+    'Average rating': 'Penilaian purata',
+    'ratings · last': 'penilaian · terakhir',
+    'Rated 2 or less': 'Dinilai 2 atau kurang',
+    'Problems open': 'Masalah belum selesai',
+    '⚠️ To resolve (': '⚠️ Untuk diselesaikan (',
+    'Ratings by driver (lowest first)': 'Penilaian mengikut pemandu (terendah dahulu)',
+    'All ratings': 'Semua penilaian',
+    'No ratings in this period. Customers rate from the link in the WhatsApp "delivered" message.': 'Tiada penilaian dalam tempoh ini. Pelanggan menilai melalui pautan dalam mesej WhatsApp "dihantar".',
+    'What was done? (e.g. sent the missing item, credit note issued, spoke to the driver)': 'Apa yang telah dibuat? (cth. hantar barang yang tiada, nota kredit dikeluarkan, bercakap dengan pemandu)',
+    'Delivery ratings & customer problems': 'Penilaian penghantaran & masalah pelanggan',
+    'Nothing open. 👍': 'Tiada yang tertunggak. 👍',
+    'Customer delivery rating': 'Penilaian penghantaran pelanggan',
+    'Customer problems open now': 'Masalah pelanggan belum selesai',
+    'Customer problems to resolve': 'Masalah pelanggan untuk diselesaikan',
+    'Resolved ✓': 'Selesai ✓',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

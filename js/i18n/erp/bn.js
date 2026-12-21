@@ -2099,5 +2099,22 @@
     'Written by the server, never changed: every payment entered, accepted, rejected or voided, and every change to how customers pay you. The latest 60.': 'সার্ভার লেখে, কখনো বদলায় না: প্রতিটি পেমেন্ট এন্ট্রি, গ্রহণ, প্রত্যাখ্যান বা বাতিল, এবং গ্রাহকরা কীভাবে পরিশোধ করেন তার প্রতিটি পরিবর্তন। সর্বশেষ ৬০টি।',
     'The QR picture is too big: use one under 280 KB': 'QR ছবিটি খুব বড়: ২৮০ KB-এর কম ব্যবহার করুন',
     'Saved. The change is in the payment audit.': 'সংরক্ষিত। পরিবর্তনটি পেমেন্ট অডিটে আছে।',
+    // Delivery ratings and customer problems (docs §74)
+    'Customer problems': 'গ্রাহকের সমস্যা',
+    'Average rating': 'গড় রেটিং',
+    'ratings · last': 'রেটিং · শেষ',
+    'Rated 2 or less': '২ বা কম রেটিং',
+    'Problems open': 'খোলা সমস্যা',
+    '⚠️ To resolve (': '⚠️ সমাধান করতে হবে (',
+    'Ratings by driver (lowest first)': 'চালক অনুযায়ী রেটিং (সবচেয়ে কম আগে)',
+    'All ratings': 'সব রেটিং',
+    'No ratings in this period. Customers rate from the link in the WhatsApp "delivered" message.': 'এই সময়ে কোনো রেটিং নেই। গ্রাহকরা WhatsApp-এর "ডেলিভারি হয়েছে" বার্তার লিংক থেকে রেটিং দেন।',
+    'What was done? (e.g. sent the missing item, credit note issued, spoke to the driver)': 'কী করা হয়েছে? (যেমন: হারানো পণ্য পাঠানো হয়েছে, ক্রেডিট নোট দেওয়া হয়েছে, চালকের সাথে কথা বলা হয়েছে)',
+    'Delivery ratings & customer problems': 'ডেলিভারি রেটিং ও গ্রাহকের সমস্যা',
+    'Nothing open. 👍': 'কিছু খোলা নেই। 👍',
+    'Customer delivery rating': 'গ্রাহকের ডেলিভারি রেটিং',
+    'Customer problems open now': 'এখন খোলা গ্রাহক সমস্যা',
+    'Customer problems to resolve': 'সমাধান করার মতো গ্রাহক সমস্যা',
+    'Resolved ✓': 'সমাধান হয়েছে ✓',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

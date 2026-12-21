@@ -18,6 +18,8 @@
 //   decided       HR leave, claims and advances decided ({ createdAt, decidedAt })
 //   payroll       this month's payroll run, or null
 //   outlets       outlets (createdAt)
+//   feedback      delivery ratings from customers ({ at, rating }, functions/delivery-feedback.js)
+//   openCases     customer problems still open ({ dept })
 (function (root) {
   'use strict';
 
@@ -49,7 +51,7 @@
   /**
    * The measures of each department. better: which way is good; target:
    * the default (null: none until someone sets one); unit: '%', 'days',
-   * 'money' or 'count'; cumulative: it grows through the month, so a
+   * 'money', 'count' or 'stars'; cumulative: it grows through the month, so a
    * month not yet over is graded against its share of the target (pace).
    */
   const MEASURES = {
@@ -62,10 +64,13 @@
     distribution: [
       { id: 'onTime', label: 'Deliveries on time', unit: '%', better: 'higher', target: 90 },
       { id: 'returns', label: 'Returns', unit: 'count', better: 'lower', target: null, cumulative: true },
+      { id: 'rating', label: 'Customer delivery rating', unit: 'stars', better: 'higher', target: 4.5 },
+      { id: 'problemsOpen', label: 'Customer problems open now', unit: 'count', better: 'lower', target: 0 },
     ],
     warehouse: [
       { id: 'packedInTime', label: 'Orders packed in time', unit: '%', better: 'higher', target: 95 },
       { id: 'stockOuts', label: 'Items out of stock', unit: 'count', better: 'lower', target: 0 },
+      { id: 'problemsOpen', label: 'Customer problems open now', unit: 'count', better: 'lower', target: 0 },
     ],
     purchasing: [
       { id: 'supplierOnTime', label: 'Supplier deliveries on time', unit: '%', better: 'higher', target: 90 },
@@ -75,6 +80,7 @@
       { id: 'dso', label: 'Days to collect (DSO)', unit: 'days', better: 'lower', target: 45 },
       { id: 'closeLag', label: 'Days to close each day', unit: 'days', better: 'lower', target: 1 },
       { id: 'billsOverdue', label: 'Supplier bills overdue', unit: 'count', better: 'lower', target: 0 },
+      { id: 'problemsOpen', label: 'Customer problems open now', unit: 'count', better: 'lower', target: 0 },
     ],
     hr: [
       { id: 'decidedFast', label: 'Requests decided within 2 days', unit: '%', better: 'higher', target: 90 },
@@ -110,7 +116,11 @@
     out.distribution = {
       onTime: pct(delivered.filter((o) => day(o.deliveredAt) <= day(o.deliveryDate)).length, delivered.length),
       returns: (f.returns || []).filter((r) => inMonth(day(r.createdAt), month) && !['rejected', 'cancelled'].includes(str(r.status))).length,
+      rating: avg((f.feedback || []).filter((x) => inMonth(day(x.at), month) && num(x.rating) >= 1).map((x) => num(x.rating))),
     };
+    // Customer problems open now, in the department that fixes them (only for the current month).
+    const openIn = (dept) => (current ? (f.openCases || []).filter((c) => str(c.status || 'open') === 'open' && str(c.dept) === dept).length : null);
+    out.distribution.problemsOpen = openIn('distribution');
 
     // ── Warehouse: packed this month by the delivery date (or the order's own day)
     const packed = (f.orders || []).filter((o) => inMonth(day(o.packedAt), month));
@@ -119,6 +129,7 @@
       packedInTime: pct(packed.filter((o) => due(o) && day(o.packedAt) <= due(o)).length, packed.length),
       stockOuts: current ? (f.inventory || []).filter((v) => !v.archived && !v.inactive && num(v.minStock) > 0 && num(v.qty) - num(v.reservedQty) <= 0).length : null,
     };
+    out.warehouse.problemsOpen = openIn('warehouse');
 
     // ── Purchasing: purchase orders received this month by the expected date
     const po = f.hqOrders || [];
@@ -142,6 +153,7 @@
       closeLag: avg(lags),
       billsOverdue: current ? (f.bills || []).filter((b) => ['unpaid', 'partial'].includes(str(b.status)) && num(b.balance) > 0.005 && day(b.dueDate) && day(b.dueDate) < asOf).length : null,
     };
+    out.finance.problemsOpen = openIn('finance');
 
     // ── HR: decided this month within 2 days; payroll approved by the 28th
     const decided = (f.decided || []).filter((x) => inMonth(day(x.decidedAt), month) && day(x.createdAt));

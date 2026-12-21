@@ -90,7 +90,9 @@ function buildMessage(event, o, ctx) {
     // Who received it, and the delivery photo on the customer's page.
     const by = o.receiverName ? `\nReceived by: ${String(o.receiverName).slice(0, 60)}` : '';
     const pod = c.podUrl ? `\n\n📷 Delivery photo and details:\n${c.podUrl}` : link;
-    return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*${by}\n\nThank you for your order!${pod}${sign}`;
+    // Rate the delivery or report a problem (functions/delivery-feedback.js).
+    const rate = c.rateUrl ? `\n\n⭐ How was the delivery? Rate it or tell us about a problem:\n${c.rateUrl}` : '';
+    return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*${by}\n\nThank you for your order!${pod}${rate}${sign}`;
   }
   if (event === 'cancelled') {
     const failed = o.status === 'Failed';
@@ -173,7 +175,8 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   const oid = /^[A-Za-z0-9_-]{1,128}$/.test(String(orderId || '')) ? encodeURIComponent(String(orderId)) : '';
   const liveUrl = portalUrl && oid && (event === 'outForDelivery' || event === 'onTheWay') ? `${portalUrl}&track=${oid}` : '';
   const podUrl = portalUrl && oid && event === 'delivered' ? `${portalUrl}&pod=${oid}` : '';
-  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, liveUrl, podUrl, guest: !!outlet.guest });
+  const rateUrl = portalUrl && oid && event === 'delivered' ? `${portalUrl}&rate=${oid}` : '';
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, liveUrl, podUrl, rateUrl, guest: !!outlet.guest });
   if (!text) return { doc: null, reason: 'no_text' };
   return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };
