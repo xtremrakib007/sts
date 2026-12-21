@@ -173,6 +173,7 @@ const VENDOR_FILES = {
   'functions/director-dash.js': 'vendor/director-dash.js',
   'functions/scorecard.js': 'vendor/scorecard.js',
   'functions/supply-stop.js': 'vendor/supply-stop.js',
+  'js/targets.js': 'vendor/targets.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',
   'functions/three-way-match.js': 'vendor/three-way-match.js',

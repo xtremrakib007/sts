@@ -2585,3 +2585,20 @@ describe('Stop supply: Finance stops and releases with a reason; reps cannot cle
     await assertSucceeds(updateDoc(doc(as('rep'), 'outlets/o1'), { phone: '0123' }), 'other fields as before');
   });
 });
+
+describe('Rep targets: the Head of Sales reads and sets targets from the ERP', () => {
+  test('root and zone copies', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['hos', 'head_of_sales'], ['dir', 'director'], ['wm', 'warehouse_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'targets/r1-2026-12'), { userId: 'r1', month: '2026-12', amount: 1000 });
+    });
+    const t = { userId: 'r1', month: '2026-12', amount: 2000, lines: { Drinks: 500 } };
+    await assertSucceeds(getDoc(doc(as('hos'), 'targets/r1-2026-12')));
+    await assertSucceeds(setDoc(doc(as('hos'), 'targets/r1-2026-12'), t));
+    await assertSucceeds(setDoc(doc(as('hos'), 'zones/z1/targets/r1-2026-12'), t));
+    await assertSucceeds(getDoc(doc(as('dir'), 'targets/r1-2026-12')), 'the Director sees them');
+    await assertFails(setDoc(doc(as('dir'), 'targets/r1-2026-12'), t), 'but does not set them');
+    await assertFails(getDoc(doc(as('wm'), 'targets/r1-2026-12')));
+  });
+});

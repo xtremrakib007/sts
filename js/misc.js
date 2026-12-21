@@ -174,7 +174,7 @@ async function saveNPVisit() {
 // Targets: targets/{uid}-{YYYY-MM} per rep, targets/__all__-{YYYY-MM} for the
 // team. A rep's card shows their own target; admins see the team target and
 // every rep's progress. Progress and pace: js/targets.js.
-let _targets={month:'',all:null,byUser:{}};
+let _targets={month:'',all:null,byUser:{},allLines:{},linesByUser:{}};
 let _targetOrders=[];
 
 async function loadSalesTarget() {
@@ -182,9 +182,10 @@ async function loadSalesTarget() {
   try {
     const {where}=window.__SF;
     const docs=await sfGet('targets',[where('month','==',m)]);
-    const byUser={};let all=null;
-    docs.forEach(d=>{const t=d.data();if(t.userId==='__all__')all=Number(t.amount)||null;else if(t.userId)byUser[t.userId]=Number(t.amount)||0;});
-    _targets={month:m,all,byUser};
+    const byUser={},linesByUser={};let all=null,allLines={};
+    docs.forEach(d=>{const t=d.data();const lines=t.lines&&typeof t.lines==='object'?t.lines:{};
+      if(t.userId==='__all__'){all=Number(t.amount)||null;allLines=lines;}else if(t.userId){byUser[t.userId]=Number(t.amount)||0;linesByUser[t.userId]=lines;}});
+    _targets={month:m,all,byUser,allLines,linesByUser};
   } catch(e){ console.warn('[targets]',e.message); }
   _renderTargetCard();
 }
@@ -211,6 +212,12 @@ function _renderTargetCard() {
           ${p.pace==='done'?'':`<span><strong>${fmt(p.remaining)}</strong> to go · ${p.daysLeft} day${p.daysLeft===1?'':'s'} left${p.perDay!=null?` · <strong>${fmt(p.perDay)}</strong>/day`:''}</span>`}</div>
         <div style="font-size:11px;color:var(--tx3);margin-top:4px">Today ${fmt(p.todaySales)} · ${p.gap>=0?`${fmt(p.gap)} ahead of`:`${fmt(-p.gap)} behind`} plan · at this rate ${fmt(p.projected)} by month end</div>`;
   }
+  // By product line (js/targets.js byLine): the rep's own lines, the team's for admins.
+  const lb=document.getElementById('rLines')||(pace&&pace.insertAdjacentHTML('afterend','<div id="rLines"></div>'),document.getElementById('rLines'));
+  if(lb){
+    const lines=SalesTargets.byLine({orders:_targetOrders,lines:isAdmin()?_targets.allLines:_targets.linesByUser[CU.uid],month,today,uid:isAdmin()?null:CU.uid,lineOf:_targetLineOf});
+    lb.innerHTML=lines.length?`<div style="font-size:12px;font-weight:700;margin:12px 0 4px">By product line</div>${lines.map(l=>_targetLineRow(l)).join('')}`:'';
+  }
   const team=document.getElementById('rTeam');
   if(team){
     if(!isAdmin()){team.innerHTML='';return;}
@@ -220,11 +227,20 @@ function _renderTargetCard() {
     team.innerHTML=rows.length?`<div style="font-size:12px;font-weight:700;margin:12px 0 6px">Reps this month</div>${rows.map(r=>`<div style="padding:6px 0;border-top:1px solid var(--bdr)">
         <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span style="font-weight:600">${escH(r.rep.name||'')}</span>
           <span>${fmt(r.achieved)}${r.target?` / ${fmt(r.target)} · <strong style="color:${col(r)}">${r.pct}%</strong>`:' · <span style="color:var(--tx3)">no target</span>'}</span></div>
+        ${(()=>{const ls=SalesTargets.byLine({orders:_targetOrders,lines:_targets.linesByUser[r.rep.uid],month,today,uid:r.rep.uid,lineOf:_targetLineOf});return ls.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${ls.map(l=>`<span class="bdg ${l.pace==='behind'?'bdg-red':'bdg-grn'}" style="font-size:9px">${escH(l.line)} ${l.pct}%</span>`).join('')}</div>`:'';})()}
         ${r.target?`<div style="height:5px;border-radius:3px;background:var(--s2);margin-top:4px;overflow:hidden"><div style="height:100%;width:${Math.min(100,r.pct)}%;background:${col(r)}"></div></div>`:''}
       </div>`).join('')}`:'';
   }
 }
 const _refreshTargetRing=_renderTargetCard;
+// A product's line is its category (as on the catalogue).
+function _targetLineOf(pid){const p=allProducts.find(x=>x.id===pid);return p?(p.category||'Other'):'';}
+function _targetLineRow(l){
+  const col=l.pace==='behind'?'var(--red)':'var(--grn)';
+  return `<div style="padding:4px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span>${escH(l.line)}</span><span>${fmt(l.achieved)} / ${fmt(l.target)} · <strong style="color:${col}">${l.pct}%</strong></span></div>
+    <div style="height:4px;border-radius:3px;background:var(--s2);margin-top:3px;overflow:hidden"><div style="height:100%;width:${Math.min(100,l.pct)}%;background:${col}"></div></div></div>`;
+}
+const _targetCats=()=>[...new Set(allProducts.map(p=>p.category||'Other'))].sort();
 
 // ═══════════════ ORDERS AT THE OUTLET: the owner's rule ═══════════════
 // Rep Monitoring → Check-ins: how strict "check in before ordering" is
@@ -324,6 +340,8 @@ function openSetTarget() {
   document.getElementById('targetMonth').value=todayStr().slice(0,7);
   document.getElementById('targetAmount').value='';
   document.getElementById('currentTargetInfo').style.display='none';
+  const tl=document.getElementById('targetLines');
+  if(tl)tl.innerHTML=_targetCats().map((c,i)=>`<span style="font-size:12px">${escH(c)}</span><input type="number" class="finp" min="0" step="100" data-line="${escH(c)}" id="tLine${i}" placeholder="—">`).join('');
   loadCurrentTarget();
   openM('mSalesTarget');
 }
@@ -340,7 +358,9 @@ async function loadCurrentTarget() {
       info.style.display='';
       info.textContent=`Current target: ${fmt(d.amount)} (set by ${d.setByName||'Admin'})`;
       document.getElementById('targetAmount').value=d.amount;
+      document.querySelectorAll('#targetLines [data-line]').forEach(el=>{const v=d.lines&&d.lines[el.dataset.line];el.value=v>0?v:'';});
     } else {
+      document.querySelectorAll('#targetLines [data-line]').forEach(el=>{el.value='';});
       info.style.display='';
       info.textContent='No target set for this period.';
     }
@@ -357,13 +377,15 @@ async function saveSalesTarget() {
   const targetId=`${userId}-${month}`;
   const targetUser=userId==='__all__'?'All Reps':allUsers.find(u=>u.uid===userId)?.name||userId;
   try{
-    const _tdata={userId,month,amount,setBy:CU.uid,setByName:CU.name,targetFor:targetUser,updatedAt:new Date().toISOString()};
+    const lines={};
+    document.querySelectorAll('#targetLines [data-line]').forEach(el=>{const v=parseFloat(el.value);if(v>0)lines[el.dataset.line]=v;});
+    const _tdata={userId,month,amount,lines,setBy:CU.uid,setByName:CU.name,targetFor:targetUser,updatedAt:new Date().toISOString()};
     await window.__SF.setDoc(docRef('targets',targetId),_tdata);
     if(CU&&CU.zoneId&&!isOwner()){
       try{await window.__SF.setDoc(rootDocRef('targets',targetId),{..._tdata,_zoneId:CU.zoneId});}catch(e){}
     }
     if(month===todayStr().slice(0,7)){
-      if(userId==='__all__')_targets.all=amount;else _targets.byUser[userId]=amount;
+      if(userId==='__all__'){_targets.all=amount;_targets.allLines=lines;}else{_targets.byUser[userId]=amount;_targets.linesByUser[userId]=lines;}
       _renderTargetCard();
     }
     closeM('mSalesTarget');
