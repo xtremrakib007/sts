@@ -5818,7 +5818,8 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
   res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.set('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
-  if (req.method !== 'POST' || !/\/refresh\/?$/.test(req.path)) { res.status(404).json({ error: 'Not found' }); return; }
+  const score = /\/scorecard\/?$/.test(req.path);
+  if (req.method !== 'POST' || !(score || /\/refresh\/?$/.test(req.path))) { res.status(404).json({ error: 'Not found' }); return; }
   try {
     const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
     const tok = m ? await admin.auth().verifyIdToken(m[1], true).catch(() => null) : null;
@@ -5827,6 +5828,16 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
     const active = !p.status || p.status === 'active';
     const staff = active && (AR.isOwner(p) || ['admin', 'super_admin', 'director'].includes(p.role) || JOBS.departmentOf(p.role));
     if (!staff) { res.status(403).json({ error: 'Not allowed' }); return; }
+    // Scorecards: at most once every 5 minutes for everyone together.
+    if (score) {
+      const month = _todayLocal().slice(0, 7);
+      const cur = await db().doc(`${erp.erpCol('scorecards')}/sales/months/${month}`).get().catch(() => null);
+      const curAt = cur && cur.exists ? Date.parse(cur.data().at || '') : 0;
+      if (curAt && Date.now() - curAt < 300e3) { res.json({ ok: true, at: cur.data().at, fresh: false }); return; }
+      const r = await _scoreRefresh();
+      res.json({ ok: true, at: r.at, fresh: true, month: r.month });
+      return;
+    }
     // At most once a minute for everyone together.
     const last = await db().doc(`${erp.erpCol('jobs')}/_all`).get().catch(() => null);
     const lastAt = last && last.exists ? Date.parse(last.data().at || '') : 0;
@@ -5837,4 +5848,96 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
     console.error('[myJobs] refresh', e);
     res.status(500).json({ error: 'Could not refresh' });
   }
+});
+
+// ─────────────────────────────────────────────────────────────
+// SCORECARDS (functions/scorecard.js): how each department did this month
+// against its targets (stsb_config/scorecard { targets, weeklyPush }).
+// stsb_scorecards/{department}/months/{YYYY-MM} is read by that department,
+// the Director and the ERP admins; only the server writes it.
+// ─────────────────────────────────────────────────────────────
+const SC = require('./scorecard');
+
+async function _scoreFacts(from) {
+  const none = { docs: [] };
+  const col = (c) => db().collection(erp.erpCol(c));
+  const rows = (...snaps) => { const m = new Map(); for (const s of snaps) for (const d of s.docs) m.set(d.id, { id: d.id, ...d.data() }); return [...m.values()]; };
+  const fromDate = new Date(`${from}T00:00:00`);
+  // Dates are kept as text or as timestamps: both are asked for.
+  const since = (c, field) => Promise.all([
+    col(c).where(field, '>=', from).get().catch(() => none),
+    col(c).where(field, '>=', fromDate).get().catch(() => none),
+  ]);
+  const [inv, delivered, packed, rets, inventory, hq, closes, bills, leave, claims, advances, outA, outB] = await Promise.all([
+    col('invoices').get().catch(() => none),
+    since('orders', 'deliveredAt'), since('orders', 'packedAt'), since('returns', 'createdAt'),
+    col('inventory').get().catch(() => none),
+    col('hq_orders').get().catch(() => none),
+    col('day_closes').where(admin.firestore.FieldPath.documentId(), '>=', from).get().catch(() => none),
+    col('purchase_invoices').where('status', 'in', ['unpaid', 'partial']).get().catch(() => none),
+    col('hr_leave').where('decidedAt', '>=', from).get().catch(() => none),
+    col('hr_claims').where('decidedAt', '>=', from).get().catch(() => none),
+    col('staff_advances').where('decidedAt', '>=', from).get().catch(() => none),
+    db().collection('outlets').where('createdAt', '>=', fromDate).get().catch(() => none),
+    db().collection('outlets').where('createdAt', '>=', from).get().catch(() => none),
+  ]);
+  return {
+    invoices: rows(inv), orders: rows(...delivered, ...packed), returns: rows(...rets), inventory: rows(inventory),
+    hqOrders: rows(hq), dayCloses: rows(closes), bills: rows(bills), decided: rows(leave, claims, advances), outlets: rows(outA, outB),
+  };
+}
+
+/** Work this month's scorecards out (with last month's for comparison) and write them. */
+async function _scoreRefresh() {
+  const today = _todayLocal();
+  const month = today.slice(0, 7);
+  const prev = SC.prevMonth(month);
+  const cfgSnap = await db().doc(`${erp.erpCol('config')}/scorecard`).get().catch(() => null);
+  const cfg = cfgSnap && cfgSnap.exists ? cfgSnap.data() : {};
+  const [facts, pr, prPrev] = await Promise.all([
+    _scoreFacts(`${prev}-01`),
+    db().doc(`${erp.erpCol('hr_payroll')}/${month}`).get().catch(() => null),
+    db().doc(`${erp.erpCol('hr_payroll')}/${prev}`).get().catch(() => null),
+  ]);
+  const data = (s) => (s && s.exists ? s.data() : null);
+  const last = SC.build({ ...facts, payroll: data(prPrev) }, prev, today, cfg.targets || {}, null);
+  const now = SC.build({ ...facts, payroll: data(pr) }, month, today, cfg.targets || {}, last.values);
+  const at = new Date().toISOString();
+  const b = db().batch();
+  for (const dept of SC.DEPTS) {
+    b.set(db().doc(`${erp.erpCol('scorecards')}/${dept}/months/${month}`), { ...now.cards[dept], at });
+    b.set(db().doc(`${erp.erpCol('scorecards')}/${dept}/months/${prev}`), { ...last.cards[dept], at });
+  }
+  await b.commit();
+  return { month, at, cards: now.cards, cfg };
+}
+
+exports.scorecardRefresh = functions.pubsub.schedule('every 3 hours').timeZone(LOC.timeZone).onRun(async () => {
+  await _scoreRefresh();
+  return null;
+});
+
+// Monday 08:30: each department head gets their scorecard.
+exports.scorecardWeekly = functions.pubsub.schedule('30 8 * * 1').timeZone(LOC.timeZone).onRun(async () => {
+  const { cards, cfg } = await _scoreRefresh();
+  if (cfg.weeklyPush === false) return null;
+  const heads = [...new Set(SC.DEPTS.flatMap((d) => JOBS.DEPARTMENTS[d].head))];
+  const none = { docs: [] };
+  const [u, e] = await Promise.all([
+    db().collection('users').where('role', 'in', heads).get().catch(() => none),
+    db().collection(erp.erpCol('users')).where('role', 'in', heads).get().catch(() => none),
+  ]);
+  const people = new Map();
+  for (const snap of [u, e]) for (const d of snap.docs) people.set(d.id, { ...(people.get(d.id) || {}), ...d.data(), uid: d.id });
+  let sent = 0;
+  for (const dept of SC.DEPTS) {
+    const line = SC.weeklyLine(cards[dept], _aaMoney);
+    if (!line) continue;
+    const to = [...people.values()].filter((p) => JOBS.DEPARTMENTS[dept].head.includes(p.role) && (!p.status || p.status === 'active')).map((p) => p.uid);
+    if (!to.length) continue;
+    await _sendPush(await _aaTokens(to), `📏 ${JOBS.DEPARTMENTS[dept].label}: this month's scorecard`, line, { screen: 'myJobs' });
+    sent += to.length;
+  }
+  console.log(`[scorecard] weekly push to ${sent}`);
+  return null;
 });

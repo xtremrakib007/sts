@@ -1387,3 +1387,22 @@ Every department opens the ERP on its own job list: what waits for it today, wit
 **Updates:** the server works the lists out every 30 minutes. ↻ Refresh works them out now (at most once a minute).
 
 **Morning push:** at 08:00 each department head (Warehouse Manager, Purchase Manager, Head of Accounts and Finance, Head of Sales, Distribution In-charge, HR Manager, Director) gets one notification with their counts. Departments with nothing waiting get none. An ERP admin turns it off on the My jobs page.
+
+## 68. Scorecards (ERP → ✅ My jobs → 📏 Scorecard)
+
+Under its jobs, each department sees how it is doing this month, worked out from what is already in the system. Each measure shows this month's value, the target and last month's value.
+
+| Department | Measures (default target) |
+|---|---|
+| Sales | Sales this month, average invoice, customers who bought, new outlets (no default: set your own) |
+| Distribution | Deliveries on time (90%), returns |
+| Warehouse | Orders packed in time (95%), items out of stock (0) |
+| Purchasing | Supplier deliveries on time (90%), supplier deliveries late now (0) |
+| Finance | Days to collect, DSO (45), days to close each day (1), supplier bills overdue (0) |
+| HR | Requests decided within 2 days (90%), payroll approved by the 28th |
+
+- **Colours:** 🟢 on target, 🟡 within 10% (or one off a zero target), 🔴 further off, ⚪ no target.
+- **On pace:** sales, customers, new outlets and returns grow through the month. Until the month ends they are graded against the share of the target for the days gone ("on pace").
+- **Targets:** 🎯 Targets, for the owner, ERP admins and the Director. Leave a box empty for no target. New targets apply from the next refresh (every 3 hours, or ↻ Scorecard).
+- **Who sees what:** the same people as the job lists. The owner, ERP admins and the Director see every department side by side and tap one to open it.
+- **Monday push:** at 08:30 each department head gets their scorecard and the measure to watch. An ERP admin turns it off in 🎯 Targets.

@@ -711,6 +711,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/approval-matrix.js"></script>
 <script defer src="/vendor/acting.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
+<script defer src="/vendor/scorecard.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
 <script defer src="/vendor/three-way-match.js"></script>
@@ -7231,10 +7232,89 @@ window.myJobsPage = async function(dept) {
       const cfg = await getDoc(doc(_db, C('config'), 'myJobs')).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}), 'My jobs settings'));
       push = `<label style="font-size:12px;color:var(--tx2);display:flex;gap:6px;align-items:center;margin-top:14px"><input type="checkbox" ${cfg.morningPush === false ? '' : 'checked'} onchange="myJobsPush(this.checked)"> Send each department head their jobs at 8:00 every morning</label>`;
     }
+    const score = await _scSection(show, all);
     mc.innerHTML = `<div class="pbar"><div><div class="page-title">✅ My jobs</div><div class="page-sub">What waits for ${all && !mine ? 'each department' : 'your department'} today${when ? ` · updated ${_esc(when)}` : ''}. Late ones are in red.</div></div>
         <div class="srch-bar"><button class="btn btn-ghost" onclick="myJobsRefresh('${_esc(show || '')}')">↻ Refresh</button></div></div>
-      ${tiles}${head}${body}${push}`;
+      ${tiles}${head}${body}${score}${push}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+// ── 📏 Scorecards (functions/scorecard.js; stsb_scorecards/{department}/months/{YYYY-MM}):
+// how each department did this month against its targets, under its jobs.
+const _SC_DOT = { green: '🟢', amber: '🟡', red: '🔴', none: '⚪' };
+const _scShow = (v, unit) => v == null ? '—' : unit === '%' ? `${Math.round(v * 10) / 10}%` : unit === 'money' ? fmt(v) : unit === 'days' ? `${Math.round(v * 10) / 10} d` : String(v);
+const _scMonth = () => _localDate().slice(0, 7);
+const _scCanSet = () => _appRole === 'erp' || _user?.role === 'director';
+async function _scLoad(dept) {
+  return getDoc(doc(_db, C('scorecards'), dept, 'months', _scMonth())).then(d => d.exists() ? d.data() : null).catch(_soft(() => null, 'Scorecard'));
+}
+function _scTable(c) {
+  if (!c) return '<div style="color:var(--tx3);padding:10px 0;font-size:13px">No scorecard yet. Tap ↻ Scorecard.</div>';
+  const rows = c.measures.map((m) => {
+    const tgt = m.target == null ? '—' : _scShow(m.target, m.unit) + (m.pace != null ? `<div style="font-size:11px;color:var(--tx3)">${_esc('on pace:')} ${_scShow(m.pace, m.unit)}</div>` : '');
+    const lastTxt = m.last == null ? '—' : _scShow(m.last, m.unit);
+    return `<tr><td>${_SC_DOT[m.status] || '⚪'} ${_esc(m.label)}</td><td class="r" style="font-weight:700">${_scShow(m.value, m.unit)}</td><td class="r">${tgt}</td><td class="r" style="color:var(--tx3)">${lastTxt}</td></tr>`;
+  }).join('');
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Measure</th><th class="r">This month</th><th class="r">Target</th><th class="r">Last month</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+/** The scorecard section of My jobs: one department, or every department side by side. */
+async function _scSection(show, all) {
+  const btns = `<button class="btn btn-ghost btn-sm" onclick="scorecardRefresh('${_esc(show || '')}')">↻ Scorecard</button>${_scCanSet() ? ' <button class="btn btn-ghost btn-sm" onclick="scorecardTargets()">🎯 Targets</button>' : ''}`;
+  const head = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:22px 0 10px"><div style="font-weight:700">📏 Scorecard · ${_esc(_scMonth())}</div><div>${btns}</div></div>`;
+  if (show && show !== 'management') return head + _scTable(await _scLoad(show));
+  if (!all) return '';
+  const depts = ['sales', 'distribution', 'warehouse', 'purchasing', 'finance', 'hr'];
+  const cards = await Promise.all(depts.map(_scLoad));
+  return head + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px">${depts.map((d, i) => {
+    const c = cards[i]; const [ico, lbl] = _JOB_LABELS[d];
+    const lines = c ? c.measures.map((m) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:3px 0"><span>${_SC_DOT[m.status] || '⚪'} ${_esc(m.label)}</span><b>${_scShow(m.value, m.unit)}</b></div>`).join('') : '<div style="color:var(--tx3);font-size:12px">No scorecard yet.</div>';
+    return `<div class="card" style="padding:12px 14px;cursor:pointer" onclick="myJobsPage('${d}')"><div style="font-weight:700;margin-bottom:6px">${ico} ${_esc(lbl)}${c ? ` <span style="font-size:11px;color:var(--tx3);font-weight:400">${c.counts.green}🟢 ${c.counts.amber}🟡 ${c.counts.red}🔴</span>` : ''}</div>${lines}</div>`;
+  }).join('')}</div>`;
+}
+window.scorecardRefresh = async function(dept) {
+  try {
+    const t = await _auth.currentUser.getIdToken();
+    const r = await fetch(`https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/myJobsApi/scorecard`, { method: 'POST', headers: { Authorization: 'Bearer ' + t } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`);
+    if (j.fresh === false) showToast('Scorecards were worked out less than 5 minutes ago', 'info');
+    myJobsPage(dept || undefined);
+  } catch (e) { showToast('Could not refresh: ' + e.message, 'error'); }
+};
+// 🎯 Targets: the owner, ERP admins and the Director set each measure's target.
+window.scorecardTargets = async function() {
+  const cfg = await getDoc(doc(_db, C('config'), 'scorecard')).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}), 'Scorecard targets'));
+  const T = cfg.targets || {};
+  const S = window.Scorecard;
+  if (!S) { showToast('Scorecards are still loading. Try again.', 'error'); return; }
+  const unitTxt = { '%': '%', days: 'days', money: LOC.currency || '', count: '' };
+  const body = Object.entries(S.MEASURES).map(([d, ms]) => `<div style="font-weight:700;margin:12px 0 6px">${_JOB_LABELS[d][0]} ${_esc(_JOB_LABELS[d][1])}</div>` + ms.map((m) => {
+    const cur = T[d] && T[d][m.id] !== undefined ? T[d][m.id] : m.target;
+    return `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0"><span>${_esc(m.label)} <span style="color:var(--tx3);font-size:11px">${m.better === 'lower' ? _esc('lower is better') : _esc('higher is better')}</span></span>
+      <span><input class="finput" style="width:110px;text-align:right" type="number" min="0" step="any" data-sc="${d}.${m.id}" value="${cur == null ? '' : _esc(String(cur))}" placeholder="none"> ${_esc(unitTxt[m.unit] || '')}</span></label>`;
+  }).join('')).join('');
+  let m = document.getElementById('mScoreTargets');
+  if (!m) {
+    document.body.insertAdjacentHTML('beforeend', `<div class="moverlay" id="mScoreTargets"><div class="modal"><div class="mhead"><div class="mhead-title">🎯 Scorecard targets</div><button class="mclose" onclick="closeModal('mScoreTargets')">✕</button></div><div class="mbody" id="mScoreTargetsBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal('mScoreTargets')">Close</button><button class="btn btn-primary" onclick="scorecardTargetsSave()">Save targets</button></div></div></div>`);
+  }
+  const push = _appRole === 'erp' ? `<label style="font-size:12px;color:var(--tx2);display:flex;gap:6px;align-items:center;margin-top:14px"><input type="checkbox" id="scWeekly" ${cfg.weeklyPush === false ? '' : 'checked'}> Send each department head their scorecard every Monday</label>` : '';
+  document.getElementById('mScoreTargetsBody').innerHTML = `<div style="font-size:12px;color:var(--tx3)">Leave a box empty for no target. Sales, customers, new outlets and returns are graded against their share of the month until it ends.</div>${body}${push}`;
+  openModal('mScoreTargets');
+};
+window.scorecardTargetsSave = async function() {
+  const targets = {};
+  document.querySelectorAll('#mScoreTargetsBody [data-sc]').forEach((el) => {
+    const [d, id] = el.dataset.sc.split('.');
+    const v = el.value.trim();
+    (targets[d] = targets[d] || {})[id] = v === '' ? null : Number(v);
+  });
+  const patch = { targets, updatedBy: uid(), updatedAt: new Date().toISOString() };
+  const wk = document.getElementById('scWeekly');
+  if (wk) patch.weeklyPush = wk.checked;
+  try {
+    await setDoc(doc(_db, C('config'), 'scorecard'), patch, { merge: true });
+    closeModal('mScoreTargets');
+    showToast('Targets saved. Scorecards use them from the next refresh.', 'success');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 window.myJobsRefresh = async function(dept) {
   try {

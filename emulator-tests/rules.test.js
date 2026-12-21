@@ -2538,3 +2538,24 @@ describe('My jobs: each department reads its own list', () => {
     await assertFails(setDoc(doc(as('wm'), 'stsb_jobs/warehouse'), { jobs: [] }));
   });
 });
+
+describe('Scorecards: the same readers as the job lists; the Director sets targets', () => {
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [u, role] of [['wm', 'warehouse_manager'], ['fin', 'head_of_accounts'], ['dir', 'director'], ['rep', 'sales_rep']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    for (const k of ['warehouse', 'finance', 'sales']) await setDoc(doc(d, `stsb_scorecards/${k}/months/2026-12`), { measures: [] });
+  });
+  test('reads and target changes', async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(as('wm'), 'stsb_scorecards/warehouse/months/2026-12')));
+    await assertFails(getDoc(doc(as('wm'), 'stsb_scorecards/finance/months/2026-12')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_scorecards/sales/months/2026-12')));
+    await assertSucceeds(getDoc(doc(as('dir'), 'stsb_scorecards/finance/months/2026-12')));
+    await assertFails(setDoc(doc(as('dir'), 'stsb_scorecards/finance/months/2026-12'), { measures: [] }), 'only the server writes');
+    await assertSucceeds(setDoc(doc(as('dir'), 'stsb_config/scorecard'), { targets: { finance: { dso: 30 } }, updatedBy: 'dir', updatedAt: 'now' }, { merge: true }));
+    await assertSucceeds(getDoc(doc(as('dir'), 'stsb_config/scorecard')));
+    await assertFails(setDoc(doc(as('dir'), 'stsb_config/scorecard'), { weeklyPush: false, updatedBy: 'dir', updatedAt: 'now' }, { merge: true }), 'the push switch is for admins');
+    await assertFails(setDoc(doc(as('fin'), 'stsb_config/scorecard'), { targets: {}, updatedBy: 'fin', updatedAt: 'now' }, { merge: true }), 'not a head of department');
+    await assertFails(getDoc(doc(as('fin'), 'stsb_config/scorecard')));
+  });
+});
