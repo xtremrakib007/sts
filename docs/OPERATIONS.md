@@ -1406,3 +1406,19 @@ Under its jobs, each department sees how it is doing this month, worked out from
 - **Targets:** 🎯 Targets, for the owner, ERP admins and the Director. Leave a box empty for no target. New targets apply from the next refresh (every 3 hours, or ↻ Scorecard).
 - **Who sees what:** the same people as the job lists. The owner, ERP admins and the Director see every department side by side and tap one to open it.
 - **Monday push:** at 08:30 each department head gets their scorecard and the measure to watch. An ERP admin turns it off in 🎯 Targets.
+
+## 69. Stop supply and firmer payment reminders (ERP → Credit review → ⛔ Stop supply)
+
+**Stop supply** puts a whole outlet on hold, not just one order.
+
+- **Who:** Finance, the Head of Accounts, the Director and ERP admins stop an outlet with a reason the rep sees. Only they release it, again with a reason. Every stop and release is kept in the history, with who did it and why.
+- **What it does:**
+  - In the Sales App the outlet shows a red "Supply stopped" box, and a rep cannot place an order for it.
+  - Any new order for the outlet waits for approval with the reason: an admin's own order, WhatsApp or the website.
+  - The rep, the Head of Sales and Finance get a notification when it is stopped and when it is released.
+- **Stop by itself (optional, off by default):** every morning at 07:40 the server stops outlets whose oldest bill is N days past the credit term (default 60). After a person releases an outlet, the server waits N days (default 7) before it would stop it again. The Head of Accounts or an ERP admin sets this.
+
+**Firmer payment reminders** (ERP → Settings → Dues reminder → WhatsApp payment reminders → "Or on these days past due"):
+- With days set (for example 3, 7, 14), each overdue bill gets one WhatsApp on each of those days.
+- The messages get firmer: a friendly reminder, a second reminder, then a final reminder saying supply may be stopped.
+- A new oldest bill starts again from the first. Leave the box empty to keep "every N days, at most N times".

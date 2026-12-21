@@ -685,8 +685,10 @@ function _ocAccountHtml(a) {
   const pay = d.lastPayment ? `Last payment ${fmt(d.lastPayment.amount)} on ${escH(d.lastPayment.date)}` : 'No payments yet';
   const credit = d.creditLimit > 0 ? ` · Credit limit ${fmt(d.creditLimit)}, <strong style="color:${d.available > 0 ? 'var(--grn)' : 'var(--red)'}">${fmt(d.available)} left</strong>` : '';
   const items = o ? o.items.slice(0, 3).map(it => escH(it.name || '')).join(', ') + (o.items.length > 3 ? ` +${o.items.length - 3} more` : '') : '';
+  const stopO = allOutlets.find(x => x.id === a.outletId);
+  const stopLine = stopO && stopO.supplyStopped ? `<div style="background:rgba(239,68,68,.12);border:1px solid var(--red);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12.5px;color:var(--red);font-weight:700">⛔ Supply stopped by Finance: ${escH(stopO.supplyStopReason || '—')}.<div style="font-weight:500;margin-top:2px">${isAdmin() ? 'A new order waits for approval.' : 'You cannot place an order. Collect payment, or ask Finance to release the outlet.'}</div></div>` : '';
   return `<div class="card" style="padding:12px;margin-bottom:12px">
-      <div style="font-size:13px">${_ocDuesLine(d)}</div>
+      ${stopLine}<div style="font-size:13px">${_ocDuesLine(d)}</div>
       ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${chips}</div>` : ''}
       <div style="font-size:11px;color:var(--tx3);margin-top:6px">${pay}${credit}</div>
       ${a.habit && a.habit.level === 'slipping' ? `<div style="font-size:12px;color:var(--red);font-weight:700;margin-top:6px">⚠️ Paying later than usual: ${escH(payHabitText(a.habit))}.${a.habit.hold && !isAdmin() ? ' A new credit order waits for approval.' : ' Ask about payment before taking more on credit.'}</div>`
@@ -2188,8 +2190,16 @@ async function saveOrder() {
   const total=subtotal; // discount applied to total only after approval
   // Credit outlets: an order that takes the outlet past its credit limit is
   // held for admin approval (the server re-checks this on every new order).
-  const creditHold=await _creditLimitCheck(outletId,total);
-  if(creditHold&&!confirm(`⚠️ This order needs admin approval\n\n${_creditHoldWhy(creditHold)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
+  // ⛔ Supply stopped by Finance (functions/supply-stop.js): reps cannot
+  // place an order; an admin's order waits for approval with the reason.
+  const stopOutlet=allOutlets.find(o=>o.id===outletId);
+  let creditHold;
+  if(stopOutlet&&stopOutlet.supplyStopped){
+    if(!isAdmin()){alert(`⛔ Supply to ${stopOutlet.name||'this outlet'} is stopped by Finance.\n\nReason: ${stopOutlet.supplyStopReason||'—'}\n\nCollect payment, or ask Finance to release the outlet.`);return;}
+    if(!confirm(`⛔ Supply to this outlet is stopped by Finance.\n\nReason: ${stopOutlet.supplyStopReason||'—'}\n\nThe order will wait for approval. Place it anyway?`))return;
+    creditHold={status:'pending',reason:'stopped',stopReason:stopOutlet.supplyStopReason||'',stoppedAt:stopOutlet.supplyStoppedAt||'',orderTotal:Number(total)||0,limit:0,outstanding:0,exceededBy:0};
+  } else creditHold=await _creditLimitCheck(outletId,total);
+  if(creditHold&&creditHold.reason!=='stopped'&&!confirm(`⚠️ This order needs admin approval\n\n${_creditHoldWhy(creditHold)}\n\nThe order will be held until an admin approves it. Place it anyway?`))return;
   const held=hasDiscount||!!creditHold;
   // Van sale (js/van-ui.js): the rep's van must hold every line.
   const vanSale=typeof vanSaleChecked==='function'&&vanSaleChecked();
@@ -2334,6 +2344,7 @@ async function _creditLimitCheck(outletId, orderTotal) {
 function _creditHoldWhy(h) {
   if(!h)return '';
   const lines=[];
+  if(h.reason==='stopped')lines.push(`Supply stopped by Finance: ${h.stopReason||'—'}`);
   if(h.exceededBy>0)lines.push(`Over credit limit by ${fmt(h.exceededBy)} (limit ${fmt(h.limit)}, owes ${fmt(h.outstanding)}, this order ${fmt(h.orderTotal)})`);
   if(h.overdueDays>0)lines.push(`Bills overdue: ${fmt(h.overdueAmount)}, oldest ${h.overdueDays} days (${OutletAccount.termLabel(h.termDays)})`);
   if(h.slipping)lines.push(`Paying later than usual: lately ${h.recentLate} days late, usually ${h.usualLate}`);
@@ -2342,6 +2353,7 @@ function _creditHoldWhy(h) {
 }
 function _creditHoldShort(h) {
   if(!h)return '';
+  if(h.reason==='stopped')return 'Supply stopped';
   return h.exceededBy>0&&h.overdueDays>0?'Over limit + overdue':h.overdueDays>0?`Overdue ${h.overdueDays}d`:h.exceededBy>0?'Over credit limit':h.slipping?'Paying late':h.promisesBroken>0?'Broken promises':'Over credit limit';
 }
 
@@ -2357,7 +2369,7 @@ async function approveCredit(id, approve=true) {
   const now=new Date().toISOString();
   const decided={...h,status:approve?'approved':'rejected',decidedBy:CU.uid,decidedByName:CU.name,decidedAt:now};
   if(!approve){
-    await sfUpdate('orders',id,{creditHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:h.overdueDays>0&&!(h.exceededBy>0)?'Bills overdue':'Credit limit exceeded'});
+    await sfUpdate('orders',id,{creditHold:decided,status:'Cancelled',cancelledBy:CU.uid,cancelledAt:now,cancelReason:h.reason==='stopped'?'Supply stopped':h.overdueDays>0&&!(h.exceededBy>0)?'Bills overdue':'Credit limit exceeded'});
   } else {
     const discPending=(o.discount&&o.discount.status==='pending')||(o.priceHold&&o.priceHold.status==='pending');
     await sfUpdate('orders',id,discPending

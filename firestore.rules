@@ -108,10 +108,13 @@ service cloud.firestore {
     // written by the server alone.
     // Bad-debt write-offs (js/write-offs.js): only the server sets an outlet's
     // written-off total (outlets/{id}.writtenOff).
+    // Server-only outlet fields: write-offs, and the stop on supply that the
+    // server copies from stsb_supply_stops (functions/supply-stop.js).
+    function _outletServerKeys() { return ['writtenOff', 'writtenOffAt', 'supplyStopped', 'supplyStopReason', 'supplyStoppedAt']; }
     function _outletWriteOffKept() {
       return resource == null
-        ? !request.resource.data.keys().hasAny(['writtenOff', 'writtenOffAt'])
-        : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['writtenOff', 'writtenOffAt']);
+        ? !request.resource.data.keys().hasAny(_outletServerKeys())
+        : !request.resource.data.diff(resource.data).affectedKeys().hasAny(_outletServerKeys());
     }
     function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo']; }
     function _payServerKeys() { return ['erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus']; }
@@ -3063,6 +3066,32 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ⛔ Stop supply (functions/supply-stop.js): Finance, the Head of
+    // Accounts, the Director and ERP admins stop and release an outlet, each
+    // time with a reason and their own name; nobody deletes. The log lines
+    // are written once and never changed.
+    function _ssWho() { return isStsbERPAdmin() || isStsbDirector() || stsbActive('finance') || stsbActive('head_of_accounts'); }
+    function _ssRead() { return _ssWho() || isStsbFinance() || isStsbSalesHead(); }
+    match /stsb_supply_stops/{outletId} {
+      allow read: if _ssRead();
+      allow create, update: if _ssWho() && request.resource.data.outletId == outletId
+        && request.resource.data.status in ['stopped', 'released']
+        && (request.resource.data.status == 'stopped'
+          ? request.resource.data.reason is string && request.resource.data.reason.size() >= 3 && request.resource.data.reason.size() <= 300
+            && request.resource.data.stoppedBy == request.auth.uid && request.resource.data.auto == false
+          : resource != null && resource.data.status == 'stopped'
+            && request.resource.data.releaseReason is string && request.resource.data.releaseReason.size() >= 3 && request.resource.data.releaseReason.size() <= 300
+            && request.resource.data.releasedBy == request.auth.uid);
+      allow delete: if false;
+    }
+    match /stsb_supply_stop_log/{id} {
+      allow read: if _ssRead();
+      allow create: if _ssWho() && request.resource.data.by == request.auth.uid
+        && request.resource.data.action in ['stopped', 'released']
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 3 && request.resource.data.reason.size() <= 300;
+      allow update, delete: if false;
+    }
+
     // ✅ My jobs (functions/my-jobs.js): what waits for each department
     // today, worked out by the server. Each department reads its own list;
     // the ERP admins and the Director read every list and the counts (_all).
@@ -3110,10 +3139,14 @@ service cloud.firestore {
         || (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()))
         // The language each customer's invoices and receipts print in.
         || (configId == 'customerLanguages' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbStoreman()))
+        // When the server stops supply by itself (ERP → Credit review → ⛔ Stop supply).
+        || (configId == 'supplyStop' && (isStsbFinance() || isStsbDirector()))
         // Scorecard targets (ERP → ✅ My jobs → 🎯 Targets).
         || (configId == 'scorecard' && isStsbDirector());
       allow create, update, delete: if isStsbERPAdmin();
       // The Director sets the scorecard targets (not the Monday push switch).
+      // The Head of Accounts sets when the server stops supply by itself.
+      allow create, update: if configId == 'supplyStop' && stsbActive('head_of_accounts');
       allow create, update: if configId == 'scorecard' && isStsbDirector()
         && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasOnly(['targets', 'updatedBy', 'updatedAt'])
         && request.resource.data.updatedBy == request.auth.uid;

@@ -576,6 +576,8 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
   });
 }
 
+const SS = require('./supply-stop');
+
 // Credit outlets: hold a salesman's order that would take the outlet past
 // its credit limit, or that comes while the outlet has bills past its
 // credit term, until an admin approves it. Orders placed by admins are
@@ -755,7 +757,12 @@ async function _bridgeOrder(change, ctx, zoneId) {
   // problem holds the order (Pending, not sent to the ERP) for an admin.
   if (!before && after.status !== 'Cancelled') {
     const hold = {};
-    if (!ctl.isCreditHeld(after)) {
+    // ⛔ Supply stopped by Finance (functions/supply-stop.js): every new order
+    // for the outlet waits for approval, whoever placed it, with the reason.
+    const stop = after.outletId ? await db().doc(`${erp.erpCol('supply_stops')}/${after.outletId}`).get().catch(() => null) : null;
+    const stopHold = stop && stop.exists ? SS.orderHold(stop.data(), after.total) : null;
+    if (stopHold && !(ctl.isCreditHeld(after) && after.creditHold.reason === 'stopped')) hold.creditHold = { ...stopHold, at: nowIso };
+    else if (!ctl.isCreditHeld(after)) {
       const credit = await _creditHold(after, zid);
       if (credit) hold.creditHold = { ...credit, at: nowIso };
     }
@@ -5939,5 +5946,63 @@ exports.scorecardWeekly = functions.pubsub.schedule('30 8 * * 1').timeZone(LOC.t
     sent += to.length;
   }
   console.log(`[scorecard] weekly push to ${sent}`);
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// ⛔ STOP SUPPLY (functions/supply-stop.js). A stop or release copies onto
+// the outlet (root and zone copies) for the Sales App, and tells the
+// outlet's rep, the Head of Sales and Finance. With stsb_config/supplyStop
+// { auto: true }, the server stops outlets whose bills are long overdue.
+// ─────────────────────────────────────────────────────────────
+exports.supplyStopChanged = functions.firestore.document(`${erp.erpCol('supply_stops')}/{outletId}`).onWrite(async (ch, ctx) => {
+  const after = ch.after.exists ? ch.after.data() : null;
+  const before = ch.before.exists ? ch.before.data() : null;
+  if (!after || (before && before.status === after.status && before.reason === after.reason)) return null;
+  const id = ctx.params.outletId;
+  const patch = SS.outletPatch(after);
+  const root = await db().doc(`outlets/${id}`).get().catch(() => null);
+  const o = root && root.exists ? root.data() : {};
+  const refs = [db().doc(`outlets/${id}`)];
+  if (o.zoneId) refs.push(db().doc(`zones/${o.zoneId}/outlets/${id}`));
+  await Promise.all(refs.map((r) => r.update(patch).catch((e) => { if (e.code !== 5) console.warn('[supply stop] outlet', id, e.message); })));
+  const name = after.outletName || o.name || id;
+  const stopped = SS.isStopped(after);
+  const title = stopped ? `⛔ Supply stopped: ${name}` : `✅ Supply released: ${name}`;
+  const body = stopped ? `${after.reason}${after.auto ? ' (stopped by the system)' : ` — ${after.stoppedByName || 'Finance'}`}. New orders wait for approval.`
+    : `${after.releaseReason} — ${after.releasedByName || 'Finance'}.`;
+  const rep = o.assignedRepId || o.assignedTo || o.repId || '';
+  const staff = await _aaStaff().catch(() => []);
+  const to = [...new Set([rep, ...staff.filter((p) => ['head_of_sales', 'finance', 'head_of_accounts'].includes(p.role) && (!p.status || p.status === 'active')).map((p) => p.uid)])]
+    .filter((u) => u && u !== (after.stoppedBy || '') && u !== (after.releasedBy || ''));
+  if (to.length) await _sendPush(await _aaTokens(to), title, body, { type: 'supply_stop', outletId: id, page: 'creditReview' }).catch((e) => console.warn('[supply stop] push', e.message));
+  return null;
+});
+
+exports.supplyStopDaily = functions.runWith({ timeoutSeconds: 300, memory: '512MB' }).pubsub.schedule('every day 07:40').timeZone(LOC.timeZone).onRun(async () => {
+  const cfgSnap = await db().doc(`${erp.erpCol('config')}/supplyStop`).get().catch(() => null);
+  const cfg = SS.config(cfgSnap && cfgSnap.exists ? cfgSnap.data() : null);
+  if (!cfg.auto) return null;
+  const today = LOC.dayStr(new Date());
+  const [outSnap, ords, cols, cns, stopSnap] = await Promise.all([
+    db().collection('outlets').where('paymentType', '==', 'credit').get(),
+    db().collection('orders').get(), db().collection('collections').get(),
+    db().collection(erp.erpCol('credit_notes')).get(),
+    db().collection(erp.erpCol('supply_stops')).get(),
+  ]);
+  const by = (snap) => { const m = {}; snap.docs.forEach((d) => { const r = d.data(); if (r.outletId) (m[r.outletId] = m[r.outletId] || []).push(r); }); return m; };
+  const O = by(ords), Cl = by(cols), Cn = by(cns);
+  const rows = outSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.status !== 'inactive' && !o.deleted)
+    .map((outlet) => ({ outlet, od: OA.overdue({ outlet, orders: O[outlet.id] || [], collections: Cl[outlet.id] || [], creditNotes: Cn[outlet.id] || [], today }) }));
+  const stops = {};
+  stopSnap.docs.forEach((d) => { stops[d.id] = d.data(); });
+  const plan = SS.autoPlan(rows, stops, cfg, today);
+  const at = new Date().toISOString();
+  for (const p of plan) {
+    await db().doc(`${erp.erpCol('supply_stops')}/${p.outletId}`).set({ outletId: p.outletId, outletName: p.outletName, status: 'stopped', reason: p.reason, auto: true,
+      stoppedBy: 'system', stoppedByName: 'System', stoppedAt: at, releaseReason: '', releasedBy: '', releasedByName: '', releasedAt: '' });
+    await db().collection(erp.erpCol('supply_stop_log')).add({ outletId: p.outletId, outletName: p.outletName, action: 'stopped', reason: p.reason, by: 'system', byName: 'System', at, auto: true });
+  }
+  console.log(`[supply stop] auto: ${plan.length} stopped`);
   return null;
 });

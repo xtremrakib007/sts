@@ -712,6 +712,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/acting.js"></script>
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/scorecard.js"></script>
+<script defer src="/vendor/supply-stop.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
 <script defer src="/vendor/three-way-match.js"></script>
@@ -5617,6 +5618,85 @@ async function _crLoad() {
   const changes = chg.docs.map(d => ({ id: d.id, ...d.data() }));
   return { outlets, invoices, list, changes, cfg: cfgD, summary: window.CreditReview.summary(outlets, invoices, list) };
 }
+// ── ⛔ Stop supply (functions/supply-stop.js): Finance stops an outlet's
+// supply with a reason and releases it with a reason; every step is logged.
+const _ssCan = () => _appRole === 'erp' || ['finance', 'head_of_accounts', 'director'].includes(_user?.role);
+const _ssCfgCan = () => _appRole === 'erp' || _user?.role === 'head_of_accounts';
+async function _ssBody() {
+  const [stopsSnap, logSnap, cfgDoc, outSnap] = await Promise.all([
+    getDocs(collection(_db, C('supply_stops'))).catch(_soft(() => ({ docs: [] }), 'Stopped outlets')),
+    getDocs(query(collection(_db, C('supply_stop_log')), orderBy('at', 'desc'), limit(50))).catch(_soft(() => ({ docs: [] }), 'Stop supply log')),
+    getDoc(doc(_db, C('config'), 'supplyStop')).catch(_soft(() => null, 'Stop supply settings')),
+    window.__ssOutlets ? null : getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }), 'Outlets')),
+  ]);
+  if (outSnap) window.__ssOutlets = outSnap.docs.map(d => ({ id: d.id, name: d.data().name || d.id, route: d.data().routeName || d.data().route || '' })).sort((a, b) => a.name.localeCompare(b.name));
+  const stops = stopsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const stopped = stops.filter(s => s.status === 'stopped').sort((a, b) => String(b.stoppedAt || '').localeCompare(String(a.stoppedAt || '')));
+  const log = logSnap.docs.map(d => d.data());
+  const cfg = window.SupplyStop ? window.SupplyStop.config(cfgDoc && cfgDoc.exists() ? cfgDoc.data() : null) : { auto: false, afterDays: 60, graceDays: 7 };
+  const can = _ssCan();
+  const form = can ? `<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:700;margin-bottom:8px">⛔ Stop supply to an outlet</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="finp" id="ssOutlet" list="ssOutletList" placeholder="Outlet name" style="min-width:240px">
+        <datalist id="ssOutletList">${(window.__ssOutlets || []).map(o => `<option value="${_esc(o.name)}">${_esc(o.route)}</option>`).join('')}</datalist>
+        <input class="finp" id="ssReason" placeholder="Reason (the rep sees it)" maxlength="300" style="flex:1;min-width:240px">
+        <button class="btn btn-danger" onclick="ssStop()">⛔ Stop supply</button></div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:6px">Reps cannot place orders for a stopped outlet. Any new order for it (an admin's, WhatsApp or the website) waits for approval with the reason.</div></div>` : '';
+  const list = stopped.length ? `<div class="card"><div class="twrap"><table><thead><tr><th>Outlet</th><th>Reason</th><th>Stopped by</th><th>Since</th><th></th></tr></thead><tbody>
+      ${stopped.map(s => `<tr><td><strong>${_esc(s.outletName || s.id)}</strong></td><td style="font-size:12px;max-width:320px">${_esc(s.reason || '')}</td>
+        <td style="font-size:12px">${s.auto ? '🤖 System' : _esc(s.stoppedByName || '')}</td><td style="font-size:11px">${_esc(fmtDate(s.stoppedAt))}</td>
+        <td>${can ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="ssRelease('${_esc(s.id)}')">✅ Release</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></div>` : '<div class="card" style="padding:24px;text-align:center;color:var(--tx3)">No outlet is stopped.</div>';
+  const logTbl = log.length ? `<div style="font-weight:700;margin:16px 0 8px">History</div><div class="card"><div class="twrap"><table><thead><tr><th>When</th><th>Outlet</th><th>What</th><th>Why</th><th>Who</th></tr></thead><tbody>
+      ${log.map(l => `<tr><td style="font-size:11px">${_esc(fmtDate(l.at))}</td><td>${_esc(l.outletName || l.outletId)}</td><td>${l.action === 'stopped' ? '<span class="badge badge-red">⛔ Stopped</span>' : '<span class="badge badge-green">✅ Released</span>'}</td>
+        <td style="font-size:12px;max-width:320px">${_esc(l.reason || '')}</td><td style="font-size:12px">${l.auto ? '🤖 System' : _esc(l.byName || '')}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+  const dis = _ssCfgCan() ? '' : ' disabled';
+  const auto = `<div class="card" style="padding:14px;margin-top:16px"><div style="font-weight:700;margin-bottom:8px">🤖 Stop supply by itself</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12px">
+        <label><input type="checkbox" id="ssAuto"${cfg.auto ? ' checked' : ''}${dis}> Stop an outlet when its oldest bill is</label>
+        <label><input class="finp" id="ssAfter" type="number" min="1" max="365" value="${cfg.afterDays}" style="width:70px"${dis}> days past the credit term</label>
+        <label>Wait <input class="finp" id="ssGrace" type="number" min="0" max="60" value="${cfg.graceDays}" style="width:60px"${dis}> days after a release before stopping it again</label>
+        ${_ssCfgCan() ? '<button class="btn btn-primary" onclick="ssSaveCfg()">Save</button>' : ''}</div>
+      <div style="font-size:11px;color:var(--tx3);margin-top:6px">Checked every morning at 07:40. Only a person releases an outlet.${_ssCfgCan() ? '' : ' The Head of Accounts or an ERP admin changes this.'}</div></div>`;
+  return form + list + logTbl + auto;
+}
+const _ssMe = () => ({ uid: uid(), name: _user?.name || _user?.email || '' });
+window.ssStop = async function() {
+  const name = (document.getElementById('ssOutlet').value || '').trim();
+  const reason = (document.getElementById('ssReason').value || '').trim();
+  const o = (window.__ssOutlets || []).find(x => x.name === name) || (window.__ssOutlets || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!o) return showToast('Pick the outlet from the list', 'warn');
+  if (reason.length < 3) return showToast('Write the reason (the rep sees it)', 'warn');
+  if (!confirm(`Stop supply to ${o.name}?\n\nReason: ${reason}\n\nReps cannot place orders for it until it is released.`)) return;
+  const me = _ssMe(), at = new Date().toISOString();
+  try {
+    await setDoc(doc(_db, C('supply_stops'), o.id), { outletId: o.id, outletName: o.name, status: 'stopped', reason, auto: false, stoppedBy: me.uid, stoppedByName: me.name, stoppedAt: at, releaseReason: '', releasedBy: '', releasedByName: '', releasedAt: '' });
+    await addDoc(collection(_db, C('supply_stop_log')), { outletId: o.id, outletName: o.name, action: 'stopped', reason, by: me.uid, byName: me.name, at, auto: false });
+    showToast(`Supply to ${o.name} stopped. The rep is told.`, 'success');
+    creditReviewPage();
+  } catch (e) { showToast('Could not stop: ' + e.message, 'error'); }
+};
+window.ssRelease = async function(id) {
+  const reason = (prompt('Why release this outlet? (for example: paid in full, payment plan agreed)', '') || '').trim();
+  if (!reason) return;
+  if (reason.length < 3) return showToast('Write a longer reason', 'warn');
+  const me = _ssMe(), at = new Date().toISOString();
+  try {
+    const cur = await getDoc(doc(_db, C('supply_stops'), id));
+    const s = cur.exists() ? cur.data() : {};
+    await setDoc(doc(_db, C('supply_stops'), id), { ...s, outletId: id, status: 'released', releaseReason: reason, releasedBy: me.uid, releasedByName: me.name, releasedAt: at });
+    await addDoc(collection(_db, C('supply_stop_log')), { outletId: id, outletName: s.outletName || id, action: 'released', reason, by: me.uid, byName: me.name, at, auto: false });
+    showToast('Released. The rep is told.', 'success');
+    creditReviewPage();
+  } catch (e) { showToast('Could not release: ' + e.message, 'error'); }
+};
+window.ssSaveCfg = async function() {
+  try {
+    await setDoc(doc(_db, C('config'), 'supplyStop'), { auto: document.getElementById('ssAuto').checked, afterDays: Number(document.getElementById('ssAfter').value) || 60,
+      graceDays: Number(document.getElementById('ssGrace').value) || 0, updatedBy: uid(), updatedAt: new Date().toISOString() }, { merge: true });
+    showToast('Saved', 'success');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 window.creditReviewPage = async function(reload) {
   const mc = document.getElementById('mainContent');
   if (reload || !window.__crData) {
@@ -5634,7 +5714,7 @@ window.creditReviewPage = async function(reload) {
     <div class="kpi" style="--kpi-color:var(--acc)"><div class="kpi-val">${S.raise}</div><div class="kpi-lbl">⬆️ To raise</div></div>
     <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-val">${S.lower}</div><div class="kpi-lbl">⬇️ To lower</div></div>
     <div class="kpi" style="--kpi-color:var(--red)"><div class="kpi-val">${S.cash}</div><div class="kpi-lbl">⛔ To move to cash</div></div></div>`;
-  const tabs = `<div style="display:flex;gap:6px;margin-bottom:12px">${[['suggest', `Suggestions (${rows.length})`], ['history', `Changes (${D.changes.length})`], ['settings', 'Settings']].map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" onclick="crTab('${k}')">${l}</button>`).join('')}</div>`;
+  const tabs = `<div style="display:flex;gap:6px;margin-bottom:12px">${[['suggest', `Suggestions (${rows.length})`], ['history', `Changes (${D.changes.length})`], ['stops', '⛔ Stop supply'], ['settings', 'Settings']].map(([k, l]) => `<button class="btn ${st.tab === k ? 'btn-primary' : 'btn-ghost'}" onclick="crTab('${k}')">${l}</button>`).join('')}</div>`;
   const termOpts = (cur, custom, i) => `<select class="finp" id="cr_term_${i}" style="width:auto">${[['bill_to_bill', 'Bill to bill'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days'], ['45', '45 days'], ['60', '60 days']].map(([v, l]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`).join('')}${cur === 'custom' ? `<option value="custom" selected>${custom} days</option>` : ''}</select>`;
   let body = '';
   if (st.tab === 'suggest') {
@@ -5647,6 +5727,8 @@ window.creditReviewPage = async function(reload) {
         <td style="white-space:nowrap">${waiting.has(s.outletId) ? '<span class="badge badge-gray">⏳ A change is waiting</span>' : canAsk ? `<button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="crAccept(${i})">✓ Accept</button> <button class="btn btn-ghost" style="padding:4px 10px;font-size:12px" onclick="crSkip('${_esc(s.outletId)}')">Skip</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div></div>` : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">No changes suggested: every credit outlet\'s limit fits how it buys and pays 🎉</div>';
     window.__crRows = rows;
+  } else if (st.tab === 'stops') {
+    body = await _ssBody();
   } else if (st.tab === 'history') {
     const stBadge = (c) => c.status === 'applied' ? '<span class="badge badge-green">✓ Applied</span>' : c.status === 'cancelled' ? '<span class="badge badge-gray">Cancelled</span>' : c.status === 'void' ? '<span class="badge badge-gray">Turned down</span>'
       : c.applyError ? `<span class="badge badge-red" title="${_esc(c.applyError)}">⚠️ Not applied</span>` : c.approval && c.approval.status === 'pending' ? '<span class="badge badge-yellow">⏳ Waiting for approval</span>' : '<span class="badge badge-gray">Being applied…</span>';
@@ -12741,8 +12823,10 @@ window.loadPaymentReminders = async function() {
     <div class="frow">
       <div class="fgrp"><label class="flbl">Only if overdue at least (RM)</label><input class="finp" id="prMin" type="number" min="0" step="1" value="${n_(c.minAmount, 10)}"></div>
       <div class="fgrp"><label class="flbl">At most reminders per bill</label><input class="finp" id="prMax" type="number" min="1" step="1" value="${n_(c.maxPerBill, 3)}"></div>
+      <div class="fgrp"><label class="flbl">Or on these days past due</label><input class="finp" id="prSteps" value="${_esc((Array.isArray(c.steps) ? c.steps : []).join(', '))}" placeholder="e.g. 3, 7, 14"></div>
       <div class="fgrp"><label class="flbl">Language</label><select class="finp" id="prLang">${[['en', 'English'], ['ms', 'Bahasa Melayu'], ['both', 'Both']].map(([v, l]) => `<option value="${v}" ${(c.lang || 'en') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
+    <div style="font-size:11px;color:var(--tx3);margin:-4px 0 12px">With days set (for example 3, 7, 14), each overdue bill gets one reminder on each of those days and they get firmer: a friendly one, a second one, then a final one saying supply may be stopped. "First reminder after", "Repeat every" and "At most" are then not used. Leave it empty to keep them.</div>
     <div class="frow">
       <div class="fgrp"><label class="flbl">Cloud API template for reminders (optional)</label><input class="finp" id="prTplName" value="${_esc(tpl.name || '')}" placeholder="e.g. payment_reminder — else the general template"></div>
       <div class="fgrp" style="max-width:110px"><label class="flbl">Language</label><input class="finp" id="prTplLang" value="${_esc(tpl.lang || 'en')}"></div>
@@ -12766,6 +12850,7 @@ window.savePaymentReminders = async function() {
     afterDays: num('prAfter', 0, 1), everyDays: num('prEvery', 1, 7),
     minAmount: Math.max(0, Number(document.getElementById('prMin').value) || 0),
     maxPerBill: num('prMax', 1, 3), lang: document.getElementById('prLang').value,
+    steps: [...new Set((document.getElementById('prSteps').value || '').split(/[\s,;]+/).filter(Boolean).map(Number).filter(x => Number.isInteger(x) && x >= 0 && x <= 365))].sort((a, b) => a - b).slice(0, 6),
     updatedBy: uid(), updatedAt: new Date().toISOString(),
   };
   const tplName = document.getElementById('prTplName').value.trim();
