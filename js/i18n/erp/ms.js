@@ -2077,5 +2077,9 @@
     '🎉 Reached': '🎉 Dicapai',
     '🎯 Rep targets': '🎯 Sasaran wakil jualan',
     '🎯 Set targets': '🎯 Tetapkan sasaran',
+    // Download all our data (ERP Settings)
+    '📥 Download all our data': '📥 Muat turun semua data kami',
+    'One Excel file with a sheet each for customers, products, orders and their lines, invoices, payments, stock, staff, suppliers, purchase invoices and expenses. Every field is included except passwords, log-in tokens and pictures. Keep it somewhere safe: it holds your customers\' and staff\'s details.': 'Satu fail Excel dengan helaian berasingan untuk pelanggan, produk, pesanan dan barisnya, invois, bayaran, stok, kakitangan, pembekal, invois belian dan perbelanjaan. Semua maklumat disertakan kecuali kata laluan, token log masuk dan gambar. Simpan di tempat selamat: ia mengandungi butiran pelanggan dan kakitangan anda.',
+    'Still loading — try again in a moment': 'Masih dimuatkan — cuba lagi sebentar',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

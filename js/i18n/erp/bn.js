@@ -2077,5 +2077,9 @@
     '🎉 Reached': '🎉 অর্জিত',
     '🎯 Rep targets': '🎯 রিপ্রেজেন্টেটিভদের লক্ষ্য',
     '🎯 Set targets': '🎯 লক্ষ্য ঠিক করুন',
+    // Download all our data (ERP Settings)
+    '📥 Download all our data': '📥 আমাদের সব ডেটা ডাউনলোড করুন',
+    'One Excel file with a sheet each for customers, products, orders and their lines, invoices, payments, stock, staff, suppliers, purchase invoices and expenses. Every field is included except passwords, log-in tokens and pictures. Keep it somewhere safe: it holds your customers\' and staff\'s details.': 'গ্রাহক, পণ্য, অর্ডার ও তার লাইন, ইনভয়েস, পেমেন্ট, স্টক, কর্মী, সরবরাহকারী, ক্রয় ইনভয়েস এবং খরচ — প্রতিটির জন্য আলাদা শিট সহ একটি Excel ফাইল। পাসওয়ার্ড, লগ-ইন টোকেন ও ছবি ছাড়া সব তথ্য থাকে। নিরাপদ জায়গায় রাখুন: এতে আপনার গ্রাহক ও কর্মীদের তথ্য আছে।',
+    'Still loading — try again in a moment': 'এখনও লোড হচ্ছে — একটু পরে আবার চেষ্টা করুন',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

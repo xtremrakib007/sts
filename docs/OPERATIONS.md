@@ -1455,3 +1455,29 @@ Customers with a customer page link (`/customer?t=…`) can now follow their del
 - **The delivered message** now names who received it ("Received by: …") and links to the delivery photo. The link opens the customer page with the photo already showing.
 - **Privacy:** the server answers only for that shop's own order, and shows the driver's position only while that order is In Transit. It sends the position rounded to about a metre, and nothing else from the driver's record.
 - **Driver position** comes from the Sales App's location tracking for delivery staff (`users/{uid}.lastLat/lastLng/lastLocationAt`). If tracking is off on the driver's phone, customers see "location not available".
+
+## 72. Download all our data (ERP → Settings → ⚙️ System → 📥 Download all our data)
+
+One button gives the company its own records as **one Excel file**, with a sheet for each of:
+
+- customers (the Sales App's outlets);
+- products;
+- orders, plus an **Order lines** sheet with one row per product ordered;
+- invoices;
+- payments (collections);
+- stock;
+- staff (Sales App users and ERP-only staff);
+- suppliers, purchase invoices and expenses.
+
+**What is in each sheet**
+- Every field is a column: the record's id, then the usual columns (name, date, total…), then the rest A–Z.
+- Dates are written as ISO dates and times.
+- Lists and nested details are written as text (JSON).
+- **Left out:** passwords, PINs, log-in and device tokens, and API keys. Pictures (delivery photos, signatures, selfies) show as "[picture]".
+- Text that starts with `=`, `+`, `-` or `@` gets a leading `'`, so Excel never runs it as a formula. Numbers and phone numbers are left as they are.
+
+**Who can use it.** It reads with the person's own access. A sheet they cannot open is left out, and the page lists it under "Not included". Use a Director or ERP admin account for everything.
+
+**Keep the file safe.** It holds customers' and staff's personal details.
+
+The nightly database backup (§ Backups, in Sync Monitor) is still the copy used to restore the system. This file is the copy people can open and read.
