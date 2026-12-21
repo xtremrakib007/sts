@@ -3636,7 +3636,8 @@ async function _allocateCollection(ref) {
     const paidNow = {};
     for (const inv of open) paidNow[inv.id] = await _allocatedNow(tx, inv.id);
     const cand = open.map((inv) => ({ ...inv, balance: pay.invoiceState(inv, paidNow[inv.id]).balance }))
-      .filter((x) => x.balance > 0.005).sort(pay.oldestFirst);
+      // A payment for the customer as a whole goes only to invoices in its currency (js/fx.js).
+      .filter((x) => x.balance > 0.005 && (target || (x.currency || '') === (c.currency || ''))).sort(pay.oldestFirst);
     const { allocations, unapplied } = pay.allocate(c.amount, cand);
     tx.update(ref, { allocations, allocInvoiceIds: allocations.map((a) => a.invoiceId), unapplied, allocatedAt: nowIso });
     for (const a of allocations) {

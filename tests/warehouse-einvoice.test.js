@@ -77,7 +77,7 @@ test('rules: public e-Invoice requests need the invoice\'s own token and only bu
 test('invoices carry a random token and print an e-Invoice QR code', () => {
   const p = read('public/portal/index.html');
   assert.match(p, /crypto\.getRandomValues\(new Uint8Array\(16\)\)/);
-  assert.match(p, /tx\.set\(invRef, \{ \.\.\._invoiceFromOrder\(orderId, o, no\), einvoiceToken \}\)/);
+  assert.match(p, /const invData = _invoiceFromOrder\(orderId, o, no\);[\s\S]{0,200}tx\.set\(invRef, \{ \.\.\.invData, einvoiceToken/);
   assert.match(read('js/invoice-template.js'), /Scan for E-Invoice/);
   assert.match(p, /<script defer src="\/vendor\/qrcode\.js(?:\?v=\w+)?"><\/script>/);
   const page = read('public/einvoice.html');

@@ -8,6 +8,13 @@
 //   cashAmount — the money that leaves the bank (home)
 //   fxGainLoss — amount − cashAmount: + gain, − loss (account 6980)
 // Rates are kept in stsb_fx_rates (one per currency and day).
+// Sales invoices to a customer billed in another currency (stsb_config/
+// customerCurrencies) are priced at home as usual and carry the customer's
+// currency, the rate on the invoice date and the amount in that currency
+// (fxTotal = total ÷ rate). A payment in that currency at the day's rate:
+//   amount     — what it clears of the invoice, at the invoice's rate (home)
+//   cashAmount — the money received (home)
+//   fxGainLoss — cashAmount − amount: + gain, − loss (account 6980)
 // Shared by the ERP portal (/vendor/fx.js), the functions (functions/fx.js,
 // an exact copy) and tests/fx.test.js.
 (function (root) {
@@ -66,6 +73,24 @@
     return { currency, fxTotal: t, fxRate: x, total: toHome(t, x) };
   }
 
+  /** A new sales invoice's currency fields: the home total in the customer's currency. */
+  function invoiceFields(total, currency, rate) {
+    const x = r6(rate);
+    return { currency, fxRate: x, fxTotal: r2(num(total) / x) };
+  }
+
+  /** Receiving `fxAmount` of a foreign invoice at `rate` (gain when we receive more than it is worth in the books). */
+  function receipt(inv, fxAmount, rate) {
+    const p = payment(inv, fxAmount, rate);
+    return p.error ? p : { ...p, fxGainLoss: r2(p.cashAmount - p.amount) };
+  }
+
+  /** The currency a customer (outlet) is billed in, '' for our own. */
+  function customerCurrency(cfg, outletId, home) {
+    const c = cfg && cfg.map && outletId ? cfg.map[outletId] : '';
+    return isCode(c) && c !== home ? c : '';
+  }
+
   /** What is still owed on a foreign bill, in its currency. */
   function fxBalance(bill) {
     if (!bill || !num(bill.fxRate)) return 0;
@@ -100,7 +125,8 @@
    * @param {Array} rates
    * @param {string} asAt 'YYYY-MM-DD'
    */
-  function revaluation(bills, rates, asAt, home) {
+  function revaluation(bills, rates, asAt, home, o) {
+    const owedToUs = !!(o && o.receivable); // customer invoices: a higher rate is a gain
     const rows = [];
     const byCur = {};
     for (const { id, v } of bills || []) {
@@ -110,9 +136,10 @@
       const now = rateOn(rates, v.currency, asAt);
       const booked = r2(v.balance !== undefined ? v.balance : v.total);
       const today = now ? toHome(fx, now.rate) : null;
-      // We owe more at home when the rate goes up: a loss (negative).
-      const diff = today === null ? null : r2(booked - today);
-      rows.push({ id, billNo: v.billNo || id, supplierName: v.supplierName || '', currency: v.currency, fxBalance: fx, billRate: num(v.fxRate),
+      // We owe more at home when the rate goes up: a loss (negative);
+      // a customer owes us more: a gain.
+      const diff = today === null ? null : r2(owedToUs ? today - booked : booked - today);
+      rows.push({ id, billNo: v.billNo || v.invoiceNo || id, supplierName: v.supplierName || v.customer || '', currency: v.currency, fxBalance: fx, billRate: num(v.fxRate),
         booked, rate: now ? now.rate : null, rateDate: now ? now.date : '', today, diff });
       const c = byCur[v.currency] = byCur[v.currency] || { currency: v.currency, fxBalance: 0, booked: 0, today: 0, diff: 0, missing: 0 };
       c.fxBalance = r2(c.fxBalance + fx); c.booked = r2(c.booked + booked);
@@ -132,7 +159,7 @@
     return { currency, date, rate: r6(rate), by: who.uid, byName: who.name || '', at: who.at };
   }
 
-  const api = { CURRENCIES, ACCOUNT, isCode, foreign, toHome, rateProblem, rateId, rateOn, billFields, fxBalance, payment, revaluation, rateDoc };
+  const api = { CURRENCIES, ACCOUNT, isCode, foreign, toHome, rateProblem, rateId, rateOn, billFields, invoiceFields, receipt, customerCurrency, fxBalance, payment, revaluation, rateDoc };
   root.FX = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
