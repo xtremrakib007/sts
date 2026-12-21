@@ -59,6 +59,11 @@
   .tab.on .n{background:rgba(255,255,255,.25)}
 
   /* Orders */
+  .trk .trk-no{font-weight:600;text-transform:none;letter-spacing:0;margin-left:4px}
+  .trk-eta{font-size:24px;font-weight:800;letter-spacing:-.01em;margin-top:4px;color:var(--brand)}
+  .trk-sub{font-size:13.5px;color:var(--tx2);margin-top:2px}
+  .trk-map{display:block;width:100%;height:220px;border:0;border-radius:12px;margin-top:10px;background:var(--bg)}
+  .trk-foot{font-size:11.5px;color:var(--tx3);margin-top:6px}
   .card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:14px 14px 12px;margin-bottom:10px}
   .row1{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
   .num{font-weight:800;font-size:15px}
@@ -152,6 +157,11 @@
       printHint: 'Print, or choose “Save as PDF”.', billTo: 'Bill to', date: 'Date', item: 'Item', qty: 'Qty', amount: 'Amount',
       total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at',
       noPod: 'No delivery photo for this order.',
+      trk: 'Your delivery', trkOrder: 'Order', trkAway: (n) => 'About ' + n + ' minutes away', trkKm: (k) => k + ' km away',
+      trkSoon: 'On the way to you', trkDriver: 'Driver', trkSeen: 'Last seen',
+      trkNoLoc: 'Your order is on the way. The driver’s location is not available right now — please check again soon.',
+      trkNotYet: 'Your order is not out for delivery yet. This page will show the driver once they set off.',
+      trkDone: 'Your order has been delivered. Thank you!', trkEst: 'Times are an estimate.', trkNone: 'We could not find this delivery.',
     },
     ms: {
       hello: 'Selamat kembali', due: 'Jumlah perlu dibayar', allPaid: 'Semua sudah dibayar — terima kasih!', credit: 'Bayaran pendahuluan',
@@ -170,6 +180,11 @@
       printHint: 'Cetak, atau pilih “Simpan sebagai PDF”.', billTo: 'Kepada', date: 'Tarikh', item: 'Barang', qty: 'Kuantiti', amount: 'Jumlah',
       total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada',
       noPod: 'Tiada foto penghantaran untuk pesanan ini.',
+      trk: 'Penghantaran anda', trkOrder: 'Pesanan', trkAway: (n) => 'Kira-kira ' + n + ' minit lagi', trkKm: (k) => k + ' km lagi',
+      trkSoon: 'Dalam perjalanan ke kedai anda', trkDriver: 'Pemandu', trkSeen: 'Kali terakhir dilihat',
+      trkNoLoc: 'Pesanan anda dalam perjalanan. Lokasi pemandu tiada buat masa ini — sila semak semula sebentar lagi.',
+      trkNotYet: 'Pesanan anda belum keluar untuk dihantar. Halaman ini akan menunjukkan pemandu sebaik sahaja mereka bertolak.',
+      trkDone: 'Pesanan anda sudah dihantar. Terima kasih!', trkEst: 'Masa adalah anggaran.', trkNone: 'Penghantaran ini tidak dijumpai.',
     },
   };
   const ICON = {
@@ -192,7 +207,12 @@
   };
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const rm = (v) => 'RM ' + (Number(v) || 0).toLocaleString('en-MY', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const t = new URLSearchParams(location.search).get('t') || '';
+  const qs = new URLSearchParams(location.search);
+  const t = qs.get('t') || '';
+  // From the WhatsApp messages: &track=ORDER (live driver) and &pod=ORDER (delivery photo).
+  const idOk = (v) => (/^[A-Za-z0-9_-]{1,128}$/.test(v || '') ? v : '');
+  const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod'));
+  let live = null, liveTimer = null, podShown = false;
   let lang = 'en';
   try { lang = localStorage.getItem('cp_lang') || (/^ms|^id/i.test(navigator.language || '') ? 'ms' : 'en'); } catch (e) {}
   let data = null, tab = 'orders';
@@ -253,8 +273,42 @@
 
   function empty(e) { return `<div class="card empty"><div class="big">${tab === 'payments' ? '💳' : tab === 'unpaid' ? '🎉' : '🧾'}</div><b>${e[0]}</b>${e[1]}</div>`; }
 
+  // ── Live delivery card (&track=ORDER) ──
+  function trackHtml() {
+    if (!trackId || !live) return '';
+    const l = L(), x = live, s = x.state;
+    const no = x.orderNo ? `<span class="trk-no">${l.trkOrder} ${esc(x.orderNo)}</span>` : '';
+    let body = '';
+    if (s === 'on_way') {
+      const lat = Number(x.lat), lng = Number(x.lng);
+      const pts = [[lat, lng]].concat(x.dest ? [[Number(x.dest.lat), Number(x.dest.lng)]] : []);
+      const la = pts.map((p) => p[0]), ln = pts.map((p) => p[1]), pad = 0.006;
+      const bbox = [Math.min(...ln) - pad, Math.min(...la) - pad, Math.max(...ln) + pad, Math.max(...la) + pad].map((v) => v.toFixed(5)).join(',');
+      const map = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat.toFixed(5)},${lng.toFixed(5)}`;
+      const seen = x.at ? new Date(x.at).toLocaleTimeString(lang === 'ms' ? 'ms-MY' : 'en-GB', {hour: '2-digit', minute: '2-digit'}) : '';
+      body = `<div class="trk-eta">${x.minutes ? l.trkAway(x.minutes) : l.trkSoon}</div>
+        <div class="trk-sub">${x.driverName ? '🚚 ' + l.trkDriver + ': ' + esc(x.driverName) : ''}${x.distanceKm != null ? ' · ' + l.trkKm(x.distanceKm) : ''}</div>
+        <iframe class="trk-map" title="${l.trk}" loading="lazy" referrerpolicy="no-referrer" src="${esc(map)}"></iframe>
+        <div class="trk-foot">${seen ? l.trkSeen + ' ' + seen + ' · ' : ''}${l.trkEst}</div>`;
+    } else {
+      const m = s === 'delivered' ? l.trkDone : s === 'no_location' ? l.trkNoLoc : s === 'not_on_way' ? l.trkNotYet : l.trkNone;
+      body = `<div class="trk-sub" style="margin-top:6px">${s === 'delivered' ? '✅ ' : s === 'no_location' ? '🚚 ' : '📦 '}${m}</div>`;
+    }
+    return `<div class="bal trk"><div class="bal-lbl">📍 ${l.trk} ${no}</div>${body}</div>`;
+  }
+  function loadLive() {
+    if (!trackId) return;
+    clearTimeout(liveTimer);
+    fetch('/api/customer-portal?t=' + encodeURIComponent(t) + '&live=' + encodeURIComponent(trackId), {cache: 'no-store'})
+      .then((r) => r.json().then((j) => ({ok: r.ok, j})))
+      .then(({ok, j}) => { live = ok ? j : {state: 'none'}; if (data) render(); })
+      .catch(() => {})
+      .then(() => { if (!live || live.state === 'on_way' || live.state === 'no_location') liveTimer = setTimeout(loadLive, 30000); });
+  }
+
   function render() {
     const d = data, l = L();
+    const tk = trackHtml();
     hero.innerHTML = header(d);
     const unpaid = d.orders.filter((o) => o.due > 0.009);
     const month = new Date().toISOString().slice(0, 7);
@@ -275,8 +329,8 @@
       const src = tab === 'unpaid' ? unpaid : d.orders;
       list = src.length ? src.map(orderCard).join('') : empty(tab === 'unpaid' ? l.noUnpaid : l.noOrders);
     }
-    app.innerHTML = `
-      <div class="bal">
+    app.innerHTML = `${tk}
+      <div class="bal"${tk ? ' style="margin-top:10px"' : ''}>
         <div class="bal-lbl">${l.due}</div>
         <div class="bal-amt ${d.balance > 0.009 ? 'due' : 'ok'}">${rm(d.balance)}</div>
         <div class="bal-sub">${d.balance > 0.009 ? unpaid.length + ' ' + l.unpaidInv : l.allPaid}${d.credit > 0.009 ? ' · ' + l.credit + ' ' + rm(d.credit) : ''}</div>
@@ -402,13 +456,14 @@
       .then(({ok, j}) => {
         if (!ok) { showMsg('error', j.error); return; }
         data = j; document.title = j.outlet.name + ' — ' + (j.company.name && j.company.name !== 'Sairah Trading' ? j.company.name : COMPANY); render();
+        if (podId && !podShown) { podShown = true; showPod(podId); }
       })
       .catch(() => showMsg('offline'));
   }
 
   if (!/^[a-f0-9]{32}$/.test(t)) { showMsg('bad'); return; }
   hero.innerHTML = header(null); bindLang();
-  load();
+  load(); loadLive();
 })();
 </script>
 </body>

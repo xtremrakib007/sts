@@ -1438,3 +1438,20 @@ A rep's monthly target can now also be split by **product line** (the product ca
   - the team's total, target and month-end projection.
   - The Director sees this page but cannot change targets.
 - **Line sales** count each order line after its discount. Free goods and cancelled orders don't count.
+
+## 71. Live delivery tracking for customers (WhatsApp → customer page)
+
+Customers with a customer page link (`/customer?t=…`) can now follow their delivery.
+
+- **When the driver sets off** (the order goes from Assigned to In Transit), the customer gets a WhatsApp message with a link: "📍 See where your driver is and about when they arrive".
+  - This is its own message, "📍 On the way", in ERP → Settings → WhatsApp. It is on by default; switch it off there.
+  - If the order goes straight to In Transit, the "Out for delivery" message carries the link instead.
+- **The link** opens the customer page with a tracking card at the top:
+  - the driver on a map (OpenStreetMap), the driver's name and the distance;
+  - "About N minutes away": straight-line distance × 1.3 at 30 km/h, rounded up to 5 minutes. It is an estimate, and the page says so. There is no estimate if the shop has no saved location.
+  - It refreshes every 30 seconds.
+  - If the driver's phone has not sent a position in the last 15 minutes, the page says the location is not available right now.
+  - Before the driver leaves it says the order is not out yet. After delivery it says delivered.
+- **The delivered message** now names who received it ("Received by: …") and links to the delivery photo. The link opens the customer page with the photo already showing.
+- **Privacy:** the server answers only for that shop's own order, and shows the driver's position only while that order is In Transit. It sends the position rounded to about a metre, and nothing else from the driver's record.
+- **Driver position** comes from the Sales App's location tracking for delivery staff (`users/{uid}.lastLat/lastLng/lastLocationAt`). If tracking is off on the driver's phone, customers see "location not available".

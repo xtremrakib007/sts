@@ -12974,7 +12974,7 @@ window.runPaymentRemindersNow = async function() {
 // Settings in stsb_config/whatsapp. Cloud Functions queue messages in
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
-const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
+const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
 const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
@@ -12995,7 +12995,7 @@ window.loadWhatsApp = async function() {
     if (ss && ss.exists()) st = ss.data();
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
-  const ev = { confirmed: true, outForDelivery: true, delivered: true, cancelled: true, ...(c.events || {}) };
+  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, ...(c.events || {}) };
   const sa = c.staffAlerts || {};
   const seen = st && st.at ? Date.now() - Date.parse(st.at) : Infinity;
   const [ico, txt] = !st ? ['⚪', 'Never connected — set up the sender (see below)'] : seen > 3 * 60 * 1000 && st.state !== 'logged_out' ? ['🔴', `Not running (last seen ${new Date(st.at).toLocaleString()})`] : (WA_STATE[st.state] || ['⚪', st.state]);
