@@ -445,8 +445,9 @@ service cloud.firestore {
       match /targets/{targetId} {
         allow read: if isSignedIn() && (
             _isZoneAdmin(ud(), zoneId) || (_isFieldUser(ud()) && _inZone(ud(), zoneId))
-          );
-        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+          ) || isStsbSalesHead() || isStsbERPAdmin();
+        // The ERP's 🎯 Rep targets writes the zone's copy for reps in a zone.
+        allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) || isStsbSalesHead() || isStsbERPAdmin();
       }
 
       match /deleteRequests/{reqId} {
@@ -930,8 +931,10 @@ service cloud.firestore {
     }
 
     match /targets/{targetId} {
-      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()));
-      allow write: if isSignedIn() && _isAdminOrSub(ud());
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()))
+        // ERP → 🎯 Rep targets: the Head of Sales ranks and sets them; the Director sees them.
+        || isStsbSalesHead() || isStsbDirector() || isStsbERPAdmin();
+      allow write: if isSignedIn() && _isAdminOrSub(ud()) || isStsbSalesHead() || isStsbERPAdmin();
     }
 
     match /deleteRequests/{reqId} {

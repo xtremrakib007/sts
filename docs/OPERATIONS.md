@@ -1422,3 +1422,19 @@ Under its jobs, each department sees how it is doing this month, worked out from
 - With days set (for example 3, 7, 14), each overdue bill gets one WhatsApp on each of those days.
 - The messages get firmer: a friendly reminder, a second reminder, then a final reminder saying supply may be stopped.
 - A new oldest bill starts again from the first. Leave the box empty to keep "every N days, at most N times".
+
+## 70. Targets by product line, and the reps' ranking (Sales App → 🎯 target card; ERP → 🎯 Rep targets)
+
+A rep's monthly target can now also be split by **product line** (the product categories). For example: Drinks RM 20,000, Frozen RM 8,000.
+
+- **Setting them:**
+  - In the Sales App, admins use ⚙️ Set on the target card. The form now lists every product category; leave a line empty for none.
+  - In the ERP, the Head of Sales and ERP admins use 🎯 Rep targets → 🎯 Set targets (one rep, or the whole team).
+- **The rep** sees "By product line" under their target ring: sales, target and % for each line, red when behind the pace for the day of the month.
+- **Admins** see the team's lines on their card, and each rep's line % in the "Reps this month" list.
+- **ERP → 🎯 Rep targets** (Head of Sales, the Director and ERP admins) shows:
+  - every rep ranked by % of target (🥇🥈🥉), with sales, target and pace;
+  - a chip for each product line;
+  - the team's total, target and month-end projection.
+  - The Director sees this page but cannot change targets.
+- **Line sales** count each order line after its discount. Free goods and cancelled orders don't count.

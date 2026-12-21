@@ -713,6 +713,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/director-dash.js"></script>
 <script defer src="/vendor/scorecard.js"></script>
 <script defer src="/vendor/supply-stop.js"></script>
+<script defer src="/vendor/targets.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
 <script defer src="/vendor/three-way-match.js"></script>
@@ -1126,8 +1127,8 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'],
-  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'repTargets', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
@@ -1497,6 +1498,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="supplierPrices" onclick="goPage('supplierPrices')"><span class="ico">💹</span> Supplier Prices</div>
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
+      <div class="sb-item" data-page="repTargets" onclick="goPage('repTargets')"><span class="ico">🎯</span> Rep targets</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
@@ -1575,6 +1577,7 @@ const pageConfig = {
   security:       {title:'Security', icon:'🔒'},
   group:          {title:'Group', icon:'🌐'},
   myJobs:         {title:'My jobs', icon:'✅'},
+  repTargets:     {title:'Rep targets', icon:'🎯'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1728,6 +1731,7 @@ window.goPage = function(page) {
     security: () => window.securityPage(),
     group: () => window.groupPage(),
     myJobs: () => window.myJobsPage(),
+    repTargets: () => window.repTargetsPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -7413,6 +7417,96 @@ window.myJobsPush = async function(on) {
     await setDoc(doc(_db, C('config'), 'myJobs'), { morningPush: !!on, updatedBy: uid(), updatedAt: new Date().toISOString() }, { merge: true });
     showToast(on ? 'Morning jobs push is on' : 'Morning jobs push is off', 'success');
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+// ── 🎯 Rep targets (js/targets.js, /vendor/targets.js): every rep's sales
+// this month against their target and their product-line targets, ranked.
+// Targets are the Sales App's (targets/{uid}-{YYYY-MM} { amount, lines });
+// the Head of Sales and ERP admins set them here too.
+const _rtCanSet = () => _appRole === 'erp' || _user?.role === 'head_of_sales';
+window.repTargetsPage = async function(month) {
+  const mc = document.getElementById('mainContent');
+  const T = window.SalesTargets;
+  const today = _localDate();
+  const m = month || window.__rtMonth || today.slice(0, 7);
+  window.__rtMonth = m;
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (!T) { mc.innerHTML = _errBox(new Error('Targets are still loading. Try again.')); return; }
+  try {
+    const [oSnap, pSnap, tSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('orders')), where('date', '>=', `${m}-01`), where('date', '<=', `${m}-31`))).catch(_soft(() => ({ docs: [] }), 'Orders')),
+      getDocs(collection(_db, C('products'))).catch(_soft(() => ({ docs: [] }), 'Products')),
+      getDocs(query(collection(_db, 'targets'), where('month', '==', m))).catch(_soft(() => ({ docs: [] }), 'Targets')),
+    ]);
+    const orders = oSnap.docs.map(d => d.data());
+    const cat = {};
+    pSnap.docs.forEach(d => { cat[d.id] = d.data().category || 'Other'; });
+    const lineOf = (pid) => cat[pid] || '';
+    const targets = {}, names = {}, zones = {};
+    let all = null;
+    tSnap.docs.forEach(d => { const t = d.data(); if (t.userId === '__all__') all = t; else if (t.userId) { targets[t.userId] = t; names[t.userId] = t.targetFor || names[t.userId]; } });
+    orders.forEach(o => { if (o.repId) { names[o.repId] = o.repName || names[o.repId] || o.repId; if (o.zoneId) zones[o.repId] = o.zoneId; } });
+    window.__rtData = { m, names, zones, targets, all, cats: [...new Set(Object.values(cat))].sort() };
+    const rows = Object.keys(names).map(uid => {
+      const t = targets[uid] || {};
+      const p = T.progress({ orders, target: t.amount, month: m, today, uid });
+      return { uid, name: names[uid] || uid, ...p, lines: T.byLine({ orders, lines: t.lines, month: m, today, uid, lineOf }) };
+    }).filter(r => r.target || r.achieved).sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.achieved - a.achieved);
+    const team = T.progress({ orders, target: all && all.amount, month: m, today });
+    const teamLines = T.byLine({ orders, lines: all && all.lines, month: m, today, lineOf });
+    const _rtB = { done: ['badge-green', '🎉 Reached'], on_track: ['badge-green', '✅ On track'], behind: ['badge-red', '⚠️ Behind'] };
+    const badge = (pace) => { const b = _rtB[pace] || ['badge-gray', 'No target']; return `<span class="badge ${b[0]}">${_esc(b[1])}</span>`; };
+    const chips = (ls) => ls.map(l => `<span class="badge ${l.pace === 'behind' ? 'badge-red' : 'badge-green'}" style="font-size:10px;margin:1px" title="${_esc(fmt(l.achieved))} / ${_esc(fmt(l.target))}">${_esc(l.line)} ${l.pct}%</span>`).join(' ');
+    const table = rows.length ? `<div class="card"><div class="twrap"><table><thead><tr><th>#</th><th>Rep</th><th class="r">Sales</th><th class="r">Target</th><th class="r">%</th><th>Pace</th><th>By product line</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td>${i + 1}${i < 3 && r.pct != null ? ['🥇', '🥈', '🥉'][i] : ''}</td><td><strong>${_esc(r.name)}</strong></td><td class="r">${fmt(r.achieved)}</td><td class="r">${r.target ? fmt(r.target) : '—'}</td>
+        <td class="r" style="font-weight:700">${r.pct == null ? '—' : r.pct + '%'}</td><td>${badge(r.pace)}</td><td>${chips(r.lines) || '<span style="color:var(--tx3);font-size:11px">—</span>'}</td></tr>`).join('')}
+      </tbody></table></div></div>` : '<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">No sales or targets for this month yet.</div>';
+    const kpi = `<div class="kpi-grid" style="margin-bottom:14px">
+      <div class="kpi" style="--kpi-color:var(--acc)"><div class="kpi-val">${fmt(team.achieved)}</div><div class="kpi-lbl">Team sales</div></div>
+      <div class="kpi" style="--kpi-color:var(--blu)"><div class="kpi-val">${team.target ? fmt(team.target) : '—'}</div><div class="kpi-lbl">Team target</div></div>
+      <div class="kpi" style="--kpi-color:${team.pace === 'behind' ? 'var(--red)' : 'var(--grn)'}"><div class="kpi-val">${team.pct == null ? '—' : team.pct + '%'}</div><div class="kpi-lbl">Reached</div></div>
+      <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-val">${fmt(team.projected)}</div><div class="kpi-lbl">Month end at this pace</div></div></div>`;
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">🎯 Rep targets</div><div class="page-sub">Each rep's sales this month against their target and their product-line targets, best first.</div></div>
+        <div class="srch-bar"><input class="finp" type="month" value="${_esc(m)}" onchange="repTargetsPage(this.value)" style="width:auto">${_rtCanSet() ? '<button class="btn btn-primary" onclick="rtSet()">🎯 Set targets</button>' : ''}</div></div>
+      ${kpi}${teamLines.length ? `<div class="card" style="padding:10px 14px;margin-bottom:12px"><span style="font-size:12px;font-weight:700">Team by product line:</span> ${chips(teamLines)}</div>` : ''}${table}`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+window.rtSet = function(uid) {
+  const D = window.__rtData;
+  if (!D) return;
+  let m = document.getElementById('mRepTarget');
+  if (!m) {
+    document.body.insertAdjacentHTML('beforeend', `<div class="moverlay" id="mRepTarget"><div class="modal"><div class="mhead"><div class="mhead-title">🎯 Set targets</div><button class="mclose" onclick="closeModal('mRepTarget')">✕</button></div><div class="mbody" id="mRepTargetBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal('mRepTarget')">Close</button><button class="btn btn-primary" onclick="rtSave()">Save target</button></div></div></div>`);
+  }
+  const who = uid || '__all__';
+  const reps = Object.entries(D.names).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const t = who === '__all__' ? (D.all || {}) : (D.targets[who] || {});
+  document.getElementById('mRepTargetBody').innerHTML = `
+    <div class="fgrp"><label class="flbl">Target for</label><select class="finp" id="rtWho" onchange="rtSet(this.value)"><option value="__all__">The whole team</option>${reps.map(([id, n]) => `<option value="${_esc(id)}"${id === who ? ' selected' : ''}>${_esc(n)}</option>`).join('')}</select></div>
+    <div class="fgrp"><label class="flbl">Month</label><input class="finp" value="${_esc(D.m)}" disabled></div>
+    <div class="fgrp"><label class="flbl">Monthly sales target</label><input class="finp" type="number" min="0" step="100" id="rtAmount" value="${t.amount > 0 ? t.amount : ''}"></div>
+    <div class="fgrp"><label class="flbl">By product line (optional)</label><div style="display:grid;grid-template-columns:1fr 140px;gap:6px;align-items:center">
+      ${D.cats.map(c => `<span style="font-size:12px">${_esc(c)}</span><input class="finp" type="number" min="0" step="100" data-rtline="${_esc(c)}" value="${t.lines && t.lines[c] > 0 ? t.lines[c] : ''}" placeholder="—">`).join('')}</div></div>
+    <div style="font-size:11px;color:var(--tx3)">The rep sees these on the Sales App home screen.</div>`;
+  openModal('mRepTarget');
+};
+window.rtSave = async function() {
+  const D = window.__rtData;
+  const who = document.getElementById('rtWho').value;
+  const amount = Number(document.getElementById('rtAmount').value);
+  if (!(amount > 0)) return showToast('Enter the monthly target', 'warn');
+  const lines = {};
+  document.querySelectorAll('#mRepTargetBody [data-rtline]').forEach(el => { const v = Number(el.value); if (v > 0) lines[el.dataset.rtline] = v; });
+  const id = `${who}-${D.m}`;
+  const data = { userId: who, month: D.m, amount, lines, setBy: uid(), setByName: _user?.name || '', targetFor: who === '__all__' ? 'All Reps' : (D.names[who] || who), updatedAt: new Date().toISOString() };
+  try {
+    await setDoc(doc(_db, 'targets', id), data);
+    // Reps in a zone read their zone's copy.
+    const z = D.zones[who];
+    if (z) await setDoc(doc(_db, 'zones', z, 'targets', id), data).catch((e) => console.warn('[targets] zone copy', e.message));
+    closeModal('mRepTarget');
+    showToast('Target saved', 'success');
+    repTargetsPage(D.m);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 const _grpUrl = (path) => `https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/groupApi${path}`;
 async function _grpPost(path, body) {
