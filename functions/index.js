@@ -2687,7 +2687,7 @@ exports.shopSyncStock = functions.firestore.document(`${erp.erpCol('inventory')}
 // ERP / Sales App progress → the shop order the customer sees.
 exports.shopOrderStatus = functions.firestore.document('orders/{orderId}').onUpdate(async (change) => {
   const before = change.before.data(), after = change.after.data();
-  if (after.source !== 'shop' || !after.shopOrderId || before.status === after.status) return null;
+  if (after.source !== 'shop' || !after.shopOrderId || !shop.shopNeedsUpdate(before, after)) return null;
   const cfg = await _shopCfg();
   if (!cfg.enabled) return null;
   const sdb = _shopDb(cfg.projectId);
@@ -2697,8 +2697,11 @@ exports.shopOrderStatus = functions.firestore.document('orders/{orderId}').onUpd
       const cur = await tx.get(ref);
       if (!cur.exists) return;
       const patch = shop.shopStatusPatch(after, cur.data());
+      // An urgent delivery quote (state, charge) goes to the shop order too.
+      const urgent = shop.shopUrgentPatch(after, cur.data());
+      if (!patch && !urgent) return;
+      tx.update(ref, { ...(patch || {}), ...(urgent || {}) });
       if (!patch) return;
-      tx.update(ref, patch);
       tx.set(sdb.collection('orderStatusHistory').doc(), {
         orderId: ref.id, from: cur.data().status, to: patch.status, changedBy: 'erp', actorRole: 'system',
         reason: `ERP: ${after.status}`, at: FieldValue.serverTimestamp(),

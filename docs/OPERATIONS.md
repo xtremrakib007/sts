@@ -1580,3 +1580,5 @@ The ERP invoice shows it as its own line, "Urgent delivery charge (rented transp
 - Nobody can put a quote on an order from the Sales App.
 
 **The page** also shows, for 7, 30 or 90 days: the urgent orders, what customers were charged, and the rental cost against it (the margin on trips sent). The Delivery Planner marks urgent orders with ⚡ and where they are.
+
+**On the online shop.** Checkout explains the charge before the customer picks ⚡ Urgent. Each time the quote moves (quoted, agreed, declined, not possible, sent), `shopOrderStatus` copies its state, charge and transporter to the shop order as `urgent` (`shop-sync.js` `shopUrgentPatch`; never the rental cost). Track your order then shows the quote, and an agreed charge is added to the total there. The shop's admin orders list shows the state next to URGENT.

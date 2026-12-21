@@ -171,3 +171,21 @@ test('apps: ERP page, Sales App option, customer page', () => {
   assert.match(c, /body: JSON\.stringify\(\{action: 'urgent', order: id, answer, charge, reason\}\)/);
   assert.equal((c.match(/ugQuoted: \(c\) =>/g) || []).length, 2, 'English and Malay');
 });
+
+test('the urgent quote is copied to the shop order (Track your order, shop admin)', () => {
+  const S = require('../functions/shop-sync');
+  const app = {source: 'shop', deliveryMethod: 'URGENT DELIVERY', urgent: true, urgentState: 'quoted', urgentCharge: 45, urgentTransporter: 'Lori Ali', urgentCost: 30, urgentQuotedAt: '2026-12-21T02:00:00.000Z'};
+  const p = S.shopUrgentPatch(app, {});
+  assert.deepEqual(p, {urgent: {state: 'quoted', charge: 45, transporter: 'Lori Ali', at: '2026-12-21T02:00:00.000Z'}});
+  assert.ok(!('cost' in p.urgent), 'the rental cost never goes to the shop');
+  assert.equal(S.shopUrgentPatch(app, {urgent: p.urgent}), null, 'nothing changed');
+  assert.equal(S.shopUrgentPatch({...app, urgentState: 'accepted'}, {urgent: p.urgent}).urgent.state, 'accepted');
+  assert.equal(S.shopUrgentPatch({status: 'Confirmed'}, {}), null, 'normal order');
+  assert.equal(S.shopNeedsUpdate({status: 'Confirmed'}, {status: 'Confirmed'}), false);
+  assert.equal(S.shopNeedsUpdate({status: 'Confirmed'}, {status: 'Assigned'}), true);
+  assert.equal(S.shopNeedsUpdate({urgentState: 'requested'}, {urgentState: 'quoted'}), true);
+  assert.equal(S.shopNeedsUpdate({urgentCharge: 40}, {urgentCharge: 45}), true);
+  const idx = fs.readFileSync(path.join(__dirname, '../functions/index.js'), 'utf8');
+  assert.match(idx, /!shop\.shopNeedsUpdate\(before, after\)\) return null;/);
+  assert.match(idx, /tx\.update\(ref, \{ \.\.\.\(patch \|\| \{\}\), \.\.\.\(urgent \|\| \{\}\) \}\);/);
+});
