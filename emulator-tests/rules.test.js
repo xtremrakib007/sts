@@ -2559,3 +2559,29 @@ describe('Scorecards: the same readers as the job lists; the Director sets targe
     await assertFails(getDoc(doc(as('fin'), 'stsb_config/scorecard')));
   });
 });
+
+describe('Stop supply: Finance stops and releases with a reason; reps cannot clear it', () => {
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [u, role] of [['fin', 'finance'], ['hoa', 'head_of_accounts'], ['asst', 'accounts_assistant'], ['hos', 'head_of_sales']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    await setDoc(doc(d, 'users/rep'), { role: 'sales_rep', status: 'active', name: 'Rep' });
+    await setDoc(doc(d, 'outlets/o1'), { name: 'Kedai', createdBy: 'rep', supplyStopped: true, supplyStopReason: 'Bounced' });
+  });
+  const stop = (by, extra = {}) => ({ outletId: 'o1', outletName: 'Kedai', status: 'stopped', reason: 'Cheque bounced', auto: false, stoppedBy: by, stoppedByName: 'x', stoppedAt: 'now', releaseReason: '', releasedBy: '', releasedByName: '', releasedAt: '', ...extra });
+  test('stop, release, log and the outlet fields', async () => {
+    await seed();
+    await assertFails(setDoc(doc(as('asst'), 'stsb_supply_stops/o1'), stop('asst')), 'an Accounts Assistant does not stop supply');
+    await assertFails(setDoc(doc(as('fin'), 'stsb_supply_stops/o1'), stop('fin', { reason: 'x' })), 'a reason is needed');
+    await assertFails(setDoc(doc(as('fin'), 'stsb_supply_stops/o1'), stop('hoa')), 'in their own name');
+    await assertFails(setDoc(doc(as('fin'), 'stsb_supply_stops/o1'), stop('fin', { auto: true })), 'only the server stops by itself');
+    await assertSucceeds(setDoc(doc(as('fin'), 'stsb_supply_stops/o1'), stop('fin')));
+    await assertFails(setDoc(doc(as('hoa'), 'stsb_supply_stops/o1'), stop('fin', { status: 'released', releaseReason: '', releasedBy: 'hoa' })), 'a release needs a reason');
+    await assertSucceeds(setDoc(doc(as('hoa'), 'stsb_supply_stops/o1'), stop('fin', { status: 'released', releaseReason: 'Paid in full', releasedBy: 'hoa' })));
+    await assertFails(deleteDoc(doc(as('hoa'), 'stsb_supply_stops/o1')));
+    await assertSucceeds(getDoc(doc(as('hos'), 'stsb_supply_stops/o1')), 'the Head of Sales sees it');
+    await assertSucceeds(addDoc(collection(as('fin'), 'stsb_supply_stop_log'), { outletId: 'o1', action: 'stopped', reason: 'Cheque bounced', by: 'fin', at: 'now' }));
+    await assertFails(addDoc(collection(as('fin'), 'stsb_supply_stop_log'), { outletId: 'o1', action: 'stopped', reason: 'Cheque bounced', by: 'hoa', at: 'now' }));
+    await assertFails(updateDoc(doc(as('rep'), 'outlets/o1'), { supplyStopped: false }), 'a rep cannot clear the stop');
+    await assertSucceeds(updateDoc(doc(as('rep'), 'outlets/o1'), { phone: '0123' }), 'other fields as before');
+  });
+});
