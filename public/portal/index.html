@@ -314,7 +314,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
     <div class="topbar">
       <div class="topbar-title" id="topbarTitle">Dashboard</div>
       <span class="topbar-sync" id="topbarSync"></span>
-      <select class="topbar-btn" id="erpLang" aria-label="Language" title="Language" style="display:none;max-width:150px" onchange="window.I18N&&I18N.set(this.value)"></select>
+      <select class="topbar-btn" id="erpLang" aria-label="Language" title="Language" style="display:none;max-width:150px" onchange="_erpLangPick(this.value)"></select>
       <button class="topbar-btn" onclick="toggleTheme()" title="Toggle theme">◐</button>
       <button class="topbar-btn primary" id="topbarAction" style="display:none"></button>
     </div>
@@ -1249,8 +1249,15 @@ window.__PLAN = window.Plan ? window.Plan.of(null) : null;
 async function _fillErpLang() {
   const sel = document.getElementById('erpLang');
   if (!sel || !window.I18N) return;
-  let langs = [];
-  try { const d = await getDoc(doc(_db, 'config', 'company')); langs = (d.exists() && d.data().languages) || []; } catch (e) { /* English only */ }
+  let langs = [], company = '', mine = '';
+  try { const d = await getDoc(doc(_db, 'config', 'company')); langs = (d.exists() && d.data().languages) || []; company = (d.exists() && d.data().defaultLanguage) || ''; } catch (e) { /* English only */ }
+  try { const p = await getDoc(doc(_db, C('user_prefs'), _user.uid)); mine = (p.exists() && p.data().lang) || ''; } catch (e) { /* not saved yet */ }
+  // The person's own choice (their account), else this browser's, else the company's default
+  // (Settings, or the one set at sign-up by country: config/subscription.language).
+  let device = null;
+  try { device = localStorage.getItem('stfm_lang'); } catch (e) { /* private mode */ }
+  const want = I18N.startLang({ mine, device, company: company || window.__PLAN_LANG || '', available: APP_LANGS.map((x) => x[0]) });
+  if (want !== I18N.lang) { I18N.set(want); return; } // reloads in that language
   const admin = _appRole === 'erp' || ['admin', 'super_admin', 'owner'].includes(_user?.role);
   const list = I18N.choices(langs, admin, APP_LANGS.map((x) => x[0]));
   // Only once the company has turned a language on (or someone is using one): Sairah's ERP stays as it is.
@@ -1261,9 +1268,15 @@ async function _fillErpLang() {
   sel.title = list.some((l) => !l.checked) ? 'Language (* = not checked by a native speaker yet; admins only)' : 'Language';
   sel.style.display = '';
 }
+/** A language chosen in the top bar (or Settings): kept on the person's account, then the ERP reloads in it. */
+window._erpLangPick = async function(code) {
+  if (!window.I18N) return;
+  if (_db && _user?.uid) await setDoc(doc(_db, C('user_prefs'), _user.uid), { lang: code, updatedAt: new Date().toISOString() }).catch(_soft(() => null, 'Language choice'));
+  I18N.set(code);
+};
 async function _applyPlan() {
   if (!window.Plan) return false;
-  try { const d = await getDoc(doc(_db, 'config', 'subscription')); window.__PLAN = window.Plan.of(d.exists() ? d.data() : null); }
+  try { const d = await getDoc(doc(_db, 'config', 'subscription')); window.__PLAN = window.Plan.of(d.exists() ? d.data() : null); window.__PLAN_LANG = (d.exists() && d.data().language) || ''; }
   catch (e) { window.__PLAN = window.Plan.of(null); }
   const plan = window.__PLAN;
   const admin = _appRole === 'erp' || ['admin', 'super_admin', 'owner'].includes(_user?.role);
@@ -4200,6 +4213,7 @@ window.printInvoice = async function(invoiceId, fmt) {
   const [inv, co] = await Promise.all([getDoc(doc(_db, C('invoices'), invoiceId)), getDoc(doc(_db, C('config'), 'company'))]);
   if (!inv.exists()) { showToast('Invoice not found', 'error'); return; }
   const v = inv.data(), c = co.exists() ? co.data() : {};
+  v._printLang = await _printLang(v.outletId);
   // Invoices issued before e-Invoice requests existed get their token now.
   if (!v.einvoiceToken && v.status !== 'void') {
     v.einvoiceToken = _einvToken();
@@ -4240,9 +4254,54 @@ function _invoiceArgs(v, c, outlet, qrSvg, invoiceId) {
       name: v.customer || outlet.name, address: v.customerAddress || outlet.address, mobile: v.customerPhone || outlet.phone },
     items: v.items || [], total: _n(v.total), sst: _n(v.sst), transport: _n(v.transportCost),
     paid: v.amountPaid != null ? _n(v.amountPaid) : v.status === 'paid' ? _n(v.total) : 0, cashReturn: _n(v.cashReturn), notes: v.notes,
+    lang: v._printLang || '',
     ..._invoiceFxArgs(v),
   };
 }
+// The language a customer's invoices and receipts print in (stsb_config/customerLanguages,
+// set in Settings → 🌐 Customer languages). None set: English, as before. The lists of a
+// language the screen is not in are loaded here (the template reads them through I18N).
+function _loadLang(l) {
+  if (!window.I18N || !/^[a-z]{2}$/.test(l) || l === 'en' || I18N.lookup('Sub Total', l) != null) return Promise.resolve();
+  return Promise.all(['/vendor/i18n/' + l + '.js', '/vendor/i18n/erp-' + l + '.js'].map((src) => new Promise((res) => {
+    const e = document.createElement('script'); e.src = src; e.async = false; e.onload = e.onerror = res; document.head.appendChild(e);
+  })));
+}
+async function _printLang(outletId) {
+  if (!outletId || !window.I18N) return '';
+  const cfg = await getDoc(doc(_db, C('config'), 'customerLanguages')).then(d => d.exists() ? d.data() : null).catch(_soft(() => null, 'Customer languages'));
+  const l = (cfg && cfg.map && cfg.map[outletId]) || '';
+  if (!l || l === 'en') return '';
+  await _loadLang(l);
+  return l;
+}
+window.custLangOpen = async function() {
+  const [cfg, outs] = await Promise.all([
+    getDoc(doc(_db, C('config'), 'customerLanguages')).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}), 'Customer languages')),
+    getDocs(collection(_db, 'outlets')).then(x => x.docs.map(d => ({ id: d.id, name: d.data().name || d.id }))).catch(_soft(() => [], 'Outlets'))]);
+  window.__custLangMap = { ...((cfg && cfg.map) || {}) };
+  const outName = (id) => (outs.find(o => o.id === id) || {}).name || id;
+  const label = (code) => (APP_LANGS.find((x) => x[0] === code) || [code, code])[1];
+  const list = Object.entries(window.__custLangMap);
+  _stockModal('mCustLang', '🌐 Customer languages', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Invoices and receipts print in each customer's language. Others print in English.</div>
+    ${list.length ? `<div class="twrap" style="margin-bottom:8px"><table><tbody>${list.map(([id, l]) => `<tr><td>${_esc(outName(id))}</td><td translate="no"><b>${_esc(label(l))}</b></td><td><button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="custLangSet('${_esc(id)}','')">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">None yet.</div>'}
+    <div class="frow"><div class="fgrp" style="flex:2"><label class="flbl">Customer</label><select class="finp" id="custLangOut"><option value="">Choose…</option>${outs.sort((a, b) => String(a.name).localeCompare(String(b.name))).map(o => `<option value="${_esc(o.id)}">${_esc(o.name)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Print in</label><select class="finp" id="custLangCode" translate="no">${APP_LANGS.map(([code, l]) => `<option value="${code}">${_esc(l)}</option>`).join('')}</select></div>
+      <div class="fgrp" style="align-self:flex-end"><button class="btn btn-primary" onclick="custLangSet(document.getElementById('custLangOut').value, document.getElementById('custLangCode').value)">Save</button></div></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mCustLang')">Close</button>`, true);
+};
+window.custLangSet = async function(outletId, code) {
+  if (!outletId) return showToast('Choose the customer', 'warn');
+  const map = { ...(window.__custLangMap || {}) };
+  if (code) map[outletId] = code; else delete map[outletId];
+  if (Object.keys(map).length > 2000) return showToast('At most 2000 customers', 'warn');
+  try {
+    await setDoc(doc(_db, C('config'), 'customerLanguages'), { map, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast('Customer languages saved', 'success');
+    custLangOpen();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 // An invoice in the customer's currency prints in that currency, with what it is worth at home.
 function _invoiceFxArgs(v) {
   if (!v.currency || !(_n(v.fxRate) > 0)) return {};
@@ -13081,8 +13140,14 @@ async function settings() {
           <div style="font-size:13px;font-weight:700;margin-bottom:4px">🌐 Sales App languages</div>
           <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Staff choose their language in the Sales App (My Profile). Turn a language on only after a native speaker has checked it; until then only admins see it, to review it.</div>
           ${APP_LANGS.map(([code, label]) => `<label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;margin-right:16px"><input type="checkbox" class="setCoLang" value="${code}" ${(coData.languages || []).includes(code) ? 'checked' : ''}> ${_esc(label)} — checked, show to everyone</label>`).join('')}
+          <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+            <label class="flbl" style="margin:0">Company default language</label>
+            <select class="finp" id="setCoDefLang" translate="no" style="display:inline-block;width:auto;padding:4px 8px">${[['en', 'English'], ...APP_LANGS].map(([code, label]) => `<option value="${code}"${(coData.defaultLanguage || window.__PLAN_LANG || 'en') === code ? ' selected' : ''}>${_esc(label)}</option>`).join('')}</select>
+            <span style="font-size:12px;color:var(--tx3)">New staff start in this language; each person can change it from the top bar.</span></div>
+          <div style="margin-top:8px"><button class="btn btn-ghost" style="font-size:12px;padding:5px 10px" onclick="custLangOpen()">🌐 Customer languages</button>
+            <span style="font-size:12px;color:var(--tx3)">Invoices and receipts print in each customer's language.</span></div>
           <div style="margin-top:8px;font-size:12.5px;color:var(--tx2)">Review the ERP in a language:
-            <select class="finp" translate="no" style="display:inline-block;width:auto;padding:4px 8px;margin-left:6px" onchange="window.I18N&&I18N.set(this.value)">${(window.I18N ? I18N.choices([], true, APP_LANGS.map((x) => x[0])) : [{ code: 'en', native: 'English' }]).map((l) => `<option value="${l.code}"${window.I18N && l.code === I18N.lang ? ' selected' : ''}>${_esc(l.native)}</option>`).join('')}</select></div>
+            <select class="finp" translate="no" style="display:inline-block;width:auto;padding:4px 8px;margin-left:6px" onchange="_erpLangPick(this.value)">${(window.I18N ? I18N.choices([], true, APP_LANGS.map((x) => x[0])) : [{ code: 'en', native: 'English' }]).map((l) => `<option value="${l.code}"${window.I18N && l.code === I18N.lang ? ' selected' : ''}>${_esc(l.native)}</option>`).join('')}</select></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="saveCompanyProfile()">💾 Save Company Profile</button>
@@ -13165,6 +13230,7 @@ window.saveCompanyProfile = async function() {
     terms: document.getElementById('setCoTerms')?.value?.trim() || '',
     logo: document.getElementById('setCoLogoImg')?.getAttribute('src') || '',
     languages: [...document.querySelectorAll('.setCoLang:checked')].map(c => c.value),
+    defaultLanguage: document.getElementById('setCoDefLang')?.value || 'en',
     updatedAt: ts(), updatedBy: uid()
   };
   try {

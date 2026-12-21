@@ -171,7 +171,7 @@ test('wired in: invoices, payments, printing, rules', () => {
   assert.match(html, /Total \(USD\)/);
   assert.match(html, /Amounts in USD\.<\/strong> Equivalent to MYR 4,450\.00 at 1 USD = 4\.45 MYR\./);
   assert.doesNotMatch(html, /In Word/, 'the words are for our own currency');
-  assert.match(T, /lr\('TOTAL \(' \+ \(fx \? esc\(fx\.code\) : LOC\.symbol\) \+ '\)'/);
+  assert.match(T, /lr\(T\('TOTAL'\) \+ ' \(' \+ \(fx \? esc\(fx\.code\) : LOC\.symbol\) \+ '\)'/);
   const r = read('firestore.rules');
   assert.match(r, /allow create: if isStsbERPAdmin\(\) && _fxInvOk\(request\.resource\.data\);/);
   assert.match(r, /allow update: if \(isStsbERPAdmin\(\) && _fxSame\(\)\)/);

@@ -1324,3 +1324,22 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
 - **Not mixed:** a payment recorded for the customer as a whole (without an invoice) is applied only to invoices in its own currency.
 - **Month-end:** 💱 Exchange rates lists customer invoices still owed in another currency, next to the supplier bills, with the unrealised gain or loss. Nothing is posted automatically.
 - **Not yet in the customer's currency:** the Sales App's outlet account, and the WhatsApp payment reminders. They still show our own currency.
+
+## 65. Languages in the ERP (top bar → language)
+
+- **What is translated:** the menu, page titles, buttons, column headings and the short messages, in **Bahasa Malaysia** and **Bangla**. The lists are `js/i18n/erp/ms.js` and `bn.js`.
+  - The other languages (Hindi, Urdu, Nepali, Thai) have the lists made in November. What was added since then shows in English until they are updated.
+  - Anything not in a list shows in English.
+  - About 570 older long sentences (help text, longer warnings) are still in English. They are listed in `tests/i18n-erp-untranslated.json`, and that list can only get shorter.
+- **Each person's choice:** the language picked in the top bar is kept on the person's account (`stsb_user_prefs/{uid}`), so it follows them to any browser.
+  - **Order of choice:** the person's own choice first, then the one picked in this browser, then the company default.
+- **Company default:** Settings → Company profile → **Company default language**. New staff start in it.
+  - **At sign-up (SaaS):** it is set from the country: Bangladesh → Bangla, Nepal → Nepali, Thailand → Thai, Pakistan → Urdu, others → English. `saas/plan.js` writes it to `config/subscription.language`. `node saas/provision.js new … --language ms` chooses another.
+  - The company default in Settings takes priority over the sign-up one.
+- **Printing in the customer's language:** Settings → Company profile → **🌐 Customer languages**. Choose the customer and the language.
+  - Their A4 invoices and thermal receipts then print in that language: the labels, totals and "Thank you!". Names, items and amounts stay as they are.
+  - The amount in words stays in English, so it is left off the A4 invoice in other languages.
+  - Other customers print in English, as before.
+  - Not yet in the customer's language: purchase orders, payslips and statements.
+- **Checks:** `npm run test:i18n-coverage` reads every text on the ERP pages. It fails when a new text has no Malay or Bangla translation. Add the translation to both lists (`js/i18n/erp/ms.js`, `bn.js`) in the same change.
+- Translations are machine-quality until a native speaker checks them. That is why a language shows to everyone only once it is ticked "checked" in Settings. Until then, admins see it marked with a *.
