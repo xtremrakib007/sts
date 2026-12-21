@@ -193,6 +193,7 @@ const VENDOR_FILES = {
   'js/clearance.js': 'vendor/clearance.js',
   'js/onboarding.js': 'vendor/onboarding.js',
   'js/price-notice.js': 'vendor/price-notice.js',
+  'js/bank-match.js': 'vendor/bank-match.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

@@ -66,13 +66,13 @@
     storeman: { mode: 'store', pages: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'myJobs' },
     dic: { mode: 'dic', pages: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger'], home: 'myJobs' },
     cashier: { mode: 'cashier', pages: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'myJobs' },
-    finance: { mode: 'finance', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
+    finance: { mode: 'finance', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
     hr_manager: { mode: 'hr', pages: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'], home: 'myJobs' },
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
     // Chain of command: each finance role has its own pages and powers.
     // Head of Accounts: Finance's pages; closes the month, sets budgets and
     // the cash plan, decides what Finance passes up.
-    head_of_accounts: { mode: 'accounts', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
+    head_of_accounts: { mode: 'accounts', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
     // Accounts Assistant: enters bills, expenses, payments, write-off
     // requests and journals, which all wait for Finance; no approving,
     // closing, bank import, budgets or payment runs.

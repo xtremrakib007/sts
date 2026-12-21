@@ -2604,7 +2604,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/stsb_bank_statements/$(request.resource.data.statementId));
       allow update: if isStsbFinanceAdmin() && !isStsbAcctAsst()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt'])
+             .hasOnly(['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt', 'paymentId', 'outletId'])
         && request.resource.data.status in ['open', 'matched', 'posted', 'ignored']
         && request.resource.data.get('matchedBy', '') == request.auth.uid
         && (request.resource.data.status != 'matched' || (request.resource.data.entryIds is list && request.resource.data.entryIds.size() > 0 && request.resource.data.entryIds.size() <= 10))

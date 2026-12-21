@@ -724,6 +724,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/clearance.js"></script>
 <script defer src="/vendor/onboarding.js"></script>
 <script defer src="/vendor/price-notice.js"></script>
+<script defer src="/vendor/bank-match.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1132,9 +1133,9 @@ const MODE_PAGES = {
   dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
@@ -1488,6 +1489,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="creditReview" onclick="goPage('creditReview')"><span class="ico">💳</span> Credit review</div>
       <div class="sb-item" data-page="creditApps" onclick="goPage('creditApps')"><span class="ico">🆕</span> Credit applications</div>
+      <div class="sb-item" data-page="bankMatch" onclick="goPage('bankMatch')"><span class="ico">🏦</span> Bank deposits</div>
       <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
@@ -1651,6 +1653,7 @@ const pageConfig = {
   clearance:      {title:'Clearance',      icon:'🏷️', action:null},
   creditApps:     {title:'Credit applications', icon:'🆕', action:null},
   priceChanges:   {title:'Price changes',  icon:'📣', action:null},
+  bankMatch:      {title:'Bank deposits',  icon:'🏦', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
@@ -1788,6 +1791,7 @@ window.goPage = function(page) {
     clearance: () => window.clearancePage(),
     creditApps: () => window.creditAppsPage(),
     priceChanges: () => window.priceChangesPage(),
+    bankMatch: () => window.bankMatchPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
@@ -11089,6 +11093,65 @@ window.pnSaveCfg = async function() {
     await setDoc(doc(_db, C('config'), 'priceNotice'), { noticeDays: Math.min(30, Math.max(0, Math.round(Number(document.getElementById('pnDays').value) || 0))), lang: document.getElementById('pnLang').value, updatedBy: uid(), updatedAt: new Date().toISOString() });
     showToast('Saved', 'success'); priceChangesPage();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+// ── 🏦 Bank deposits → outlets (/vendor/bank-match.js) ──
+// Money in on the imported bank statements that nobody recorded, with the
+// outlet that most likely paid. Recording makes a bank-transfer payment for
+// the outlet (allocated to its bills by the server) with the bank reference;
+// the bank page then ticks the line by itself.
+window.bankMatchPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [bl, outs, invs] = await Promise.all([
+      getDocs(query(collection(_db, C('bank_lines')), where('status', '==', 'open'), limit(1500))).catch(_soft(() => ({ docs: [] }), 'Bank statement lines')),
+      getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }), 'Outlets')),
+      getDocs(collection(_db, C('invoices'))).catch(_soft(() => ({ docs: [] }), 'Invoices'))]);
+    const lines = bl.docs.map(d => ({ key: d.id, ...d.data() })).filter(l => Number(l.amount) > 0 && !l.paymentId);
+    const outlets = outs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const invoices = invs.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => !['void', 'cancelled'].includes(v.status))
+      .map(v => ({ ...v, balance: window.Receivables ? window.Receivables.balanceOf(v) : Number(v.balance) || 0 }));
+    const S = BankMatch.suggest(lines, outlets, invoices);
+    window.__bm = { S, outlets };
+    const sure = S.filter(s => s.sure), rest = S.filter(s => !s.sure);
+    const opts = (s) => s.best.map((b, i) => `<option value="${_esc(b.outletId)}"${i === 0 ? ' selected' : ''}>${_esc(b.name)} · ${b.score}</option>`).join('');
+    const row = (s, i) => `<tr><td>${_esc(s.line.date)}</td><td style="text-align:right;font-weight:700">${fmt(s.line.amount)}</td>
+      <td style="font-size:12px">${_esc(s.line.desc)}${s.line.ref ? `<div style="color:var(--tx3)">${_esc(s.line.ref)}</div>` : ''}</td>
+      <td style="font-size:12px">${s.best.length ? `<select class="finp" id="bmPick_${i}" style="padding:3px 6px;font-size:12px"><option value="">— not sure —</option>${opts(s)}</select><div style="color:var(--tx3);margin-top:2px">${_esc((s.best[0].why || []).join(' · '))}</div>`
+        : `<select class="finp" id="bmPick_${i}" style="padding:3px 6px;font-size:12px"><option value="">— pick the outlet —</option>${outlets.filter(o => !o.deleted).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).map(o => `<option value="${_esc(o.id)}">${_esc(o.name)}</option>`).join('')}</select>`}</td>
+      <td><button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="bmRecord(${i})">Record</button></td></tr>`;
+    const head = '<thead><tr><th>Date</th><th style="text-align:right">Amount</th><th>Bank says</th><th>Outlet</th><th></th></tr></thead>';
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🏦 Bank deposits</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Money in on the imported bank statements that nobody recorded as a payment, with the outlet that most likely paid (an invoice number, the outlet's name or phone in the description, and whether the amount fits its bills). Recording makes a bank-transfer payment for the outlet, allocated to its oldest bills; the bank page then ticks the line.</div>
+      <h4 style="margin:6px 0">Sure (${sure.length}) ${sure.length ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:12px;margin-left:8px" onclick="bmRecordSure()">Record all sure ones</button>` : ''}</h4>
+      ${sure.length ? `<div class="twrap"><table>${head}<tbody>${sure.map(s => row(s, S.indexOf(s))).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">None.</div>'}
+      <h4 style="margin:14px 0 6px">To check (${rest.length})</h4>
+      ${rest.length ? `<div class="twrap"><table>${head}<tbody>${rest.map(s => row(s, S.indexOf(s))).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">Nothing left. Import a statement in Cashbook &amp; Bank → Bank to see new deposits.</div>'}
+    </div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+async function _bmOne(i) {
+  const s = window.__bm.S[i];
+  const oid = document.getElementById('bmPick_' + i)?.value || '';
+  const o = window.__bm.outlets.find(x => x.id === oid);
+  if (!o) throw new Error('Pick the outlet first');
+  const p = BankMatch.payment(s.line, o, { uid: uid(), name: _user?.name || '' }, ts());
+  const ref = await addDoc(collection(_db, C('collections')), p);
+  await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid() }).catch((e) => { if (e.code !== 'permission-denied') throw e; });
+  await updateDoc(doc(_db, C('bank_lines'), s.line.key), { paymentId: ref.id, outletId: o.id, matchedBy: uid(), matchedByName: String(_user?.name || '').slice(0, 80), matchedAt: new Date().toISOString() });
+}
+window.bmRecord = async function(i) {
+  try { await _bmOne(i); showToast('Recorded', 'success'); setTimeout(() => { _cbAutoMatch().catch(() => {}); bankMatchPage(); }, 2500); }
+  catch (e) { showToast(e.message, 'warn'); }
+};
+window.bmRecordSure = async function() {
+  const list = window.__bm.S.map((s, i) => [s, i]).filter(([s]) => s.sure);
+  if (!confirm(`Record ${list.length} payment(s)?`)) return;
+  let ok = 0;
+  for (const [, i] of list) { try { await _bmOne(i); ok++; } catch (e) { console.warn('[bank match]', e.message); } }
+  showToast(`${ok} payment(s) recorded`, 'success');
+  setTimeout(() => { _cbAutoMatch().catch(() => {}); bankMatchPage(); }, 2500);
 };
 
 // ── 🏷️ Clearance (/vendor/clearance.js) ──
