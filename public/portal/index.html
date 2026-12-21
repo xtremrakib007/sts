@@ -745,6 +745,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/price-lists.js"></script>
 <script defer src="/vendor/load-state.js"></script>
 <script defer src="/vendor/accounting.js"></script>
+<script defer src="/vendor/group.js"></script>
 <script defer src="/vendor/chat-attach.js"></script>
 <script defer src="/vendor/staff-chat-crypto.js"></script>
 <script defer src="/vendor/staff-chat-core.js"></script>
@@ -1122,7 +1123,7 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'mustSell', 'quietOutlets', 'staffChat'],
+  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'],
   saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1502,6 +1503,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="approvalDelays" onclick="goPage('approvalDelays')"><span class="ico">⏱️</span> Approval Delays</div>
       <div class="sb-item" data-page="accessReview" onclick="goPage('accessReview')"><span class="ico">🔑</span> Who has access</div>
       <div class="sb-item" data-page="security" onclick="goPage('security')"><span class="ico">🔒</span> Security</div>
+      <div class="sb-item" data-page="group" onclick="goPage('group')"><span class="ico">🌐</span> Group</div>
       <div class="sb-item" data-page="auditTrail" onclick="goPage('auditTrail')"><span class="ico">🛡️</span> Audit Trail</div>
       <div class="sb-item" data-page="syncMonitor" onclick="goPage('syncMonitor')"><span class="ico">🔄</span> Sync Monitor</div>
     `;
@@ -1550,6 +1552,7 @@ const pageConfig = {
   approvalDelays:{title:'Approval Delays', icon:'⏱️'},
   accessReview:   {title:'Who has access', icon:'🔑'},
   security:       {title:'Security', icon:'🔒'},
+  group:          {title:'Group', icon:'🌐'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1701,6 +1704,7 @@ window.goPage = function(page) {
     approvalDelays: () => window.approvalDelaysPage(),
     accessReview: () => window.accessReviewPage(),
     security: () => window.securityPage(),
+    group: () => window.groupPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -7023,6 +7027,148 @@ window.accessReviewPage = async function(reload) {
   _arRender();
 };
 window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
+
+// ── 🌐 Group (/vendor/group.js; functions groupApi) ──
+// A parent sees its subsidiaries (each its own copy) as one group, in its
+// own currency. The Director and the owner read the report; the owner adds
+// and removes companies, makes this company's link code for a parent, and
+// marks which customers and suppliers are group companies.
+const _grpUrl = (path) => `https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/groupApi${path}`;
+async function _grpPost(path, body) {
+  const t = await _auth.currentUser.getIdToken();
+  const r = await fetch(_grpUrl(path), { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`);
+  return j;
+}
+const _grpOwner = () => !!_user && (_user.role === 'super_admin' || (_user.role === 'admin' && _user.isOwner === true));
+window.groupPage = async function() {
+  const mc = document.getElementById('mainContent');
+  const today = _localDate();
+  const st = window.__grpState = window.__grpState || { from: today.slice(0, 4) + '-01', to: today.slice(0, 7), report: null, err: '' };
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading the group…</div>';
+  const owner = _grpOwner();
+  const [members, parties, link] = await Promise.all([
+    getDocs(collection(_db, C('group_members'))).catch(_soft(() => ({ docs: [] }), 'Group companies')),
+    owner ? getDoc(doc(_db, C('config'), 'groupParties')).catch(_soft(() => null, 'Group customers and suppliers')) : null,
+    owner ? _grpPost('/status').catch(() => null) : null,
+  ]);
+  const M = members.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const R = st.report;
+  const money = (n) => (R ? `${_esc(R.currency)} ` : '') + Number(n || 0).toLocaleString(LOC.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cols = R ? R.companies : [];
+  const head = `<tr><th>Account</th>${cols.map(c => `<th style="text-align:right">${_esc(c.name)}${c.currency !== R.currency ? `<div style="font-size:10px;color:var(--tx3);font-weight:400">${_esc(c.currency)} · avg ${c.avg} · end ${c.close}</div>` : ''}</th>`).join('')}<th style="text-align:right">Eliminations</th><th style="text-align:right">Group</th></tr>`;
+  const row = (r, bold) => `<tr${bold ? ' style="font-weight:700;border-top:2px solid var(--bd)"' : ''}><td>${r.account ? `<span style="color:var(--tx3);font-size:11px">${r.account}</span> ` : ''}${_esc(r.name)}</td>${cols.map(c => `<td style="text-align:right">${money(r.values[c.id])}</td>`).join('')}<td style="text-align:right;color:var(--tx3)">${r.elim ? money(r.elim) : ''}</td><td style="text-align:right">${money(r.group)}</td></tr>`;
+  const sec = (title) => `<tr><td colspan="${cols.length + 3}" style="background:var(--bg3);font-weight:700;font-size:12px">${title}</td></tr>`;
+  const plRows = R ? [
+    sec('Income'), ...R.pl.rows.filter(r => r.type === 'income').map(r => row(r)), row({ name: 'Revenue', ...R.pl.revenue }, true),
+    sec('Cost of sales'), ...R.pl.rows.filter(r => r.type === 'cogs').map(r => row(r)), row({ name: 'Gross profit', ...R.pl.grossProfit }, true),
+    sec('Expenses'), ...R.pl.rows.filter(r => r.type === 'expense').map(r => row(r)), row({ name: 'Total expenses', ...R.pl.opex }, true),
+    row({ name: 'Net profit', ...R.pl.netProfit }, true)].join('') : '';
+  const bsRows = R ? [
+    sec('Assets'), ...R.bs.rows.filter(r => r.type === 'asset').map(r => row(r)), row({ name: 'Total assets', ...R.bs.assets }, true),
+    sec('Liabilities'), ...R.bs.rows.filter(r => r.type === 'liability').map(r => row(r)), row({ name: 'Total liabilities', ...R.bs.liabilities }, true),
+    sec('Equity'), ...R.bs.rows.filter(r => r.type === 'equity').map(r => row(r)), row({ name: 'Profit to date', ...R.bs.profitToDate }),
+    R.ic.difference ? row({ name: 'Intercompany difference (to check)', ...R.bs.intercompany }) : '', row({ name: 'Total equity', ...R.bs.equity }, true)].join('') : '';
+  const kpi = R ? `<div class="card" style="margin-bottom:12px"><div style="padding:10px 12px;font-weight:700">🏢 Each company (in ${_esc(R.currency)})</div><div class="twrap"><table><thead><tr><th>Company</th><th style="text-align:right">Sales (period)</th><th style="text-align:right">Cash &amp; bank</th><th style="text-align:right">Customers owe</th><th style="text-align:right">Overdue</th><th style="text-align:right">We owe suppliers</th><th style="text-align:right">Waiting approval</th></tr></thead><tbody>
+    ${R.kpi.map(k => `<tr><td><b>${_esc(k.name)}</b>${k.currency !== R.currency ? `<div style="font-size:10px;color:var(--tx3)">${_esc(k.currency)} sales ${Number(k.own.sales).toLocaleString(LOC.locale, { maximumFractionDigits: 0 })}</div>` : ''}</td><td style="text-align:right">${money(k.sales)}</td><td style="text-align:right">${money(k.cash)}</td><td style="text-align:right">${money(k.receivable)}</td><td style="text-align:right;color:${k.overdue > 0 ? 'var(--red)' : 'inherit'}">${money(k.overdue)}</td><td style="text-align:right">${money(k.payable)}</td><td style="text-align:right">${k.waiting}</td></tr>`).join('')}
+    <tr style="font-weight:700;border-top:2px solid var(--bd)"><td>Group</td><td style="text-align:right">${money(R.kpiTotal.sales)}</td><td style="text-align:right">${money(R.kpiTotal.cash)}</td><td style="text-align:right">${money(R.kpiTotal.receivable)}</td><td style="text-align:right">${money(R.kpiTotal.overdue)}</td><td style="text-align:right">${money(R.kpiTotal.payable)}</td><td style="text-align:right">${R.kpiTotal.waiting}</td></tr></tbody></table></div>
+    <div style="font-size:11px;color:var(--tx3);padding:8px 12px">Sales are converted at the period's average rate; balances at the rate on the last day (💱 Exchange rates on Supplier Bills). The group totals are before eliminations.</div></div>` : '';
+  const gp = parties && parties.exists() ? parties.data() : {};
+  let ownerHtml = '';
+  if (owner) {
+    const [sups, outs] = await Promise.all([_suppliersList().catch(_soft(() => [], 'Suppliers')), getDocs(collection(_db, 'outlets')).then(s => s.docs.map(d => ({ id: d.id, name: d.data().name || d.id }))).catch(_soft(() => [], 'Outlets'))]);
+    window.__grpOuts = outs.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const chosenO = new Set(gp.outlets || []), chosenS = new Set(gp.suppliers || []);
+    ownerHtml = `
+    <div class="card" style="margin-top:12px;padding:14px">
+      <div style="font-weight:700;margin-bottom:6px">🏢 Companies in this group</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">This company is always in its own group. To add another company, its owner opens 🌐 Group in their ERP, makes a link code and sends it to you.</div>
+      ${M.length ? `<div class="twrap" style="margin-bottom:10px"><table><thead><tr><th>Company</th><th>Currency</th><th>Added</th><th></th></tr></thead><tbody>${M.map(m => `<tr><td><b>${_esc(m.name)}</b><div style="font-size:10px;color:var(--tx3)">${_esc(m.id)}</div></td><td>${_esc(m.currency || '')}</td><td style="font-size:11px">${_esc(String(m.addedAt || '').slice(0, 10))} · ${_esc(m.addedByName || '')}</td><td><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="grpRemove('${_esc(m.id)}')">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">No other companies yet.</div>'}
+      <div class="frow"><div class="fgrp" style="flex:2"><label class="flbl">Link code from the company</label><input class="finp" id="grpCode" placeholder="G1.…"></div>
+        <div class="fgrp"><label class="flbl">Name in the group report</label><input class="finp" id="grpName" maxlength="80" placeholder="e.g. Sairah Singapore"></div>
+        <div class="fgrp" style="align-self:flex-end"><button class="btn btn-primary" id="grpAddBtn" onclick="grpAdd()">➕ Add company</button></div></div>
+    </div>
+    <div class="card" style="margin-top:12px;padding:14px">
+      <div style="font-weight:700;margin-bottom:6px">🔗 Link this company to a parent</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Gives a parent company's group report this company's figures: the month totals of the books, sales, cash, what customers owe and what waits for approval. Nothing else, and nobody at the parent signs in here.</div>
+      <div style="font-size:12px;margin-bottom:8px">${link && link.linked ? `✅ A link code was made on ${_esc(String(link.createdAt).slice(0, 10))}${link.byName ? ' by ' + _esc(link.byName) : ''}.${link.lastAskedAt ? ` The parent last read the figures on ${_esc(String(link.lastAskedAt).slice(0, 16).replace('T', ' '))} (UTC).` : ' The parent has not read the figures yet.'}` : 'Not linked.'}</div>
+      <div id="grpCodeOut"></div>
+      <button class="btn btn-ghost" onclick="grpMakeCode()">${link && link.linked ? '🔁 Make a new code (the old one stops working)' : '🔑 Make a link code'}</button>
+      ${link && link.linked ? `<button class="btn btn-danger" style="margin-left:6px" onclick="grpUnlink()">Stop sharing</button>` : ''}
+    </div>
+    <div class="card" style="margin-top:12px;padding:14px">
+      <div style="font-weight:700;margin-bottom:6px">🔁 Customers and suppliers that are group companies</div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">Sales to them and what they owe (or we owe them) are taken out of the group report, so the group does not count money it owes itself.</div>
+      <div class="frow"><div class="fgrp"><label class="flbl">Customers (outlets)</label><input class="finp" placeholder="Search…" oninput="grpFilterOuts(this.value)" style="margin-bottom:4px"><select class="finp" id="grpOuts" multiple size="7">${window.__grpOuts.map(o => `<option value="${_esc(o.id)}"${chosenO.has(o.id) ? ' selected' : ''}>${_esc(o.name)}</option>`).join('')}</select></div>
+        <div class="fgrp"><label class="flbl">Suppliers</label><select class="finp" id="grpSups" multiple size="8">${sups.map(x => `<option value="${_esc(x.id)}"${chosenS.has(x.id) ? ' selected' : ''}>${_esc(x.name)}</option>`).join('')}</select></div></div>
+      <div style="font-size:11px;color:var(--tx3);margin-bottom:8px">Hold Ctrl (⌘ on a Mac) to choose more than one.</div>
+      <button class="btn btn-primary" onclick="grpSaveParties()">Save</button>
+    </div>`;
+  }
+  mc.innerHTML = `<div class="pbar"><div><div class="page-title">🌐 Group</div><div class="page-sub">${M.length + 1} compan${M.length ? 'ies' : 'y'} · in ${_esc(LOC.currency)}</div></div>
+      <div class="srch-bar"><input class="finp" type="month" id="grpFrom" value="${_esc(st.from)}" style="width:auto"><span style="color:var(--tx3)">to</span><input class="finp" type="month" id="grpTo" value="${_esc(st.to)}" style="width:auto">
+        <button class="btn btn-primary" id="grpRunBtn" onclick="grpRun()">📊 Show the group</button>${R ? '<button class="btn btn-ghost" onclick="grpCsv()">⬇️ CSV</button>' : ''}</div></div>
+    ${st.err ? `<div class="alert alert-red" style="margin-bottom:12px">${_esc(st.err)}</div>` : ''}
+    ${R && R.skipped.length ? `<div class="alert alert-red" style="margin-bottom:12px">Not in the figures: ${R.skipped.map(s => `<b>${_esc(s.name)}</b> (${_esc(s.why)})`).join(' · ')}</div>` : ''}
+    ${R && (st.odd || []).length ? `<div class="alert alert-blue" style="margin-bottom:12px">Some entries have no valid date and are left out: ${st.odd.map(o => `${_esc(o.name)} (${o.odd})`).join(', ')}. Fix them on the Journal page.</div>` : ''}
+    ${R ? kpi + `<div class="card" style="margin-bottom:12px"><div style="padding:10px 12px;font-weight:700">📈 Profit &amp; loss, ${_esc(R.from)} to ${_esc(R.to)}</div><div class="twrap"><table><thead>${head}</thead><tbody>${plRows}</tbody></table></div></div>
+      <div class="card"><div style="padding:10px 12px;font-weight:700">⚖️ Balance sheet at the end of ${_esc(R.to)}</div><div class="twrap"><table><thead>${head}</thead><tbody>${bsRows}</tbody></table></div>
+      <div style="font-size:11px;color:var(--tx3);padding:8px 12px">Eliminated: sales between group companies ${money(R.ic.sales)} (against cost of sales), receivables ${money(R.ic.receivable)} and payables ${money(R.ic.payable)}.${R.ic.difference ? ` The two sides differ by ${money(R.ic.difference)}: check that each company has recorded the same invoices.` : ''}${R.bs.rounding ? ` Rounding: ${money(R.bs.rounding)}.` : ''}</div></div>`
+      : `<div class="card" style="padding:30px;text-align:center;color:var(--tx3)">Choose the months and press 📊 Show the group. Each company is asked for its figures, which can take a few seconds.</div>`}
+    ${ownerHtml}`;
+};
+window.grpRun = async function() {
+  const st = window.__grpState, btn = document.getElementById('grpRunBtn');
+  st.from = document.getElementById('grpFrom').value; st.to = document.getElementById('grpTo').value;
+  try { window.Group.period(st.from, st.to); } catch (e) { return showToast(e.message, 'warn'); }
+  btn.disabled = true; btn.textContent = 'Asking each company…';
+  try { const j = await _grpPost('/report', { from: st.from, to: st.to }); st.report = j.report; st.odd = j.odd || []; st.err = ''; }
+  catch (e) { st.err = e.message; st.report = null; }
+  groupPage();
+};
+window.grpCsv = function() {
+  const R = window.__grpState.report; if (!R) return;
+  const blob = new Blob(['\ufeff' + window.Group.csv(R)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `group-${R.from}-${R.to}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+window.grpAdd = async function() {
+  const code = document.getElementById('grpCode').value.trim(), name = document.getElementById('grpName').value.trim();
+  if (!window.Group.parseCode(code)) return showToast('Paste the link code (it starts with G1.)', 'warn');
+  const btn = document.getElementById('grpAddBtn'); btn.disabled = true;
+  try { const j = await _grpPost('/add', { code, name }); showToast(`${j.name} added to the group (${j.currency}) ✓`, 'success'); groupPage(); }
+  catch (e) { btn.disabled = false; showToast(e.message, 'error'); }
+};
+window.grpRemove = async function(id) {
+  if (!confirm('Remove this company from the group? Its figures stop showing here. You need a new code from it to add it again.')) return;
+  try { await _grpPost('/remove', { projectId: id }); showToast('Removed ✓', 'success'); groupPage(); } catch (e) { showToast(e.message, 'error'); }
+};
+window.grpMakeCode = async function() {
+  if (!confirm('Make a link code? Anyone with the code can read this company\'s figures in a group report. Send it only to the parent company\'s owner. A code made before stops working.')) return;
+  try {
+    const j = await _grpPost('/link');
+    document.getElementById('grpCodeOut').innerHTML = `<div class="alert alert-blue" style="margin-bottom:8px">Send this code to the parent company's owner. It is shown only now.<div style="font-family:'DM Mono',monospace;font-size:11px;word-break:break-all;margin:6px 0;user-select:all">${_esc(j.code)}</div><button class="btn btn-ghost" style="padding:4px 9px;font-size:11px" onclick="navigator.clipboard.writeText('${_esc(j.code)}').then(()=>showToast('Copied ✓','success'))">📋 Copy</button></div>`;
+  } catch (e) { showToast(e.message, 'error'); }
+};
+window.grpUnlink = async function() {
+  if (!confirm('Stop sharing this company\'s figures with the parent? Its group report stops showing this company.')) return;
+  try { await _grpPost('/unlink'); showToast('Sharing stopped ✓', 'success'); groupPage(); } catch (e) { showToast(e.message, 'error'); }
+};
+window.grpFilterOuts = function(q) {
+  const el = document.getElementById('grpOuts'); if (!el) return;
+  const t = String(q || '').toLowerCase();
+  for (const o of el.options) o.hidden = !!t && !o.textContent.toLowerCase().includes(t) && !o.selected;
+};
+window.grpSaveParties = async function() {
+  const pick = (id) => [...document.getElementById(id).selectedOptions].map(o => o.value);
+  const outlets = pick('grpOuts'), suppliers = pick('grpSups');
+  if (outlets.length > 100 || suppliers.length > 100) return showToast('At most 100 of each', 'warn');
+  try {
+    await setDoc(doc(_db, C('config'), 'groupParties'), { outlets, suppliers, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast(`Saved ✓ — ${outlets.length} customer(s), ${suppliers.length} supplier(s)`, 'success');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 
 // ── 🔒 Security (/vendor/security.js; functions securityApi) ──
 // The company's policy (config/security, the owner edits it), sign-ins with

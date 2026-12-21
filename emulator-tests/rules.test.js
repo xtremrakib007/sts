@@ -2412,3 +2412,26 @@ describe('Foreign-currency bills and payments (js/fx.js)', () => {
     await assertSucceeds(setDoc(doc(as('owner'), 'stsb_supplier_payments/fp3'), { supplierId: 's', amount: 100 }), 'in our own currency, as before');
   });
 });
+
+describe('Group: link keys stay on the server', () => {
+  test('nobody reads or writes the keys; the Director and the owner see the companies', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'stsb_group_link/state'), { keyHash: 'x' });
+      await setDoc(doc(c.firestore(), 'stsb_group_keys/acme-sg'), { key: 'k' });
+      await setDoc(doc(c.firestore(), 'stsb_group_members/acme-sg'), { name: 'Acme SG', currency: 'SGD' });
+      await setDoc(doc(c.firestore(), 'stsb_config/groupParties'), { outlets: ['o1'], suppliers: [] });
+    });
+    for (const u of ['owner', 'director', 'finance', 'rep']) {
+      await assertFails(getDoc(doc(as(u), 'stsb_group_link/state')), u);
+      await assertFails(getDoc(doc(as(u), 'stsb_group_keys/acme-sg')), u);
+      await assertFails(setDoc(doc(as(u), 'stsb_group_keys/evil'), { key: 'k' }), u);
+    }
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_group_members/acme-sg')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_group_members/acme-sg')));
+    await assertFails(getDoc(doc(as('finance'), 'stsb_group_members/acme-sg')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_group_members/evil'), { name: 'x' }), 'only the server adds, after checking the code');
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_config/groupParties')));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_config/groupParties'), { outlets: [], suppliers: ['s1'] }));
+    await assertFails(setDoc(doc(as('director'), 'stsb_config/groupParties'), { outlets: [], suppliers: [] }), 'the Director only reads');
+  });
+});

@@ -49,7 +49,7 @@
   const APP_CORE = new Set(['users', 'products', 'catalogue', 'zones', 'staffChat', 'auditLog', 'dataExport', 'errorLog', 'myhr', 'shopChats']);
   // Without the ERP, its back office stays for the website, POS and WhatsApp:
   // products, stock, orders, settings and the security pages.
-  const ERP_CORE = new Set(['dashboard', 'products', 'inventory', 'salesOrders', 'settings', 'auditTrail', 'accessReview', 'security', 'syncMonitor', 'staffChat', 'shopChats', 'waInbox', 'waCampaigns']);
+  const ERP_CORE = new Set(['dashboard', 'products', 'inventory', 'salesOrders', 'settings', 'auditTrail', 'accessReview', 'security', 'group', 'syncMonitor', 'staffChat', 'shopChats', 'waInbox', 'waCampaigns']);
   const BACK_OFFICE = ['erp', 'shop', 'pos', 'whatsapp'];
   const STAFF_SKIP = new Set(['customer']);
   const INACTIVE = new Set(['inactive', 'disabled', 'deleted', 'left', 'over_limit']);

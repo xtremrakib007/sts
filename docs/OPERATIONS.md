@@ -1286,3 +1286,26 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - Foreign bills are paid one at a time. A payment to a supplier as a whole, and a payment run, cover only bills in the company's own currency.
   - The approval limit applies to the bill value cleared.
 - **Month-end:** 💱 Exchange rates lists the foreign bills still owed, what they are worth at today's rates, and the unrealised gain or loss. Nothing is posted automatically; to show it in the month's figures, make a journal entry.
+
+## 63. Group of companies (ERP → 🌐 Group)
+
+- **What it is:** a parent company sees its subsidiaries as one group. Each company keeps its own copy of the system, its own currency and its own staff. Nobody from the parent signs in to a subsidiary.
+- **Linking a company (once):**
+  1. In the **subsidiary's** ERP, its owner opens 🌐 Group → **🔑 Make a link code** and sends the code to the parent's owner. The code is shown only once.
+  2. In the **parent's** ERP, its owner pastes the code under **Companies in this group**, gives the company a name, and presses ➕ Add company. The subsidiary is asked for its figures straight away, to check the code.
+  - Making a new code stops the old one. **Stop sharing** in the subsidiary ends the link. **Remove** in the parent takes the company out.
+- **What a subsidiary shares:** the month totals of its books, its sales, cash and bank, what customers owe and what is overdue, what it owes suppliers, how many approvals are waiting, and what group companies owe or bought. No customer lists, invoices or staff are shared.
+- **The group report (Director and owner of the parent):** choose the months and press 📊 Show the group.
+  - **Each company:** sales, cash, money owed and overdue, side by side.
+  - **Profit & loss and balance sheet:** one column per company, eliminations, and the group total.
+  - **Currencies:** everything is in the parent's currency, using the rates in 💱 Exchange rates (Supplier Bills). Profit & loss uses the average of the rates in the period; the balance sheet uses the rate on the last day.
+  - A company with no rate, or that doesn't answer, is left out and named at the top.
+  - **⬇️ CSV** exports the report for Excel.
+- **Sales between group companies:** in each company, the owner marks which customers (outlets) and suppliers are group companies (🌐 Group, at the bottom). The report then takes out:
+  - sales to group companies, against cost of sales;
+  - what group companies owe each other (receivables against payables).
+  - If the two sides don't match, the difference is shown as **Intercompany difference (to check)**, usually because one company hasn't recorded an invoice yet.
+- **Limits:**
+  - at most 30 companies and 36 months at a time;
+  - entries without a valid date are left out and named;
+  - unrealised profit on stock still held by a group company is not taken out.

@@ -5543,3 +5543,183 @@ exports.securityLogCleanup = functions.pubsub.schedule('40 3 * * *').timeZone(LO
   console.log(`[security] ${n} old records removed`);
   return null;
 });
+
+// ─────────────────────────────────────────────────────────────
+// GROUP (functions/group.js): a parent sees its subsidiaries — each its own
+// copy in its own Firebase project — as one group.
+//   In a subsidiary: the owner makes a link code (/link); its key is kept
+//   only as a hash (stsb_group_link/state). The parent asks for figures
+//   with that key (/figures): month totals of the books, what group
+//   companies owe and bought, head-office numbers. Nothing else is shared.
+//   In the parent: the owner adds a company with its code (/add); the key
+//   is kept server-only (stsb_group_keys). The Director and the owner read
+//   the group report (/report), worked out here in the parent's currency.
+// ─────────────────────────────────────────────────────────────
+const GRP = require('./group');
+const _projectId = () => process.env.GCLOUD_PROJECT || (admin.app().options || {}).projectId || '';
+const _sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const _grpLink = () => db().doc(`${erp.erpCol('group_link')}/state`);
+const _grpMembers = () => db().collection(erp.erpCol('group_members'));
+const _grpKeys = () => db().collection(erp.erpCol('group_keys'));
+
+async function _grpWho(req) {
+  const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+  if (!m) return null;
+  const tok = await admin.auth().verifyIdToken(m[1], true).catch(() => null);
+  if (!tok) return null;
+  const p = await _staffProfile(tok.uid);
+  const active = !p.status || p.status === 'active';
+  return { uid: tok.uid, name: p.name || tok.name || '', owner: active && AR.isOwner(p), director: active && AM.roleOf(p) === 'director' };
+}
+
+/** This company's figures for the months from..to, in its own currency. */
+async function _grpFigures(from, to) {
+  const P = GRP.period(from, to);
+  const start = `${P.from}-01`, end = GRP.lastDay(P.to), today = _todayLocal();
+  const [mDocs, company, parties, waits] = await Promise.all([
+    db().collection(erp.erpCol('journal_months')).get(),
+    db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
+    db().doc(`${erp.erpCol('config')}/groupParties`).get().catch(() => null),
+    db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get().catch(() => ({ size: 0 })),
+  ]);
+  const M = acc.readMonthDocs(mDocs.docs.map((d) => ({ id: d.id, v: d.data() })));
+  if (!M) throw new Error('The books are still being prepared (Accounting month totals)');
+  const F = GRP.figuresFromMonths(M.months, P.from, P.to);
+  const gp = (parties && parties.exists && parties.data()) || {};
+  const chunks = (a) => { const o = []; for (let i = 0; i < a.length; i += 30) o.push(a.slice(i, i + 30)); return o; };
+  const inList = async (col, field, ids) => (await Promise.all(chunks(ids).map((c) => db().collection(erp.erpCol(col)).where(field, 'in', c).get())))
+    .flatMap((s) => s.docs.map((d) => d.data()));
+  const outlets = (Array.isArray(gp.outlets) ? gp.outlets : []).filter((x) => typeof x === 'string').slice(0, 100);
+  const sups = (Array.isArray(gp.suppliers) ? gp.suppliers : []).filter((x) => typeof x === 'string').slice(0, 100);
+  const live = (v) => !['void', 'cancelled'].includes(v.status);
+  const bal = (v) => (v.balance !== undefined ? Number(v.balance) || 0 : v.status === 'paid' ? 0 : Number(v.total) || 0);
+  const icInv = outlets.length ? (await inList('invoices', 'outletId', outlets)).filter(live) : [];
+  const icBills = sups.length ? (await inList('purchase_invoices', 'supplierId', sups)).filter((v) => live(v) && AM.counts(v)) : [];
+  const overdue = (await db().collection(erp.erpCol('invoices')).where('dueDate', '<', today).get().catch(() => ({ docs: [] })))
+    .docs.map((d) => d.data()).filter((v) => live(v) && bal(v) > 0.005).reduce((t, v) => t + bal(v), 0);
+  const b = F.bs, pl = F.pl, n = (a) => Number(b[a]) || 0;
+  return {
+    name: (company && company.exists && company.get('name')) || _projectId(),
+    currency: LOC.currency,
+    pl, bs: b,
+    ic: {
+      sales: icInv.filter((v) => v.date >= start && v.date <= end).reduce((t, v) => t + (Number(v.total) || 0), 0),
+      receivable: icInv.reduce((t, v) => t + bal(v), 0),
+      payable: icBills.reduce((t, v) => t + bal(v), 0),
+    },
+    kpi: {
+      sales: -Object.entries(pl).filter(([a]) => acc.typeOf(Number(a)) === 'income').reduce((t, [, v]) => t + v, 0),
+      cash: n(1000) + n(1010), receivable: n(1100), overdue, payable: -n(2000), waiting: waits.size || 0,
+    },
+    odd: (M.odd || []).length,
+  };
+}
+
+/** Ask a member company for its figures (its key, 20 seconds at most). */
+async function _grpAsk(projectId, key, from, to) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(`https://us-central1-${projectId}.cloudfunctions.net/groupApi/figures`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Group-Key': key }, body: JSON.stringify({ from, to }), signal: ctl.signal,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `answered ${r.status}`);
+    return GRP.cleanFigures(j);
+  } catch (e) {
+    throw new Error(e.name === 'AbortError' ? 'did not answer in time' : e.message);
+  } finally { clearTimeout(t); }
+}
+
+exports.groupApi = functions.runWith({ timeoutSeconds: 120 }).https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+  const route = req.path.replace(/\/+$/, '');
+  const body = req.body || {};
+  const nowIso = new Date().toISOString();
+  try {
+    // ── Asked by the parent's server, with the link key ──
+    if (route === '/figures') {
+      const key = String(req.get('X-Group-Key') || '');
+      const st = await _grpLink().get();
+      const want = st.exists ? String(st.get('keyHash') || '') : '';
+      const got = _sha(key);
+      if (!GRP.isKey(key) || !want || want.length !== got.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))) {
+        res.status(403).json({ error: 'This company is not linked (or the link was made again)' });
+        return;
+      }
+      const f = await _grpFigures(String(body.from || ''), String(body.to || ''));
+      await _grpLink().set({ lastAskedAt: nowIso }, { merge: true });
+      res.json(f);
+      return;
+    }
+    const who = await _grpWho(req);
+    if (!who) { res.status(401).json({ error: 'Sign in again.' }); return; }
+    // ── In a subsidiary: the owner makes (or drops) the link code ──
+    if (route === '/status') {
+      if (!who.owner) { res.status(403).json({ error: 'Only the owner sees the link.' }); return; }
+      const st = await _grpLink().get();
+      res.json({ ok: true, linked: st.exists && !!st.get('keyHash'), createdAt: st.exists ? st.get('createdAt') || '' : '', byName: st.exists ? st.get('byName') || '' : '', lastAskedAt: st.exists ? st.get('lastAskedAt') || '' : '' });
+      return;
+    }
+    if (route === '/link' || route === '/unlink') {
+      if (!who.owner) { res.status(403).json({ error: 'Only the owner links the company to a group.' }); return; }
+      if (route === '/unlink') { await _grpLink().delete(); res.json({ ok: true }); return; }
+      const key = crypto.randomBytes(32).toString('hex');
+      await _grpLink().set({ keyHash: _sha(key), createdAt: nowIso, by: who.uid, byName: who.name });
+      res.json({ ok: true, code: GRP.makeCode(_projectId(), key) });
+      return;
+    }
+    // ── In the parent ──
+    if (route === '/add' || route === '/remove') {
+      if (!who.owner) { res.status(403).json({ error: 'Only the owner adds or removes group companies.' }); return; }
+      if (route === '/remove') {
+        const id = String(body.projectId || '');
+        if (!GRP.isProject(id)) { res.status(400).json({ error: 'Which company?' }); return; }
+        await Promise.all([_grpMembers().doc(id).delete(), _grpKeys().doc(id).delete()]);
+        res.json({ ok: true });
+        return;
+      }
+      const L = GRP.parseCode(body.code);
+      if (!L) { res.status(400).json({ error: 'That is not a link code (it starts with G1.)' }); return; }
+      if (L.projectId === _projectId()) { res.status(400).json({ error: 'That is this company\'s own code: this company is always in its group.' }); return; }
+      const count = (await _grpMembers().get()).size;
+      if (count >= GRP.MAX_COMPANIES) { res.status(400).json({ error: `At most ${GRP.MAX_COMPANIES} companies in a group` }); return; }
+      const m = nowIso.slice(0, 7);
+      const f = await _grpAsk(L.projectId, L.key, m, m).catch((e) => { throw Object.assign(new Error(`The company did not accept the code: ${e.message}`), { user: true }); });
+      const name = String(body.name || '').trim().slice(0, 80) || f.name || L.projectId;
+      await _grpKeys().doc(L.projectId).set({ key: L.key, at: nowIso });
+      await _grpMembers().doc(L.projectId).set({ projectId: L.projectId, name, currency: f.currency, addedAt: nowIso, addedBy: who.uid, addedByName: who.name });
+      res.json({ ok: true, name, currency: f.currency });
+      return;
+    }
+    if (route === '/report') {
+      if (!who.owner && !who.director) { res.status(403).json({ error: 'The Director and the owner see the group.' }); return; }
+      const from = String(body.from || ''), to = String(body.to || '');
+      GRP.period(from, to);
+      const [members, keys, rates] = await Promise.all([_grpMembers().get(), _grpKeys().get(), db().collection(erp.erpCol('fx_rates')).get()]);
+      const keyOf = new Map(keys.docs.map((d) => [d.id, d.get('key')]));
+      const me = _projectId();
+      const companies = await Promise.all([
+        _grpFigures(from, to).then((f) => ({ id: me, ...GRP.cleanFigures(f), parent: true })).catch((e) => ({ id: me, name: 'This company', error: e.message, parent: true })),
+        ...members.docs.map((d) => {
+          const v = d.data();
+          return _grpAsk(d.id, keyOf.get(d.id) || '', from, to).then((f) => ({ ...f, id: d.id, name: v.name || f.name }))
+            .catch((e) => ({ id: d.id, name: v.name || d.id, currency: v.currency || '', error: e.message }));
+        }),
+      ]);
+      const R = GRP.consolidate(companies, { currency: LOC.currency, from, to, rates: rates.docs.map((d) => d.data()) });
+      res.json({ ok: true, report: R, odd: companies.filter((c) => c.odd).map((c) => ({ id: c.id, name: c.name, odd: c.odd })) });
+      return;
+    }
+    res.status(404).json({ error: 'Not found' });
+  } catch (e) {
+    const user = e.user || /^(Choose|The first|At most|The books)/.test(e.message);
+    if (!user) console.error('[group]', e);
+    res.status(user ? 400 : 500).json({ error: user ? e.message : 'Something went wrong. Try again.' });
+  }
+});
