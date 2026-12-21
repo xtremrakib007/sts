@@ -97,13 +97,17 @@ function swapText(text, list) {
   return s;
 }
 
-/** The shop's company address and map link (src/lib/company.ts), from the profile; blank when it has none. */
+/**
+ * The shop's company address and map link (src/lib/company.ts), from the
+ * profile; blank when it has none. A company that signed up online has its
+ * address under contact (saas/provision.js), so that is used when company has none.
+ */
 const isCompanyFile = (rel) => /(^|\/)src\/lib\/company\.ts$/.test(rel);
 function setCompany(rel, text, dst) {
   if (!isCompanyFile(rel)) return text;
   const c = dst.company || {};
   return text
-    .replace(/export const ADDRESS =\s*[^;]*;/, `export const ADDRESS = ${JSON.stringify(c.address || '')};`)
+    .replace(/export const ADDRESS =\s*[^;]*;/, `export const ADDRESS = ${JSON.stringify(c.address || (dst.contact || {}).address || '')};`)
     .replace(/export const MAP_URL =\s*[^;]*;/, `export const MAP_URL = ${JSON.stringify(/^https:\/\//.test(c.mapUrl || '') ? c.mapUrl : '')};`)
     .replace(/export const CAREERS_URL =\s*[^;]*;/, `export const CAREERS_URL = ${JSON.stringify(/^https:\/\//.test(c.careersUrl || '') ? c.careersUrl : '')};`);
 }
