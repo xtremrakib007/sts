@@ -1583,6 +1583,25 @@ The ERP invoice shows it as its own line, "Urgent delivery charge (rented transp
 
 **On the online shop.** Checkout explains the charge before the customer picks ⚡ Urgent. Each time the quote moves (quoted, agreed, declined, not possible, sent), `shopOrderStatus` copies its state, charge and transporter to the shop order as `urgent` (`shop-sync.js` `shopUrgentPatch`; never the rental cost). Track your order then shows the quote, and an agreed charge is added to the total there. The shop's admin orders list shows the state next to URGENT.
 
+## 76. Route profit (ERP → 🛣️ Route profit)
+
+What each delivery route earns against what it costs to deliver, month by month. The Director, Finance, the Head of Accounts and the DIC see it, and the Director Dashboard shows **Delivery cost** as a share of sales.
+
+- **Drop:** one delivered order. The route is the outlet's route; orders without one are under "— No route —".
+- **Earnings:** the gross profit on what was delivered (delivered value minus the cost of goods from the stock ledger's sale entries), plus urgent delivery charges agreed and sent.
+- **Delivery cost**, in four parts:
+  - ⛽ **Road:** what delivery men spent on the road (fuel, toll, parking, repairs…), as written on their cash handover. It is shared over the routes they delivered that day.
+  - 🚚 **Vehicle:** expenses on the delivery-cost accounts (default 6300 Transport & fuel). An expense that names a route goes to it; the rest is shared by drops.
+  - 🧑‍✈️ **Pay:** the payslips (employer cost) of delivery men and drivers, shared over the routes each delivered that month. Office staff are not counted.
+  - ⚡ **Rental:** the rented transport for urgent orders (§75).
+- **Smallest worthwhile order:** the order whose gross profit covers the route's cost per drop (cost per drop ÷ gross margin), rounded up to 10.
+
+The server works the month out at 02:40 every night (and last month until the 10th) into `stsb_route_profit/{YYYY-MM}`; **🔄 Refresh** does it now (`myJobsApi/route-profit`, at most once a minute).
+
+**Minimum orders.** The Director or the Head of Accounts can type a minimum for each route (or **Use the suggestions**), tick **Warn reps…** and save (`stsb_config/routeProfit`). The Sales App then asks the rep to confirm an order below its route's minimum; it never blocks it. The online shop keeps its own single minimum order (shop admin → Settings).
+
+Notes on the page say what could not be put on a route (road spending on days without deliveries, expenses in a month without deliveries) and how many orders have no cost of goods in the ledger.
+
 ## 77. Changing a staff member's role (ERP → 👥 Staff roles; Sales App → Users → 🔁 Role)
 
 The owner, a **Director**, the **HR Manager** and **admins** change what a person does. Choose the new role, give a reason (and the zone, for field roles when the person has none), and press **Change role**.

@@ -3189,6 +3189,11 @@ service cloud.firestore {
         : dept == 'hr' ? ['hr_manager']
         : []);
     }
+    // 🚚 Route profit (functions/route-profit.js): only the server writes it.
+    match /stsb_route_profit/{month} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbFinance() || isStsbDic();
+      allow write: if false;
+    }
     // 📏 Scorecards (functions/scorecard.js): the same readers as the job lists.
     match /stsb_scorecards/{dept}/months/{month} {
       allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
@@ -3228,8 +3233,17 @@ service cloud.firestore {
         // Scorecard targets (ERP → ✅ My jobs → 🎯 Targets).
         || (configId == 'scorecard' && isStsbDirector())
         // The company's own QR for collections (js/merchant.js): delivery staff show it.
-        || (configId == 'merchant' && (isStfmUser() || isStsbFinance() || isStsbDirector()));
+        || (configId == 'merchant' && (isStfmUser() || isStsbFinance() || isStsbDirector()))
+        // Route profit: delivery-cost accounts and minimum orders (the Sales App warns reps below them).
+        || (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()));
       allow create, update, delete: if isStsbERPAdmin();
+      // 🚚 Route profit settings: the Director and the Head of Accounts.
+      allow create, update: if configId == 'routeProfit' && (isStsbDirector() || stsbActive('head_of_accounts'))
+        && request.resource.data.keys().hasOnly(['accounts', 'minOn', 'minOrders', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.get('accounts', []) is list && request.resource.data.get('accounts', []).size() <= 10
+        && request.resource.data.get('minOn', false) is bool
+        && request.resource.data.get('minOrders', {}) is map && request.resource.data.get('minOrders', {}).size() <= 200
+        && request.resource.data.updatedBy == request.auth.uid;
       // The Director and the Head of Accounts keep the merchant settings
       // (never keys or card numbers: the form keeps ids and approvals only).
       allow create, update: if configId == 'merchant' && (isStsbDirector() || stsbActive('head_of_accounts'))

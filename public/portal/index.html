@@ -718,6 +718,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/merchant.js"></script>
 <script defer src="/vendor/delivery-feedback.js"></script>
 <script defer src="/vendor/urgent-delivery.js"></script>
+<script defer src="/vendor/route-profit.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1123,16 +1124,16 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
   store: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'repTargets', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1426,6 +1427,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="deliveryCases" onclick="goPage('deliveryCases')"><span class="ico">🚚</span> Customer problems</div>
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch &amp; Top Sheet</div>
       <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
+      <div class="sb-item" data-page="routeProfit" onclick="goPage('routeProfit')"><span class="ico">🛣️</span> Route profit</div>
       <div class="sb-section">Warehouse</div>
       <div class="sb-item" data-page="picking" onclick="goPage('picking')"><span class="ico">📦</span> Picking &amp; Packing</div>
       <div class="sb-item" data-page="inventory" onclick="goPage('inventory')"><span class="ico">🏬</span> Stock Levels</div>
@@ -1496,6 +1498,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="urgentDeliveries" onclick="goPage('urgentDeliveries')"><span class="ico">⚡</span> Urgent deliveries</div>
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch & Delivery</div>
       <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
+      <div class="sb-item" data-page="routeProfit" onclick="goPage('routeProfit')"><span class="ico">🛣️</span> Route profit</div>
       <div class="sb-item" data-page="returns" onclick="goPage('returns')"><span class="ico">↩️</span> Returns</div>
       <div class="sb-item" data-page="reorder" onclick="goPage('reorder')"><span class="ico">🧮</span> Reorder Suggestions</div>
       <div class="sb-item" data-page="hqOrders" onclick="goPage('hqOrders')"><span class="ico">🛒</span> HQ Orders</div>
@@ -1602,6 +1605,7 @@ const pageConfig = {
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
   urgentDeliveries:{title:'Urgent deliveries (rented transport)', icon:'⚡', action:null},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
+  routeProfit: {title:'Route profit', icon:'🛣️', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
   salesOrders:    {title:'Sales Orders',    icon:'📋', action:null},
   discounts:      {title:'Discount Queue',  icon:'🏷️', action:null},
@@ -1754,6 +1758,7 @@ window.goPage = function(page) {
     outletFeedback: () => window.outletFeedback(),
     deliveryCases: () => window.deliveryCases(),
     urgentDeliveries: () => window.urgentDeliveries(),
+    routeProfit: () => window.routeProfit(),
     mustSell: () => window.mustSellPage(), quietOutlets: () => window.quietOutletsPage(),
     freezers: () => window.freezers(),
     cashHandover: () => window.cashHandover(),
@@ -8310,6 +8315,8 @@ window.directorDashPage = async function() {
       `<div style="font-size:12px;color:var(--tx2)">About <b style="color:var(--red)">${fmt(QOD.rec.reduce((s, h) => s + (Number(h.monthly) || 0), 0))}</b> a month at risk · ${QOD.rec.filter(h => h.level === 'lost').length} lost · ${QOD.rec.filter(h => !h.reason).length} not asked why</div>`
       + `<div style="font-size:12px;margin-top:6px;color:var(--acc)">🎉 ${QOD.wins.length} won back this month${QOD.wins.length ? ` (${fmt(QOD.wins.reduce((s, w) => s + (Number(w.monthly) || 0), 0))}/month)` : ''}</div>`
       + rows(QOD.rec.slice().sort((a, b) => b.monthly - a.monthly).slice(0, 4), h => `<tr><td style="font-size:12px">${_esc(h.outletName)}</td><td style="font-size:11px;color:var(--tx3)">${h.since} d · ${_esc(h.repName || '')}</td><td style="text-align:right;font-size:12px">${fmt(h.monthly)}</td></tr>`), 'quietOutlets');
+    // 🛣️ Route profit: delivery cost as a share of sales this month (server figures).
+    const RPD = window.RouteProfit ? RouteProfit.dashLine(await getDoc(doc(_db, C('route_profit'), today.slice(0, 7))).then(s => s.exists() ? s.data() : null).catch(_soft(() => null, 'Route profit'))) : null;
     // Credit review: credit given vs used, and the suggestions waiting (server count).
     const CRV = await getDoc(doc(_db, C('credit_review'), 'latest')).then(s => s.exists() ? s.data() : null).catch(_soft(() => null, 'Credit review'));
     const crCard = !CRV || !CRV.outlets ? '' : card(`💳 Customer credit · ${CRV.pct === null || CRV.pct === undefined ? '—' : CRV.pct + '%'} used`,
@@ -8359,6 +8366,7 @@ window.directorDashPage = async function() {
         ${tile('Gross margin', R.profit.margin === null ? '—' : R.profit.margin.toFixed(1) + '%', `${fmt(R.profit.gross)} gross profit`, 'var(--acc)', 'finReports')}
         ${tile('Expenses', fmt(R.expenses), '', 'var(--ylw)', 'expenses')}
         ${tile('Profit after expenses', fmt(R.profit.net), 'gross profit − expenses (rough)', R.profit.net >= 0 ? 'var(--acc)' : 'var(--red)', 'finReports')}
+        ${RPD ? tile('Delivery cost', RPD.costPct == null ? '—' : RPD.costPct.toFixed(1) + '%', `of sales · ${fmt(RPD.costPerDrop)} a drop${RPD.losing ? ` · ${RPD.losing} route${RPD.losing === 1 ? '' : 's'} losing money` : ''}`, RPD.losing ? 'var(--red)' : 'var(--ylw)', 'routeProfit') : ''}
       </div>
       ${sect('Money')}
       <div class="kpi-grid">
@@ -10826,6 +10834,123 @@ window.dcResolve = async function(id) {
     showToast('Resolved ✓', 'success');
     deliveryCases();
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
+// ── 🛣️ Route profit (/vendor/route-profit.js) ──
+// What each delivery route earns against what it costs to deliver (road
+// spending on handovers, vehicle and transport expenses, delivery staff pay,
+// rented transport for urgent orders). The server works the month out into
+// stsb_route_profit/{YYYY-MM} every night; Refresh does it now.
+// The Director and the Head of Accounts set the delivery-cost accounts and
+// can save each route's smallest worthwhile order as its minimum order: the
+// Sales App then warns the rep below it.
+const _rpCanSet = () => !_limited() || ['director', 'accounts'].includes(_appRole);
+window.routeProfit = async function(month) {
+  month = month || window.__rpMonth || _localDate().slice(0, 7); window.__rpMonth = month;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof RouteProfit === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  try {
+    const [snap, cfgSnap] = await Promise.all([
+      getDoc(doc(_db, C('route_profit'), month)).catch(_soft(() => null, 'Route profit')),
+      getDoc(doc(_db, C('config'), 'routeProfit')).catch(_soft(() => null, 'Route profit settings')),
+    ]);
+    const R = snap && snap.exists() ? snap.data() : null;
+    const cfg = cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {};
+    window.__rpData = R; window.__rpCfg = cfg;
+    const mins = cfg.minOrders || {};
+    const can = _rpCanSet();
+    const pct = v => v == null ? '—' : Number(v).toFixed(1) + '%';
+    const kpi = (label, val, color, sub) => `<div class="kpi" style="--kpi-color:${color}"><div class="kpi-val">${val}</div><div class="kpi-lbl">${label}${sub ? `<div style="font-size:10px;color:var(--tx3)">${sub}</div>` : ''}</div></div>`;
+    const t = R && R.totals;
+    const cells = r => {
+      const saved = _n(mins[r.route]);
+      const minCell = r.route === 'All routes' ? '' : can
+        ? `<input class="finp rp-min" data-route="${_esc(r.route)}" type="number" min="0" step="10" value="${saved || ''}" placeholder="${r.minOrder || ''}" style="width:90px;padding:4px 6px">`
+        : (saved ? fmt(saved) : (r.minOrder ? `<span style="color:var(--tx3)">${fmt(r.minOrder)}</span>` : '—'));
+      return `<td style="text-align:right">${r.drops}</td><td style="text-align:right">${r.outlets}</td>
+        <td style="text-align:right">${fmt(r.sales)}</td>
+        <td style="text-align:right">${fmt(r.gross)}<div style="font-size:10px;color:var(--tx3)">${pct(r.marginPct)}${r.noCost ? ` · ${r.noCost} without cost` : ''}</div></td>
+        <td style="text-align:right">${fmt(r.costs.road)}</td><td style="text-align:right">${fmt(r.costs.vehicle)}</td>
+        <td style="text-align:right">${fmt(r.costs.pay)}</td><td style="text-align:right">${fmt(r.costs.rental)}${r.urgentCharges ? `<div style="font-size:10px;color:var(--acc)">+${fmt(r.urgentCharges)} charged</div>` : ''}</td>
+        <td style="text-align:right;font-weight:700">${fmt(r.cost)}<div style="font-size:10px;color:var(--tx3)">${pct(r.costPct)} of sales</div></td>
+        <td style="text-align:right">${fmt(r.costPerDrop)}</td><td style="text-align:right">${fmt(r.avgOrder)}</td>
+        <td style="text-align:right;font-weight:700;color:${r.profit < 0 ? 'var(--red)' : 'var(--acc)'}">${fmt(r.profit)}</td>
+        <td style="text-align:right">${minCell}</td>`;
+    };
+    const table = R && R.routes.length ? `<div class="card" style="margin-bottom:12px"><div class="twrap"><table><thead><tr>
+        <th>Route</th><th style="text-align:right">Drops</th><th style="text-align:right">Outlets</th><th style="text-align:right">Delivered</th><th style="text-align:right">Gross profit</th>
+        <th style="text-align:right">⛽ Road</th><th style="text-align:right">🚚 Vehicle</th><th style="text-align:right">🧑‍✈️ Pay</th><th style="text-align:right">⚡ Rental</th>
+        <th style="text-align:right">Delivery cost</th><th style="text-align:right">Cost per drop</th><th style="text-align:right">Avg order</th><th style="text-align:right">Profit after delivery</th>
+        <th style="text-align:right" title="The order whose gross profit covers the cost per drop. Saved values are the minimum order; grey is the suggestion.">Smallest worthwhile order</th></tr></thead><tbody>
+        ${R.routes.map(r => `<tr${r.losing ? ' style="background:rgba(239,68,68,.06)"' : ''}><td><strong>${_esc(r.route)}</strong>${r.losing ? ' <span class="badge badge-red">Losing money</span>' : ''}</td>${cells(r)}</tr>`).join('')}
+        <tr style="font-weight:700;border-top:2px solid var(--bdr)"><td>All routes</td>${cells(t)}</tr></tbody></table></div></div>`
+      : `<div class="card" style="padding:20px;margin-bottom:12px;color:var(--tx3)">${R ? 'No deliveries this month yet.' : 'Not worked out yet for this month — press 🔄 Refresh.'}</div>`;
+    const notes = R ? [
+      R.unallocated && R.unallocated.road ? `${fmt(R.unallocated.road)} of road spending was on days with no deliveries, so it is not on any route.` : '',
+      R.unallocated && R.unallocated.vehicle ? `${fmt(R.unallocated.vehicle)} of vehicle expenses had no deliveries to share over.` : '',
+      t && t.noCost ? `${t.noCost} delivered order(s) have no cost of goods in the stock ledger, so their gross profit counts the full value.` : '',
+    ].filter(Boolean) : [];
+    const settings = can ? `<div class="card" style="padding:14px;margin-bottom:12px">
+        <div style="font-weight:700;margin-bottom:8px">⚙️ Settings</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+          <div><label class="flbl">Expense accounts counted as delivery cost</label><input class="finp" id="rpAccounts" value="${_esc((cfg.accounts || RouteProfit.DEFAULT_ACCOUNTS).join(', '))}" style="width:200px"><div style="font-size:11px;color:var(--tx3)">Account numbers, separated by commas (6300 Transport &amp; fuel).</div></div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpMinOn"${cfg.minOn ? ' checked' : ''}> Warn reps in the Sales App when an order is below the minimum for its route</label>
+          <button class="btn btn-ghost" onclick="rpUseSuggested()">Use the suggestions</button>
+          <button class="btn btn-primary" onclick="rpSave()">💾 Save settings and minimums</button>
+        </div></div>` : '';
+    const months = [0, 1, 2, 3, 4, 5].map(i => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); return _localDate(d).slice(0, 7); });
+    mc.innerHTML = `
+      <div class="pbar"><div><div class="page-title">Route profit</div><div class="page-sub">What each route earns against what it costs to deliver${R && R.at ? ' · worked out ' + _esc(new Date(R.at).toLocaleString(LOC.locale)) : ''}</div></div>
+        <div class="srch-bar"><select class="finp" style="width:auto" onchange="routeProfit(this.value)">${months.map(m => `<option value="${m}"${m === month ? ' selected' : ''}>${m}</option>`).join('')}</select>
+          <button class="btn btn-ghost" onclick="rpRefresh()">🔄 Refresh</button>${R ? '<button class="btn btn-ghost" onclick="rpExport()">⬇️ Excel</button>' : ''}</div></div>
+      ${t ? `<div class="kpi-grid" style="margin-bottom:14px">${kpi('Drops', t.drops, 'var(--blu)')}${kpi('Delivered', fmt(t.sales), 'var(--acc)')}${kpi('Delivery cost', fmt(t.cost), 'var(--ylw)', pct(t.costPct) + ' of sales')}${kpi('Cost per drop', fmt(t.costPerDrop), 'var(--ylw)')}${kpi('Profit after delivery', fmt(t.profit), t.profit < 0 ? 'var(--red)' : 'var(--acc)')}${kpi('Routes losing money', (R.losing || []).length, (R.losing || []).length ? 'var(--red)' : 'var(--acc)')}</div>` : ''}
+      ${table}
+      ${notes.length ? `<div class="card" style="padding:12px 14px;margin-bottom:12px;font-size:12.5px;color:var(--tx2)">${notes.map(x => `<div>• ${_esc(x)}</div>`).join('')}</div>` : ''}
+      ${settings}
+      <div style="font-size:12px;color:var(--tx3)">A drop is one delivered order. Road spending comes from the delivery men's cash handovers; pay from approved payslips of delivery men and drivers; rental from urgent orders sent by rented transport.</div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px;color:var(--red)">Could not load route profit: ${_esc(e.message || e)}</div>`; }
+};
+window.rpRefresh = async function() {
+  try {
+    showToast('Working out route profit…', 'info');
+    const t = await _auth.currentUser.getIdToken();
+    const r = await fetch(`https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/myJobsApi/route-profit`, { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ month: window.__rpMonth }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`);
+    if (j.fresh === false) showToast('Worked out less than a minute ago', 'info');
+    routeProfit(window.__rpMonth);
+  } catch (e) { showToast('Could not refresh: ' + e.message, 'error'); }
+};
+window.rpUseSuggested = function() {
+  const R = window.__rpData;
+  if (!R) return;
+  const by = Object.fromEntries(R.routes.map(r => [r.route, r.minOrder]));
+  document.querySelectorAll('.rp-min').forEach(el => { if (by[el.dataset.route]) el.value = by[el.dataset.route]; });
+  showToast('Suggestions filled in — press Save to keep them', 'info');
+};
+window.rpSave = async function() {
+  const accounts = [...new Set(document.getElementById('rpAccounts').value.split(/[,\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 10);
+  if (!accounts.length) { showToast('Enter at least one expense account', 'error'); return; }
+  const raw = { ...((window.__rpCfg || {}).minOrders || {}) };
+  document.querySelectorAll('.rp-min').forEach(el => { raw[el.dataset.route] = el.value; });
+  const minOrders = RouteProfit.cleanMinOrders(raw);
+  const minOn = document.getElementById('rpMinOn').checked;
+  if (minOn && !Object.keys(minOrders).length) { showToast('Set at least one minimum order first', 'error'); return; }
+  try {
+    await setDoc(doc(_db, C('config'), 'routeProfit'), { accounts, minOn, minOrders, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast('Saved', 'success');
+    routeProfit(window.__rpMonth);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.rpExport = async function() {
+  const R = window.__rpData; if (!R) return;
+  const header = ['Route', 'Drops', 'Outlets', 'Delivered', 'Cost of goods', 'Gross profit', 'Margin %', 'Road', 'Vehicle', 'Pay', 'Rental', 'Urgent charges', 'Delivery cost', 'Cost % of sales', 'Cost per drop', 'Avg order', 'Profit after delivery', 'Smallest worthwhile order'];
+  const line = r => [r.route, r.drops, r.outlets, r.sales, r.cogs, r.gross, r.marginPct ?? '', r.costs.road, r.costs.vehicle, r.costs.pay, r.costs.rental, r.urgentCharges, r.cost, r.costPct ?? '', r.costPerDrop, r.avgOrder, r.profit, r.minOrder ?? ''];
+  const rows = [...R.routes.map(line), line(R.totals)];
+  const name = `route-profit-${R.month}`;
+  if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
+  await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' || v == null ? null : v))], name + '.xlsx');
 };
 
 // ── 👥 Staff roles (/vendor/role-change.js) ──
