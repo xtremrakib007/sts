@@ -3076,6 +3076,11 @@ service cloud.firestore {
         : dept == 'hr' ? ['hr_manager']
         : []);
     }
+    // 📏 Scorecards (functions/scorecard.js): the same readers as the job lists.
+    match /stsb_scorecards/{dept}/months/{month} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
+      allow write: if false;
+    }
     match /stsb_jobs/{dept} {
       allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
       allow write: if false;
@@ -3104,8 +3109,14 @@ service cloud.firestore {
         // Customers billed in another currency (js/fx.js, 💱 Exchange rates).
         || (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()))
         // The language each customer's invoices and receipts print in.
-        || (configId == 'customerLanguages' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbStoreman()));
+        || (configId == 'customerLanguages' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbStoreman()))
+        // Scorecard targets (ERP → ✅ My jobs → 🎯 Targets).
+        || (configId == 'scorecard' && isStsbDirector());
       allow create, update, delete: if isStsbERPAdmin();
+      // The Director sets the scorecard targets (not the Monday push switch).
+      allow create, update: if configId == 'scorecard' && isStsbDirector()
+        && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasOnly(['targets', 'updatedBy', 'updatedAt'])
+        && request.resource.data.updatedBy == request.auth.uid;
       // The Head of Accounts sets the three-way match tolerance.
       allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');
     }
