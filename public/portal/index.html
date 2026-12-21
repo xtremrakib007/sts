@@ -714,6 +714,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/scorecard.js"></script>
 <script defer src="/vendor/supply-stop.js"></script>
 <script defer src="/vendor/targets.js"></script>
+<script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
 <script defer src="/vendor/three-way-match.js"></script>
@@ -7002,6 +7003,46 @@ window.adExport = async function() {
   const cells = rows => [rows[0].map(v => ({ value: v, fontWeight: 'bold' })), ...rows.slice(1).map(r => r.map(v => v === '' ? null : v))];
   const out = window.writeXlsxFile([{ data: cells(steps), sheet: 'By step', stickyRowsCount: 1 }, { data: cells(people), sheet: 'By person', stickyRowsCount: 1 }]);
   if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
+// ── Download all our data (/vendor/data-export.js): one workbook, a sheet a kind ──
+async function _exRead(src) {
+  const [kind, name] = src.split(':');
+  const snap = await getDocs(collection(_db, kind === 'erp' ? C(name) : name));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+window.exportAllData = async function() {
+  const E = window.DataExport, st = document.getElementById('exStatus'), btn = document.getElementById('exBtn');
+  if (!E) return showToast('Still loading — try again in a moment', 'warn');
+  const say = (m) => { if (st) st.textContent = m; };
+  if (btn) btn.disabled = true;
+  const sheets = [], missing = [];
+  try {
+    for (const set of E.SETS) {
+      say('Reading ' + set.sheet + '…');
+      const got = await Promise.allSettled(set.src.map(_exRead));
+      const ok = got.filter(g => g.status === 'fulfilled').map(g => g.value);
+      if (!ok.length) { missing.push(set.sheet); continue; }
+      const docs = E.merge(ok);
+      sheets.push({ sheet: set.sheet, rows: E.table(docs, set.first) });
+      if (set.key === 'orders') sheets.push({ sheet: 'Order lines', rows: E.orderLines(docs) });
+    }
+    if (!sheets.length) { say('Nothing could be read with your access.'); return; }
+    const co = (await getDoc(doc(_db, C('config'), 'company')).catch(_soft(() => null)))?.data() || {};
+    const name = E.fileName(co.name || _tenant?.name, _localDate());
+    say('Making the Excel file…');
+    if (typeof window.writeXlsxFile === 'function') {
+      const data = sheets.map(x => ({ sheet: x.sheet, stickyRowsCount: 1, data: [x.rows[0].map(v => ({ value: v, fontWeight: 'bold' })), ...x.rows.slice(1).map(r => r.map(v => v === '' ? null : v))] }));
+      const out = window.writeXlsxFile(data);
+      if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+    } else {
+      for (const x of sheets) _downloadCsv(name + '-' + x.sheet.toLowerCase().replace(/\s+/g, '-') + '.csv', x.rows[0], x.rows.slice(1));
+    }
+    const count = sheets.map(x => x.sheet + ' ' + (x.rows.length - 1)).join(' · ');
+    say('✅ Downloaded: ' + count + (missing.length ? ' — Not included (you cannot open them): ' + missing.join(', ') : ''));
+  } catch (e) {
+    say('❌ ' + (e && e.message || e));
+  } finally { if (btn) btn.disabled = false; }
 };
 
 // ── Month-end Close (/vendor/period-close.js) ──
@@ -13502,6 +13543,12 @@ async function settings() {
     <div id="settWa" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waCard">Loading…</div></div>
     <div id="settWaOrders" style="display:none;max-width:680px"><div class="card" style="padding:22px" id="waoCard">Loading…</div></div>
     <div id="settSystem" style="display:none;max-width:560px">
+      <div class="card" style="padding:20px;margin-bottom:14px">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">📥 Download all our data</div>
+        <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">One Excel file with a sheet each for customers, products, orders and their lines, invoices, payments, stock, staff, suppliers, purchase invoices and expenses. Every field is included except passwords, log-in tokens and pictures. Keep it somewhere safe: it holds your customers' and staff's details.</div>
+        <button class="btn btn-primary" id="exBtn" onclick="exportAllData()">📥 Download all our data</button>
+        <div id="exStatus" style="font-size:12px;margin-top:10px"></div>
+      </div>
       <div class="card" style="padding:20px;margin-bottom:14px">
         <div style="font-size:13px;font-weight:700;margin-bottom:6px">⬇️ Past Sales App data</div>
         <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Orders and collections created before the live ERP sync are not in the ERP yet. Import them once (safe to repeat).</div>
