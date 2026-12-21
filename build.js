@@ -167,6 +167,7 @@ const VENDOR_FILES = {
   'js/must-sell.js': 'vendor/must-sell.js',
   'js/load-state.js': 'vendor/load-state.js',
   'functions/accounting.js': 'vendor/accounting.js',
+  'functions/group.js': 'vendor/group.js',
   'functions/approval-matrix.js': 'vendor/approval-matrix.js',
   'functions/acting.js': 'vendor/acting.js',
   'functions/director-dash.js': 'vendor/director-dash.js',

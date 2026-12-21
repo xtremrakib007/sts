@@ -315,3 +315,9 @@ A company buys **any one, any mix, or all** of five products. It is always its o
   - The region can't be changed once the database exists.
 - **App Check:** put the company's reCAPTCHA website key in `tenants.json` as `"security": { "appCheckSiteKey": "..." }`. `deploy.js` builds the apps with it. Without a key, App Check stays off for that company.
 - **The security policy** (idle sign-out, two-step sign-in, password length, office addresses) is set by each company's owner in ERP → 🔒 Security. See docs/OPERATIONS.md §61.
+
+## Groups of companies (stage 12)
+
+- A customer with several companies (for example one per country) buys a copy for each. Their owners then link them in ERP → 🌐 Group (docs/OPERATIONS.md §63). Nothing has to be set up on the platform.
+- The parent's server asks each subsidiary's `groupApi/figures` (`https://us-central1-<project>.cloudfunctions.net/groupApi`) with the key from its link code. The subsidiary keeps only a hash of the key.
+- Each company in a group is billed as its own company.

@@ -3008,6 +3008,20 @@ service cloud.firestore {
         || isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
       allow write: if false;
     }
+    // Group (functions/group.js, groupApi). The link key (a hash in a
+    // subsidiary, the key itself in the parent) never leaves the server.
+    // The Director and the owner see which companies are in the group.
+    match /stsb_group_members/{id} {
+      allow read: if isStsbERPAdmin() || isStsbDirector();
+      allow write: if false;
+    }
+    match /stsb_group_link/{id} {
+      allow read, write: if false;
+    }
+    match /stsb_group_keys/{id} {
+      allow read, write: if false;
+    }
+
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
       // staff member's My HR screen; the rest is ERP only.
@@ -3025,7 +3039,9 @@ service cloud.firestore {
         || (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()))
         || (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()))
         // Three-way match tolerance (ERP → Supplier Bills).
-        || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr()));
+        || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr()))
+        // Which customers and suppliers are group companies (ERP → Group).
+        || (configId == 'groupParties' && isStsbDirector());
       allow create, update, delete: if isStsbERPAdmin();
       // The Head of Accounts sets the three-way match tolerance.
       allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');
