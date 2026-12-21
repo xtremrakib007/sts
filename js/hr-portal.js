@@ -277,7 +277,7 @@
       <div class="hr-sec" data-sec="job" style="display:none">
         <div class="frow">${field('Position', inp('hrEPos', e.position))}${field('Department', inp('hrEDept', e.department))}</div>
         <div class="frow">${field('Joined on', inp('hrEJoin', e.joinDate, 'date'))}${field('Employment', `<select class="finp" id="hrEType">${sel(e.employmentType || 'permanent', [['permanent', 'Permanent'], ['contract', 'Contract'], ['probation', 'Probation'], ['part_time', 'Part time']])}</select>`)}</div>
-        <div class="frow">${field('Status', `<select class="finp" id="hrEStatus">${sel(e.status || 'active', [['active', 'Working'], ['notice', 'Serving notice'], ['left', 'Left']])}</select>`)}${field('Last day (if left)', inp('hrELeave', e.leaveDate, 'date'))}</div>
+        <div class="frow">${field('Status', `<select class="finp" id="hrEStatus">${sel(e.status || 'active', [['active', 'Working'], ['notice', 'Serving notice'], ['left', 'Left']])}</select>`)}${field('Last working day (serving notice or left)', inp('hrELeave', e.leaveDate, 'date'))}</div>
         <div class="frow">${field('Leaving: how', `<select class="finp" id="hrEExitType">${sel((e.exit || {}).type || 'resigned', [['resigned', 'Resigned'], ['terminated', 'Ended by the company'], ['contract_end', 'End of contract'], ['retired', 'Retired'], ['other', 'Other']])}</select>`)}${field('Notice given on', inp('hrENotice', (e.exit || {}).noticeDate, 'date'))}</div>
         ${field('Reason / notes (if leaving)', inp('hrEExitWhy', (e.exit || {}).reason))}
       </div>

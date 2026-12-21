@@ -1515,6 +1515,7 @@ describe('fixed assets: Finance records, the server depreciates, never deleted',
     await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/new'), { cost: 55000, updatedBy: 'finance', updatedAt: 'now' }), 'before any depreciation');
     await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), { cost: 55000, updatedBy: 'finance', updatedAt: 'now' }), 'the cost is fixed once posted');
     await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/old'), { location: 'Ipoh', updatedBy: 'finance', updatedAt: 'now' }));
+    await assertSucceeds(updateDoc(doc(as('finance'), 'stsb_assets/old'), { heldBy: 'rep', heldByName: 'Rep', updatedBy: 'finance', updatedAt: 'now' }), 'who holds it');
     await assertFails(updateDoc(doc(as('finance'), 'stsb_assets/old'), { accumulated: 0, updatedBy: 'finance', updatedAt: 'now' }));
   });
   test('disposing, voiding, never deleting; depreciation is server-only', async () => {
@@ -2746,5 +2747,21 @@ describe('Staff roles: the Director, HR and admins ask; only the server changes 
     await assertSucceeds(getDoc(doc(as('admR'), 'stsb_role_changes/c3')), 'an admin reads their own');
     await assertFails(getDoc(doc(as('admR'), 'stsb_role_changes/c1')), 'not others');
     await assertFails(updateDoc(doc(as('dirR'), 'users/repR'), { role: 'finance', updatedBy: 'dirR' }), 'the role itself only through the server');
+  });
+});
+
+describe('Leavers: the checklist is the server\'s; HR, the Director and admins read it', () => {
+  test('read, never written by the apps', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['hrL', 'hr_manager'], ['dirL', 'director'], ['finL', 'finance']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'users/repL'), { role: 'sales_rep', status: 'active' });
+      await setDoc(doc(d, 'stsb_leavers/repL'), { uid: 'repL', open: 3, items: [] });
+    });
+    for (const u of ['hrL', 'dirL']) await assertSucceeds(getDoc(doc(as(u), 'stsb_leavers/repL')), u);
+    await assertFails(getDoc(doc(as('finL'), 'stsb_leavers/repL')), 'not Finance');
+    await assertFails(getDoc(doc(as('repL'), 'stsb_leavers/repL')), 'not the leaver');
+    await assertFails(updateDoc(doc(as('hrL'), 'stsb_leavers/repL'), { open: 0 }), 'ticks go through the server');
+    await assertFails(setDoc(doc(as('dirL'), 'stsb_leavers/x'), { uid: 'x' }));
   });
 });

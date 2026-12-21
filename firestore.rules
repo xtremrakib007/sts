@@ -2770,7 +2770,7 @@ service cloud.firestore {
     // of (with a reason), never deleted. Voiding is for mistakes before any
     // depreciation.
     function _assetFields() {
-      return ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth',
+      return ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth',
         'openingDepreciation', 'fundedBy', 'notes', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'];
     }
     function _assetOk(d) {
@@ -2794,8 +2794,8 @@ service cloud.firestore {
           (request.resource.data.status == 'active'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
                  resource.data.get('lastDepMonth', '') == ''
-                   ? ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth', 'openingDepreciation', 'fundedBy', 'notes', 'updatedBy', 'updatedAt']
-                   : ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'supplier', 'notes', 'updatedBy', 'updatedAt'])
+                   ? ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth', 'openingDepreciation', 'fundedBy', 'notes', 'updatedBy', 'updatedAt']
+                   : ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'notes', 'updatedBy', 'updatedAt'])
             && request.resource.data.get('updatedBy', '') == request.auth.uid
             && _assetOk(request.resource.data))
           // Sold, scrapped or lost: with the date, what it fetched and a reason
@@ -2959,6 +2959,11 @@ service cloud.firestore {
         && resource.data.uid != request.auth.uid;
     }
 
+    // Leaver checklist (functions/leaver.js): only the server writes it.
+    match /stsb_leavers/{uid} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr() || _isOwner(ud());
+      allow write: if false;
+    }
     // 👥 Changing a staff member's role (js/role-change.js): the owner, a
     // Director, the HR Manager or an admin asks with a reason; the server
     // (roleChange) checks who may give what, sets the role and writes the

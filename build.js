@@ -183,6 +183,7 @@ const VENDOR_FILES = {
   'functions/delivery-feedback.js': 'vendor/delivery-feedback.js',
   'js/urgent-delivery.js': 'vendor/urgent-delivery.js',
   'js/route-profit.js': 'vendor/route-profit.js',
+  'js/leaver.js': 'vendor/leaver.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

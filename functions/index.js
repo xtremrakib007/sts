@@ -5971,6 +5971,201 @@ exports.myJobsMorning = functions.pubsub.schedule('0 8 * * *').timeZone(LOC.time
   return null;
 });
 
+// ─────────────────────────────────────────────────────────────
+// LEAVER CHECKLIST (functions/leaver.js): what a person who is leaving still
+// holds or owes. ERP → 🚪 Leavers asks myJobsApi/leaver for the list,
+// /leaver/handover to give outlets, routes, the van or assets to someone
+// else, and /leaver/tick for HR to mark an item settled with a note.
+// stsb_leavers/{uid} keeps the last checklist, the ticks and the log; only
+// the server writes it. leaverDaily reminds HR and the Directors 3 days
+// before the last day, and the day after it switches the account off.
+// ─────────────────────────────────────────────────────────────
+const LV = require('./leaver');
+const _LV_ROLES = ['admin', 'super_admin', 'director', 'hr_manager'];
+const _none = { docs: [] };
+
+// Root collection and each zone's copy, matching field == value.
+async function _lvEverywhere(col, field, val) {
+  const zones = await db().collection('zones').get().catch(() => _none);
+  const refs = [db().collection(col), ...zones.docs.map((z) => db().collection(`zones/${z.id}/${col}`))];
+  const snaps = await Promise.all(refs.map((c) => c.where(field, '==', val).get().catch(() => _none)));
+  const seen = new Map();
+  for (const s of snaps) for (const d of s.docs) if (!seen.has(d.ref.path)) seen.set(d.ref.path, { ...d.data(), id: d.id, _ref: d.ref });
+  return [...seen.values()];
+}
+
+async function _lvData(uid) {
+  const since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+  const [cols, hand, adv, assigned, created, reps, drivers, orders, vans, assets, rec] = await Promise.all([
+    db().collection('collections').where('createdBy', '==', uid).get().catch(() => _none),
+    db().collection('cashHandovers').where('by', '==', uid).get().catch(() => _none),
+    db().collection(erp.erpCol('staff_advances')).where('uid', '==', uid).get().catch(() => _none),
+    _lvEverywhere('outlets', 'assignedRepId', uid),
+    _lvEverywhere('outlets', 'createdBy', uid),
+    _lvEverywhere('routes', 'repId', uid),
+    _lvEverywhere('routes', 'delivManId', uid),
+    _lvEverywhere('orders', 'createdBy', uid),
+    _vans().catch(() => []),
+    db().collection(erp.erpCol('assets')).where('heldBy', '==', uid).get().catch(() => _none),
+    db().doc(`${erp.erpCol('leavers')}/${uid}`).get().catch(() => null),
+  ]);
+  const outlets = [...assigned, ...created.filter((o) => !o.assignedRepId && !assigned.some((a) => a._ref.path === o._ref.path))];
+  const routes = [...reps, ...drivers.filter((r) => !reps.some((x) => x._ref.path === r._ref.path))];
+  const van = vans.find((v) => v.active !== false && v.assignedTo === uid) || null;
+  let vanStock = [];
+  if (van) {
+    const vs = await db().doc(`van_stock/${van.id}`).get().catch(() => null);
+    vanStock = Object.values((vs && vs.exists && vs.data().items) || {});
+  }
+  // Approvals: the requests waiting now whose approvers include this person.
+  const [cfg, staff, acting, waits] = await Promise.all([_approvalCfg(), _aaStaff(), _aaActing(),
+    db().collection(erp.erpCol('approval_alerts')).where('status', '==', 'waiting').get().catch(() => _none)]);
+  const approvals = { count: 0, onlyThem: 0 };
+  for (const w of waits.docs) {
+    const r = w.data(), k = AA.KINDS[r.kind];
+    if (!k) continue;
+    const item = await db().doc(`${erp.erpCol(k.col)}/${r.id}`).get().catch(() => null);
+    if (!item || !item.exists || k.phase(item.data()) !== 'waiting') continue;
+    const to = AA.recipients(cfg, r.kind, item.data(), staff, acting, Date.now());
+    if (!to.includes(uid)) continue;
+    approvals.count++;
+    if (to.length === 1) approvals.onlyThem++;
+  }
+  const r = rec && rec.exists ? rec.data() : {};
+  const input = {
+    uid, cash: LV.cashNotHanded(cols.docs.map((d) => ({ ...d.data(), id: d.id })).filter((c) => String(c.date || '') >= since), hand.docs.map((d) => d.data()), uid),
+    shortages: hand.docs.map((d) => d.data()), advances: adv.docs.map((d) => d.data()),
+    outlets, routes, orders: orders.filter((o) => String(o.date || '') >= since), van, vanStock,
+    approvals, assets: assets.docs.map((d) => ({ ...d.data(), id: d.id })), ticks: r.ticks || {},
+  };
+  return { input, list: LV.build(input), rec: r };
+}
+
+// The checklist without the document references, saved for the Leavers page.
+async function _lvSave(uid, list, extra) {
+  const items = list.items.map((i) => ({ key: i.key, count: i.count, amount: i.amount, lines: (i.lines || []).slice(0, 50), open: i.open, has: i.has }));
+  const at = new Date().toISOString();
+  await db().doc(`${erp.erpCol('leavers')}/${uid}`).set({ uid, items, open: list.open, owed: list.owed, at, ...(extra || {}) }, { merge: true });
+  return at;
+}
+
+async function _lvHandover(uid, kind, toUid, by) {
+  const to = { ...(await _staffProfile(toUid)), uid: toUid };
+  const why = LV.handoverProblem(kind, { uid }, to);
+  if (why) return { error: why };
+  const { input } = await _lvData(uid);
+  const at = new Date().toISOString(), stamp = { updatedBy: by.uid, updatedAt: at };
+  const toName = String(to.name || to.email || '').slice(0, 80);
+  let n = 0;
+  const batch = [];
+  if (kind === 'outlets') for (const o of input.outlets) { batch.push([o._ref, { assignedRepId: toUid, assignedRepName: toName, ...stamp }]); n++; }
+  if (kind === 'routes') for (const r of input.routes) {
+    const p = { ...stamp };
+    if (r.repId === uid) p.repId = toUid;
+    if (r.delivManId === uid) p.delivManId = toUid;
+    batch.push([r._ref, p]); n++;
+  }
+  if (kind === 'van' && input.van) {
+    if ((await _vans()).some((v) => v.active !== false && v.assignedTo === toUid)) return { error: `${toName} already has a van.` };
+    batch.push([db().doc(`${erp.erpCol('warehouses')}/${input.van.id}`), { assignedTo: toUid, assignedName: toName, ...stamp }]); n++;
+  }
+  if (kind === 'assets') for (const a of input.assets) { batch.push([db().doc(`${erp.erpCol('assets')}/${a.id}`), { heldBy: toUid, heldByName: toName, ...stamp }]); n++; }
+  if (!n) return { error: 'Nothing left to hand over.' };
+  for (let i = 0; i < batch.length; i += 400) {
+    const b = db().batch();
+    batch.slice(i, i + 400).forEach(([ref, p]) => b.update(ref, p));
+    await b.commit();
+  }
+  if (kind === 'van') _whCache = null; // the van list is cached
+  await db().doc(`${erp.erpCol('leavers')}/${uid}`).set({ log: FieldValue.arrayUnion({ kind, count: n, to: toUid, toName, by: by.uid, byName: String(by.name || '').slice(0, 80), at }) }, { merge: true });
+  return { ok: true, count: n, toName };
+}
+
+async function _lvApi(req, res, p) {
+  const ok = (!p.status || p.status === 'active') && (AR.isOwner(p) || _LV_ROLES.includes(p.role));
+  if (!ok) { res.status(403).json({ error: 'Not allowed' }); return; }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  // Who is leaving: serving notice, or left in the last 60 days.
+  if (/\/list\/?$/.test(req.path)) {
+    const today = _todayLocal();
+    const [emps, recs] = await Promise.all([
+      db().collection(erp.erpCol('hr_employees')).where('status', 'in', ['notice', 'left']).get().catch(() => _none),
+      db().collection(erp.erpCol('leavers')).get().catch(() => _none)]);
+    const byUid = Object.fromEntries(recs.docs.map((d) => [d.id, d.data()]));
+    const people = emps.docs.map((d) => ({ uid: d.id, ...d.data() })).filter((e) => LV.isLeaving(e) && LV.daysLeft(e.leaveDate, today) >= -60)
+      .map((e) => { const r = byUid[e.uid] || {};
+        return { uid: e.uid, name: e.name || '', position: e.position || '', status: e.status, leaveDate: e.leaveDate, exitType: (e.exit || {}).type || '',
+          daysLeft: LV.daysLeft(e.leaveDate, today), open: r.open == null ? null : r.open, owed: r.owed || 0, at: r.at || '', closedAt: r.closedAt || '' }; })
+      .sort((a, b) => a.leaveDate < b.leaveDate ? -1 : 1);
+    res.json({ ok: true, today, people }); return;
+  }
+  const uid = String(body.uid || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid) || uid === p.uid) { res.status(400).json({ error: 'Choose someone else.' }); return; }
+  const by = { uid: p.uid, name: p.name || p.email || '' };
+  if (/\/handover\/?$/.test(req.path)) {
+    const r = await _lvHandover(uid, String(body.kind || ''), String(body.to || ''), by);
+    if (r.error) { res.status(400).json(r); return; }
+    console.log(`[leaver] ${uid}: ${r.count} ${body.kind} → ${body.to}`);
+    res.json(r); return;
+  }
+  if (/\/tick\/?$/.test(req.path)) {
+    const key = String(body.key || ''), clear = body.clear === true, note = String(body.note || '').trim();
+    const why = clear ? (LV.ITEMS.some((i) => i.key === key) ? '' : 'Unknown item.') : LV.tickProblem(key, note);
+    if (why) { res.status(400).json({ error: why }); return; }
+    await db().doc(`${erp.erpCol('leavers')}/${uid}`).set({ ticks: { [key]: clear ? FieldValue.delete() : { by: by.uid, byName: String(by.name).slice(0, 80), at: new Date().toISOString(), note: note.slice(0, LV.MAX_NOTE) } } }, { merge: true });
+    res.json({ ok: true }); return;
+  }
+  const { list, rec } = await _lvData(uid);
+  const at = await _lvSave(uid, list);
+  res.json({ ok: true, at, open: list.open, owed: list.owed, items: list.items, log: (rec.log || []).slice(-30), closedAt: rec.closedAt || '' });
+}
+
+// Every morning: reminders 3 days before the last day, and accounts closed
+// the day after it.
+exports.leaverDaily = functions.pubsub.schedule('10 7 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const today = _todayLocal();
+  const emps = await db().collection(erp.erpCol('hr_employees')).where('status', 'in', ['notice', 'left']).get().catch(() => _none);
+  let reminded = 0, closed = 0;
+  for (const d of emps.docs) {
+    const e = d.data(), uid = d.id;
+    if (!LV.isLeaving(e)) continue;
+    const recSnap = await db().doc(`${erp.erpCol('leavers')}/${uid}`).get().catch(() => null);
+    const rec = recSnap && recSnap.exists ? recSnap.data() : {};
+    if (LV.remindToday(e, today, rec)) {
+      const { list } = await _lvData(uid).catch((err) => { console.error('[leaver]', uid, err.message); return { list: null }; });
+      if (!list) continue;
+      await _lvSave(uid, list, { remindedFor: e.leaveDate });
+      const open = list.items.filter((i) => i.open);
+      if (open.length) {
+        const heads = (await _aaStaff()).filter((s) => (!s.status || s.status === 'active') && s.uid !== uid && (AR.isOwner(s) || ['director', 'hr_manager'].includes(s.role)));
+        const t = LV.reminderText(e.name || uid, e.leaveDate, open);
+        await _sendPush(await _aaTokens(heads.map((s) => s.uid)), t.title, t.body, { screen: 'leavers', type: 'leaver', notifId: `leaver-${uid}-${e.leaveDate}` }).catch(() => {});
+        reminded++;
+      }
+    }
+    if (LV.closeToday(e, today, rec)) {
+      const [u, s] = await Promise.all([db().doc(`users/${uid}`).get(), db().doc(`${erp.erpCol('users')}/${uid}`).get()]);
+      const owner = (u.exists && AR.isOwner(u.data())) || (s.exists && AR.isOwner(s.data()));
+      const at = new Date().toISOString();
+      if (!owner && (u.exists || s.exists)) {
+        const stamp = { status: 'disabled', updatedBy: 'leaver', switchedOffAt: at, leftOn: e.leaveDate };
+        if (u.exists) await u.ref.update(stamp);
+        if (s.exists) await s.ref.update(stamp);
+        await admin.auth().updateUser(uid, { disabled: true }).catch((err) => console.error('[leaver] auth', err.message));
+        await admin.auth().revokeRefreshTokens(uid).catch(() => {});
+        closed++;
+      }
+      if (e.status !== 'left') await d.ref.update({ status: 'left' });
+      const left = await _lvData(uid).catch((err) => { console.error('[leaver]', uid, err.message); return null; });
+      if (left) await _lvSave(uid, left.list);
+      await db().doc(`${erp.erpCol('leavers')}/${uid}`).set({ uid, closedFor: e.leaveDate, closedAt: at, closed: !owner }, { merge: true });
+    }
+  }
+  if (closed) await _accessSnapshot('leaver').catch((err) => console.error('[access review]', err.message));
+  console.log(`[leaver] ${today}: reminded ${reminded}, closed ${closed}`);
+  return null;
+});
+
 exports.myJobsApi = functions.https.onRequest(async (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
@@ -5979,7 +6174,8 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
   if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
   const score = /\/scorecard\/?$/.test(req.path);
   const routes = /\/route-profit\/?$/.test(req.path);
-  if (req.method !== 'POST' || !(score || routes || /\/refresh\/?$/.test(req.path))) { res.status(404).json({ error: 'Not found' }); return; }
+  const leaver = /\/leaver(\/handover|\/tick|\/list)?\/?$/.test(req.path);
+  if (req.method !== 'POST' || !(score || routes || leaver || /\/refresh\/?$/.test(req.path))) { res.status(404).json({ error: 'Not found' }); return; }
   try {
     const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
     const tok = m ? await admin.auth().verifyIdToken(m[1], true).catch(() => null) : null;
@@ -5988,6 +6184,8 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
     const active = !p.status || p.status === 'active';
     const staff = active && (AR.isOwner(p) || ['admin', 'super_admin', 'director'].includes(p.role) || JOBS.departmentOf(p.role));
     if (!staff) { res.status(403).json({ error: 'Not allowed' }); return; }
+    // Leaver checklist: HR, the Director, admins and the owner.
+    if (leaver) { await _lvApi(req, res, p); return; }
     // Route profit: the Director, Finance, the DIC and admins; at most once a minute a month.
     if (routes) {
       const ok = AR.isOwner(p) || ['admin', 'super_admin', 'director', 'dic', 'finance', 'head_of_accounts', 'accounts_assistant'].includes(p.role);

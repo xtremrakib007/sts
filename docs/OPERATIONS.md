@@ -1619,3 +1619,25 @@ The owner, a **Director**, the **HR Manager** and **admins** change what a perso
 How it works: the request is saved in `stsb_role_changes`. The server (`roleChange`, rules in `js/role-change.js`) checks it again, sets the role on the Sales App profile (`users`) and the ERP profile (`stsb_users`) with `previousRole`, `roleChangedAt` and `roleChangedBy` (the audit trail records who), signs the person out everywhere, and tells them by push. They see their new pages at their next sign-in. The request keeps the result (**Done** or **Refused** with the reason) and is the log shown at the bottom of the page; nobody can edit or delete it.
 
 Creating new accounts is unchanged (Sales App → Users → Add User).
+
+## 78. Leavers (ERP → 🚪 Leavers)
+
+When someone resigns or is let go, HR sets **Serving notice** and the **Last working day** in Employees → Job. The Leavers page (HR, the Director, admins and the owner) then lists them with the days left and what they still hold or owe. **📋 Checklist** shows each item:
+
+| Item | Where it comes from | How it is cleared |
+|---|---|---|
+| 💵 Cash not handed over | their cash collections (last 120 days) not in any cash handover | they hand it to the cashier |
+| ⚠️ Cash shortages | their handovers still marked Short | resolve on Cash Handover |
+| 💳 Staff advance owed | approved / repaying advances | collect it or take it from the final pay |
+| 🏪 Outlets | outlets assigned to them (or created by them with no rep) | **🤝 Hand over** to another rep |
+| 🗺️ Routes | routes where they are the rep or the delivery man | **🤝 Hand over** |
+| 📦 Open orders | their orders not delivered, cancelled or rejected | see them through on Sales Orders |
+| 🚚 Van | the van assigned to them | count the stock back in, then **🤝 Hand over** |
+| 📥 Approvals | requests waiting where they are an approver | decide them, name an acting approver, or change the role |
+| 🧰 Company assets | fixed assets with **Held by** = them (new field on the asset) | get them back, then **🤝 Hand over** |
+
+Hand-overs are done by the server (`myJobsApi/leaver/handover`) and logged on the checklist. Anything settled another way is ticked **✓ Settled** with a note (e.g. "taken from the final pay"); a tick can be undone. The checklist is kept in `stsb_leavers/{uid}` (only the server writes it).
+
+Every morning at 07:10 (`leaverDaily`):
+- **3 days before the last day**, if anything is still open, HR, the Directors and the owner get a push listing it (once per last day).
+- **The day after the last day** the account is switched off (Sales App and ERP profiles `disabled`, sign-in blocked, signed out everywhere) and the employee is marked **Left**. Everything they did stays in their name. Only last days in the past 14 days are closed this way, so people marked Left long ago are not switched off suddenly; the owner can do that in Who has access. The owner account is never switched off.
