@@ -2697,3 +2697,26 @@ describe('Urgent delivery: the DIC quotes and books; only the server records the
     await assertSucceeds(setDoc(doc(as('rep8'), 'orders/n2'), { id: 'ORD-N2', createdBy: 'rep8', outletId: 'o', urgent: true, urgentReason: 'Opening' }));
   });
 });
+
+describe('Route profit: only the server writes the figures; the Director and the Head of Accounts set minimums', () => {
+  const cfg = (by, extra = {}) => ({ accounts: [6300], minOn: true, minOrders: { North: 420 }, updatedBy: by, updatedByName: by, updatedAt: 'now', ...extra });
+  test('read, write and settings', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['dir9', 'director'], ['hoa9', 'head_of_accounts'], ['fin9', 'finance'], ['dic9', 'dic'], ['wm10', 'warehouse_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'users/rep9'), { role: 'sales_rep', status: 'active', name: 'Rep' });
+      await setDoc(doc(d, 'stsb_route_profit/2026-12'), { month: '2026-12', routes: [] });
+    });
+    for (const u of ['dir9', 'fin9', 'dic9']) await assertSucceeds(getDoc(doc(as(u), 'stsb_route_profit/2026-12')));
+    await assertFails(getDoc(doc(as('wm10'), 'stsb_route_profit/2026-12')), 'not the warehouse');
+    await assertFails(getDoc(doc(as('rep9'), 'stsb_route_profit/2026-12')), 'not reps');
+    await assertFails(setDoc(doc(as('dir9'), 'stsb_route_profit/2026-12'), { month: '2026-12' }), 'only the server');
+    await assertFails(setDoc(doc(as('fin9'), 'stsb_config/routeProfit'), cfg('fin9')), 'not Finance');
+    await assertFails(setDoc(doc(as('dir9'), 'stsb_config/routeProfit'), cfg('hoa9')), 'in their own name');
+    await assertFails(setDoc(doc(as('dir9'), 'stsb_config/routeProfit'), cfg('dir9', { extra: 1 })), 'only these fields');
+    await assertSucceeds(setDoc(doc(as('hoa9'), 'stsb_config/routeProfit'), cfg('hoa9')));
+    await assertSucceeds(setDoc(doc(as('dir9'), 'stsb_config/routeProfit'), cfg('dir9', { minOn: false })));
+    await assertSucceeds(getDoc(doc(as('rep9'), 'stsb_config/routeProfit')), 'reps read the minimums');
+    await assertFails(setDoc(doc(as('rep9'), 'stsb_config/routeProfit'), cfg('rep9')));
+  });
+});

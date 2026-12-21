@@ -5945,7 +5945,8 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
   const score = /\/scorecard\/?$/.test(req.path);
-  if (req.method !== 'POST' || !(score || /\/refresh\/?$/.test(req.path))) { res.status(404).json({ error: 'Not found' }); return; }
+  const routes = /\/route-profit\/?$/.test(req.path);
+  if (req.method !== 'POST' || !(score || routes || /\/refresh\/?$/.test(req.path))) { res.status(404).json({ error: 'Not found' }); return; }
   try {
     const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
     const tok = m ? await admin.auth().verifyIdToken(m[1], true).catch(() => null) : null;
@@ -5954,6 +5955,20 @@ exports.myJobsApi = functions.https.onRequest(async (req, res) => {
     const active = !p.status || p.status === 'active';
     const staff = active && (AR.isOwner(p) || ['admin', 'super_admin', 'director'].includes(p.role) || JOBS.departmentOf(p.role));
     if (!staff) { res.status(403).json({ error: 'Not allowed' }); return; }
+    // Route profit: the Director, Finance, the DIC and admins; at most once a minute a month.
+    if (routes) {
+      const ok = AR.isOwner(p) || ['admin', 'super_admin', 'director', 'dic', 'finance', 'head_of_accounts', 'accounts_assistant'].includes(p.role);
+      if (!ok) { res.status(403).json({ error: 'Not allowed' }); return; }
+      const today = _todayLocal().slice(0, 7);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const month = /^\d{4}-\d{2}$/.test(String(body.month || '')) && body.month <= today ? body.month : today;
+      const cur = await db().doc(`${erp.erpCol('route_profit')}/${month}`).get().catch(() => null);
+      const curAt = cur && cur.exists ? Date.parse(cur.data().at || '') : 0;
+      if (curAt && Date.now() - curAt < 60e3) { res.json({ ok: true, at: cur.data().at, fresh: false, month }); return; }
+      const r = await _routeProfitRun(month);
+      res.json({ ok: true, at: r.at, fresh: true, month });
+      return;
+    }
     // Scorecards: at most once every 5 minutes for everyone together.
     if (score) {
       const month = _todayLocal().slice(0, 7);
@@ -6045,6 +6060,62 @@ exports.scorecardRefresh = functions.pubsub.schedule('every 3 hours').timeZone(L
   await _scoreRefresh();
   return null;
 });
+
+// ─────────────────────────────────────────────────────────────
+// ROUTE PROFIT (functions/route-profit.js): what each delivery route earns
+// against what it costs to deliver. stsb_route_profit/{YYYY-MM} is read by
+// the Director, Finance, the DIC and the ERP admins; only the server writes
+// it (nightly, and ERP → 🚚 Route profit → Refresh via myJobsApi).
+// ─────────────────────────────────────────────────────────────
+const RP = require('./route-profit');
+
+/** Minutes the company's time zone is ahead of UTC now. */
+function _tzOffsetMin(now = new Date()) {
+  const at = (tz) => new Date(now.toLocaleString('en-US', { timeZone: tz })).getTime();
+  return Math.round((at(LOC.timeZone) - at('UTC')) / 60000);
+}
+
+async function _routeProfitRun(month) {
+  const range = RP.monthRange(month);
+  if (!range) throw new Error('month must be YYYY-MM');
+  const none = { docs: [] };
+  const col = (c) => db().collection(erp.erpCol(c));
+  const rows = (...snaps) => { const m = new Map(); for (const s of snaps) for (const d of s.docs) m.set(d.id, { id: d.id, ...d.data() }); return [...m.values()]; };
+  const fromDate = new Date(`${range.from}T00:00:00Z`);
+  fromDate.setUTCDate(fromDate.getUTCDate() - 1);
+  // Goods can leave the warehouse (the ledger's sale entry) weeks before delivery.
+  const ledgerFrom = new Date(fromDate.getTime() - 45 * 86400e3).toISOString();
+  const [oText, oDate, ledger, handovers, expenses, payslips, cfgSnap] = await Promise.all([
+    col('orders').where('deliveredAt', '>=', fromDate.toISOString()).get().catch(() => none),
+    col('orders').where('deliveredAt', '>=', fromDate).get().catch(() => none),
+    col('stock_ledger').where('at', '>=', ledgerFrom).get().catch(() => none),
+    db().collection('cashHandovers').where('date', '>=', range.from).where('date', '<=', range.to).get().catch(() => none),
+    col('expenses').where('date', '>=', range.from).where('date', '<=', range.to).get().catch(() => none),
+    col('hr_payslips').where('month', '==', month).get().catch(() => none),
+    db().doc(`${erp.erpCol('config')}/routeProfit`).get().catch(() => null),
+  ]);
+  const cfg = cfgSnap && cfgSnap.exists ? cfgSnap.data() : {};
+  const R = RP.build({
+    month, cfg, tzOffsetMin: _tzOffsetMin(),
+    orders: rows(oText, oDate).map(({ items, deliveredItems, ...o }) => o),
+    ledger: rows(ledger).filter((e) => e.type === 'sale').map((e) => ({ type: e.type, ref: e.ref, value: e.value })),
+    handovers: rows(handovers).map((h) => ({ by: h.by, date: h.date, status: h.status, expenses: h.expenses || [] })),
+    expenses: rows(expenses),
+    payslips: rows(payslips).map((x) => ({ uid: x.uid, month: x.month, status: x.status, employerCost: x.employerCost, gross: x.gross })),
+  });
+  const at = new Date().toISOString();
+  await db().doc(`${erp.erpCol('route_profit')}/${month}`).set({ ...R, at });
+  return { ...R, at };
+}
+
+// Nightly: this month so far, and last month until its books settle (to the 10th).
+exports.routeProfitNightly = functions.runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .pubsub.schedule('40 2 * * *').timeZone(LOC.timeZone).onRun(async () => {
+    const month = _todayLocal().slice(0, 7);
+    await _routeProfitRun(month);
+    if (Number(_todayLocal().slice(8, 10)) <= 10) await _routeProfitRun(RP.prevMonth(month));
+    return null;
+  });
 
 // Monday 08:30: each department head gets their scorecard.
 exports.scorecardWeekly = functions.pubsub.schedule('30 8 * * 1').timeZone(LOC.timeZone).onRun(async () => {
