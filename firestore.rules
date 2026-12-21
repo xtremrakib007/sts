@@ -1890,8 +1890,10 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['deliveryManId', 'deliveryManName', 'driverId', 'driverName', 'deliveryDate', 'deliveryStatus', 'status',
                            'assignedAt', 'assignedBy', 'dispatchedAt', 'dispatchedBy', 'rescheduleReason', 'rescheduledAt', 'failureReason',
-                           'pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'])
-            && request.resource.data.get('deliveryStatus', '') in ['', 'pending', 'assigned', 'in_transit', 'rescheduled'])
+                           'pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt',
+                           'stopNo', 'stopPlannedAt', 'stopPlannedBy'])
+            && request.resource.data.get('deliveryStatus', '') in ['', 'pending', 'assigned', 'in_transit', 'rescheduled']
+            && (!('stopNo' in request.resource.data) || (request.resource.data.stopNo is int && request.resource.data.stopNo >= 1 && request.resource.data.stopNo <= 500)))
         // Distribution In-charge: an urgent delivery's quote and rented transport.
         || _urgentDicOk()
         // Cashier: an order's payment follows the collection they accept or reject.
@@ -3240,9 +3242,16 @@ service cloud.firestore {
         // The company's own QR for collections (js/merchant.js): delivery staff show it.
         || (configId == 'merchant' && (isStfmUser() || isStsbFinance() || isStsbDirector()))
         // Route profit: delivery-cost accounts and minimum orders (the Sales App warns reps below them).
-        || (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()));
+        || (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()))
+        // Stops & loading: the depot the trips start from
+        || (configId == 'loadOrder' && isStsbDic());
       allow create, update, delete: if isStsbERPAdmin();
       // 🚚 Route profit settings: the Director and the Head of Accounts.
+      allow create, update: if configId == 'loadOrder' && isStsbDic()
+        && request.resource.data.keys().hasOnly(['depotLat', 'depotLng', 'updatedBy', 'updatedAt'])
+        && request.resource.data.depotLat is number && request.resource.data.depotLat >= -90 && request.resource.data.depotLat <= 90
+        && request.resource.data.depotLng is number && request.resource.data.depotLng >= -180 && request.resource.data.depotLng <= 180
+        && request.resource.data.updatedBy == request.auth.uid;
       allow create, update: if configId == 'routeProfit' && (isStsbDirector() || stsbActive('head_of_accounts'))
         && request.resource.data.keys().hasOnly(['accounts', 'minOn', 'minOrders', 'updatedBy', 'updatedByName', 'updatedAt'])
         && request.resource.data.get('accounts', []) is list && request.resource.data.get('accounts', []).size() <= 10

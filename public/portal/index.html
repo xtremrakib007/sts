@@ -720,6 +720,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/urgent-delivery.js"></script>
 <script defer src="/vendor/route-profit.js"></script>
 <script defer src="/vendor/leaver.js"></script>
+<script defer src="/vendor/load-order.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -3837,7 +3838,7 @@ async function deliveryPlanner() {
         <td><strong>${_esc(v.customer || '—')}</strong>${window.UrgentDelivery && UrgentDelivery.isUrgent(v) ? ` <span class="badge badge-red" title="${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}">⚡ ${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}</span>` : ''}<div style="font-size:10px;color:var(--tx3)">${_esc(v.outletRoute || '')}${v.outletPhone ? ' · ' + _esc(v.outletPhone) : ''}</div></td>
         <td style="font-size:11px">${_esc(v.date || '')}</td>
         <td style="font-size:11px;color:${overdue ? 'var(--red)' : 'var(--tx)'}">${v.deliveryDate ? _esc(due) + (overdue ? ' ⚠️' : '') : '<span style="color:var(--tx3)">Not scheduled</span>'}</td>
-        <td style="font-size:12px">${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
+        <td style="font-size:12px">${v.stopNo ? `<span class="badge badge-blue">Stop ${v.stopNo}</span> ` : ''}${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
         <td style="font-family:'DM Mono',monospace;text-align:right">${fmt(v.total)}</td>
         <td><span class="badge badge-gray">${_esc(v.payTerms || 'COD')}</span></td>
         <td>${badgeStatus(v.status)} ${v.deliveryStatus && v.deliveryStatus !== 'pending' ? badgeStatus(v.deliveryStatus) : ''}${v.pickStatus ? ' ' + _pickBadge(v) : ''}${v.failureReason ? `<div style="font-size:10px;color:var(--red)">${_esc(v.failureReason)}</div>` : ''}</td>
@@ -3866,7 +3867,8 @@ async function deliveryPlanner() {
         <button class="btn btn-primary" onclick="plannerAction('dispatch')">🚚 Dispatch</button>
         <button class="btn btn-ghost" onclick="plannerAction('reschedule')">📅 Reschedule</button>
         <button class="btn btn-danger adm-only" onclick="plannerAction('cancel')">✕ Cancel</button>
-        <button class="btn btn-ghost" style="margin-left:auto" onclick="goPage('dispatch')">📋 Top sheet</button>
+        <button class="btn btn-ghost" style="margin-left:auto" onclick="loStops()" title="Choose a delivery man in the filter">🗺️ Stops &amp; loading</button>
+        <button class="btn btn-ghost" onclick="goPage('dispatch')">📋 Top sheet</button>
       </div>
       <div class="card"><div class="twrap"><table id="plTbl"><thead><tr>
         <th><input type="checkbox" onchange="document.querySelectorAll('.pl-chk').forEach(c=>{if(c.closest('tr').style.display!=='none')c.checked=this.checked})"></th>
@@ -3874,6 +3876,86 @@ async function deliveryPlanner() {
         <tbody>${html || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">Nothing due — all caught up 🎉</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
+
+// ── 🗺️ Stops & loading (/vendor/load-order.js) ──
+// One delivery man's orders for the planner's date: put in driving order
+// from the depot (or moved by hand), saved as stopNo on each order, and a
+// load sheet that lists them backwards (the last stop is loaded first).
+window.loStops = async function() {
+  const date = window.__plannerDate || _localDate(), dm = window.__plannerDm || '';
+  if (!dm || dm === '_none') return showToast('Choose a delivery man in the filter first', 'warn');
+  const rows = Object.values(window.__plannerRows || {}).filter(v => (v.deliveryManId || '') === dm && (v.deliveryDate || '') === date && v.status !== 'cancelled');
+  if (!rows.length) return showToast('No orders for this delivery man on ' + date, 'info');
+  const [cfg, outs] = await Promise.all([
+    getDoc(doc(_db, C('config'), 'loadOrder')).catch(_soft(() => null, 'Depot')),
+    Promise.all([...new Set(rows.map(v => v.outletId).filter(Boolean))].map(id => getDoc(doc(_db, 'outlets', id)).then(s => [id, s.exists() ? s.data() : {}]).catch(_soft(() => [id, {}], 'Outlet'))))]);
+  const at = Object.fromEntries(outs.map(([id, o]) => [id, LoadOrder.point(o.lat, o.lng)]));
+  const c = cfg && cfg.exists() ? cfg.data() : {};
+  window.__lo = { date, dm, rows: Object.fromEntries(rows.map(v => [v.id, v])), at, depot: LoadOrder.point(c.depotLat, c.depotLng),
+    order: rows.slice().sort((a, b) => LoadOrder.stopKey(a) - LoadOrder.stopKey(b) || String(a.customer || '').localeCompare(String(b.customer || ''))).map(v => v.id) };
+  if (!document.getElementById('mLoadOrder')) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="moverlay" id="mLoadOrder"><div class="modal" style="max-width:720px"><div class="mhead"><div class="mhead-title" id="loTitle">🗺️ Stops</div><button class="mclose" onclick="closeModal(\'mLoadOrder\')">✕</button></div><div class="mbody" id="loBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="loPrint()">🖨️ Load sheet</button><button class="btn btn-primary" onclick="loSave()">💾 Save stop order</button></div></div></div>');
+  }
+  document.getElementById('loTitle').textContent = `🗺️ ${(window.__plannerDms || {})[dm] || ''} · ${date}`;
+  loDraw();
+  openModal('mLoadOrder');
+};
+function loDraw() {
+  const L = window.__lo, stops = L.order.map(id => ({ id, at: L.at[L.rows[id].outletId] || null }));
+  const kmTotal = LoadOrder.km ? (() => { let t = 0, prev = L.depot; for (const s of stops) { if (s.at) { if (prev) t += LoadOrder.km(prev, s.at); prev = s.at; } } return Math.round(t * 10) / 10; })() : 0;
+  const noLoc = stops.filter(s => !s.at).length;
+  document.getElementById('loBody').innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <button class="btn btn-blue" onclick="loPlan()">🧭 Plan by distance</button>
+      <button class="btn btn-ghost" onclick="loDepot()">📍 Set the depot here</button>
+      <span style="font-size:12px;color:var(--tx3)">${L.depot ? 'From the depot' : 'No depot set: starts at one end'} · about ${kmTotal} km in a straight line${noLoc ? ` · ${noLoc} without a pinned location (last)` : ''}</span></div>
+    <div class="twrap"><table><thead><tr><th>Stop</th><th>Customer</th><th>Items</th><th></th></tr></thead><tbody>
+    ${L.order.map((id, i) => { const v = L.rows[id]; return `<tr><td><strong>${i + 1}</strong></td><td>${_esc(v.customer || '—')}${L.at[v.outletId] ? '' : ' <span class="badge badge-amber">no location</span>'}<div style="font-size:11px;color:var(--tx3)">${_esc(v.outletAddress || '')}</div></td>
+      <td style="font-size:12px">${(v.items || []).length}</td>
+      <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',-1)" ${i ? '' : 'disabled'}>↑</button><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',1)" ${i < L.order.length - 1 ? '' : 'disabled'}>↓</button></td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:8px">The load sheet lists the stops backwards: load the last stop first, so the first stop is at the door. The driver sees the stops in this order in My Trips.</div>`;
+}
+window.loMove = function(id, dir) { window.__lo.order = LoadOrder.move(window.__lo.order, id, dir); loDraw(); };
+window.loPlan = function() {
+  const L = window.__lo;
+  L.order = LoadOrder.plan(L.order.map(id => ({ id, name: L.rows[id].customer, at: L.at[L.rows[id].outletId] || null })), L.depot).order;
+  loDraw();
+};
+window.loDepot = function() {
+  if (!navigator.geolocation) return showToast('This browser cannot give a location', 'warn');
+  navigator.geolocation.getCurrentPosition(async (p) => {
+    const pt = LoadOrder.point(p.coords.latitude, p.coords.longitude);
+    if (!pt) return showToast('Could not read the location', 'error');
+    try {
+      await setDoc(doc(_db, C('config'), 'loadOrder'), { depotLat: pt.lat, depotLng: pt.lng, updatedBy: uid(), updatedAt: new Date().toISOString() });
+      window.__lo.depot = pt; showToast('Depot saved', 'success'); loDraw();
+    } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+  }, () => showToast('Allow location access to set the depot', 'warn'), { enableHighAccuracy: true, timeout: 15000 });
+};
+window.loSave = async function() {
+  const L = window.__lo, now = new Date().toISOString();
+  try {
+    const batch = writeBatch(_db);
+    L.order.forEach((id, i) => batch.update(doc(_db, C('orders'), id), { stopNo: i + 1, stopPlannedAt: now, stopPlannedBy: uid(), updatedAt: ts() }));
+    await batch.commit();
+    L.order.forEach((id, i) => { L.rows[id].stopNo = i + 1; });
+    showToast(`Stop order saved for ${L.order.length} order(s)`, 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.loPrint = function() {
+  const L = window.__lo, S = LoadOrder.loadSheet(L.order.map(id => L.rows[id]));
+  const w = window.open('', '_blank');
+  if (!w) return showToast('Allow pop-ups to print', 'warn');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Load sheet ${_esc(L.date)}</title>
+    <style>body{font-family:Arial,sans-serif;color:#111;padding:24px;max-width:760px;margin:auto}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:16px 0 4px}
+    table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:13px}.r{text-align:right}.muted{color:#666;font-size:12px}.box{width:16px;height:16px;border:1px solid #333;display:inline-block}</style></head><body>
+    <h1>LOAD SHEET</h1><div class="muted">${_esc((window.__plannerDms || {})[L.dm] || '')} · ${_esc(L.date)} · ${S.stops.length} stop(s). Load from the top: the first stop ends up at the door.</div>
+    ${S.stops.map(s => `<h2>Load ${s.loadNo} · Stop ${s.stopNo}: ${_esc(s.customer)}</h2><table><tbody>${s.lines.map(l => `<tr><td style="width:24px"><span class="box"></span></td><td>${_esc(l.name)}</td><td class="r">${_qty(l.qty)} ${_esc(l.unit)}</td></tr>`).join('')}</tbody></table>`).join('')}
+    <h2>Total to load</h2><table><tbody>${S.totals.map(t => `<tr><td>${_esc(t.name)}</td><td class="r">${_qty(t.qty)} ${_esc(t.unit)}</td></tr>`).join('')}</tbody></table>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+};
 
 window.plannerAction = async function(action) {
   const ids = [...document.querySelectorAll('.pl-chk:checked')].map(c => c.value);
