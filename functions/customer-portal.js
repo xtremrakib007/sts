@@ -7,6 +7,7 @@
 // nothing is returned without it, and only that outlet's own orders,
 // payments and balance are returned.
 // ═══════════════════════════════════════════════════════════════
+const FB = require('./delivery-feedback');
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -82,7 +83,8 @@ function reorderLines(items) {
 /** The website's address for "Order again" links: https only, no trailing slash. */
 const cleanShopUrl = (u) => (/^https:\/\/[A-Za-z0-9.-]+(\/[^\s"'<>]*)?$/.test(String(u || '')) ? String(u).replace(/\/+$/, '') : '');
 
-function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null, shopUrl = ''}) {
+// feedback: { orderDocId: rating } the outlet already gave (functions/delivery-feedback.js).
+function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null, shopUrl = '', feedback = {}, nowMs = Date.now()}) {
   const live = orders.filter((o) => o.status !== 'Cancelled' && !o.appDeleted)
     .sort((a, b) => String(dayOf(a)).localeCompare(String(dayOf(b))));
   const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
@@ -137,6 +139,8 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           cancelled: o.status === 'Cancelled', total: r2(orderValue(o)),
           // The driver's delivery photo, fetched on its own (?pod=).
           pod: o.hasProof === true && !!o._docId ? String(o._docId) : '',
+          // Rate the delivery or report a problem (&rate=): rated: the stars given.
+          rate: o._docId && (feedback[o._docId] || FB.canRate(o, nowMs)) ? {id: String(o._docId), rated: n(feedback[o._docId])} : null,
           due: ln ? r2(ln.amount - ln.paid) : 0,
           reorder: reorderLines(o.items || o.deliveredItems || []),
           items: (o.deliveredItems || o.items || []).slice(0, 40).map((it) => ({

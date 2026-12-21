@@ -176,6 +176,7 @@ const VENDOR_FILES = {
   'functions/supply-stop.js': 'vendor/supply-stop.js',
   'js/targets.js': 'vendor/targets.js',
   'js/merchant.js': 'vendor/merchant.js',
+  'functions/delivery-feedback.js': 'vendor/delivery-feedback.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

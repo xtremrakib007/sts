@@ -715,6 +715,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/supply-stop.js"></script>
 <script defer src="/vendor/targets.js"></script>
 <script defer src="/vendor/merchant.js"></script>
+<script defer src="/vendor/delivery-feedback.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1120,20 +1121,20 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
   store: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['myJobs', 'deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  dic: ['myJobs', 'deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
-  assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
+  assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'repTargets', 'staffChat'],
-  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'repTargets', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
+  warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'staffChat'],
   // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
   purchasing: ['myJobs', 'approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'],
 };
@@ -1505,6 +1506,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="priceHistory" onclick="goPage('priceHistory')"><span class="ico">🕘</span> Price &amp; Discount History</div>
       <div class="sb-item" data-page="shelfChecks" onclick="goPage('shelfChecks')"><span class="ico">🛒</span> Shelf &amp; Competitors</div>
       <div class="sb-item" data-page="outletFeedback" onclick="goPage('outletFeedback')"><span class="ico">💬</span> Outlet Feedback <span class="sb-badge" id="badgeFeedback" style="display:none">0</span></div>
+      <div class="sb-item" data-page="deliveryCases" onclick="goPage('deliveryCases')"><span class="ico">🚚</span> Customer problems <span class="sb-badge" id="badgeCases" style="display:none">0</span></div>
       <div class="sb-item" data-page="mustSell" onclick="goPage('mustSell')"><span class="ico">⭐</span> Must-sell</div>
       <div class="sb-item" data-page="quietOutlets" onclick="goPage('quietOutlets')"><span class="ico">😴</span> Quiet outlets</div>
       <div class="sb-item" data-page="freezers" onclick="goPage('freezers')"><span class="ico">🧊</span> Freezers at Outlets <span class="sb-badge" id="badgeFreezers" style="display:none">0</span></div>
@@ -1606,6 +1608,7 @@ const pageConfig = {
   shelfChecks: {title:'Shelf & Competitors', icon:'🛒', action:null},
   freeGoods: {title:'Free samples & display gifts', icon:'🎁', action:null},
   outletFeedback: {title:'Outlet feedback', icon:'💬', action:null},
+  deliveryCases: {title:'Delivery ratings & customer problems', icon:'🚚', action:null},
   mustSell:       {title:'Must-sell items', icon:'⭐', action:null},
   quietOutlets:   {title:'Quiet outlets', icon:'😴', action:null},
   freezers: {title:'Freezers at outlets', icon:'🧊', action:null},
@@ -1740,6 +1743,7 @@ window.goPage = function(page) {
     shelfChecks: () => window.shelfChecks(),
     freeGoods: () => window.freeGoods(),
     outletFeedback: () => window.outletFeedback(),
+    deliveryCases: () => window.deliveryCases(),
     mustSell: () => window.mustSellPage(), quietOutlets: () => window.quietOutletsPage(),
     freezers: () => window.freezers(),
     cashHandover: () => window.cashHandover(),
@@ -7369,7 +7373,7 @@ window.myJobsPage = async function(dept) {
 // ── 📏 Scorecards (functions/scorecard.js; stsb_scorecards/{department}/months/{YYYY-MM}):
 // how each department did this month against its targets, under its jobs.
 const _SC_DOT = { green: '🟢', amber: '🟡', red: '🔴', none: '⚪' };
-const _scShow = (v, unit) => v == null ? '—' : unit === '%' ? `${Math.round(v * 10) / 10}%` : unit === 'money' ? fmt(v) : unit === 'days' ? `${Math.round(v * 10) / 10} d` : String(v);
+const _scShow = (v, unit) => v == null ? '—' : unit === '%' ? `${Math.round(v * 10) / 10}%` : unit === 'money' ? fmt(v) : unit === 'days' ? `${Math.round(v * 10) / 10} d` : unit === 'stars' ? `${Math.round(v * 10) / 10} ★` : String(v);
 const _scMonth = () => _localDate().slice(0, 7);
 const _scCanSet = () => _appRole === 'erp' || _user?.role === 'director';
 async function _scLoad(dept) {
@@ -7414,7 +7418,7 @@ window.scorecardTargets = async function() {
   const T = cfg.targets || {};
   const S = window.Scorecard;
   if (!S) { showToast('Scorecards are still loading. Try again.', 'error'); return; }
-  const unitTxt = { '%': '%', days: 'days', money: LOC.currency || '', count: '' };
+  const unitTxt = { '%': '%', days: 'days', money: LOC.currency || '', count: '', stars: '★' };
   const body = Object.entries(S.MEASURES).map(([d, ms]) => `<div style="font-weight:700;margin:12px 0 6px">${_JOB_LABELS[d][0]} ${_esc(_JOB_LABELS[d][1])}</div>` + ms.map((m) => {
     const cur = T[d] && T[d][m.id] !== undefined ? T[d][m.id] : m.target;
     return `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0"><span>${_esc(m.label)} <span style="color:var(--tx3);font-size:11px">${m.better === 'lower' ? _esc('lower is better') : _esc('higher is better')}</span></span>
@@ -10725,6 +10729,90 @@ window.msExport = async function(kind) {
   const out = window.writeXlsxFile([header.map(h => ({ value: h, fontWeight: 'bold' })), ...body.map(r => r.map(v => v === '' ? null : v))],
     { fileName: name + '.xlsx', columns: [{ width: 14 }, { width: 32 }, { width: 9 }, { width: 8 }, { width: 8 }, { width: 11 }, { width: 26 }] });
   if (out && typeof out.toFile === 'function') await out.toFile(name + '.xlsx'); else await out;
+};
+
+// ── 🚚 Delivery ratings & customer problems (/vendor/delivery-feedback.js) ──
+// Customers rate each delivery and report problems from their page (the
+// WhatsApp "delivered" message links to it). A problem or a low rating is a
+// case for the department that fixes it, due within 48 hours; it is also in
+// that department's ✅ My jobs. Only that department (or the Director / an
+// ERP admin) resolves it, with a note. The server writes everything else.
+const _DC_MODE_DEPT = { warehouse: 'warehouse', dic: 'distribution', finance: 'finance', accounts: 'finance', assistant: 'finance', saleshead: 'sales' };
+const _dcMyDept = () => (_limited() ? (_DC_MODE_DEPT[_appRole] || '') : '');
+const _dcCanResolve = (c) => !_limited() || _appRole === 'director' || _dcMyDept() === c.dept;
+window.deliveryCases = async function(days) {
+  days = days || window.__dcDays || 30; window.__dcDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof DeliveryFeedback === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const F = DeliveryFeedback;
+  try {
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const [snap, openSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('delivery_feedback')), where('at', '>=', since), orderBy('at', 'desc'), limit(1000))),
+      getDocs(query(collection(_db, C('delivery_feedback')), where('status', '==', 'open'), limit(500))).catch(_soft(() => ({ docs: [] }), 'Open customer problems'))]);
+    const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const now = Date.now();
+    const my = _dcMyDept();
+    const df = window.__dcDept === undefined ? my : window.__dcDept;
+    const open = openSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !df || c.dept === df).sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt)));
+    window.__dcAll = [...list, ...open.filter(o => !list.some(x => x.id === o.id))];
+    const S = F.summary(list, now);
+    const badge = document.getElementById('badgeCases'); if (badge) { badge.textContent = open.length; badge.style.display = open.length ? '' : 'none'; }
+    const st = r => `<span style="color:${r <= 2 ? 'var(--red)' : 'var(--ylw)'};letter-spacing:1px">${F.stars(r)}</span>`;
+    const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+    const row = (c) => {
+      const p = F.PROBLEMS[c.problem];
+      const late = F.overdue(c, now);
+      return `<div style="padding:10px 0;border-top:1px solid var(--bdr);display:flex;gap:10px">
+        ${c.photo ? `<img src="${_esc(c.photo)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;cursor:pointer;flex:none" onclick="dcPhoto('${_esc(c.id)}')">` : ''}
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong>${_esc(c.outletName || c.outletId)}</strong> ${st(c.rating)} ${p ? `<span style="font-size:12px">${p.icon} ${_esc(p.label)}</span>` : ''}</div>
+            <div style="font-size:11px;color:var(--tx3)">${_esc(c.orderNo || '')} · ${_esc(when(c.at))}${c.driverName ? ' · 🚚 ' + _esc(c.driverName) : ''}</div></div>
+          ${c.text ? `<div style="font-size:12px;margin-top:3px;color:var(--tx2)">“${_esc(c.text)}”</div>` : ''}
+          ${c.status === 'open' ? `<div style="font-size:11px;margin-top:3px;color:${late ? 'var(--red)' : 'var(--tx3)'}">${_esc(F.DEPTS[c.dept] || c.dept || '')} · ${late ? '⏰ late, was due ' : 'due '}${_esc(when(c.dueAt))}</div>` : ''}
+          ${c.status === 'resolved' ? `<div style="font-size:11px;color:var(--grn);margin-top:3px">✅ ${_esc(c.resolvedByName || '')}: ${_esc(c.resolution || '')}</div>` : ''}
+          ${c.status === 'open' && _dcCanResolve(c) ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px;margin-top:6px" onclick="dcResolve('${_esc(c.id)}')">✅ Resolve</button>` : ''}
+        </div></div>`;
+    };
+    const deptBtns = [['', 'All departments'], ...Object.entries(F.DEPTS)]
+      .map(([k, l]) => `<button class="btn ${k === df ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px;font-size:11px" onclick="window.__dcDept='${k}';deliveryCases()">${_esc(l)}</button>`).join('');
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="deliveryCases(${d})">${d} days</button>`).join('')}</div>
+      <div class="kpi-grid" style="margin-bottom:14px">
+        <div class="kpi"><div class="kpi-lbl">Average rating</div><div class="kpi-val">${S.avg == null ? '—' : S.avg + ' ★'}</div><div class="kpi-delta">${S.count} ratings · last ${days} days</div></div>
+        <div class="kpi"><div class="kpi-lbl">Rated 2 or less</div><div class="kpi-val">${S.low}</div><div class="kpi-delta">${S.count ? Math.round(S.low / S.count * 100) + '%' : '—'}</div></div>
+        <div class="kpi"><div class="kpi-lbl">Problems open</div><div class="kpi-val">${open.length}</div><div class="kpi-delta">${open.filter(c => F.overdue(c, now)).length} late</div></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${deptBtns}</div>
+      <div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid ${open.length ? 'var(--red)' : 'var(--grn)'}"><div style="font-weight:700;font-size:13px">⚠️ To resolve (${open.length})</div>
+        ${open.map(row).join('') || '<div style="font-size:12px;color:var(--tx3);padding:8px 0">Nothing open. 👍</div>'}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px">
+        <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">What goes wrong most</div>
+          ${S.problems.map(t => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${t.icon} ${_esc(t.label)}</span><strong style="color:var(--red)">${t.n}</strong></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">Nothing reported</div>'}</div>
+        <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">Ratings by driver (lowest first)</div>
+          ${S.drivers.slice(0, 8).map(d => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span>${_esc(d.name)} <span style="color:var(--tx3)">(${d.n})</span></span><span>${st(Math.round(d.avg))} ${d.avg}</span></div>`).join('') || '<div style="font-size:12px;color:var(--tx3)">None yet</div>'}</div></div>
+      <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:4px">All ratings</div>
+        ${list.filter(c => !df || c.dept === df).map(row).join('') || '<div style="text-align:center;color:var(--tx3);padding:30px;font-size:13px">No ratings in this period. Customers rate from the link in the WhatsApp "delivered" message.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+window.dcPhoto = function(id) {
+  const c = (window.__dcAll || []).find(x => x.id === id);
+  if (!c || !c.photo) return;
+  const w = window.open('', '_blank');
+  if (w) { w.document.title = 'Photo'; const img = w.document.createElement('img'); img.src = c.photo; img.style.maxWidth = '100%'; w.document.body.appendChild(img); }
+};
+window.dcResolve = async function(id) {
+  const note = prompt('What was done? (e.g. sent the missing item, credit note issued, spoke to the driver)', '');
+  if (note === null) return;
+  const r = DeliveryFeedback.resolution(note);
+  if (r.error) { showToast(r.error, 'error'); return; }
+  try {
+    await updateDoc(doc(_db, C('delivery_feedback'), id), { status: 'resolved', resolution: r.note, resolvedBy: uid(),
+      resolvedByName: _user?.name || _user?.email || '', resolvedAt: new Date().toISOString() });
+    showToast('Resolved ✓', 'success');
+    deliveryCases();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
 window.resolveFeedback = async function(id) {

@@ -1782,10 +1782,54 @@ exports.paymentRemindersRunNow = functions.firestore.document(`${erp.erpCol('con
 // ═══════════════════════════════════════════════════════════════
 const portal = require('./customer-portal');
 
+// A customer rates a delivery or reports a problem (customer.html, POST
+// /api/customer-portal?t=TOKEN, JSON { order, rating, problem, text, photo }).
+// Only for the outlet's own order, delivered in the last 14 days, once per
+// order. A problem or a low rating opens a case for the department that
+// fixes it (functions/delivery-feedback.js) and its heads get a push.
+const DFB = require('./delivery-feedback');
+async function _deliveryFeedback(req, res, od, outlet, zid) {
+  const b = req.body && typeof req.body === 'object' ? req.body : {};
+  const oid = String(b.order || '');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(oid)) { res.status(400).json({ error: 'Not found.' }); return; }
+  const v = DFB.validate(b);
+  if (v.error) { res.status(400).json({ error: v.error }); return; }
+  const [ro, zo] = await Promise.all([
+    db().doc(`orders/${oid}`).get(),
+    zid ? db().doc(`zones/${zid}/orders/${oid}`).get().catch(() => null) : null,
+  ]);
+  const ord = (ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+  if (!ord || ord.outletId !== od.id) { res.status(404).json({ error: 'Not found.' }); return; }
+  if (!DFB.canRate(ord, Date.now())) { res.status(400).json({ error: 'This delivery can no longer be rated.' }); return; }
+  const driverId = String(ord.deliveredBy || ord.deliveryManId || '');
+  const dm = /^[A-Za-z0-9_-]{1,128}$/.test(driverId) ? await db().doc(`users/${driverId}`).get().catch(() => null) : null;
+  const e = DFB.entry({ rec: v.rec, order: { ...ord, zoneId: ord.zoneId || zid || '' }, orderId: oid, outlet, outletId: od.id,
+    driverName: dm && dm.exists ? dm.data().name : '', nowIso: new Date().toISOString() });
+  try {
+    await db().doc(`${erp.erpCol('delivery_feedback')}/${oid}`).create(e);
+  } catch (err) {
+    if (err.code === 6 || /already exists/i.test(err.message || '')) { res.status(409).json({ error: 'Thank you — this delivery is already rated.' }); return; }
+    throw err;
+  }
+  if (e.status === 'open') {
+    const roles = (JOBS.DEPARTMENTS[e.dept] || { head: [] }).head;
+    const none = { docs: [] };
+    const [u, s] = await Promise.all([
+      db().collection('users').where('role', 'in', roles).get().catch(() => none),
+      db().collection(erp.erpCol('users')).where('role', 'in', roles).get().catch(() => none),
+    ]);
+    const to = [...new Set([...u.docs, ...s.docs].filter((d) => { const p = d.data(); return (!p.status || p.status === 'active') && p.active !== false; }).map((d) => d.id))];
+    const a = DFB.alertText(e);
+    if (to.length) await _sendPush(await _aaTokens(to), a.title, a.body, { screen: 'deliveryCases', type: 'delivery_case', notifId: `dc-${oid}` }).catch(() => {});
+  }
+  res.json({ ok: true, case: e.status === 'open' });
+}
+
 exports.customerPortal = functions.https.onRequest(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('X-Content-Type-Options', 'nosniff');
-  if (req.method !== 'GET') { res.status(405).json({ error: 'Method not allowed' }); return; }
+  // POST: the customer rates a delivery or reports a problem (functions/delivery-feedback.js).
+  if (req.method !== 'GET' && req.method !== 'POST') { res.status(405).json({ error: 'Method not allowed' }); return; }
   const t = String(req.query.t || '');
   if (!portal.isValidToken(t)) { res.status(404).json({ error: 'This link is not valid.' }); return; }
   try {
@@ -1802,6 +1846,7 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
     if (!od) { res.status(404).json({ error: 'This link is not valid any more — ask your salesman for a new one.' }); return; }
     const outlet = od.data();
     zid = zid || outlet._zoneId || outlet.zoneId || null;
+    if (req.method === 'POST') { await _deliveryFeedback(req, res, od, outlet, zid); return; }
     // One order's delivery photo (?pod=orderDocId): only for this outlet's own order.
     const pod = String(req.query.pod || '');
     if (pod) {
@@ -1844,14 +1889,17 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       const seen = new Set();
       return { docs: lists.flatMap((l) => l.docs).filter((d) => !seen.has(d.id) && seen.add(d.id)) };
     };
-    const [ords, cols, co, erpCo, rep, shopCfg] = await Promise.all([
+    const [ords, cols, co, erpCo, rep, shopCfg, fbs] = await Promise.all([
       both('orders'),
       both('collections'),
       db().doc('config/company').get().catch(() => null),
       db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
       repId ? db().doc(`users/${repId}`).get().catch(() => null) : null,
       _shopCfg().catch(() => null),
+      db().collection(erp.erpCol('delivery_feedback')).where('outletId', '==', od.id).get().catch(() => ({ docs: [] })),
     ]);
+    const feedback = {};
+    for (const d of fbs.docs) feedback[d.id] = Number(d.data().rating) || 0;
     // The ERP's company profile (name, phone, logo) wins over the app's.
     const company = { ...(co && co.exists ? co.data() : {}), ...(erpCo && erpCo.exists ? erpCo.data() : {}) };
     const r = rep && rep.exists ? rep.data() : null;
@@ -1863,6 +1911,7 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       salesman: r && ['sales_rep', 'admin', 'sub_admin', 'super_admin'].includes(r.role) && r.active !== false ? { name: r.name, phone: r.phone } : null,
       // "Order again" opens the website (only when it takes orders).
       shopUrl: shopCfg && shopCfg.enabled && shopCfg.ordersEnabled !== false ? (shopCfg.shopUrl || (shopCfg.projectId === 'stfreshperak' ? shop.SHOP_URL : '')) : '',
+      feedback,
     }));
   } catch (e) {
     console.error('[customerPortal]', e);
@@ -5763,7 +5812,7 @@ async function _jobsFacts(today) {
   const col = (c) => db().collection(erp.erpCol(c));
   const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const month = today.slice(0, 7);
-  const [orders, inventory, hq, takes, colls, bills, closes, handovers, leave, claims, advances, payroll, approvals] = await Promise.all([
+  const [orders, inventory, hq, takes, colls, bills, closes, handovers, leave, claims, advances, payroll, approvals, cases] = await Promise.all([
     col('orders').where('status', 'in', ['pending', 'processing', 'dispatched']).get().catch(() => none),
     col('inventory').get().catch(() => none),
     col('hq_orders').where('status', 'in', ['draft', 'pending_approval', 'ordered', 'partially_received']).get().catch(() => none),
@@ -5777,6 +5826,7 @@ async function _jobsFacts(today) {
     col('staff_advances').where('status', '==', 'pending').get().catch(() => none),
     col('hr_payroll').doc(month).get().catch(() => null),
     col('approval_alerts').where('status', '==', 'waiting').get().catch(() => none),
+    col('delivery_feedback').where('status', '==', 'open').get().catch(() => none),
   ]);
   // Held bills are looked up on their own (a held bill may be unpaid or not).
   const held = await col('purchase_invoices').where('matchHold', '==', true).get().catch(() => none);
@@ -5786,7 +5836,7 @@ async function _jobsFacts(today) {
     orders: rows(orders), inventory: rows(inventory), hqOrders: rows(hq), stockTakes: rows(takes), collections: rows(colls),
     bills: [...billMap.values()], lastClosedDay: closes.docs[0] ? closes.docs[0].id : '', handovers: rows(handovers),
     leave: rows(leave), claims: rows(claims), advances: rows(advances),
-    payroll: payroll && payroll.exists ? payroll.data() : null, approvals: rows(approvals),
+    payroll: payroll && payroll.exists ? payroll.data() : null, approvals: rows(approvals), deliveryCases: rows(cases),
   };
 }
 
@@ -5891,7 +5941,7 @@ async function _scoreFacts(from) {
     col(c).where(field, '>=', from).get().catch(() => none),
     col(c).where(field, '>=', fromDate).get().catch(() => none),
   ]);
-  const [inv, delivered, packed, rets, inventory, hq, closes, bills, leave, claims, advances, outA, outB] = await Promise.all([
+  const [inv, delivered, packed, rets, inventory, hq, closes, bills, leave, claims, advances, outA, outB, fb, cases] = await Promise.all([
     col('invoices').get().catch(() => none),
     since('orders', 'deliveredAt'), since('orders', 'packedAt'), since('returns', 'createdAt'),
     col('inventory').get().catch(() => none),
@@ -5903,10 +5953,13 @@ async function _scoreFacts(from) {
     col('staff_advances').where('decidedAt', '>=', from).get().catch(() => none),
     db().collection('outlets').where('createdAt', '>=', fromDate).get().catch(() => none),
     db().collection('outlets').where('createdAt', '>=', from).get().catch(() => none),
+    col('delivery_feedback').where('at', '>=', from).get().catch(() => none),
+    col('delivery_feedback').where('status', '==', 'open').get().catch(() => none),
   ]);
   return {
     invoices: rows(inv), orders: rows(...delivered, ...packed), returns: rows(...rets), inventory: rows(inventory),
     hqOrders: rows(hq), dayCloses: rows(closes), bills: rows(bills), decided: rows(leave, claims, advances), outlets: rows(outA, outB),
+    feedback: rows(fb).map(({ photo, ...x }) => x), openCases: rows(cases).map(({ photo, ...x }) => x),
   };
 }
 

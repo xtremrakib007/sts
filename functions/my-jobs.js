@@ -17,6 +17,7 @@
 //   leave, claims, advances   HR requests waiting (pending)
 //   payroll       this month's payroll run, or null
 //   approvals     approval alerts waiting ({ atRole, firstAt, kind })
+//   deliveryCases customer problems still open ({ dept, at, dueAt }, functions/delivery-feedback.js)
 (function (root) {
   'use strict';
 
@@ -132,6 +133,13 @@
     const pr = f.payroll;
     if (Number(today.slice(8, 10)) >= 25 && !(pr && ['approved', 'paid'].includes(str(pr.status)))) {
       add('hr', job('payroll', pr ? 'This month\'s payroll to approve' : 'This month\'s payroll to run', '💼', 'hrPayroll', [{}], () => '', today, { late: () => Number(today.slice(8, 10)) >= 28 }));
+    }
+
+    // ── Customer problems from delivery feedback, in the department that fixes them
+    const cases = (f.deliveryCases || []).filter((c) => str(c.status) === 'open');
+    for (const dept of ['warehouse', 'distribution', 'finance', 'sales']) {
+      add(dept, job('customerProblems', 'Customer problems to resolve', '🚚', 'deliveryCases', cases.filter((c) => str(c.dept) === dept), (c) => day(c.at), today,
+        { late: (c) => !!day(c.dueAt) && day(c.dueAt) < today }));
     }
 
     // ── Approvals waiting at each role, in that role's department

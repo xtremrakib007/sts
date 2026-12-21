@@ -3090,6 +3090,27 @@ service cloud.firestore {
     // Payment audit (functions/index.js paymentAudit*): written only by the
     // server, never changed. Merchant settings changes and every payment's
     // accept / reject / void.
+    // Delivery ratings and problems from customers (functions/delivery-feedback.js):
+    // only the server writes them (customerPortal POST). The department a
+    // case belongs to resolves it with a note; nothing else changes.
+    function _dcMine(dept) {
+      return (dept == 'warehouse' && isStsbWarehouseMgr())
+        || (dept == 'distribution' && isStsbDic())
+        || (dept == 'finance' && isStsbFinance())
+        || (dept == 'sales' && isStsbSalesHead());
+    }
+    match /stsb_delivery_feedback/{orderId} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbDic() || isStsbWarehouseMgr()
+        || isStsbFinance() || isStsbSalesHead();
+      allow create, delete: if false;
+      allow update: if resource.data.get('status', '') == 'open'
+        && (isStsbERPAdmin() || isStsbDirector() || _dcMine(resource.data.get('dept', '')))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolution', 'resolvedBy', 'resolvedByName', 'resolvedAt'])
+        && request.resource.data.status == 'resolved'
+        && request.resource.data.resolvedBy == request.auth.uid
+        && request.resource.data.resolution is string
+        && request.resource.data.resolution.size() >= 3 && request.resource.data.resolution.size() <= 300;
+    }
     match /stsb_payment_audit/{id} {
       allow read: if isStsbFinance() || isStsbDirector() || isStsbERPAdmin();
       allow write: if false;

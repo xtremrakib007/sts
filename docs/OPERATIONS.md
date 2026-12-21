@@ -1510,3 +1510,37 @@ The nightly database backup (§ Backups, in Sync Monitor) is still the copy used
 Each entry's id is the event's id, so a retried event never writes twice. Nobody can change or delete an entry. Finance, the Director and ERP admins can read it. The page shows the latest 60.
 
 **Subscriptions (SaaS platform).** A failed Stripe payment now tells the company's admins which try failed and when Stripe tries again. The owner console shows the same note. A repeated Billplz or Stripe message is handled once. See `saas/README.md`.
+
+## 74. Delivery ratings and customer problems
+
+**Where:** the customer's page (from the WhatsApp "delivered" message), each department's ✅ My jobs, and ERP → 🚚 Customer problems.
+
+**The customer.** The "delivered" WhatsApp message now ends with "⭐ How was the delivery?" and a link to the customer's own page. There they:
+- tap 1–5 stars;
+- can say what went wrong: item missing, damaged or spoiled, wrong item, late, the driver, wrong price or bill, or something else;
+- can add a few words and a photo (the page makes the photo smaller first).
+
+A delivery can be rated once, for 14 days after it is delivered, and only by that outlet (its private link). Every delivered order on the page shows **⭐ Rate delivery**, or the stars already given. The page is in English and Malay.
+
+**Cases.** A problem, or a rating of 2 or less, opens a case for the department that fixes it. The case is due within **48 hours**.
+
+| Problem | Department |
+|---|---|
+| Item missing, damaged or spoiled, wrong item | Warehouse (Warehouse Manager) |
+| Late, the driver, or only a low rating | Distribution (DIC) |
+| Wrong price or bill | Finance |
+| Something else | Sales (Head of Sales) |
+
+- The department's heads get a push straight away.
+- The case shows in their ✅ My jobs as "Customer problems to resolve", and as late once it is past its due time.
+- In ERP → 🚚 Customer problems, someone in that department, the Director or an ERP admin presses **✅ Resolve** and says what was done. Nothing else on a case can be changed, and nobody can delete one.
+
+**The page** shows the average rating, how many were rated 2 or less, the problems still open (late ones in red), what goes wrong most, and the ratings by driver. Each department sees its own cases first and can switch to all departments.
+
+**Scorecards.**
+- Distribution gets **Customer delivery rating** (target 4.5 ★).
+- Distribution, Warehouse and Finance each get **Customer problems open now** (target 0).
+
+The Director can change these targets like any other.
+
+**Data.** `stsb_delivery_feedback/{orderId}`. Only the server writes it (`customerPortal`, POST).

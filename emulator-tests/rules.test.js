@@ -2641,3 +2641,31 @@ describe('Payments core: merchant settings, the locked QR mark, the payment audi
     await assertSucceeds(setDoc(doc(as('rep'), 'collections/q2'), { id: 'Q-2', outletId: 'out1', amount: 20, mode: 'DuitNow QR', date: '2026-12-21', createdBy: 'rep', awaitConfirm: true, payChannel: 'qr' }));
   });
 });
+
+describe('Delivery feedback: only the server writes; the right department resolves with a note', () => {
+  const fb = (extra = {}) => ({ orderId: 'o1', outletId: 'out1', rating: 2, problem: 'missing', text: 'No milk', photo: '', at: '2026-12-21T10:00:00Z',
+    status: 'open', dept: 'warehouse', dueAt: '2026-12-23T10:00:00Z', ...extra });
+  const done = (by, extra = {}) => ({ status: 'resolved', resolution: 'Sent the milk', resolvedBy: by, resolvedByName: by, resolvedAt: 'now', ...extra });
+  test('read, resolve, nothing else', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['wm7', 'warehouse_manager'], ['fin7', 'finance'], ['dir7', 'director'], ['pm7', 'purchase_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'stsb_delivery_feedback/o1'), fb());
+      await setDoc(doc(d, 'stsb_delivery_feedback/o2'), fb({ orderId: 'o2', dept: 'finance', problem: 'wrong_price' }));
+      await setDoc(doc(d, 'stsb_delivery_feedback/o3'), fb({ orderId: 'o3', status: 'none', dept: null }));
+    });
+    await assertSucceeds(getDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1')));
+    await assertSucceeds(getDoc(doc(as('fin7'), 'stsb_delivery_feedback/o1')));
+    await assertFails(getDoc(doc(as('pm7'), 'stsb_delivery_feedback/o1')));
+    await assertFails(setDoc(doc(as('dir7'), 'stsb_delivery_feedback/o9'), fb()), 'only the server creates');
+    await assertFails(deleteDoc(doc(as('dir7'), 'stsb_delivery_feedback/o1')));
+    await assertFails(updateDoc(doc(as('fin7'), 'stsb_delivery_feedback/o1'), done('fin7')), 'not Finance\'s case');
+    await assertFails(updateDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1'), done('wm7', { resolution: 'ok' })), 'a real note');
+    await assertFails(updateDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1'), done('fin7')), 'in their own name');
+    await assertFails(updateDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1'), done('wm7', { rating: 5 })), 'the rating stays');
+    await assertSucceeds(updateDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1'), done('wm7')));
+    await assertFails(updateDoc(doc(as('wm7'), 'stsb_delivery_feedback/o1'), done('wm7', { resolution: 'Again' })), 'once');
+    await assertSucceeds(updateDoc(doc(as('fin7'), 'stsb_delivery_feedback/o2'), done('fin7')));
+    await assertFails(updateDoc(doc(as('dir7'), 'stsb_delivery_feedback/o3'), done('dir7')), 'not a case');
+  });
+});
