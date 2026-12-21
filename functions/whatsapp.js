@@ -11,12 +11,12 @@
 //
 // Pure logic, tested in tests/whatsapp.test.js; triggers in index.js.
 // ═══════════════════════════════════════════════════════════════
-const EVENTS = ['confirmed', 'outForDelivery', 'delivered', 'cancelled'];
+const EVENTS = ['confirmed', 'outForDelivery', 'onTheWay', 'delivered', 'cancelled'];
 const DEFAULT_CONFIG = {
   enabled: false,
   // How messages are signed (ERP → Settings → WhatsApp → Name in messages).
   senderName: 'SAIRAH TRADING SDN BHD',
-  events: { confirmed: true, outForDelivery: true, delivered: true, cancelled: true },
+  events: { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true },
   portalBase: 'https://sales.stfreshmart.my/customer?t=',
   // A website guest has no portal: their updates link to the shop's order
   // tracking page instead (order number + their phone).
@@ -38,6 +38,8 @@ function eventFor(before, after) {
   if (was === now) return null;
   if (now === 'Confirmed' && !['Assigned', 'In Transit', 'Delivered'].includes(was)) return 'confirmed';
   if ((now === 'Assigned' || now === 'In Transit') && was !== 'Assigned' && was !== 'In Transit') return 'outForDelivery';
+  // Assigned earlier, now the driver has set off: the live tracking link.
+  if (now === 'In Transit' && was === 'Assigned') return 'onTheWay';
   if (now === 'Delivered') return 'delivered';
   if (now === 'Cancelled' || now === 'Failed') return 'cancelled';
   return null;
@@ -76,14 +78,19 @@ function buildMessage(event, o, ctx) {
   if (event === 'confirmed') {
     return `${hi}\n\n✅ Your order *${id}* is confirmed.\nTotal: *${money(o.total)}*${o.deliveryDate ? `\nDelivery date: ${o.deliveryDate}` : ''}\n\nWe will message you when it is on the way.${link}${sign}`;
   }
-  if (event === 'outForDelivery') {
+  if (event === 'outForDelivery' || event === 'onTheWay') {
     const who = o.deliveryManName ? ` with ${o.deliveryManName}` : '';
     const when = o.status === 'In Transit' ? 'is on the way' : `is scheduled for delivery${o.deliveryDate ? ` on ${o.deliveryDate}` : ''}`;
-    return `${hi}\n\n🚚 Your order *${id}* ${when}${who}.\nAmount: *${money(o.total)}*${link}${sign}`;
+    // On its way: the customer's page shows the driver on a map (functions/delivery-eta.js).
+    const live = o.status === 'In Transit' && c.liveUrl ? `\n\n📍 See where your driver is and about when they arrive:\n${c.liveUrl}` : link;
+    return `${hi}\n\n🚚 Your order *${id}* ${when}${who}.\nAmount: *${money(o.total)}*${live}${sign}`;
   }
   if (event === 'delivered') {
     const amt = o.deliveredTotal != null ? o.deliveredTotal : o.total;
-    return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*\n\nThank you for your order!${link}${sign}`;
+    // Who received it, and the delivery photo on the customer's page.
+    const by = o.receiverName ? `\nReceived by: ${String(o.receiverName).slice(0, 60)}` : '';
+    const pod = c.podUrl ? `\n\n📷 Delivery photo and details:\n${c.podUrl}` : link;
+    return `${hi}\n\n📦 Your order *${id}* has been delivered${o.partial ? ' (part of the order)' : ''}.\nAmount: *${money(amt)}*${by}\n\nThank you for your order!${pod}${sign}`;
   }
   if (event === 'cancelled') {
     const failed = o.status === 'Failed';
@@ -162,7 +169,11 @@ function outboxPlan({ cfg, event, orderId, order, outlet, company, now }) {
   const portalUrl = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? conf.portalBase + outlet.portalToken : '';
   const name = String(conf.senderName || '').trim() || company || DEFAULT_CONFIG.senderName;
   const trackUrl = !portalUrl && order.source === 'shop' && /^WEB-[A-Z0-9]+$/.test(order.id || '') ? conf.trackBase + encodeURIComponent(order.id) : '';
-  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, guest: !!outlet.guest });
+  // The order's own view on the customer's page: live tracking, or the delivery photo.
+  const oid = /^[A-Za-z0-9_-]{1,128}$/.test(String(orderId || '')) ? encodeURIComponent(String(orderId)) : '';
+  const liveUrl = portalUrl && oid && (event === 'outForDelivery' || event === 'onTheWay') ? `${portalUrl}&track=${oid}` : '';
+  const podUrl = portalUrl && oid && event === 'delivered' ? `${portalUrl}&pod=${oid}` : '';
+  const text = buildMessage(event, order, { company: name, customer: outlet.contact || outlet.name, portalUrl, trackUrl, liveUrl, podUrl, guest: !!outlet.guest });
   if (!text) return { doc: null, reason: 'no_text' };
   return { reason: 'queued', doc: { to, text, event, orderId: String(orderId), orderNo: order.id || '', outletId: order.outletId || '', outletName: outlet.name || '',
     status: 'pending', attempts: 0, createdAt: now || new Date().toISOString() } };

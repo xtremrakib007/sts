@@ -577,6 +577,7 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
 }
 
 const SS = require('./supply-stop');
+const ETA = require('./delivery-eta');
 
 // Credit outlets: hold a salesman's order that would take the outlet past
 // its credit limit, or that comes while the outlet has bills past its
@@ -1816,6 +1817,21 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       const photo = typeof p.photo === 'string' && p.photo.startsWith('data:image/') ? p.photo : '';
       const signature = typeof p.signature === 'string' && p.signature.startsWith('data:image/') ? p.signature : '';
       res.json({ photo, signature, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
+      return;
+    }
+    // Live delivery (?live=orderDocId, functions/delivery-eta.js): where the
+    // driver is and about when, only for this outlet's own order on its way.
+    const live = String(req.query.live || '');
+    if (live) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(live)) { res.status(400).json({ error: 'Not found.' }); return; }
+      const [ro, zo] = await Promise.all([
+        db().doc(`orders/${live}`).get(),
+        zid ? db().doc(`zones/${zid}/orders/${live}`).get().catch(() => null) : null,
+      ]);
+      const ord = (ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+      if (!ord || ord.outletId !== od.id) { res.status(404).json({ error: 'Not found.' }); return; }
+      const dm = ord.status === 'In Transit' && /^[A-Za-z0-9_-]{1,128}$/.test(ord.deliveryManId || '') ? await db().doc(`users/${ord.deliveryManId}`).get().catch(() => null) : null;
+      res.json({ orderNo: String(ord.invoiceNo || ord.id || ''), ...ETA.live({ order: ord, driver: dm && dm.exists ? dm.data() : null, outlet, now: Date.now() }) });
       return;
     }
     const repId = outlet.assignedRepId || outlet.assignedTo || outlet.repId || outlet.createdBy || '';

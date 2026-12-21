@@ -10,7 +10,8 @@ test('which update an order change means', () => {
   assert.equal(W.eventFor(null, { status: 'Pending' }), null);
   assert.equal(W.eventFor({ status: 'Pending' }, { status: 'Confirmed' }), 'confirmed');
   assert.equal(W.eventFor({ status: 'Confirmed' }, { status: 'Assigned' }), 'outForDelivery');
-  assert.equal(W.eventFor({ status: 'Assigned' }, { status: 'In Transit' }), null, 'only once');
+  assert.equal(W.eventFor({ status: 'Assigned' }, { status: 'In Transit' }), 'onTheWay', 'the driver set off: the live tracking link (its own switch)');
+  assert.equal(W.eventFor({ status: 'In Transit' }, { status: 'In Transit' }), null);
   assert.equal(W.eventFor({ status: 'Confirmed' }, { status: 'In Transit' }), 'outForDelivery');
   assert.equal(W.eventFor({ status: 'In Transit' }, { status: 'Delivered' }), 'delivered');
   assert.equal(W.eventFor({ status: 'Pending' }, { status: 'Cancelled' }), 'cancelled');
