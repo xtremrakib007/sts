@@ -723,6 +723,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/load-order.js"></script>
 <script defer src="/vendor/clearance.js"></script>
 <script defer src="/vendor/onboarding.js"></script>
+<script defer src="/vendor/price-notice.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1137,8 +1138,8 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'staffChat'],
-  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'priceChanges', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'clearance', 'staffChat'],
@@ -1515,6 +1516,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="supplierPrices" onclick="goPage('supplierPrices')"><span class="ico">💹</span> Supplier Prices</div>
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="clearance" onclick="goPage('clearance')"><span class="ico">🏷️</span> Clearance</div>
+      <div class="sb-item" data-page="priceChanges" onclick="goPage('priceChanges')"><span class="ico">📣</span> Price changes</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="repTargets" onclick="goPage('repTargets')"><span class="ico">🎯</span> Rep targets</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
@@ -1648,6 +1650,7 @@ const pageConfig = {
   leavers:        {title:'Leavers',        icon:'🚪', action:null},
   clearance:      {title:'Clearance',      icon:'🏷️', action:null},
   creditApps:     {title:'Credit applications', icon:'🆕', action:null},
+  priceChanges:   {title:'Price changes',  icon:'📣', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
@@ -1784,6 +1787,7 @@ window.goPage = function(page) {
     leavers: () => window.leaversPage(),
     clearance: () => window.clearancePage(),
     creditApps: () => window.creditAppsPage(),
+    priceChanges: () => window.priceChangesPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
@@ -3918,7 +3922,7 @@ function loDraw() {
       <button class="btn btn-ghost" onclick="loDepot()">📍 Set the depot here</button>
       <span style="font-size:12px;color:var(--tx3)">${L.depot ? 'From the depot' : 'No depot set: starts at one end'} · about ${kmTotal} km in a straight line${noLoc ? ` · ${noLoc} without a pinned location (last)` : ''}</span></div>
     <div class="twrap"><table><thead><tr><th>Stop</th><th>Customer</th><th>Items</th><th></th></tr></thead><tbody>
-    ${L.order.map((id, i) => { const v = L.rows[id]; return `<tr><td><strong>${i + 1}</strong></td><td>${_esc(v.customer || '—')}${L.at[v.outletId] ? '' : ' <span class="badge badge-amber">no location</span>'}<div style="font-size:11px;color:var(--tx3)">${_esc(v.outletAddress || '')}</div></td>
+    ${L.order.map((id, i) => { const v = L.rows[id]; return `<tr><td><strong>${i + 1}</strong></td><td>${_esc(v.customer || '—')}${L.at[v.outletId] ? '' : ' <span class="badge badge-yellow">no location</span>'}<div style="font-size:11px;color:var(--tx3)">${_esc(v.outletAddress || '')}</div></td>
       <td style="font-size:12px">${(v.items || []).length}</td>
       <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',-1)" ${i ? '' : 'disabled'}>↑</button><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',1)" ${i < L.order.length - 1 ? '' : 'disabled'}>↓</button></td></tr>`; }).join('')}
     </tbody></table></div>
@@ -10953,7 +10957,7 @@ window.creditAppsPage = async function() {
     const band = (c) => {
       if (!c) return '<span class="badge badge-gray">Checking…</span>';
       if (c.band === 'good') return `<span class="badge badge-green">${c.score}/100</span>`;
-      if (c.band === 'fair') return `<span class="badge badge-amber">${c.score}/100</span>`;
+      if (c.band === 'fair') return `<span class="badge badge-yellow">${c.score}/100</span>`;
       return `<span class="badge badge-red">${c.score}/100</span>`;
     };
     const term = (t) => (t === 'bill_to_bill' ? 'Bill to bill' : `${t} days`);
@@ -11009,6 +11013,84 @@ window.caDecide = async function(id) {
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 
+// ── 📣 Price changes (/vendor/price-notice.js) ──
+// Plan a price change for a date: the outlets that buy the product get a
+// WhatsApp notice some days before, reps see it on the order screen, and
+// the server changes the catalog price on the day (priceChangeDaily, 07:05).
+window.priceChangesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [chs, prods, cfgSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('price_changes')), orderBy('effectiveDate', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Price changes')),
+      getDocs(collection(_db, 'products')).catch(_soft(() => ({ docs: [] }), 'Products')),
+      getDoc(doc(_db, C('config'), 'priceNotice')).catch(_soft(() => null, 'Price notice settings'))]);
+    const cfg = PriceNotice.config(cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {});
+    const products = prods.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.active !== false && !p.deleted).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    window.__pnProducts = products;
+    const all = chs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const soon = all.filter(c => c.status === 'scheduled').sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+    const past = all.filter(c => c.status !== 'scheduled').slice(0, 40);
+    const today = new Date().toISOString().slice(0, 10);
+    const st = (c) => {
+      if (c.status === 'applied') return '<span class="badge badge-green">Changed</span>';
+      if (c.status === 'cancelled') return '<span class="badge badge-gray">Cancelled</span>';
+      if (c.noticeSentAt) return '<span class="badge badge-blue">Outlets told</span>';
+      return '<span class="badge badge-yellow">Coming</span>';
+    };
+    const row = (c, btn) => `<tr><td><strong>${_esc(c.productName)}</strong>${c.reason ? `<div style="font-size:11px;color:var(--tx3)">${_esc(c.reason)}</div>` : ''}</td>
+      <td style="text-align:right">${fmt(c.oldPrice)}</td><td style="text-align:right;font-weight:700">${fmt(c.newPrice)}</td><td>${_esc(c.effectiveDate)}</td><td>${st(c)}${c.notify === false ? ' <span style="font-size:11px;color:var(--tx3)">no notice</span>' : ''}</td><td>${btn}</td></tr>`;
+    const head = '<thead><tr><th>Product</th><th style="text-align:right">Now</th><th style="text-align:right">New</th><th>From</th><th></th><th></th></tr></thead>';
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">📣 Price changes</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Plan a price change for a date. ${cfg.noticeDays} day(s) before, the outlets that bought the product in the last 90 days get a WhatsApp message and the reps a notification; the order screen shows the new price coming. On the day the catalog price changes by itself.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+        <div class="fgrp" style="margin:0;min-width:220px;flex:2"><label class="flbl">Product</label><select class="finp" id="pnProd" onchange="pnPick()"><option value="">— choose —</option>${products.map(p => `<option value="${_esc(p.id)}">${_esc(p.name)} (${fmt(p.price)})</option>`).join('')}</select></div>
+        <div class="fgrp" style="margin:0;width:110px"><label class="flbl">New price</label><input class="finp" id="pnPrice" type="number" min="0" step="0.01"></div>
+        <div class="fgrp" style="margin:0;width:150px"><label class="flbl">From</label><input class="finp" id="pnDate" type="date" min="${_esc(PriceNotice.addDays(today, 1))}" value="${_esc(PriceNotice.addDays(today, Math.max(1, cfg.noticeDays)))}"></div>
+        <div class="fgrp" style="margin:0;flex:1;min-width:160px"><label class="flbl">Reason (optional)</label><input class="finp" id="pnReason" maxlength="200"></div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="pnNotify" checked> Tell the outlets</label>
+        <button class="btn btn-primary" onclick="pnSave()">📣 Plan it</button>
+      </div>
+      <div id="pnNow" style="font-size:12px;color:var(--tx3);margin:-6px 0 10px"></div>
+      <h4 style="margin:6px 0">Coming (${soon.length})</h4>
+      ${soon.length ? `<div class="twrap"><table>${head}<tbody>${soon.map(c => row(c, `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="pnCancel('${_esc(c.id)}')">Cancel</button>`)).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">Nothing planned.</div>'}
+      ${past.length ? `<h4 style="margin:14px 0 6px">Done</h4><div class="twrap"><table>${head}<tbody>${past.map(c => row(c, '')).join('')}</tbody></table></div>` : ''}
+    </div>
+    <div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">⚙️ Notice</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fgrp" style="margin:0"><label class="flbl">Days before</label><input class="finp" id="pnDays" type="number" min="0" max="30" value="${cfg.noticeDays}" style="width:90px"></div>
+        <div class="fgrp" style="margin:0"><label class="flbl">Language</label><select class="finp" id="pnLang"><option value="en"${cfg.lang === 'en' ? ' selected' : ''}>English</option><option value="ms"${cfg.lang === 'ms' ? ' selected' : ''}>Malay</option><option value="both"${cfg.lang === 'both' ? ' selected' : ''}>Both</option></select></div>
+        <button class="btn btn-ghost" onclick="pnSaveCfg()">💾 Save</button></div></div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+window.pnPick = function() {
+  const p = (window.__pnProducts || []).find(x => x.id === document.getElementById('pnProd').value);
+  document.getElementById('pnNow').textContent = p ? `Now ${fmt(p.price)}${p.unit ? ' / ' + p.unit : ''}` : '';
+};
+window.pnSave = async function() {
+  const p = (window.__pnProducts || []).find(x => x.id === document.getElementById('pnProd').value);
+  const c = { productId: p ? p.id : '', productName: p ? String(p.name || '').slice(0, 120) : '', unit: p ? String(p.unit || '').slice(0, 20) : '', oldPrice: p ? Number(p.price) || 0 : 0,
+    newPrice: Math.round(Number(document.getElementById('pnPrice').value) * 100) / 100, effectiveDate: document.getElementById('pnDate').value,
+    notify: document.getElementById('pnNotify').checked, reason: document.getElementById('pnReason').value.trim().slice(0, 200) };
+  const bad = PriceNotice.problem(c, new Date().toISOString().slice(0, 10));
+  if (bad) return showToast(bad, 'warn');
+  try {
+    await addDoc(collection(_db, C('price_changes')), { ...c, status: 'scheduled', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+    showToast('Planned', 'success'); priceChangesPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.pnCancel = async function(id) {
+  if (!confirm('Cancel this price change?')) return;
+  try { await updateDoc(doc(_db, C('price_changes'), id), { status: 'cancelled', cancelledBy: uid(), cancelledAt: new Date().toISOString() }); priceChangesPage(); }
+  catch (e) { showToast('Could not cancel: ' + e.message, 'error'); }
+};
+window.pnSaveCfg = async function() {
+  try {
+    await setDoc(doc(_db, C('config'), 'priceNotice'), { noticeDays: Math.min(30, Math.max(0, Math.round(Number(document.getElementById('pnDays').value) || 0))), lang: document.getElementById('pnLang').value, updatedBy: uid(), updatedAt: new Date().toISOString() });
+    showToast('Saved', 'success'); priceChangesPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
 // ── 🏷️ Clearance (/vendor/clearance.js) ──
 // Batches close to expiry, proposed by the server every morning at 06:20.
 // Start makes a discount promotion the Sales App applies by itself and
@@ -11027,7 +11109,7 @@ window.clearancePage = async function() {
     const prop = all.filter(r => r.status === 'proposed'), live = all.filter(r => r.status === 'live');
     const done = all.filter(r => ['ended', 'dismissed'].includes(r.status)).slice(-30).reverse();
     const bdg = (c, t) => `<span class="badge ${c}">${t}</span>`;
-    const daysB = r => bdg(r.days <= 7 ? 'badge-red' : r.days <= 14 ? 'badge-amber' : 'badge-gray', `${r.days} day(s)`);
+    const daysB = r => bdg(r.days <= 7 ? 'badge-red' : r.days <= 14 ? 'badge-yellow' : 'badge-gray', `${r.days} day(s)`);
     const row = (r, btns) => `<tr><td><strong>${_esc(r.name)}</strong><div style="font-size:11px;color:var(--tx3)">${r.batchNo ? 'Batch ' + _esc(r.batchNo) + ' · ' : ''}expires ${_esc(r.expiryDate)}</div>${r.error ? `<div style="font-size:11px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
       <td>${daysB(r)}</td><td style="text-align:right">${_qty(r.qty)}</td><td style="text-align:right">${fmt(r.price)}</td>
       <td style="text-align:right">${fmt(r.clearPrice)}${r.belowCost ? `<div style="font-size:11px;color:var(--red)">below cost ${fmt(r.cost)}</div>` : ''}</td><td>${btns}</td></tr>`;
@@ -11092,7 +11174,7 @@ window.leaversPage = async function() {
       if (p.closedAt) return bdg('badge-gray', 'Account closed');
       if (p.daysLeft < 0) return bdg('badge-gray', 'Has left');
       if (p.daysLeft === 0) return bdg('badge-red', 'Last day today');
-      return bdg(p.daysLeft <= 3 ? 'badge-red' : 'badge-amber', `${p.daysLeft} day(s) left`);
+      return bdg(p.daysLeft <= 3 ? 'badge-red' : 'badge-yellow', `${p.daysLeft} day(s) left`);
     };
     const openTxt = p => p.open == null ? '<span style="color:var(--tx3)">Not checked yet</span>' : p.open ? `<strong style="color:var(--red)">${p.open} open</strong>` : '<span style="color:var(--grn)">All handed back</span>';
     const rows = j.people.map(p => `<tr><td><strong>${_esc(p.name)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(p.position)}</div></td>

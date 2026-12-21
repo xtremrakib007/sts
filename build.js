@@ -69,6 +69,7 @@ const JS_FILES = [
   'js/onboarding.js',                      // Credit application score and decision (tests/onboarding.test.js)
   'js/credit-app.js',                      // Credit application form for reps
   'js/day-route.js',                       // The rep's day on a map (tests/day-route.test.js)
+  'js/price-notice.js',                    // Price changes with notice (tests/price-notice.test.js)
   'js/dashboard.js',
   'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',
@@ -191,6 +192,7 @@ const VENDOR_FILES = {
   'js/load-order.js': 'vendor/load-order.js',
   'js/clearance.js': 'vendor/clearance.js',
   'js/onboarding.js': 'vendor/onboarding.js',
+  'js/price-notice.js': 'vendor/price-notice.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',

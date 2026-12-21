@@ -658,7 +658,9 @@ service cloud.firestore {
       // Portal users can read the product catalogue
       // Delivery men see it too (the in-app Catalogue is for every role).
       // Finance reads it for the customer price lists.
-      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser() || isStsbFinance()) || isStsbDirector();
+      allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser() || isStsbFinance()) || isStsbDirector()
+        // The Head of Sales plans price changes (stsb_price_changes).
+        || isStsbSalesHead();
       allow create,
             update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
       allow delete: if isSignedIn() && _isAdmin(ud());
@@ -2982,6 +2984,24 @@ service cloud.firestore {
         && request.resource.data.decidedAt is string;
       allow delete: if false;
     }
+    // 📣 Price changes with notice (functions/price-notice.js): the Head of
+    // Sales, the Director or an ERP admin plans them; reps read them (the
+    // order screen shows what is coming); the server announces and applies.
+    function _pricePlanner() { return isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead(); }
+    match /stsb_price_changes/{id} {
+      allow read: if _pricePlanner() || isStsbFinance() || (isSignedIn() && (_isSalesRep(ud()) || _isAdminOrSub(ud())));
+      allow create: if _pricePlanner()
+        && request.resource.data.keys().hasOnly(['productId', 'productName', 'unit', 'oldPrice', 'newPrice', 'effectiveDate', 'notify', 'reason', 'status', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.newPrice is number && request.resource.data.newPrice > 0
+        && request.resource.data.effectiveDate is string && request.resource.data.effectiveDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.notify is bool;
+      allow update: if _pricePlanner() && resource.data.status == 'scheduled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt'])
+        && request.resource.data.status == 'cancelled' && request.resource.data.cancelledBy == request.auth.uid;
+      allow delete: if false;
+    }
     // 🏷️ Expiry clearance (functions/clearance.js): the server proposes and
     // runs them; the Warehouse Manager, the Head of Sales or the Director
     // presses Start (with the %), Stop or Dismiss.
@@ -3280,9 +3300,15 @@ service cloud.firestore {
         || (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()))
         // Stops & loading: the depot the trips start from
         || (configId == 'loadOrder' && isStsbDic())
-        || (configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()));
+        || (configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()))
+        || (configId == 'priceNotice' && (isStsbDirector() || isStsbSalesHead()));
       allow create, update, delete: if isStsbERPAdmin();
       // 🚚 Route profit settings: the Director and the Head of Accounts.
+      allow create, update: if configId == 'priceNotice' && (isStsbDirector() || isStsbSalesHead())
+        && request.resource.data.keys().hasOnly(['noticeDays', 'lang', 'updatedBy', 'updatedAt'])
+        && request.resource.data.noticeDays is int && request.resource.data.noticeDays >= 0 && request.resource.data.noticeDays <= 30
+        && request.resource.data.lang in ['en', 'ms', 'both']
+        && request.resource.data.updatedBy == request.auth.uid;
       allow create, update: if configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr())
         && request.resource.data.keys().hasOnly(['auto', 'tiers', 'updatedBy', 'updatedAt'])
         && request.resource.data.auto is bool && request.resource.data.tiers is list && request.resource.data.tiers.size() <= 5

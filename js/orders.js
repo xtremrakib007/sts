@@ -812,6 +812,7 @@ async function ocGoProducts(){
   if(!outletId){showToast('Select an outlet first','warn');return;}
   await _ocDraftCheck(outletId);
   await _mustLoad();
+  await _ocLoadPriceSoon();
   const outName=outletName(outletId);
   document.getElementById('ocOutletLabel').textContent=outName;
   document.getElementById('ocStep1').style.display='none';
@@ -1029,6 +1030,7 @@ function ocProductCard(p){
         ${subPrice}
         <div class="oc-row-cat">${escH(p.category || '')} ${stockTag}</div>
         ${_ocPromoTag(p.id)}
+        ${_ocPriceSoonTag(p.id)}
       </div>
       ${action}
     </div>
@@ -1147,6 +1149,21 @@ function _ocFreeItems(items = ordItems) {
   if (!promos.length || !items.length) return [];
   const r = Promotions.apply(promos, items, _ocPromoCtx());
   return Promotions.freeLines(r.free, pid => allProducts.find(x => x.id === pid));
+}
+// ── Price changes coming (js/price-notice.js, stsb_price_changes) ──
+let _ocPriceSoon={}, _ocPriceSoonAt=0;
+async function _ocLoadPriceSoon(){
+  if(typeof PriceNotice==='undefined'||Date.now()-_ocPriceSoonAt<10*60*1000)return;
+  try{
+    const SF=window.__SF;
+    const snap=await SF.getDocs(SF.query(SF.collection(db(),'stsb_price_changes'),SF.where('status','==','scheduled')));
+    _ocPriceSoon=PriceNotice.upcoming(snap.docs.map(d=>({id:d.id,...d.data()})),todayStr());
+    _ocPriceSoonAt=Date.now();
+  }catch(e){console.warn('[price changes]',e.message);}
+}
+function _ocPriceSoonTag(pid){
+  const c=_ocPriceSoon[pid];
+  return c?`<div class="oc-promo" style="background:rgba(245,158,11,.1);color:var(--amb)">${escH(PriceNotice.tag(c))}</div>`:'';
 }
 function _ocPromoTag(pid) {
   const promos = _ocPromos();

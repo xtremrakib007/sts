@@ -6140,6 +6140,62 @@ exports.creditApplicationDecided = functions.firestore.document(`${erp.erpCol('c
 });
 
 // ─────────────────────────────────────────────────────────────
+// PRICE CHANGES WITH NOTICE (functions/price-notice.js): planned price
+// changes; a WhatsApp notice to the outlets that buy the product, a push
+// to the reps, and the catalog price changed on the day.
+// ─────────────────────────────────────────────────────────────
+const PN = require('./price-notice');
+
+async function _priceChangeRun() {
+  const today = _todayLocal(), nowIso = new Date().toISOString();
+  const [snap, cfgSnap] = await Promise.all([
+    db().collection(erp.erpCol('price_changes')).where('status', '==', 'scheduled').get(),
+    db().doc(`${erp.erpCol('config')}/priceNotice`).get().catch(() => null)]);
+  const cfg = PN.config(cfgSnap && cfgSnap.exists ? cfgSnap.data() : {});
+  const changes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const work = PN.due(changes, today, cfg);
+  let applied = 0, notices = 0;
+  // On the day: change the catalog price (price history records it).
+  for (const c of work.apply) {
+    const ref = db().doc(`products/${c.productId}`);
+    const p = await ref.get();
+    if (!p.exists) { await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ status: 'cancelled', error: 'The product no longer exists', appliedAt: nowIso }); continue; }
+    await ref.update({ price: Math.round(Number(c.newPrice) * 100) / 100, priceChangeId: c.id, updatedAt: nowIso });
+    await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ status: 'applied', appliedAt: nowIso, priceBefore: Number(p.data().price) || 0 });
+    applied++;
+  }
+  // The notice: one message per outlet with all its coming changes.
+  if (work.notify.length) {
+    const waCfg = (await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null));
+    const waOk = !!(waCfg && waCfg.exists && waCfg.data().enabled) && (await _waOn());
+    const company = (waCfg && waCfg.exists && waCfg.data().senderName) || 'ST Fresh Mart';
+    if (waOk) {
+      const ords = await db().collection('orders').where('date', '>=', PN.addDays(today, -cfg.lookbackDays)).get();
+      const who = PN.buyers(ords.docs.map((d) => d.data()), work.notify.map((c) => c.productId), today, cfg.lookbackDays);
+      for (const [outletId, pids] of Object.entries(who)) {
+        const o = await _outletAnywhere(outletId).catch(() => null);
+        if (!o || o.status === 'inactive' || o.deleted || o.whatsappOptOut) continue;
+        const to = payRem.phoneOf(o.whatsapp || o.phone);
+        if (!to) continue;
+        const list = work.notify.filter((c) => pids.includes(c.productId));
+        const id = `pricenotice_${String(outletId).replace(/[^A-Za-z0-9_-]/g, '')}_${today}`.slice(0, 200);
+        await db().doc(`waOutbox/${id}`).create({ to, text: PN.message(o, list, company, cfg.lang), event: 'priceNotice', orderId: '', orderNo: '', outletId,
+          outletName: String(o.name || '').slice(0, 80), status: 'pending', attempts: 0, createdAt: nowIso }).then(() => { notices++; }, (e) => { if (e.code !== 6) console.warn('[price notice]', outletId, e.message); });
+      }
+    }
+    for (const c of work.notify) await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ noticeSentAt: nowIso, noticeByWhatsApp: waOk });
+    const reps = await db().collection('users').where('role', 'in', ['sales_rep', 'sub_admin']).get().catch(() => ({ docs: [] }));
+    const first = work.notify[0];
+    await _sendPush(await _aaTokens(reps.docs.filter((d) => (d.data().status || 'active') === 'active').map((d) => d.id)),
+      `📣 ${work.notify.length} price change(s) coming`, `${first.productName}: ${PN.tag(first)}${work.notify.length > 1 ? ` and ${work.notify.length - 1} more` : ''}. Outlets have been told.`,
+      { screen: 'neworder', type: 'price_notice' }).catch(() => {});
+  }
+  console.log(`[price changes] ${today}: ${applied} applied, ${work.notify.length} announced, ${notices} WhatsApp`);
+  return { applied, announced: work.notify.length, notices };
+}
+exports.priceChangeDaily = functions.pubsub.schedule('5 7 * * *').timeZone(LOC.timeZone).onRun(() => _priceChangeRun());
+
+// ─────────────────────────────────────────────────────────────
 // LEAVER CHECKLIST (functions/leaver.js): what a person who is leaving still
 // holds or owes. ERP → 🚪 Leavers asks myJobsApi/leaver for the list,
 // /leaver/handover to give outlets, routes, the van or assets to someone
