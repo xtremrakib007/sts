@@ -2516,3 +2516,25 @@ describe('Purchase Manager: suppliers and purchase orders', () => {
     await assertFails(getDoc(doc(as('pm'), 'stsb_purchase_invoices/x')), 'supplier bills stay with Finance');
   });
 });
+
+describe('My jobs: each department reads its own list', () => {
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (const [u, role, status] of [['wm', 'warehouse_manager'], ['sm', 'storeman'], ['fin', 'cashier'], ['dir', 'director'], ['hr', 'hr_manager'], ['sup', 'support'], ['old', 'storeman', 'inactive']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: status || 'active' });
+    for (const k of ['warehouse', 'finance', 'hr', 'management', '_all']) await setDoc(doc(d, `stsb_jobs/${k}`), { jobs: [] });
+  });
+  test('own department only; the Director every list; nobody writes', async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(as('wm'), 'stsb_jobs/warehouse')));
+    await assertSucceeds(getDoc(doc(as('sm'), 'stsb_jobs/warehouse')));
+    await assertFails(getDoc(doc(as('sm'), 'stsb_jobs/finance')), 'not another department');
+    await assertFails(getDoc(doc(as('sm'), 'stsb_jobs/_all')), 'the counts of all are for the Director and admins');
+    await assertSucceeds(getDoc(doc(as('fin'), 'stsb_jobs/finance')));
+    await assertSucceeds(getDoc(doc(as('hr'), 'stsb_jobs/hr')));
+    await assertFails(getDoc(doc(as('sup'), 'stsb_jobs/hr')));
+    await assertFails(getDoc(doc(as('old'), 'stsb_jobs/warehouse')), 'not when inactive');
+    for (const k of ['warehouse', 'finance', 'management', '_all']) await assertSucceeds(getDoc(doc(as('dir'), `stsb_jobs/${k}`)), k);
+    await assertFails(setDoc(doc(as('dir'), 'stsb_jobs/warehouse'), { jobs: [] }), 'only the server writes');
+    await assertFails(setDoc(doc(as('wm'), 'stsb_jobs/warehouse'), { jobs: [] }));
+  });
+});

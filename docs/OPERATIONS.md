@@ -1367,3 +1367,23 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - **The limit:** set in Approval Rules → Purchase orders → "Outside the chain". The default is 0, so every order waits.
   - **Not theirs:** receiving goods (Warehouse), supplier bills and payments (Finance), stock counts and picking.
 - **Alongside the Warehouse Manager:** the Warehouse Manager keeps raising purchase orders and seeing supplier prices, as before. Companies without a Purchase Manager work as they did.
+
+## 67. My jobs (ERP → ✅ My jobs)
+
+Every department opens the ERP on its own job list: what waits for it today, with counts. Tap a line to open the page where the work is done.
+
+- **Warehouse:** orders to pick (due today or earlier), packed orders waiting dispatch, goods to receive, stock counts in progress or waiting to post, items at or below their minimum.
+- **Purchasing:** items to reorder, purchase orders to place or waiting for approval, late deliveries from suppliers.
+- **Finance:** collections to accept, supplier bills due this week, bills held by the three-way match, days to close, cash handovers to count.
+- **Sales:** new orders to accept, discounts to review.
+- **Distribution:** orders without a delivery date, deliveries due with no delivery man, deliveries still out from earlier days.
+- **HR:** leave, claims and staff advances to decide; this month's payroll from the 25th until it is approved.
+- **Approvals:** anything waiting at a role in the Approval Rules shows in that role's department (the Director's own approvals under Management).
+
+**Late jobs are in red,** with how many are late and how many days the oldest has waited.
+
+**Who sees what:** each department sees its own list. The owner, ERP admins and the Director see a tile per department with its counts and late items, and tap a tile to open that list.
+
+**Updates:** the server works the lists out every 30 minutes. ↻ Refresh works them out now (at most once a minute).
+
+**Morning push:** at 08:00 each department head (Warehouse Manager, Purchase Manager, Head of Accounts and Finance, Head of Sales, Distribution In-charge, HR Manager, Director) gets one notification with their counts. Departments with nothing waiting get none. An ERP admin turns it off on the My jobs page.

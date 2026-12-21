@@ -3063,6 +3063,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ✅ My jobs (functions/my-jobs.js): what waits for each department
+    // today, worked out by the server. Each department reads its own list;
+    // the ERP admins and the Director read every list and the counts (_all).
+    function _jobsMine(dept) {
+      return stsbProfile().get('status', 'active') == 'active' && stsbProfile().get('role', '') in (
+        dept == 'warehouse' ? ['warehouse_manager', 'storeman']
+        : dept == 'purchasing' ? ['purchase_manager']
+        : dept == 'finance' ? ['head_of_accounts', 'finance', 'accounts_assistant', 'cashier']
+        : dept == 'sales' ? ['head_of_sales', 'sub_admin', 'sales_rep']
+        : dept == 'distribution' ? ['dic', 'delivery_man', 'driver']
+        : dept == 'hr' ? ['hr_manager']
+        : []);
+    }
+    match /stsb_jobs/{dept} {
+      allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
+      allow write: if false;
+    }
+
     match /stsb_config/{configId} {
       // HR settings (leave policy, holidays, claim types) are read by every
       // staff member's My HR screen; the rest is ERP only.

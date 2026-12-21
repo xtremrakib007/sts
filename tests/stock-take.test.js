@@ -86,7 +86,7 @@ test('wired into the ERP, roles and rules', () => {
   const portal = read('public/portal/index.html');
   assert.match(portal, /<script defer src="\/vendor\/stock-take\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(portal, /stockTake: \(\) => window\.stockTake\(\)/);
-  assert.match(portal, /warehouse: \['(?:approvals', ')?inventory', 'stockTake'/);
+  assert.match(portal, /warehouse: \['myJobs', (?:'approvals', )?'inventory', 'stockTake'/);
   assert.match(portal, /window\.postStockTake = async[\s\S]{0,600}requestStockMovement\(r\)/);
   const R = require('../js/roles.js');
   assert.ok(R.PORTAL_MODES.storeman.pages.includes('stockTake'));

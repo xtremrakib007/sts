@@ -79,11 +79,11 @@ test('wiring: page, Director home, sidebar, vendor copy, Monday push, rules', ()
   const p = read('public/portal/index.html');
   assert.match(p, /<script defer src="\/vendor\/director-dash\.js(?:\?v=\w+)?"><\/script>/);
   assert.match(p, /directorDash: \(\) => window\.directorDashPage\(\),/);
-  assert.match(p, /director: \['directorDash', 'approvals', /);
-  assert.match(p, /director: 'directorDash', saleshead:/, 'the Director lands on it');
+  assert.match(p, /director: \['myJobs', 'directorDash', 'approvals', /);
+  assert.match(p, /director: 'myJobs', saleshead:/, 'the Director lands on My jobs, one tap from it');
   assert.match(p, /data-page="directorDash" onclick="goPage\('directorDash'\)"><span class="ico">🎩<\/span> Director Dashboard/, 'ERP admins have it too');
   assert.match(p, /setDoc\(doc\(_db, C\('config'\), 'directorDigest'\), \{ weekly: !!on/);
-  assert.match(read('js/roles.js'), /director: \{ mode: 'director', pages: \['directorDash', [^\]]*\], home: 'directorDash' \}/);
+  assert.match(read('js/roles.js'), /director: \{ mode: 'director', pages: \['myJobs', 'directorDash', [^\]]*\], home: 'myJobs' \}/);
   assert.match(read('build.js'), /'functions\/director-dash\.js': 'vendor\/director-dash\.js'/);
   const fn = read('functions/index.js');
   assert.match(fn, /exports\.directorWeeklySummary = functions\.pubsub\.schedule\('0 8 \* \* 1'\)\.timeZone\(LOC\.timeZone\)/);

@@ -43,7 +43,7 @@ test('the app, the ERP and the rules use it', () => {
   assert.match(portal, /editFeatureAccess\('coldChain'\)/);
   assert.match(portal, /editFeatureAccess\('freeGoods'\)/);
   assert.match(portal, /forDriver: sel\.value/);
-  assert.match(portal, /store: \['picking', 'coldChain',/);
+  assert.match(portal, /store: \['myJobs', 'picking', 'coldChain',/);
   const rules = read('firestore.rules');
   assert.match(rules, /featureOk\('coldChain', \['storeman', 'warehouse_manager'\]\)/);
   assert.match(rules, /featureOk\('freeGoods', \['sales_rep', 'sub_admin', 'admin'\]\)/);

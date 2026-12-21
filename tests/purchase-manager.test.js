@@ -12,7 +12,7 @@ test('the Purchase Manager is a role of its own, in Purchasing', () => {
   assert.equal(R.label('purchase_manager', { withShort: true }), 'Purchase Manager (PM)');
   assert.equal(R.department('purchase_manager'), 'Purchasing');
   assert.equal(R.department('warehouse_manager'), 'Warehouse');
-  assert.equal(R.PORTAL_MODES.purchase_manager.home, 'hqOrders');
+  assert.equal(R.PORTAL_MODES.purchase_manager.home, 'myJobs');
   for (const p of ['suppliers', 'hqOrders', 'reorder', 'supplierPrices']) assert.ok(R.PORTAL_MODES.purchase_manager.pages.includes(p), p);
   for (const p of ['purchaseBills', 'paymentRun', 'stockTake', 'picking']) assert.ok(!R.PORTAL_MODES.purchase_manager.pages.includes(p), `${p} stays with its department`);
   assert.ok(R.assignable('admin', true).includes('purchase_manager'));

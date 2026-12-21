@@ -61,26 +61,27 @@
   /** Staff whose location the office follows (Live Locations). Admins / the owner are not. */
   const TRACKED = ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'sub_admin'];
   /** Roles that do their main work in the ERP portal, with their pages. */
+  // Every department opens on ✅ My jobs (functions/my-jobs.js), its own list of what waits today.
   const PORTAL_MODES = {
-    storeman: { mode: 'store', pages: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'picking' },
-    dic: { mode: 'dic', pages: ['deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'deliveryPlanner' },
-    cashier: { mode: 'cashier', pages: ['approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'collections' },
-    finance: { mode: 'finance', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'receivables' },
-    hr_manager: { mode: 'hr', pages: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'hrEmployees' },
+    storeman: { mode: 'store', pages: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'myJobs' },
+    dic: { mode: 'dic', pages: ['myJobs', 'deliveryPlanner', 'dispatch', 'deliveryReport', 'picking', 'inventory', 'stockLedger'], home: 'myJobs' },
+    cashier: { mode: 'cashier', pages: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'myJobs' },
+    finance: { mode: 'finance', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
+    hr_manager: { mode: 'hr', pages: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'], home: 'myJobs' },
     support: { mode: 'support', pages: ['waInbox', 'shopChats', 'staffChat'], home: 'waInbox' },
     // Chain of command: each finance role has its own pages and powers.
     // Head of Accounts: Finance's pages; closes the month, sets budgets and
     // the cash plan, decides what Finance passes up.
-    head_of_accounts: { mode: 'accounts', pages: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'approvals' },
+    head_of_accounts: { mode: 'accounts', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
     // Accounts Assistant: enters bills, expenses, payments, write-off
     // requests and journals, which all wait for Finance; no approving,
     // closing, bank import, budgets or payment runs.
-    accounts_assistant: { mode: 'assistant', pages: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'], home: 'purchaseBills' },
-    director: { mode: 'director', pages: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'], home: 'directorDash' },
-    head_of_sales: { mode: 'saleshead', pages: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'], home: 'salesOrders' },
+    accounts_assistant: { mode: 'assistant', pages: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'], home: 'myJobs' },
+    director: { mode: 'director', pages: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'], home: 'myJobs' },
+    head_of_sales: { mode: 'saleshead', pages: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'], home: 'myJobs' },
     // Purchasing: suppliers, purchase orders, what to reorder and what suppliers charge.
-    purchase_manager: { mode: 'purchasing', pages: ['approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'], home: 'hqOrders' },
-    warehouse_manager: { mode: 'warehouse', pages: ['approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'], home: 'inventory' },
+    purchase_manager: { mode: 'purchasing', pages: ['myJobs', 'approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'], home: 'myJobs' },
+    warehouse_manager: { mode: 'warehouse', pages: ['myJobs', 'approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'], home: 'myJobs' },
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). My HR is not one: it is hidden from staff. */
   const APP_PAGES = {
