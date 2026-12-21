@@ -68,6 +68,7 @@ const JS_FILES = [
   'js/load-order.js',                      // Stop order and load sheet (tests/load-order.test.js)
   'js/onboarding.js',                      // Credit application score and decision (tests/onboarding.test.js)
   'js/credit-app.js',                      // Credit application form for reps
+  'js/day-route.js',                       // The rep's day on a map (tests/day-route.test.js)
   'js/dashboard.js',
   'js/payslip.js',                         // Payslip: pay from attendance (tests/payslip.test.js)
   'js/attendance.js',

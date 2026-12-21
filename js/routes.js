@@ -337,8 +337,19 @@ function _todayPlanHtml(date,data){
   const day=RoutePlan.DAY_NAMES[RoutePlan.weekday(date)-1];
   if(!p.routes.length)return`<div class="card" style="padding:12px;margin-bottom:12px;font-size:12px;color:var(--tx3)">📅 No route planned for you today (${day}).</div>`;
   const dist=o=>typeof _userLat==='number'&&_userLat&&o.lat&&o.lng?haversineKm(_userLat,_userLng,Number(o.lat),Number(o.lng)):null;
-  const stops=p.stops.map(s=>({...s,km:dist(s.outlet)}))
-    .sort((a,b)=>(a.state!=='todo')-(b.state!=='todo')||(a.km??1e9)-(b.km??1e9)||String(a.outlet.name).localeCompare(String(b.outlet.name)));
+  // The visiting order from where the rep is (js/day-route.js): to visit first, in that order.
+  const here=typeof _userLat==='number'&&_userLat?{lat:_userLat,lng:_userLng}:null;
+  const dr=typeof DayRoute!=='undefined'?DayRoute.order(p.stops,here):null;
+  const rank=dr?Object.fromEntries(dr.order.map((id,i)=>[id,i])):{};
+  const stops=p.stops.map(s=>({...s,km:dist(s.outlet),n:dr?dr.stopNo[s.outlet.id]||0:0}))
+    .sort((a,b)=>(a.state!=='todo')-(b.state!=='todo')||(dr?(rank[a.outlet.id]??1e9)-(rank[b.outlet.id]??1e9):0)||(a.km??1e9)-(b.km??1e9)||String(a.outlet.name).localeCompare(String(b.outlet.name)));
+  const left=stops.filter(s=>s.state==='todo');
+  const tm=dr?DayRoute.timing(dr.todoKm,left.length,new Date().toTimeString().slice(0,5)):null;
+  const pins=stops.map(s=>({id:s.outlet.id,lat:s.outlet.lat,lng:s.outlet.lng,n:s.n,state:s.state,name:s.outlet.name}));
+  const legs=dr&&date===todayStr()?DayRoute.mapsLinks(here,left.map(s=>s.outlet)):[];
+  const off=dr&&date===todayStr()?DayRoute.offPlan(RoutePlan.dayActivity({...data,date}),p.stops.map(s=>s.outlet.id),CU.uid):[];
+  const offNames=off.map(id=>(allOutlets.find(o=>o.id===id)||{}).name||id);
+  const map=dr?DayRoute.svg(pins,date===todayStr()?here:null):'';
   const badge={ordered:'<span class="bdg bdg-grn" style="font-size:10px">✅ Ordered</span>',no_order:'<span class="bdg bdg-ylw" style="font-size:10px">📝 No order</span>',
     collected:'<span class="bdg bdg-blu" style="font-size:10px">💰 Collected</span>',checked_in:'<span class="bdg bdg-grn" style="font-size:10px">🏪 Checked in</span>',todo:'<span class="bdg bdg-gry" style="font-size:10px">⭕ To visit</span>'};
   const pct=p.planned?Math.round(p.visited/p.planned*100):0;
@@ -349,8 +360,12 @@ function _todayPlanHtml(date,data){
       <div style="margin-left:auto;font-size:12px;font-weight:700">${p.visited}/${p.planned} visited · ${p.ordered} ordered</div>
     </div>
     <div style="height:6px;border-radius:3px;background:var(--s2);margin:8px 0 10px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc)"></div></div>
+    ${tm&&left.length?`<div style="font-size:12px;color:var(--tx2);margin-bottom:8px">🗺️ ${left.length} to visit · ${dr.todoKm} km · about ${DayRoute.hm(tm.mins)} (${DayRoute.hm(tm.drive)} driving)${date===todayStr()&&tm.ends?` · done by ${escH(tm.ends)}`:''}${dr.noLocation.length?` · ${dr.noLocation.length} without a location pin`:''}</div>`:''}
+    ${map?`<details style="margin-bottom:8px"><summary style="font-size:12px;cursor:pointer;color:var(--acc)">Show on the map</summary><div style="margin-top:8px">${map}</div>
+      ${legs.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${legs.map((u,i)=>`<button class="btn btn-ghost btn-xs" onclick="window.open('${u}','_blank')">🧭 Whole route${legs.length>1?' · part '+(i+1):''}</button>`).join('')}</div>`:''}</details>`:''}
+    ${off.length?`<div style="font-size:11px;color:var(--amb);margin-bottom:6px">Visited off the plan: ${offNames.map(escH).join(', ')}</div>`:''}
     ${stops.map(s=>{const o=s.outlet,a=s.act;return`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bdr);${s.state==='todo'||OutletVisits.isCheckedInAt(o.id)?'':'opacity:.65'}">
-      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(o.name)}</div>
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.n?`<span class="bdg bdg-blu" style="font-size:10px;margin-right:4px">${s.n}</span>`:''}${escH(o.name)}</div>
         <div style="font-size:11px;color:var(--tx3)">${badge[s.state]}${s.km!=null?` · ${s.km<1?Math.round(s.km*1000)+' m':s.km.toFixed(1)+' km'}`:''}${a&&a.ordered?` · ${fmt(a.orderValue)}`:''}${a&&a.noOrder?` · ${escH(a.noOrder)}`:''}</div></div>
       ${OutletVisits.buttonHtml(o.id)}
       ${s.state==='todo'||s.state==='checked_in'?`${OutletVisits.orderOk(o.id)?`<button class="btn btn-primary btn-xs" onclick="openNewOrder('${o.id}')" title="New order">📦</button>`:''}
