@@ -2961,6 +2961,20 @@ service cloud.firestore {
         && resource.data.uid != request.auth.uid;
     }
 
+    // 🏷️ Expiry clearance (functions/clearance.js): the server proposes and
+    // runs them; the Warehouse Manager, the Head of Sales or the Director
+    // presses Start (with the %), Stop or Dismiss.
+    function _clearer() { return isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr(); }
+    match /stsb_clearance/{id} {
+      allow read: if _clearer();
+      allow create, delete: if false;
+      allow update: if _clearer()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['action', 'actionBy', 'actionAt', 'actionPct'])
+        && request.resource.data.action in ['start', 'stop', 'dismiss']
+        && request.resource.data.actionBy == request.auth.uid
+        && request.resource.data.actionAt is string
+        && (!('actionPct' in request.resource.data) || (request.resource.data.actionPct is number && request.resource.data.actionPct >= 1 && request.resource.data.actionPct <= 90));
+    }
     // Leaver checklist (functions/leaver.js): only the server writes it.
     match /stsb_leavers/{uid} {
       allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr() || _isOwner(ud());
@@ -3244,9 +3258,14 @@ service cloud.firestore {
         // Route profit: delivery-cost accounts and minimum orders (the Sales App warns reps below them).
         || (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()))
         // Stops & loading: the depot the trips start from
-        || (configId == 'loadOrder' && isStsbDic());
+        || (configId == 'loadOrder' && isStsbDic())
+        || (configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()));
       allow create, update, delete: if isStsbERPAdmin();
       // 🚚 Route profit settings: the Director and the Head of Accounts.
+      allow create, update: if configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr())
+        && request.resource.data.keys().hasOnly(['auto', 'tiers', 'updatedBy', 'updatedAt'])
+        && request.resource.data.auto is bool && request.resource.data.tiers is list && request.resource.data.tiers.size() <= 5
+        && request.resource.data.updatedBy == request.auth.uid;
       allow create, update: if configId == 'loadOrder' && isStsbDic()
         && request.resource.data.keys().hasOnly(['depotLat', 'depotLng', 'updatedBy', 'updatedAt'])
         && request.resource.data.depotLat is number && request.resource.data.depotLat >= -90 && request.resource.data.depotLat <= 90

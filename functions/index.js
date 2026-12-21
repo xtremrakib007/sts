@@ -5972,6 +5972,112 @@ exports.myJobsMorning = functions.pubsub.schedule('0 8 * * *').timeZone(LOC.time
 });
 
 // ─────────────────────────────────────────────────────────────
+// EXPIRY CLEARANCE (functions/clearance.js): stock close to expiry sold at a
+// discount. clearanceDaily proposes, steps up and ends clearances;
+// clearanceAction runs Start / Stop pressed in ERP → 🏷️ Clearance. A live
+// clearance is a normal discount promotion (root promotions) and a lower
+// promo price on the shop.
+// ─────────────────────────────────────────────────────────────
+const CL = require('./clearance');
+const _CL_COL = () => db().collection(erp.erpCol('clearance'));
+
+// The shop's promo price for this product: set (keeping what it was) or put back.
+async function _clShop(c, pct, prev) {
+  const cfg = await _shopCfg().catch(() => null);
+  if (!cfg || !cfg.enabled || !cfg.projectId || !c.productId) return null;
+  const snap = await _shopDb(cfg.projectId).collection('products').where('erpProductId', '==', c.productId).limit(1).get().catch(() => null);
+  if (!snap || snap.empty) return null;
+  const ref = snap.docs[0].ref, p = snap.docs[0].data();
+  if (pct == null) { // put back
+    if (prev && prev.id === ref.id) await ref.update({ promoPrice: prev.promoPrice > 0 ? prev.promoPrice : FieldValue.delete() });
+    return null;
+  }
+  const promo = CL.shopPromo(p.retailPrice, prev ? prev.promoPrice : p.promoPrice, pct);
+  if (promo == null) return prev || { id: ref.id, promoPrice: Number(p.promoPrice) || 0 };
+  await ref.update({ promoPrice: promo });
+  return prev || { id: ref.id, promoPrice: Number(p.promoPrice) || 0 };
+}
+
+async function _clStart(ref, c, pct, by) {
+  if (!c.productId) { await ref.update({ status: 'proposed', error: 'No Sales App product matches this stock item.' }); return; }
+  const promo = await db().collection('promotions').add(CL.promotion(c, pct, _todayLocal(), by));
+  const shopPrev = await _clShop(c, pct, null).catch((e) => { console.warn('[clearance] shop', e.message); return null; });
+  await ref.update({ status: 'live', pct, promoId: promo.id, shopPrev: shopPrev || null, startedAt: new Date().toISOString(), startedBy: by.uid, startedByName: by.name || '', error: FieldValue.delete() });
+  const reps = await db().collection('users').where('role', 'in', ['sales_rep', 'sub_admin']).get().catch(() => ({ docs: [] }));
+  const t = CL.pushText(c, pct);
+  await _sendPush(await _aaTokens(reps.docs.filter((d) => (d.data().status || 'active') === 'active').map((d) => d.id)), t.title, t.body, { screen: 'neworder', type: 'clearance', notifId: `clearance-${ref.id}-${pct}` }).catch(() => {});
+}
+
+async function _clStop(ref, rec, why, by) {
+  if (rec.promoId) await db().doc(`promotions/${rec.promoId}`).update({ active: false, endedAt: new Date().toISOString(), endedReason: why }).catch(() => {});
+  if (rec.shopPrev) await _clShop(rec, null, rec.shopPrev).catch((e) => console.warn('[clearance] shop', e.message));
+  await ref.update({ status: 'ended', endedAt: new Date().toISOString(), endedReason: why, endedBy: (by && by.uid) || 'server' });
+}
+
+async function _clearanceRun() {
+  const today = _todayLocal();
+  const [cfgSnap, inv, bat, prods, recs] = await Promise.all([
+    db().doc(`${erp.erpCol('config')}/clearance`).get().catch(() => null),
+    db().collection(erp.erpCol('inventory')).get(),
+    db().collection(erp.erpCol('batches')).where('qty', '>', 0).get(),
+    db().collection('products').get(),
+    _CL_COL().where('status', 'in', ['proposed', 'live']).get(),
+  ]);
+  const cfg = cfgSnap && cfgSnap.exists ? cfgSnap.data() : {};
+  const list = CL.candidates({ today, cfg, inventory: inv.docs.map((d) => ({ id: d.id, ...d.data() })), batches: bat.docs.map((d) => d.data()),
+    products: prods.docs.map((d) => ({ id: d.id, ...d.data() })) });
+  const now = Object.fromEntries(list.map((c) => [c.id, c]));
+  const open = Object.fromEntries(recs.docs.map((d) => [d.id, d]));
+  const robot = { uid: 'server', name: 'Automatic clearance' };
+  let proposed = 0;
+  for (const c of list) {
+    if (open[c.id]) continue;
+    const old = await _CL_COL().doc(c.id).get();
+    if (old.exists) continue; // ended or dismissed before: not proposed again
+    const act = CL.next(null, c, cfg);
+    await _CL_COL().doc(c.id).set({ ...c, status: 'proposed', proposedAt: new Date().toISOString() });
+    proposed++;
+    if (act === 'start') await _clStart(_CL_COL().doc(c.id), c, c.pct, robot);
+  }
+  for (const [id, d] of Object.entries(open)) {
+    const rec = d.data(), c = now[id] || null, act = CL.next(rec, c, cfg);
+    if (c) await d.ref.update({ qty: c.qty, days: c.days, suggestPct: c.pct, price: c.price, clearPrice: c.clearPrice, belowCost: c.belowCost });
+    if (act === 'end') await _clStop(d.ref, rec, c ? 'ended' : 'Sold out or expired', null);
+    else if (act === 'start') await _clStart(d.ref, { ...rec, ...c }, c.pct, robot);
+    else if (act === 'bump') {
+      if (rec.promoId) await db().doc(`promotions/${rec.promoId}`).update({ pct: c.pct });
+      const shopPrev = await _clShop({ ...rec, ...c }, c.pct, rec.shopPrev).catch(() => rec.shopPrev || null);
+      await d.ref.update({ pct: c.pct, shopPrev: shopPrev || null, bumpedAt: new Date().toISOString() });
+    }
+  }
+  if (proposed && !CL.config(cfg).auto) {
+    const heads = (await _aaStaff()).filter((s) => (!s.status || s.status === 'active') && ['warehouse_manager', 'head_of_sales', 'director'].includes(s.role));
+    await _sendPush(await _aaTokens(heads.map((s) => s.uid)), `🏷️ ${proposed} batch(es) to clear before they expire`, 'ERP → Clearance: start the discount.', { screen: 'clearance', type: 'clearance' }).catch(() => {});
+  }
+  console.log(`[clearance] ${today}: ${list.length} near expiry, ${proposed} new`);
+  return { today, count: list.length, proposed };
+}
+
+exports.clearanceDaily = functions.pubsub.schedule('20 6 * * *').timeZone(LOC.timeZone).onRun(() => _clearanceRun());
+
+// Start / Stop / Dismiss pressed in the ERP (action, actionBy, actionAt, actionPct).
+exports.clearanceAction = functions.firestore.document(`${erp.erpCol('clearance')}/{id}`).onUpdate(async (ch) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (!a.actionAt || a.actionAt === b.actionAt) return null;
+  const p = await _staffProfile(a.actionBy);
+  const ok = (!p.status || p.status === 'active') && (AR.isOwner(p) || ['admin', 'super_admin', 'director', 'head_of_sales', 'warehouse_manager'].includes(p.role));
+  if (!ok) { await ch.after.ref.update({ error: 'Not allowed' }); return null; }
+  const by = { uid: a.actionBy, name: p.name || p.email || '' };
+  const pct = Math.round(Number(a.actionPct) || a.suggestPct || a.pct || 0);
+  if (a.action === 'start' && a.status === 'proposed') {
+    if (!(pct >= 1 && pct <= CL.MAX_PCT)) { await ch.after.ref.update({ error: `The discount must be 1–${CL.MAX_PCT}%.` }); return null; }
+    await _clStart(ch.after.ref, { ...a, id: ch.after.id }, pct, by);
+  } else if (a.action === 'stop' && a.status === 'live') await _clStop(ch.after.ref, a, 'Stopped by ' + by.name, by);
+  else if (a.action === 'dismiss' && a.status === 'proposed') await ch.after.ref.update({ status: 'dismissed', endedAt: new Date().toISOString(), endedBy: by.uid });
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // LEAVER CHECKLIST (functions/leaver.js): what a person who is leaving still
 // holds or owes. ERP → 🚪 Leavers asks myJobsApi/leaver for the list,
 // /leaver/handover to give outlets, routes, the van or assets to someone

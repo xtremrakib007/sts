@@ -186,6 +186,7 @@ const VENDOR_FILES = {
   'js/route-profit.js': 'vendor/route-profit.js',
   'js/leaver.js': 'vendor/leaver.js',
   'js/load-order.js': 'vendor/load-order.js',
+  'js/clearance.js': 'vendor/clearance.js',
   'functions/data-export.js': 'vendor/data-export.js',
   'functions/approval-history.js': 'vendor/approval-history.js',
   'functions/approval-delays.js': 'vendor/approval-delays.js',
