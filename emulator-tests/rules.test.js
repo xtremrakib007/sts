@@ -2669,3 +2669,31 @@ describe('Delivery feedback: only the server writes; the right department resolv
     await assertFails(updateDoc(doc(as('dir7'), 'stsb_delivery_feedback/o3'), done('dir7')), 'not a case');
   });
 });
+
+describe('Urgent delivery: the DIC quotes and books; only the server records the answer', () => {
+  const quote = (by, extra = {}) => ({ urgentState: 'quoted', urgentCharge: 80, urgentTransporter: 'Lori A', urgentVehicle: '', urgentCost: null, urgentNote: '',
+    urgentQuotedAt: 'now', urgentQuotedBy: by, urgentQuotedByName: by, updatedAt: 'now', ...extra });
+  test('quote, answer, transport', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['dic8', 'dic'], ['wm8', 'warehouse_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'users/rep8'), { role: 'sales_rep', status: 'active', name: 'Rep' });
+      await setDoc(doc(d, 'stsb_orders/u1'), { status: 'processing', urgent: true, urgentReason: 'Opening', total: 100 });
+      await setDoc(doc(d, 'stsb_orders/u2'), { status: 'processing', total: 100 });
+    });
+    await assertFails(updateDoc(doc(as('wm8'), 'stsb_orders/u1'), quote('wm8')), 'only the DIC');
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u2'), quote('dic8')), 'only an urgent order');
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), quote('dic8', { urgentCharge: 0 })), 'a charge');
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), quote('wm8')), 'in their own name');
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), quote('dic8', { total: 180 })), 'nothing else');
+    await assertSucceeds(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), quote('dic8')));
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), { urgentState: 'accepted', updatedAt: 'now' }), 'never agreed by staff');
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), { urgentState: 'sent', urgentCost: 60, urgentSentBy: 'dic8', updatedAt: 'now' }), 'not before the customer agreed');
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), 'stsb_orders/u1'), { urgentState: 'accepted' }); });
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), { urgentState: 'sent', urgentCost: 60, urgentSentBy: 'dic8', urgentCharge: 120, updatedAt: 'now' }), 'the charge stays');
+    await assertSucceeds(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), { urgentState: 'sent', urgentCost: 60, urgentSentBy: 'dic8', urgentSentAt: 'now', urgentTransporter: 'Lori A', updatedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('dic8'), 'stsb_orders/u1'), { urgentState: 'withdrawn', urgentWithdrawnReason: 'x', updatedAt: 'now' }), 'already sent');
+    await assertFails(setDoc(doc(as('rep8'), 'orders/n1'), { id: 'ORD-N1', createdBy: 'rep8', outletId: 'o', urgent: true, urgentReason: 'x', urgentState: 'accepted', urgentCharge: 500 }), 'no quote from the app');
+    await assertSucceeds(setDoc(doc(as('rep8'), 'orders/n2'), { id: 'ORD-N2', createdBy: 'rep8', outletId: 'o', urgent: true, urgentReason: 'Opening' }));
+  });
+});

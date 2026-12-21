@@ -611,6 +611,7 @@ async function openNewOrder(preselectedOutletId=null,opts={}) {
   document.getElementById('ordDate').value=todayStr();
   document.getElementById('ordNotes').value='';
   { const dd=document.getElementById('ordDelDate'); if(dd){ dd.value=''; dd.min=todayStr(); } }
+  { const u=document.getElementById('ordUrgent'); if(u){ u.checked=false; document.getElementById('ordUrgentWrap').style.display='none'; document.getElementById('ordUrgentReason').value=''; document.getElementById('ordUrgentBy').value=''; } }
   if(typeof vanSaleSetup==='function')vanSaleSetup();
   _ocQuick=''; _ocBought=new Set(); _ocLoadFavs();
 
@@ -2210,6 +2211,13 @@ async function saveOrder() {
   const notes=document.getElementById('ordNotes').value;
   const deliveryDate=document.getElementById('ordDelDate')?.value||'';
   if(deliveryDate&&deliveryDate<todayStr()){showToast('The delivery date is in the past','error');return;}
+  // ⚡ Urgent delivery: rented transport, the charge is quoted to the customer (js/urgent-delivery.js).
+  let urgentReq=null;
+  if(document.getElementById('ordUrgent')?.checked){
+    const u=UrgentDelivery.validateRequest({reason:document.getElementById('ordUrgentReason')?.value,neededBy:document.getElementById('ordUrgentBy')?.value||''});
+    if(u.error){showToast(u.error,'error');return;}
+    urgentReq=u.value;
+  }
   // How the order was taken: at the outlet, by phone, or without check-in (js/order-gate.js).
   const exempt=_ordGateExempt();
   const channel=typeof OrderGate==='undefined'?{}:OrderGate.channelFields({open:window.OutletVisits?OutletVisits.current():null,outletId,phone:_ordGate.phone,exempt,visited:!!(window.OutletVisits&&OutletVisits.visitedToday(outletId)),recent:window.OutletVisits&&OutletVisits.visitedRecently?OutletVisits.visitedRecently(outletId):''});
@@ -2244,6 +2252,7 @@ async function saveOrder() {
       id:ordId, outletId, items:[...ordItems,...freeItems], subtotal, total, ...(deliveryDate?{deliveryDate}:{}),
       ...(promoIds.length?{promoIds}:{}),
       ...(vanSale?{vanSale:true}:{}),
+      ...(urgentReq&&!vanSale?urgentReq:{}),
       ...(sign.signoff?{signoff:sign.signoff}:{}),
       ...(mustRec?{mustSell:mustRec}:{}),
       requestedItems:ordRequests.map(r=>({...r})),

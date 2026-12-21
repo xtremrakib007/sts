@@ -1544,3 +1544,39 @@ A delivery can be rated once, for 14 days after it is delivered, and only by tha
 The Director can change these targets like any other.
 
 **Data.** `stsb_delivery_feedback/{orderId}`. Only the server writes it (`customerPortal`, POST).
+
+## 75. Urgent delivery by rented transport
+
+Normal orders go on the distribution delivery schedule (ERP → Delivery Planner). An **urgent** order goes by rented transport, and the customer pays for it. The charge is **quoted each time**.
+
+**Who asks.**
+- The customer, at website checkout (⚡ Urgent: the date and time needed, and the reason).
+- The rep, on the Sales App order form (⚡ Urgent delivery: the reason, and when it is needed). A van sale is never urgent.
+
+**The steps** (ERP → ⚡ Urgent deliveries, for the DIC; the Director sees it read-only):
+1. **Waiting for a quote.** The DIC asks a transporter, then presses **💬 Quote**. They enter the charge for the customer, the transporter, the vehicle and, if known, the rental cost. If the rental costs more than the charge, the page warns first.
+2. **Quote sent.**
+   - The customer gets a WhatsApp: the charge, "added to your bill", and a link to their page. (ERP → Settings → WhatsApp → "⚡ Urgent delivery" turns this message on or off.)
+   - On the page the order shows the charge, with **Yes, send it urgently** and **No, normal delivery**.
+   - Changing the quote sends a new message. An answer given for an old amount is refused, so the customer sees the new one first.
+3. **The customer answers.** The DIC gets a push either way.
+   - **Yes:** the charge is now owed.
+   - **No:** the order goes on the normal schedule, at no extra charge.
+4. **🚚 Transport booked.** The DIC records the transporter, vehicle and rental cost. Record the rental in Expenses as usual. Then deliver the order as normal.
+
+At any step before it is sent, **🚫 Not possible** (with a reason) puts the order back on the normal schedule, at no charge.
+
+**The charge** counts only once the customer agreed. It is added to what the order owes:
+- the Sales App outlet balance and collections;
+- the customer page;
+- the credit limit check;
+- WhatsApp dues reminders;
+- the tax report.
+
+The ERP invoice shows it as its own line, "Urgent delivery charge (rented transport)", with no product and no stock.
+
+**Who can change what.**
+- The DIC (or an ERP admin) quotes, withdraws and records the transport. The DIC can never mark a quote as agreed: only the customer's answer, through the server, does that.
+- Nobody can put a quote on an order from the Sales App.
+
+**The page** also shows, for 7, 30 or 90 days: the urgent orders, what customers were charged, and the rental cost against it (the margin on trips sent). The Delivery Planner marks urgent orders with ⚡ and where they are.

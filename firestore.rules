@@ -146,6 +146,10 @@ service cloud.firestore {
     }
 
     function isAnyActiveUser() { return isSignedIn(); }
+    // An urgent delivery's quote comes only from the ERP (js/urgent-delivery.js).
+    function _noUrgentQuote() {
+      return !request.resource.data.keys().hasAny(['urgentState', 'urgentCharge', 'urgentTransporter', 'urgentVehicle', 'urgentCost', 'urgentNote', 'urgentQuotedAt', 'urgentQuotedBy', 'urgentQuotedByName', 'urgentRespondedAt', 'urgentDeclineReason', 'urgentSentAt', 'urgentSentBy', 'urgentSentByName', 'urgentWithdrawnReason']);
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // PORTAL USERS  /portalUsers/{uid}
@@ -260,7 +264,8 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && _inZone(ud(), zoneId)
           && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
-          && request.resource.data.createdBy == request.auth.uid;
+          && request.resource.data.createdBy == request.auth.uid
+          && _noUrgentQuote();
 
         allow update: if isSignedIn() && (
             _isZoneAdmin(ud(), zoneId)
@@ -505,6 +510,7 @@ service cloud.firestore {
           request.resource.data.createdBy == request.auth.uid
           // Portal users can create orders for themselves
           && (isStfmUser() || isPortalUser())
+          && _noUrgentQuote()
         );
       allow update: if isSignedIn() && (
           _isAdminOrSub(ud())
@@ -1841,6 +1847,27 @@ service cloud.firestore {
       allow create, update, delete: if isStsbERPAdmin();
     }
 
+    // Urgent delivery (js/urgent-delivery.js): the DIC quotes the charge,
+    // withdraws it, or records the rented transport once the customer agreed.
+    // Only the server records the customer's answer.
+    function _urgentMoveOk(from, to) {
+      return (to == 'quoted' && from in ['', 'requested', 'quoted', 'declined', 'withdrawn'])
+        || (to == 'withdrawn' && from in ['', 'requested', 'quoted', 'accepted'])
+        || (to == 'sent' && from == 'accepted');
+    }
+    function _urgentDicOk() {
+      return isStsbDic() && resource.data.get('urgent', false) == true
+        && !(resource.data.get('status', '') in ['delivered', 'cancelled'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['urgentState', 'urgentCharge', 'urgentTransporter', 'urgentVehicle', 'urgentCost',
+             'urgentNote', 'urgentQuotedAt', 'urgentQuotedBy', 'urgentQuotedByName', 'urgentSentAt', 'urgentSentBy', 'urgentSentByName', 'urgentWithdrawnReason', 'updatedAt'])
+        && _urgentMoveOk(resource.data.get('urgentState', ''), request.resource.data.get('urgentState', ''))
+        && (request.resource.data.urgentState != 'quoted'
+            || (request.resource.data.urgentCharge is number && request.resource.data.urgentCharge > 0 && request.resource.data.urgentCharge <= 10000
+                && request.resource.data.urgentQuotedBy == request.auth.uid))
+        && (request.resource.data.urgentState != 'sent'
+            || (request.resource.data.urgentSentBy == request.auth.uid && request.resource.data.urgentCost is number && request.resource.data.urgentCost >= 0
+                && request.resource.data.urgentCharge == resource.data.urgentCharge));
+    }
     match /stsb_orders/{orderId} {
       allow read: if (isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbSupport()
         || (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && resource.data.repId == request.auth.uid)
@@ -1865,6 +1892,8 @@ service cloud.firestore {
                            'assignedAt', 'assignedBy', 'dispatchedAt', 'dispatchedBy', 'rescheduleReason', 'rescheduledAt', 'failureReason',
                            'pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt'])
             && request.resource.data.get('deliveryStatus', '') in ['', 'pending', 'assigned', 'in_transit', 'rescheduled'])
+        // Distribution In-charge: an urgent delivery's quote and rented transport.
+        || _urgentDicOk()
         // Cashier: an order's payment follows the collection they accept or reject.
         || (isStsbCashier()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collectionStatus', 'updatedAt'])

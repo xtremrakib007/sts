@@ -716,6 +716,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/targets.js"></script>
 <script defer src="/vendor/merchant.js"></script>
 <script defer src="/vendor/delivery-feedback.js"></script>
+<script defer src="/vendor/urgent-delivery.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1121,7 +1122,7 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
   store: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['myJobs', 'deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
@@ -1130,7 +1131,7 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'repTargets', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'repTargets', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1420,6 +1421,8 @@ function _buildSidebarBase() {
     nav.innerHTML = `
       <div class="sb-section">Distribution</div>
       <div class="sb-item" data-page="deliveryPlanner" onclick="goPage('deliveryPlanner')"><span class="ico">🗓️</span> Delivery Planner</div>
+      <div class="sb-item" data-page="urgentDeliveries" onclick="goPage('urgentDeliveries')"><span class="ico">⚡</span> Urgent deliveries <span class="sb-badge" id="badgeUrgent" style="display:none">0</span></div>
+      <div class="sb-item" data-page="deliveryCases" onclick="goPage('deliveryCases')"><span class="ico">🚚</span> Customer problems</div>
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch &amp; Top Sheet</div>
       <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
       <div class="sb-section">Warehouse</div>
@@ -1489,6 +1492,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="hrSettings" onclick="goPage('hrSettings')"><span class="ico">🛠️</span> HR Settings</div>
       <div class="sb-section">Operations</div>
       <div class="sb-item" data-page="deliveryPlanner" onclick="goPage('deliveryPlanner')"><span class="ico">🗓️</span> Delivery Planner</div>
+      <div class="sb-item" data-page="urgentDeliveries" onclick="goPage('urgentDeliveries')"><span class="ico">⚡</span> Urgent deliveries</div>
       <div class="sb-item" data-page="dispatch" onclick="goPage('dispatch')"><span class="ico">🚚</span> Dispatch & Delivery</div>
       <div class="sb-item" data-page="deliveryReport" onclick="goPage('deliveryReport')"><span class="ico">📊</span> Delivery Report</div>
       <div class="sb-item" data-page="returns" onclick="goPage('returns')"><span class="ico">↩️</span> Returns</div>
@@ -1593,6 +1597,7 @@ const pageConfig = {
   waInbox:        {title:'WhatsApp Inbox', icon:'📱'},
   waCampaigns:    {title:'WhatsApp Campaigns', icon:'📣'},
   deliveryPlanner:{title:'Delivery Planner', icon:'🗓️'},
+  urgentDeliveries:{title:'Urgent deliveries (rented transport)', icon:'⚡', action:null},
   deliveryReport: {title:'Delivery Report', icon:'📊', action:null},
   returns:        {title:'Returns & Credit Notes', icon:'↩️'},
   salesOrders:    {title:'Sales Orders',    icon:'📋', action:null},
@@ -1744,6 +1749,7 @@ window.goPage = function(page) {
     freeGoods: () => window.freeGoods(),
     outletFeedback: () => window.outletFeedback(),
     deliveryCases: () => window.deliveryCases(),
+    urgentDeliveries: () => window.urgentDeliveries(),
     mustSell: () => window.mustSellPage(), quietOutlets: () => window.quietOutletsPage(),
     freezers: () => window.freezers(),
     cashHandover: () => window.cashHandover(),
@@ -3815,7 +3821,7 @@ async function deliveryPlanner() {
       return `<tr>
         <td><input type="checkbox" class="pl-chk" value="${v.id}"></td>
         <td style="font-family:'DM Mono',monospace;font-size:11px"><a href="#" onclick="event.preventDefault();viewErpOrder('${_esc(v.id)}')" style="color:var(--acc)">${_esc(v.orderId || v.id)}</a>${v.isInvoice ? ' <span class="badge badge-purple">INV</span>' : ''}${v.invoiceNo ? `<div style="font-size:10px;color:var(--tx3)">🧾 ${_esc(v.invoiceNo)}</div>` : '<div style="font-size:10px;color:var(--ora)">no invoice</div>'}</td>
-        <td><strong>${_esc(v.customer || '—')}</strong><div style="font-size:10px;color:var(--tx3)">${_esc(v.outletRoute || '')}${v.outletPhone ? ' · ' + _esc(v.outletPhone) : ''}</div></td>
+        <td><strong>${_esc(v.customer || '—')}</strong>${window.UrgentDelivery && UrgentDelivery.isUrgent(v) ? ` <span class="badge badge-red" title="${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}">⚡ ${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}</span>` : ''}<div style="font-size:10px;color:var(--tx3)">${_esc(v.outletRoute || '')}${v.outletPhone ? ' · ' + _esc(v.outletPhone) : ''}</div></td>
         <td style="font-size:11px">${_esc(v.date || '')}</td>
         <td style="font-size:11px;color:${overdue ? 'var(--red)' : 'var(--tx)'}">${v.deliveryDate ? _esc(due) + (overdue ? ' ⚠️' : '') : '<span style="color:var(--tx3)">Not scheduled</span>'}</td>
         <td style="font-size:12px">${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
@@ -4167,7 +4173,10 @@ function _invoiceFromOrder(orderId, o, no) {
       discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, discountType: it.discountType || '', discountValue: _n(it.discountValue),
       total: Math.round(unit * qty * 100) / 100 };
   }).filter(it => it.qty > 0);
-  const total = o.deliveredTotal != null ? _n(o.deliveredTotal) : _n(o.total);
+  // ⚡ An urgent delivery charge the customer agreed to is its own line (/vendor/urgent-delivery.js).
+  const urgent = window.UrgentDelivery ? UrgentDelivery.chargeOf(o) : 0;
+  if (urgent > 0) items.push(UrgentDelivery.invoiceLine(o));
+  const total = Math.round(((o.deliveredTotal != null ? _n(o.deliveredTotal) : _n(o.total)) + urgent) * 100) / 100;
   const subtotal = Math.round(items.reduce((s, it) => s + it.total, 0) * 100) / 100;
   const cod = String(o.payTerms || 'COD').toLowerCase() === 'cod';
   const due = new Date(); if (!cod) due.setDate(due.getDate() + 30);
@@ -10815,6 +10824,114 @@ window.dcResolve = async function(id) {
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
+// ── ⚡ Urgent deliveries (/vendor/urgent-delivery.js) ──
+// Normal orders go on the distribution schedule. An urgent one goes by
+// rented transport and the customer pays: the DIC asks the transporter,
+// enters the charge here (the customer gets it on WhatsApp and agrees or
+// says no on their page), then records the transport and what it cost.
+// The charge is owed only once the customer agreed; the invoice shows it
+// as its own line.
+const _ugCan = () => !_limited() || _appRole === 'dic';
+window.urgentDeliveries = async function(days) {
+  days = days || window.__ugDays || 30; window.__ugDays = days;
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  if (typeof UrgentDelivery === 'undefined') { mc.innerHTML = '<div class="card" style="padding:20px">Still loading — try again.</div>'; return; }
+  const U = UrgentDelivery;
+  try {
+    const snap = await getDocs(query(collection(_db, C('orders')), where('urgent', '==', true), limit(500)));
+    const since = _localDate(new Date(Date.now() - (days - 1) * 86400000));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => !o.appDeleted && o.status !== 'cancelled');
+    window.__ugRows = Object.fromEntries(all.map(o => [o.id, o]));
+    const open = all.filter(o => ['requested', 'quoted', 'accepted'].includes(U.stateOf(o)) && o.status !== 'delivered')
+      .sort((a, b) => String(a.urgentNeededBy || a.date || '').localeCompare(String(b.urgentNeededBy || b.date || '')));
+    const recent = all.filter(o => String(o.date || '') >= since);
+    const R = U.report(recent);
+    const badge = document.getElementById('badgeUrgent');
+    const waiting = open.filter(o => U.stateOf(o) !== 'quoted').length;
+    if (badge) { badge.textContent = waiting; badge.style.display = waiting ? '' : 'none'; }
+    const can = _ugCan();
+    const row = (o) => {
+      const st = U.stateOf(o), S = U.STATES[st];
+      const acts = can ? U.actions(o).map(a => a === 'quote' ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="ugQuote('${_esc(o.id)}')">💬 ${st === 'quoted' ? 'Change quote' : 'Quote'}</button>`
+        : a === 'sent' ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="ugSent('${_esc(o.id)}')">🚚 Transport booked</button>`
+        : `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="ugWithdraw('${_esc(o.id)}')">🚫 Not possible</button>`).join(' ') : '';
+      return `<div style="padding:10px 0;border-top:1px solid var(--bdr)">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div><a href="#" onclick="event.preventDefault();viewErpOrder('${_esc(o.id)}')" style="color:var(--acc);font-family:'DM Mono',monospace;font-size:12px">${_esc(o.orderId || o.id)}</a> <strong>${_esc(o.customer || '—')}</strong> · ${fmt(o.total)}</div>
+          <div style="font-size:12px">${S.icon} ${_esc(S.label)}</div></div>
+        <div style="font-size:12px;color:var(--tx2);margin-top:2px">${o.urgentNeededBy ? '⏰ Needed by ' + _esc(String(o.urgentNeededBy).replace('T', ' ')) + ' · ' : ''}${_esc(o.urgentReason || '')}${o.outletAddress ? ` · 📍 ${_esc(o.outletAddress)}` : ''}${o.outletPhone ? ' · ' + _esc(o.outletPhone) : ''}</div>
+        ${_n(o.urgentCharge) ? `<div style="font-size:12px;margin-top:2px">Charge <strong>${fmt(o.urgentCharge)}</strong>${o.urgentTransporter ? ' · ' + _esc(o.urgentTransporter) : ''}${o.urgentVehicle ? ' · ' + _esc(o.urgentVehicle) : ''}${o.urgentCost != null && o.urgentCost !== '' ? ` · rental ${fmt(o.urgentCost)}` : ''}${o.urgentDeclineReason ? ` · “${_esc(o.urgentDeclineReason)}”` : ''}${o.urgentWithdrawnReason ? ` · ${_esc(o.urgentWithdrawnReason)}` : ''}</div>` : ''}
+        ${acts ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${acts}</div>` : ''}
+        <div id="ugForm-${_esc(o.id)}"></div></div>`;
+    };
+    mc.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        ${[7, 30, 90].map(d => `<button class="btn ${d === days ? 'btn-primary' : 'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="urgentDeliveries(${d})">${d} days</button>`).join('')}</div>
+      <div class="kpi-grid" style="margin-bottom:14px">
+        <div class="kpi"><div class="kpi-lbl">Urgent orders</div><div class="kpi-val">${R.count}</div><div class="kpi-delta">${R.by.sent} sent · ${R.by.declined + R.by.withdrawn} on the normal schedule</div></div>
+        <div class="kpi"><div class="kpi-lbl">Charged to customers</div><div class="kpi-val">${fmt(R.charged)}</div><div class="kpi-delta">last ${days} days</div></div>
+        <div class="kpi"><div class="kpi-lbl">Rental cost</div><div class="kpi-val">${fmt(R.cost)}</div><div class="kpi-delta" style="color:${R.margin < 0 ? 'var(--red)' : 'var(--grn)'}">${R.margin < 0 ? 'Loss' : 'Margin'} ${fmt(Math.abs(R.margin))} on trips sent</div></div>
+      </div>
+      <div class="card" style="padding:14px;margin-bottom:14px;border-left:4px solid ${open.length ? 'var(--ora)' : 'var(--grn)'}"><div style="font-weight:700;font-size:13px">⚡ To do (${open.length})</div>
+        ${open.map(row).join('') || '<div style="font-size:12px;color:var(--tx3);padding:8px 0">Nothing waiting. 👍</div>'}</div>
+      <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px;margin-bottom:4px">All urgent orders</div>
+        ${recent.filter(o => !open.includes(o)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map(row).join('') || '<div style="text-align:center;color:var(--tx3);padding:30px;font-size:13px">No urgent orders in this period. Customers ask for them at checkout (⚡ Urgent); reps when they take the order.</div>'}</div>`;
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+const _ugBox = (id, html) => { const el = document.getElementById('ugForm-' + id); if (el) el.innerHTML = `<div class="card" style="padding:12px;margin-top:8px;background:var(--s2)">${html}</div>`; };
+window.ugQuote = function(id) {
+  const o = (window.__ugRows || {})[id]; if (!o) return;
+  _ugBox(id, `<div style="font-size:12px;color:var(--tx2);margin-bottom:8px">Ask the transporter first. The customer gets this charge on WhatsApp and agrees or says no on their page.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+      <label class="flbl">Charge to the customer *<input class="finput" id="ugCharge" type="number" min="0" step="0.01" value="${_n(o.urgentCharge) || ''}"></label>
+      <label class="flbl">Transporter *<input class="finput" id="ugTrans" maxlength="80" value="${_esc(o.urgentTransporter || '')}"></label>
+      <label class="flbl">Vehicle<input class="finput" id="ugVeh" maxlength="30" value="${_esc(o.urgentVehicle || '')}"></label>
+      <label class="flbl">Rental cost (if known)<input class="finput" id="ugCost" type="number" min="0" step="0.01" value="${o.urgentCost != null && o.urgentCost !== '' ? _n(o.urgentCost) : ''}"></label></div>
+    <label class="flbl" style="margin-top:6px">Note<input class="finput" id="ugNote" maxlength="200" value="${_esc(o.urgentNote || '')}"></label>
+    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-primary" onclick="ugQuoteSave('${_esc(id)}')">💬 Send the quote</button><button class="btn btn-ghost" onclick="urgentDeliveries()">Cancel</button></div>`);
+};
+window.ugQuoteSave = async function(id) {
+  const v = UrgentDelivery.validateQuote({ charge: document.getElementById('ugCharge').value, transporter: document.getElementById('ugTrans').value,
+    vehicle: document.getElementById('ugVeh').value, cost: document.getElementById('ugCost').value, note: document.getElementById('ugNote').value });
+  if (v.error) { showToast(v.error, 'error'); return; }
+  if (v.below && !confirm('The rental costs more than the charge. Send the quote anyway?')) return;
+  try {
+    await updateDoc(doc(_db, C('orders'), id), { ...v.value, urgentQuotedAt: new Date().toISOString(), urgentQuotedBy: uid(),
+      urgentQuotedByName: _user?.name || _user?.email || '', updatedAt: new Date().toISOString() });
+    showToast('Quote sent to the customer ✓', 'success');
+    urgentDeliveries();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.ugSent = function(id) {
+  const o = (window.__ugRows || {})[id]; if (!o) return;
+  _ugBox(id, `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+      <label class="flbl">Transporter *<input class="finput" id="ugTrans" maxlength="80" value="${_esc(o.urgentTransporter || '')}"></label>
+      <label class="flbl">Vehicle<input class="finput" id="ugVeh" maxlength="30" value="${_esc(o.urgentVehicle || '')}"></label>
+      <label class="flbl">Rental cost *<input class="finput" id="ugCost" type="number" min="0" step="0.01" value="${o.urgentCost != null && o.urgentCost !== '' ? _n(o.urgentCost) : ''}"></label></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Record the rental in Expenses as usual. Then deliver the order as normal (Delivery Planner / Sales App).</div>
+    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-primary" onclick="ugSentSave('${_esc(id)}')">🚚 Save</button><button class="btn btn-ghost" onclick="urgentDeliveries()">Cancel</button></div>`);
+};
+window.ugSentSave = async function(id) {
+  const v = UrgentDelivery.validateSent({ transporter: document.getElementById('ugTrans').value, vehicle: document.getElementById('ugVeh').value, cost: document.getElementById('ugCost').value });
+  if (v.error) { showToast(v.error, 'error'); return; }
+  try {
+    await updateDoc(doc(_db, C('orders'), id), { ...v.value, urgentSentAt: new Date().toISOString(), urgentSentBy: uid(),
+      urgentSentByName: _user?.name || _user?.email || '', updatedAt: new Date().toISOString() });
+    showToast('Saved ✓', 'success');
+    urgentDeliveries();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+window.ugWithdraw = async function(id) {
+  const why = prompt('Why is urgent delivery not possible? (the order goes on the normal schedule, no charge)', '');
+  if (why === null) return;
+  if (String(why).trim().length < 3) { showToast('Say why (a few words).', 'error'); return; }
+  try {
+    await updateDoc(doc(_db, C('orders'), id), { urgentState: 'withdrawn', urgentWithdrawnReason: String(why).trim().slice(0, 200), updatedAt: new Date().toISOString() });
+    showToast('Back on the normal schedule ✓', 'success');
+    urgentDeliveries();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
+
 window.resolveFeedback = async function(id) {
   const note = prompt('What was done? (e.g. called the owner, replaced the goods)', '');
   if (note === null) return;
@@ -13191,7 +13308,7 @@ window.runPaymentRemindersNow = async function() {
 // Settings in stsb_config/whatsapp. Cloud Functions queue messages in
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
-const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed']];
+const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed'], ['urgentQuote', '⚡ Urgent delivery: the quoted charge, to agree on their page']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
 const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
@@ -13212,7 +13329,7 @@ window.loadWhatsApp = async function() {
     if (ss && ss.exists()) st = ss.data();
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
-  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, ...(c.events || {}) };
+  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true, ...(c.events || {}) };
   const sa = c.staffAlerts || {};
   const seen = st && st.at ? Date.now() - Date.parse(st.at) : Infinity;
   const [ico, txt] = !st ? ['⚪', 'Never connected — set up the sender (see below)'] : seen > 3 * 60 * 1000 && st.state !== 'logged_out' ? ['🔴', `Not running (last seen ${new Date(st.at).toLocaleString()})`] : (WA_STATE[st.state] || ['⚪', st.state]);

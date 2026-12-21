@@ -5,6 +5,8 @@
 // so the rules can be unit-tested with plain Node.
 // ═══════════════════════════════════════════════════════════════
 
+// An agreed urgent delivery charge is owed like the goods (functions/urgent-delivery.js).
+const URG = require('./urgent-delivery');
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const key = (s) => String(s || '').toLowerCase().trim();
 
@@ -105,7 +107,7 @@ function stockDeltas(current, desired) {
 function outletOutstanding({orders, collections, outlet, excludeOrderId, creditNotes}) {
   const ordered = (orders || [])
       .filter((o) => o.status !== 'Cancelled' && o.id !== excludeOrderId)
-      .reduce((s, o) => s + num(o.deliveredTotal != null ? o.deliveredTotal : o.total), 0);
+      .reduce((s, o) => s + num(o.deliveredTotal != null ? o.deliveredTotal : o.total) + URG.chargeOf(o), 0);
   // A payment the ERP rejected or voided does not count (js/payment-controls.js).
   const paid = (collections || []).filter((c) => c && !c._deleted && !['rejected', 'void'].includes(String(c.erpStatus || c.status || '')))
       .reduce((s, c) => s + num(c.amount), 0);

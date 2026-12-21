@@ -152,7 +152,7 @@ function erpSales(p) {
     const ch = p.channelOf(o);
     const x = orders[ch] = orders[ch] || { count: 0, value: 0 };
     x.count++;
-    x.value = r2(x.value + Math.max(0, num(o.deliveredTotal != null ? o.deliveredTotal : o.total) - num(o.returnedTotal)));
+    x.value = r2(x.value + Math.max(0, num(o.deliveredTotal != null ? o.deliveredTotal : o.total) - num(o.returnedTotal)) + require('./urgent-delivery').chargeOf(o));
   }
   return { invoices: inv, creditNotes: cn, orders };
 }

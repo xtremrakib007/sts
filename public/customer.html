@@ -168,6 +168,11 @@
       rateCase: 'Thank you, and sorry about this. The right team will look into it and contact you within 2 days.',
       rateBigPhoto: 'This photo is too big. Try another one.',
       problems: {missing: 'Item missing', damaged: 'Damaged or spoiled', wrong_item: 'Wrong item', late: 'Late', driver: 'The driver', wrong_price: 'Wrong price or bill', other: 'Something else'},
+      ugTitle: 'Urgent delivery', ugQuoted: (c) => 'Rented transport. Charge: ' + c + ', added to your bill.', ugYes: 'Yes, send it urgently', ugNo: 'No, normal delivery',
+      ugSure: (c) => 'Send this order urgently for ' + c + '? The charge is added to your bill.', ugWhy: 'Why not? (optional)',
+      ugStates: {requested: 'We are getting a price for rented transport. We will WhatsApp you the charge.', accepted: 'You agreed. We are booking the transport.',
+        declined: 'Coming on our normal delivery schedule, no extra charge.', withdrawn: 'Urgent delivery was not possible. Coming on our normal delivery schedule, no extra charge.', sent: 'Sent by rented transport.'},
+      ugNeeded: 'Needed by',
     },
     ms: {
       hello: 'Selamat kembali', due: 'Jumlah perlu dibayar', allPaid: 'Semua sudah dibayar — terima kasih!', credit: 'Bayaran pendahuluan',
@@ -197,6 +202,11 @@
       rateCase: 'Terima kasih, dan kami mohon maaf. Pasukan berkenaan akan menyemaknya dan menghubungi anda dalam masa 2 hari.',
       rateBigPhoto: 'Foto ini terlalu besar. Cuba foto lain.',
       problems: {missing: 'Barang tiada', damaged: 'Rosak atau basi', wrong_item: 'Barang salah', late: 'Lewat', driver: 'Pemandu', wrong_price: 'Harga atau bil salah', other: 'Lain-lain'},
+      ugTitle: 'Penghantaran segera', ugQuoted: (c) => 'Kenderaan sewa. Caj: ' + c + ', ditambah pada bil anda.', ugYes: 'Ya, hantar segera', ugNo: 'Tidak, penghantaran biasa',
+      ugSure: (c) => 'Hantar pesanan ini segera dengan caj ' + c + '? Caj ditambah pada bil anda.', ugWhy: 'Kenapa tidak? (pilihan)',
+      ugStates: {requested: 'Kami sedang mendapatkan harga kenderaan sewa. Kami akan WhatsApp caj kepada anda.', accepted: 'Anda bersetuju. Kami sedang menempah kenderaan.',
+        declined: 'Akan dihantar mengikut jadual biasa kami, tanpa caj tambahan.', withdrawn: 'Penghantaran segera tidak dapat dibuat. Akan dihantar mengikut jadual biasa kami, tanpa caj tambahan.', sent: 'Dihantar dengan kenderaan sewa.'},
+      ugNeeded: 'Diperlukan sebelum',
     },
   };
   const ICON = {
@@ -224,8 +234,8 @@
   // From the WhatsApp messages: &track=ORDER (live driver), &pod=ORDER (delivery photo)
   // and &rate=ORDER (rate the delivery or report a problem).
   const idOk = (v) => (/^[A-Za-z0-9_-]{1,128}$/.test(v || '') ? v : '');
-  const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod')), rateId = idOk(qs.get('rate'));
-  let live = null, liveTimer = null, podShown = false, rateShown = false;
+  const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod')), rateId = idOk(qs.get('rate')), urgentId = idOk(qs.get('urgent'));
+  let live = null, liveTimer = null, podShown = false, rateShown = false, urgentShown = false;
   let lang = 'en';
   try { lang = localStorage.getItem('cp_lang') || (/^ms|^id/i.test(navigator.language || '') ? 'ms' : 'en'); } catch (e) {}
   let data = null, tab = 'orders';
@@ -279,9 +289,9 @@
       ? `<a class="doc again" href="${esc(data.shopUrl + '/quick-order?lines=' + encodeURIComponent(o.reorder) + '&from=' + encodeURIComponent(o.number))}" target="_top" rel="noopener">🔁 ${l.orderAgain}</a>` : '';
     const docs = o.cancelled ? (again ? `<div class="docs">${again}</div>` : '')
       : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}${rateBtn(o)}${again}</div>`;
-    return `<div class="card"><div class="row1"><div><div class="num">${esc(o.number)}</div><div class="date">${fmtDate(o.date)}</div></div>
+    return `<div class="card"${o.urgent ? ` id="ug-${esc(o.urgent.id)}"` : ''}><div class="row1"><div><div class="num">${esc(o.number)}</div><div class="date">${fmtDate(o.date)}</div></div>
       <div><div class="amt">${o.cancelled ? '<s>' + rm(o.total) + '</s>' : rm(o.total)}</div><div style="text-align:right">${chip}</div></div></div>
-      ${progress}${items}${docs}</div>`;
+      ${progress}${urgentBlock(o)}${items}${docs}</div>`;
   }
 
   function empty(e) { return `<div class="card empty"><div class="big">${tab === 'payments' ? '💳' : tab === 'unpaid' ? '🎉' : '🧾'}</div><b>${e[0]}</b>${e[1]}</div>`; }
@@ -370,6 +380,7 @@
     app.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = () => printInvoice(d.orders.find((o) => o.number === b.dataset.inv)); });
     app.querySelectorAll('[data-pod]').forEach((b) => { b.onclick = () => showPod(b.dataset.pod); });
     app.querySelectorAll('[data-rate]').forEach((b) => { b.onclick = () => showRate(b.dataset.rate); });
+    app.querySelectorAll('[data-ug]').forEach((b) => { b.onclick = () => answerUrgent(b.dataset.ug, b.dataset.answer, b); });
     bindLang();
   }
 
@@ -389,7 +400,9 @@
   function printInvoice(o) {
     if (!o) return;
     const l = L();
-    const rows = o.items.map((it) => `<tr><td>${esc(it.name)}</td><td class="n">${esc(it.display || it.qty)}</td><td class="n">${it.amount ? rm(it.amount) : ''}</td></tr>`).join('');
+    const rows = o.items.map((it) => `<tr><td>${esc(it.name)}</td><td class="n">${esc(it.display || it.qty)}</td><td class="n">${it.amount ? rm(it.amount) : ''}</td></tr>`).join('')
+      // An agreed urgent delivery charge is its own line, as on the ERP invoice.
+      + (o.urgent && ['accepted', 'sent'].includes(o.urgent.state) ? `<tr><td>⚡ ${esc(l.ugTitle)}</td><td class="n">1</td><td class="n">${rm(o.urgent.charge)}</td></tr>` : '');
     printNow(docHead(l.invoice, `${esc(o.number)}<br>${l.date}: ${fmtDate(o.date)}`) + `
       <table><thead><tr><th>${l.item}</th><th class="n">${l.qty}</th><th class="n">${l.amount}</th></tr></thead><tbody>${rows}
       <tr class="tot"><td>${l.total}</td><td></td><td class="n">${rm(o.total)}</td></tr>
@@ -446,6 +459,30 @@
           `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}`;
       })
       .catch(() => { if (shade.isConnected) body.innerHTML = `<p>${l.offline}</p>`; });
+  }
+
+  // ── ⚡ Urgent delivery: agree to the quoted charge, or say no (functions/urgent-delivery.js) ──
+  function urgentBlock(o) {
+    const u = o.urgent;
+    if (!u) return '';
+    const l = L();
+    const need = u.neededBy ? `<div class="date">${l.ugNeeded}: ${esc(u.neededBy.replace('T', ' '))}</div>` : '';
+    const body = u.state === 'quoted'
+      ? `<p style="margin:4px 0">${esc(l.ugQuoted(rm(u.charge)))}</p><div class="docs"><button class="doc" style="font-weight:700" data-ug="${esc(u.id)}" data-answer="accept" data-charge="${u.charge}">✅ ${l.ugYes}</button><button class="doc" data-ug="${esc(u.id)}" data-answer="decline" data-charge="${u.charge}">${l.ugNo}</button></div>`
+      : `<p style="margin:4px 0">${esc((l.ugStates[u.state] || '') + (u.state === 'accepted' || u.state === 'sent' ? ' ' + rm(u.charge) : ''))}</p>`;
+    return `<div style="border:1px solid #f5b301;border-radius:12px;padding:8px 10px;margin:8px 0"><b>⚡ ${l.ugTitle}</b>${need}${body}</div>`;
+  }
+  function answerUrgent(id, answer, btn) {
+    const l = L();
+    const charge = Number(btn.dataset.charge) || 0;
+    let reason = '';
+    if (answer === 'accept') { if (!window.confirm(l.ugSure(rm(charge)))) return; } else { const r = window.prompt(l.ugWhy, ''); if (r === null) return; reason = r; }
+    btn.disabled = true;
+    fetch('/api/customer-portal?t=' + encodeURIComponent(t), {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'urgent', order: id, answer, charge, reason})})
+      .then((r) => r.json().then((j) => ({ok: r.ok, j})))
+      .then(({ok, j}) => { if (!ok) { btn.disabled = false; window.alert(j.error || l.offline); } load(); })
+      .catch(() => { btn.disabled = false; window.alert(l.offline); });
   }
 
   // ── Rate a delivery or report a problem (functions/delivery-feedback.js) ──
@@ -571,6 +608,11 @@
         data = j; document.title = j.outlet.name + ' — ' + (j.company.name && j.company.name !== 'Sairah Trading' ? j.company.name : COMPANY); render();
         if (podId && !podShown) { podShown = true; showPod(podId); }
         if (rateId && !rateShown && !podId) { rateShown = true; showRate(rateId); }
+        if (urgentId && !urgentShown) {
+          urgentShown = true;
+          const el = document.getElementById('ug-' + urgentId);
+          if (el) { el.scrollIntoView({block: 'center'}); el.style.outline = '3px solid #f5b301'; const y = el.querySelector('[data-answer="accept"]'); if (y) y.focus(); }
+        }
       })
       .catch(() => showMsg('offline'));
   }

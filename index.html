@@ -1401,6 +1401,12 @@
                         style="font-size:15px;padding:13px 14px"></div>
                 <div class="fgrp"><label class="flbl">Delivery date (optional)</label> <input type="date" id="ordDelDate" class="finp"
                         style="font-size:15px;padding:13px 14px"><div style="font-size:11px;color:var(--tx3);margin-top:3px">When the customer wants it. Blank: the office plans it.</div></div>
+                <div class="fgrp"><label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px">
+                        <input type="checkbox" id="ordUrgent" style="width:20px;height:20px;margin-top:2px" onchange="document.getElementById('ordUrgentWrap').style.display=this.checked?'':'none'">
+                        <span>⚡ <strong>Urgent delivery</strong><br><span style="font-size:11px;color:var(--tx3)">Goes by rented transport. Distribution quotes the charge and the customer agrees to it on WhatsApp before it is sent.</span></span></label>
+                    <div id="ordUrgentWrap" style="display:none;margin-top:8px">
+                        <input id="ordUrgentReason" class="finp" maxlength="200" placeholder="Why is it urgent? *" style="margin-bottom:8px">
+                        <input id="ordUrgentBy" class="finp" type="datetime-local" title="Needed by"></div></div>
                 <div class="fgrp" id="ordVanWrap" style="display:none"><label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px">
                         <input type="checkbox" id="ordVanSale" style="width:20px;height:20px;margin-top:2px">
                         <span>🚚 <strong>Sell from <span id="ordVanName">my van</span></strong> — hand the goods over now<br><span style="font-size:11px;color:var(--tx3)">The order is delivered at once and the stock comes off your van.</span></span></label></div>
@@ -2617,6 +2623,7 @@
     <script src="js/tracking.js"></script>
     <script src="js/targets.js"></script>
     <script src="js/merchant.js"></script>
+    <script src="js/urgent-delivery.js"></script>
     <script src="js/dashboard.js"></script>
     <script src="js/payslip.js"></script>
     <script src="js/attendance.js"></script>
