@@ -88,7 +88,7 @@ test('wired into the app, server, rules and ERP', () => {
   assert.match(read('firestore.rules'), /match \/cashHandovers\/\{id\}/);
   const portal = read('public/portal/index.html');
   assert.match(portal, /<script defer src="\/vendor\/cash-handover\.js(?:\?v=\w+)?"><\/script>/);
-  assert.match(portal, /cashier: \['(?:approvals', ')?collections', 'cashHandover'/);
+  assert.match(portal, /cashier: \['myJobs', (?:'approvals', )?'collections', 'cashHandover'/);
   assert.match(portal, /cashHandover: \(\) => window\.cashHandover\(\)/);
 });
 

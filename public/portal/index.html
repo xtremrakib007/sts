@@ -1114,25 +1114,26 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 // each have their own mode (js/roles.js PORTAL_MODES).
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
-  store: ['picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
-  cashier: ['approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
+  store: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
+  dic: ['myJobs', 'deliveryPlanner', 'dispatch', 'coldChain', 'deliveryReport', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
-  assistant: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
+  assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'],
-  saleshead: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
-  hr: ['approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
+  hr: ['myJobs', 'approvals', 'hrEmployees', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
+  warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'],
   // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
-  purchasing: ['approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'],
+  purchasing: ['myJobs', 'approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'],
 };
-const MODE_HOME = { store: 'picking', dic: 'deliveryPlanner', cashier: 'collections', finance: 'receivables', accounts: 'approvals', assistant: 'purchaseBills', hr: 'hrEmployees', support: 'waInbox', warehouse: 'inventory', director: 'directorDash', saleshead: 'salesOrders', purchasing: 'hqOrders' };
+// Every department starts on its job list (✅ My jobs); Support on the WhatsApp inbox.
+const MODE_HOME = { store: 'myJobs', dic: 'myJobs', cashier: 'myJobs', finance: 'myJobs', accounts: 'myJobs', assistant: 'myJobs', hr: 'myJobs', support: 'waInbox', warehouse: 'myJobs', director: 'myJobs', saleshead: 'myJobs', purchasing: 'myJobs' };
 // Sidebar sections for the PRD roles (built from MODE_PAGES and pageConfig)
 const MODE_SECTIONS = { finance: 'Finance', accounts: 'Head of Accounts', assistant: 'Accounts Assistant', hr: 'HR & Payroll', support: 'Customer support', warehouse: 'Warehouse', director: 'Management (view only)', saleshead: 'Sales', purchasing: 'Purchasing' };
 const _limited = () => !!MODE_PAGES[_appRole];
@@ -1319,6 +1320,8 @@ async function _applyPlan() {
 function buildSidebar() {
   _buildSidebarBase();
   const nav = document.getElementById('sbNav');
+  // ✅ My jobs first in every menu (the limited modes have it from MODE_PAGES).
+  if (nav && !nav.querySelector('[data-page="myJobs"]') && (!_limited() || MODE_PAGES[_appRole].includes('myJobs'))) nav.insertAdjacentHTML('afterbegin', `<div class="sb-item" data-page="myJobs" onclick="goPage('myJobs')"><span class="ico">✅</span> My jobs</div>`);
   if (nav && !nav.querySelector('[data-page="staffChat"]')) nav.insertAdjacentHTML('beforeend', `
       <div class="sb-section">Team</div>
       <div class="sb-item" data-page="staffChat" onclick="goPage('staffChat')"><span class="ico">🗨️</span> Staff Chat <span class="sb-badge" id="badgeStaffChat" style="display:none">0</span></div>`);
@@ -1569,6 +1572,7 @@ const pageConfig = {
   accessReview:   {title:'Who has access', icon:'🔑'},
   security:       {title:'Security', icon:'🔒'},
   group:          {title:'Group', icon:'🌐'},
+  myJobs:         {title:'My jobs', icon:'✅'},
   approvals:      {title:'Approvals Inbox', icon:'📥'},
   taxReport:      {title:'SST Report', icon:'🧾'},
   fixedAssets:    {title:'Fixed Assets', icon:'🚚'},
@@ -1721,6 +1725,7 @@ window.goPage = function(page) {
     accessReview: () => window.accessReviewPage(),
     security: () => window.securityPage(),
     group: () => window.groupPage(),
+    myJobs: () => window.myJobsPage(),
     syncMonitor: () => window.syncMonitor(),
     purchaseBills: () => window.purchaseBills(), paymentRun: () => window.paymentRunPage(), creditReview: () => window.creditReviewPage(), supplierPrices: () => window.supplierPricesPage(),
     stockValue: () => window.stockValue(),
@@ -7181,6 +7186,72 @@ window.arSet = function(k, v) { window.__arState[k] = v; _arRender(); };
 // own currency. The Director and the owner read the report; the owner adds
 // and removes companies, makes this company's link code for a parent, and
 // marks which customers and suppliers are group companies.
+// ── ✅ My jobs (functions/my-jobs.js; stsb_jobs/{department}, worked out by the
+// server every 30 minutes, or now with ↻). Each department sees its own list;
+// the Director and the owner see every department's counts.
+const _JOB_DEPTS = { Warehouse: 'warehouse', Purchasing: 'purchasing', Finance: 'finance', Sales: 'sales', Distribution: 'distribution', HR: 'hr', Management: 'management' };
+const _JOB_LABELS = { warehouse: ['🏬', 'Warehouse'], purchasing: ['🛍️', 'Purchasing'], finance: ['📊', 'Finance'], sales: ['📈', 'Sales'], distribution: ['🚚', 'Distribution'], hr: ['🧑‍💼', 'HR'], management: ['🎩', 'Management'] };
+const _jobsSeeAll = () => _appRole === 'erp' || _appRole === 'director';
+const _jobsMyDept = () => _user?.role === 'director' ? 'management' : (_JOB_DEPTS[window.StaffRoles ? window.StaffRoles.department(_user?.role) : ''] || '');
+const _jobsCanOpen = (page) => !!pageConfig[page] && (!_limited() || MODE_PAGES[_appRole].includes(page));
+function _jobsList(jobs) {
+  if (!jobs.length) return '<div style="padding:22px;text-align:center;color:var(--grn);font-weight:700">✅ Nothing waiting. All clear.</div>';
+  return jobs.map((j) => {
+    const open = _jobsCanOpen(j.page);
+    const age = j.oldest && j.days > 0 ? `oldest ${j.days} day${j.days === 1 ? '' : 's'}` : '';
+    return `<div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;${j.late ? 'border-left:4px solid var(--red);' : ''}${open ? 'cursor:pointer' : ''}"${open ? ` onclick="goPage('${_esc(j.page)}')"` : ''}>
+      <div style="font-size:22px">${j.icon}</div>
+      <div style="flex:1"><div style="font-weight:700">${_esc(j.label)}</div>
+        <div style="font-size:12px;color:var(--tx3)">${age ? _esc(age) : ''}${j.late ? `${age ? ' · ' : ''}<span style="color:var(--red);font-weight:700">${j.late} late</span>` : ''}</div></div>
+      <div style="font-size:22px;font-weight:800;${j.late ? 'color:var(--red)' : ''}">${j.count}</div>${open ? '<div style="color:var(--tx3)">›</div>' : ''}</div>`;
+  }).join('');
+}
+window.myJobsPage = async function(dept) {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  const all = _jobsSeeAll();
+  const mine = _jobsMyDept();
+  const show = (all && dept) || mine;
+  try {
+    const [allDoc, deptDoc] = await Promise.all([
+      all ? getDoc(doc(_db, C('jobs'), '_all')).then(d => d.exists() ? d.data() : null).catch(_soft(() => null, 'All departments')) : null,
+      show ? getDoc(doc(_db, C('jobs'), show)).then(d => d.exists() ? d.data() : null).catch(_soft(() => null, 'My jobs')) : null]);
+    const at = (deptDoc && deptDoc.at) || (allDoc && allDoc.at) || '';
+    const when = at ? new Date(at).toLocaleTimeString(LOC.locale, { hour: 'numeric', minute: '2-digit' }) : '';
+    const tiles = all && allDoc ? `<div class="kpi-grid" style="margin-bottom:14px">${Object.entries(_JOB_LABELS).map(([k, [ico, lbl]]) => { const t = (allDoc.totals || {})[k] || { count: 0, late: 0 };
+      return `<div class="kpi" style="--kpi-color:${t.late ? 'var(--red)' : t.count ? 'var(--ylw)' : 'var(--grn)'};cursor:pointer${k === show ? ';outline:2px solid var(--acc)' : ''}" onclick="myJobsPage('${k}')"><div class="kpi-val" style="font-size:22px">${t.count}</div><div class="kpi-lbl">${ico} ${_esc(lbl)}</div><div class="kpi-delta" style="font-size:11px">${t.late ? `<span style="color:var(--red)">${t.late} late</span>` : t.count ? 'waiting' : 'all clear'}</div></div>`; }).join('')}</div>` : '';
+    const head = show ? `<div style="font-weight:700;margin:4px 0 10px">${(_JOB_LABELS[show] || ['', show])[0]} ${_esc((_JOB_LABELS[show] || ['', show])[1])}</div>` : '';
+    let body = '<div style="color:var(--tx3);padding:20px">Your role has no job list yet.</div>';
+    if (show && deptDoc) body = _jobsList(deptDoc.jobs || []);
+    else if (show) body = '<div style="color:var(--tx3);padding:20px">Not worked out yet. Tap ↻ Refresh.</div>';
+    else if (all) body = '<div style="color:var(--tx3);padding:8px 0">Choose a department above to see its jobs.</div>';
+    const admin = _appRole === 'erp';
+    let push = '';
+    if (admin) {
+      const cfg = await getDoc(doc(_db, C('config'), 'myJobs')).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}), 'My jobs settings'));
+      push = `<label style="font-size:12px;color:var(--tx2);display:flex;gap:6px;align-items:center;margin-top:14px"><input type="checkbox" ${cfg.morningPush === false ? '' : 'checked'} onchange="myJobsPush(this.checked)"> Send each department head their jobs at 8:00 every morning</label>`;
+    }
+    mc.innerHTML = `<div class="pbar"><div><div class="page-title">✅ My jobs</div><div class="page-sub">What waits for ${all && !mine ? 'each department' : 'your department'} today${when ? ` · updated ${_esc(when)}` : ''}. Late ones are in red.</div></div>
+        <div class="srch-bar"><button class="btn btn-ghost" onclick="myJobsRefresh('${_esc(show || '')}')">↻ Refresh</button></div></div>
+      ${tiles}${head}${body}${push}`;
+  } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
+};
+window.myJobsRefresh = async function(dept) {
+  try {
+    const t = await _auth.currentUser.getIdToken();
+    const r = await fetch(`https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/myJobsApi/refresh`, { method: 'POST', headers: { Authorization: 'Bearer ' + t } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `The server answered ${r.status}`);
+    if (j.fresh === false) showToast('Updated less than a minute ago', 'info');
+    myJobsPage(dept || undefined);
+  } catch (e) { showToast('Could not refresh: ' + e.message, 'error'); }
+};
+window.myJobsPush = async function(on) {
+  try {
+    await setDoc(doc(_db, C('config'), 'myJobs'), { morningPush: !!on, updatedBy: uid(), updatedAt: new Date().toISOString() }, { merge: true });
+    showToast(on ? 'Morning jobs push is on' : 'Morning jobs push is off', 'success');
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 const _grpUrl = (path) => `https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/groupApi${path}`;
 async function _grpPost(path, body) {
   const t = await _auth.currentUser.getIdToken();

@@ -5724,3 +5724,117 @@ exports.groupApi = functions.runWith({ timeoutSeconds: 120 }).https.onRequest(as
     res.status(user ? 400 : 500).json({ error: user ? e.message : 'Something went wrong. Try again.' });
   }
 });
+
+// ─────────────────────────────────────────────────────────────
+// MY JOBS (functions/my-jobs.js): what waits for each department today.
+// Every 30 minutes the lists are worked out and written to
+// stsb_jobs/{department} (read by that department, the Director and the
+// owner). POST …/myJobsApi/refresh (Bearer ID token): the same now, at most
+// once a minute. At 08:00 each department head gets one push with their
+// counts (stsb_config/myJobs { morningPush: false } turns it off).
+// ─────────────────────────────────────────────────────────────
+const JOBS = require('./my-jobs');
+
+async function _jobsFacts(today) {
+  const none = { docs: [] };
+  const col = (c) => db().collection(erp.erpCol(c));
+  const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const month = today.slice(0, 7);
+  const [orders, inventory, hq, takes, colls, bills, closes, handovers, leave, claims, advances, payroll, approvals] = await Promise.all([
+    col('orders').where('status', 'in', ['pending', 'processing', 'dispatched']).get().catch(() => none),
+    col('inventory').get().catch(() => none),
+    col('hq_orders').where('status', 'in', ['draft', 'pending_approval', 'ordered', 'partially_received']).get().catch(() => none),
+    col('stock_takes').where('status', 'in', ['counting', 'submitted']).get().catch(() => none),
+    col('collections').where('status', '==', 'pending_erp').get().catch(() => none),
+    col('purchase_invoices').where('status', 'in', ['unpaid', 'partial']).get().catch(() => none),
+    col('day_closes').orderBy(admin.firestore.FieldPath.documentId(), 'desc').limit(1).get().catch(() => none),
+    db().collection('cashHandovers').where('status', '==', 'submitted').get().catch(() => none),
+    col('hr_leave').where('status', '==', 'pending').get().catch(() => none),
+    col('hr_claims').where('status', '==', 'pending').get().catch(() => none),
+    col('staff_advances').where('status', '==', 'pending').get().catch(() => none),
+    col('hr_payroll').doc(month).get().catch(() => null),
+    col('approval_alerts').where('status', '==', 'waiting').get().catch(() => none),
+  ]);
+  // Held bills are looked up on their own (a held bill may be unpaid or not).
+  const held = await col('purchase_invoices').where('matchHold', '==', true).get().catch(() => none);
+  const billMap = new Map(rows(bills).map((b) => [b.id, b]));
+  for (const b of rows(held)) billMap.set(b.id, b);
+  return {
+    orders: rows(orders), inventory: rows(inventory), hqOrders: rows(hq), stockTakes: rows(takes), collections: rows(colls),
+    bills: [...billMap.values()], lastClosedDay: closes.docs[0] ? closes.docs[0].id : '', handovers: rows(handovers),
+    leave: rows(leave), claims: rows(claims), advances: rows(advances),
+    payroll: payroll && payroll.exists ? payroll.data() : null, approvals: rows(approvals),
+  };
+}
+
+/** Work the lists out and write one document per department. */
+async function _jobsRefresh() {
+  const today = _todayLocal();
+  const all = JOBS.build(await _jobsFacts(today), today);
+  const at = new Date().toISOString();
+  const b = db().batch();
+  for (const dept of Object.keys(JOBS.DEPARTMENTS)) {
+    b.set(db().doc(`${erp.erpCol('jobs')}/${dept}`), { dept, today, at, jobs: all[dept] || [] });
+  }
+  // Every department's counts, for the Director's view.
+  b.set(db().doc(`${erp.erpCol('jobs')}/_all`), { today, at, totals: JOBS.totals(all) });
+  await b.commit();
+  return { today, all };
+}
+
+exports.myJobsRefresh = functions.pubsub.schedule('every 30 minutes').timeZone(LOC.timeZone).onRun(async () => {
+  await _jobsRefresh();
+  return null;
+});
+
+exports.myJobsMorning = functions.pubsub.schedule('0 8 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = await db().doc(`${erp.erpCol('config')}/myJobs`).get().catch(() => null);
+  if (cfg && cfg.exists && cfg.data().morningPush === false) return null;
+  const { all } = await _jobsRefresh();
+  const heads = [...new Set(Object.values(JOBS.DEPARTMENTS).flatMap((d) => d.head))];
+  const none = { docs: [] };
+  const [u, e] = await Promise.all([
+    db().collection('users').where('role', 'in', heads).get().catch(() => none),
+    db().collection(erp.erpCol('users')).where('role', 'in', heads).get().catch(() => none),
+  ]);
+  const people = new Map();
+  for (const snap of [u, e]) for (const d of snap.docs) people.set(d.id, { ...(people.get(d.id) || {}), ...d.data(), uid: d.id });
+  let sent = 0;
+  for (const [dept, D] of Object.entries(JOBS.DEPARTMENTS)) {
+    const line = JOBS.morningLine(all[dept]);
+    if (!line) continue;
+    const to = [...people.values()].filter((p) => D.head.includes(p.role) && (!p.status || p.status === 'active')).map((p) => p.uid);
+    if (!to.length) continue;
+    await _sendPush(await _aaTokens(to), `✅ ${D.label}: today's jobs`, line, { screen: 'myJobs' });
+    sent += to.length;
+  }
+  console.log(`[myJobs] morning push to ${sent}`);
+  return null;
+});
+
+exports.myJobsApi = functions.https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  if (req.method !== 'POST' || !/\/refresh\/?$/.test(req.path)) { res.status(404).json({ error: 'Not found' }); return; }
+  try {
+    const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+    const tok = m ? await admin.auth().verifyIdToken(m[1], true).catch(() => null) : null;
+    if (!tok) { res.status(401).json({ error: 'Sign in again' }); return; }
+    const p = await _staffProfile(tok.uid);
+    const active = !p.status || p.status === 'active';
+    const staff = active && (AR.isOwner(p) || ['admin', 'super_admin', 'director'].includes(p.role) || JOBS.departmentOf(p.role));
+    if (!staff) { res.status(403).json({ error: 'Not allowed' }); return; }
+    // At most once a minute for everyone together.
+    const last = await db().doc(`${erp.erpCol('jobs')}/_all`).get().catch(() => null);
+    const lastAt = last && last.exists ? Date.parse(last.data().at || '') : 0;
+    if (lastAt && Date.now() - lastAt < 60e3) { res.json({ ok: true, at: last.data().at, fresh: false }); return; }
+    const r = await _jobsRefresh();
+    res.json({ ok: true, at: new Date().toISOString(), fresh: true, today: r.today });
+  } catch (e) {
+    console.error('[myJobs] refresh', e);
+    res.status(500).json({ error: 'Could not refresh' });
+  }
+});

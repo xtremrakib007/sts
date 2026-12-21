@@ -70,7 +70,7 @@ test('wiring: page, menus, vendor copy, the discount approver\'s name', () => {
   assert.match(p, /approvalHistory: \(\) => window\.approvalHistoryPage\(\),/);
   assert.match(p, /data-page="approvalHistory" onclick="goPage\('approvalHistory'\)"/);
   assert.match(p, /\n  finance: \[[^\]]*'approvalRules', 'approvalHistory'/);
-  assert.match(p, /\n  director: \['directorDash'[^\]]*'approvalRules', 'approvalHistory'/);
+  assert.match(p, /\n  director: \['myJobs', 'directorDash'[^\]]*'approvalRules', 'approvalHistory'/);
   for (const role of ['finance', 'head_of_accounts', 'director']) {
     assert.match(read('js/roles.js'), new RegExp(`\\n    ${role}: \\{ mode: '\\w+', pages: \\[[^\\]]*'approvalHistory'`), role);
   }

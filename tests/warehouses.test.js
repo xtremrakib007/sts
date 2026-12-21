@@ -75,7 +75,7 @@ test('rules and ERP screens', () => {
   assert.match(rules, /'return_in', 'transfer'\]/);
   const portal = read('public/portal/index.html');
   assert.match(portal, /warehouses: \(\) => window\.warehouses\(\)/);
-  assert.match(portal, /warehouse: \['(?:approvals', ')?inventory', 'stockTake', 'warehouses'/);
+  assert.match(portal, /warehouse: \['myJobs', (?:'approvals', )?'inventory', 'stockTake', 'warehouses'/);
   assert.match(portal, /type: 'transfer', invId: document\.getElementById\('trItem'\)\.value/);
   assert.match(portal, /warehouseId: _whVal\('smWh'\)/);
   assert.match(portal, /warehouseId: _whVal\('scWh'\)/);

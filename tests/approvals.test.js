@@ -91,9 +91,9 @@ test('wired in: ERP page, sidebars, roles, badge, push alerts', () => {
   assert.match(erp, /approvals: 'badgeApprovals'/);
   assert.match(erp, /_approvalsBadge\(\);\n\s+if \(_appRole === 'cashier'\)/, 'counted with the other badges');
   assert.match(erp, /A\.sourcesFor\(_apCanOpen, _appRole\)/);
-  for (const mode of ['cashier', 'finance', 'hr', 'warehouse']) assert.match(erp, new RegExp(`\\n  ${mode}: \\['approvals', `), `${mode} has the inbox`);
+  for (const mode of ['cashier', 'finance', 'hr', 'warehouse']) assert.match(erp, new RegExp(`\\n  ${mode}: \\['myJobs', 'approvals', `), `${mode} has the inbox`);
   const roles = read('js/roles.js');
-  for (const role of ['cashier', 'finance', 'hr_manager', 'warehouse_manager']) assert.match(roles, new RegExp(`${role}: \\{ mode: '\\w+', pages: \\['approvals', `), role);
+  for (const role of ['cashier', 'finance', 'hr_manager', 'warehouse_manager']) assert.match(roles, new RegExp(`${role}: \\{ mode: '\\w+', pages: \\['myJobs', 'approvals', `), role);
   const idx = read('functions/index.js');
   assert.match(idx, /async function _approvalAlert\(title, body, notifId\)/);
   assert.match(idx, /_approvalAlert\(`🚫 Void asked/);

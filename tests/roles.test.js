@@ -23,7 +23,7 @@ test('who may give which role', () => {
 });
 
 test('portal pages per role; rules know the new roles', () => {
-  assert.deepEqual(R.PORTAL_MODES.cashier.pages, ['approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay']);
+  assert.deepEqual(R.PORTAL_MODES.cashier.pages, ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay']);
   assert.ok(R.PORTAL_MODES.dic.pages.includes('deliveryPlanner'));
   const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
   for (const r of ['dic', 'cashier', 'driver']) assert.match(rules, new RegExp(`'${r}'`), r);
