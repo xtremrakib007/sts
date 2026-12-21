@@ -307,7 +307,7 @@ test('Catalogue tile opens sairahtrading.my inside the app for staff who sell or
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const ui = fs.readFileSync(path.join(__dirname, '..', 'js/ui.js'), 'utf8');
-  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ADMIN,\.\.\.R_SALES,\.\.\.R_DELIV,\.\.\.R_DIC,'storeman','warehouse_manager','head_of_sales'\] \}/);
+  assert.match(html, /\{ page:'catalogue',\s+ico:'🛍️', lbl:'Catalogue',\s+roles:\[\.\.\.R_ADMIN,\.\.\.R_SALES,\.\.\.R_DELIV,\.\.\.R_DIC,'storeman','warehouse_manager','purchase_manager','head_of_sales'\] \}/);
   assert.match(html, /<div id="pageCatalogue" class="page">[\s\S]*?<iframe id="catalogueFrame"/);
   assert.match(html.match(/frame-src ([^;]+);/)[1], /https:\/\/sairahtrading\.my/, 'CSP lets the page embed the shop');
   assert.match(ui, /const CATALOGUE_URL='https:\/\/sairahtrading\.my\/';/);

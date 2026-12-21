@@ -57,6 +57,13 @@
   /** Roles that decide somewhere in a chain. 'super_admin' is the owner and the ERP super admins. */
   const APPROVER_ROLES = ['super_admin', 'director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager', 'hr_manager'];
   const FINANCE_KINDS = ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit', 'purchase_order'];
+  /**
+   * Roles outside a chain with a limit of their own: what they enter within it
+   * needs no approval; above it, it starts at the chain's first step. The
+   * Purchase Manager places purchase orders up to theirs (default 0: all wait).
+   */
+  const OWN_LIMITS = { purchase_order: ['purchase_manager'] };
+  const ownRoles = (kind) => OWN_LIMITS[kind] || [];
 
   // field: the amount the limits are compared with. chain: which chain.
   // defaults: each role's limit when nothing is set (-1: no limit, 0: always
@@ -110,6 +117,10 @@
     for (const r of limitRoles(kind)) {
       const v = m[r];
       out[r] = v === -1 || v === '-1' ? -1 : (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0 ? r2(v) : k.defaults[r]);
+    }
+    for (const r of ownRoles(kind)) {
+      const v = m[r];
+      out[r] = v === -1 || v === '-1' ? -1 : (v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0 ? r2(v) : 0);
     }
     return out;
   }
@@ -225,6 +236,7 @@
     if (p.role === 'accounts_assistant') return true;
     const role = roleOf(p);
     if (isOwner(p) || role === 'super_admin') return false;
+    if (ownRoles(kind).includes(role)) { const own = limits(cfg, kind)[role]; return !(own === -1 || r2(amount) <= own); }
     return !covers(cfg, kind, role, amount);
   }
 
@@ -276,6 +288,7 @@
     for (const r of limitRoles(kind)) {
       out.push(`${r === 'manager' ? 'Line manager' : label(r)}: ${l[r] === -1 ? 'finalises any amount' : l[r] === 0 ? 'checks and passes it up' : `finalises up to ${qty(l[r])}, passes up above`}`);
     }
+    for (const r of ownRoles(kind)) out.push(`${label(r)} (outside the chain): ${l[r] === -1 ? 'places any amount without approval' : l[r] === 0 ? 'every one waits for approval' : `places up to ${qty(l[r])} without approval`}`);
     out.push(`${label('super_admin')}: any amount, at any step`);
     return out;
   }
@@ -315,7 +328,7 @@
     return { allocations, unapplied: Math.max(0, left) };
   }
 
-  const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, isFinanceKind, LINE_MANAGER, LINE_MANAGERS, HR_KINDS, isHrKind, stepKey, chainOf, deciders, limitRoles, limits, limitOf, covers,
+  const api = { KINDS, CHAINS, CHAIN_LABELS, APPROVER_ROLES, FINANCE_KINDS, OWN_LIMITS, ownRoles, isFinanceKind, LINE_MANAGER, LINE_MANAGERS, HR_KINDS, isHrKind, stepKey, chainOf, deciders, limitRoles, limits, limitOf, covers,
     nextRole, startRole, roleOf, waitingFor, mayApprove, actingAt, actingName, finalises, decide, needsApproval, pending, state, isPending, isRejected, counts,
     validate, describe, trail, billState, allocate };
   root.ApprovalMatrix = api;

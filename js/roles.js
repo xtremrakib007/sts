@@ -24,6 +24,12 @@
 //                  close a day
 //   head_of_sales  Head of Sales: orders, sales reports, outlets' feedback
 //                  and free goods; approves discounts (Approval Rules)
+//   purchase_manager  Purchase Manager: suppliers, purchase orders, reorder
+//                  suggestions and supplier prices; places purchase orders
+//                  on their own up to a limit (Approval Rules), above it
+//                  they wait for Finance
+//
+// Each role belongs to one department (DEPARTMENTS): its own pages and jobs.
 //
 // A person can also have a job title (users/{uid}.jobTitle, e.g. "CFO"):
 // shown with their name; the role decides what they may do.
@@ -47,6 +53,7 @@
     head_of_accounts: { label: 'Head of Accounts', short: 'HoA', icon: '📒', color: 'var(--blu)' },
     accounts_assistant: { label: 'Accounts Assistant', short: 'AA', icon: '🧮', color: 'var(--blu)' },
     head_of_sales: { label: 'Head of Sales', short: 'HoS', icon: '📈', color: 'var(--pur)' },
+    purchase_manager: { label: 'Purchase Manager', short: 'PM', icon: '🛍️', color: 'var(--ylw)' },
   };
 
   /** Roles a Regional Manager may give in their zone (an admin may give any). */
@@ -71,6 +78,8 @@
     accounts_assistant: { mode: 'assistant', pages: ['approvals', 'invoices', 'receivables', 'collections', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'], home: 'purchaseBills' },
     director: { mode: 'director', pages: ['directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'mustSell', 'quietOutlets', 'staffChat'], home: 'directorDash' },
     head_of_sales: { mode: 'saleshead', pages: ['approvals', 'discounts', 'salesOrders', 'reports', 'salesmanOrdersReport', 'outletFeedback', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'], home: 'salesOrders' },
+    // Purchasing: suppliers, purchase orders, what to reorder and what suppliers charge.
+    purchase_manager: { mode: 'purchasing', pages: ['approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'], home: 'hqOrders' },
     warehouse_manager: { mode: 'warehouse', pages: ['approvals', 'inventory', 'stockTake', 'picking', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'staffChat'], home: 'inventory' },
   };
   /** Sales App home tiles each new role sees (existing roles keep theirs). My HR is not one: it is hidden from staff. */
@@ -86,7 +95,22 @@
     head_of_accounts: ['attendance', 'advances'],
     accounts_assistant: ['attendance', 'advances'],
     head_of_sales: ['attendance', 'advances', 'catalogue'],
+    purchase_manager: ['attendance', 'advances', 'catalogue'],
   };
+
+  /** Departments and their roles, head first. Each department has its own pages (PORTAL_MODES). */
+  const DEPARTMENTS = {
+    Management: ['super_admin', 'admin', 'director'],
+    Sales: ['head_of_sales', 'sub_admin', 'sales_rep'],
+    Distribution: ['dic', 'delivery_man', 'driver'],
+    Warehouse: ['warehouse_manager', 'storeman'],
+    Purchasing: ['purchase_manager'],
+    Finance: ['head_of_accounts', 'finance', 'accounts_assistant', 'cashier'],
+    HR: ['hr_manager'],
+    'Customer support': ['support'],
+  };
+  /** The department a role belongs to ('' when none). */
+  const department = (role) => (Object.entries(DEPARTMENTS).find(([, rs]) => rs.includes(role)) || [''])[0];
 
   const label = (role, opts = {}) => {
     if (role === 'admin' && opts.owner) return 'Owner / Super Admin';
@@ -99,21 +123,26 @@
 
   /** Roles this person may create or give: admin any staff role, RM their zone's staff roles. */
   function assignable(creatorRole, isOwner) {
-    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'head_of_sales', 'director', 'sub_admin', 'admin'];
+    if (isOwner || creatorRole === 'admin' || creatorRole === 'super_admin') return ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'purchase_manager', 'head_of_sales', 'director', 'sub_admin', 'admin'];
     if (creatorRole === 'sub_admin') return ZONE_STAFF.slice();
     return [];
   }
 
   /** Roles only the owner may give: ERP-wide access to stock, money or the books. */
-  const OWNER_ONLY = ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'head_of_sales', 'director', 'super_admin'];
+  const OWNER_ONLY = ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'purchase_manager', 'head_of_sales', 'director', 'super_admin'];
 
   /** "Name · Job title" when there is a job title. */
   const nameWithTitle = (u) => [u && u.name, u && String(u.jobTitle || '').trim()].filter(Boolean).join(' · ');
 
-  /** <option> list for a role picker. */
-  const options = (roles, selected) => roles.map((r) => `<option value="${r}"${r === selected ? ' selected' : ''}>${label(r, { withShort: true })}</option>`).join('');
+  /** <option> list for a role picker, grouped by department when there is more than one. */
+  const option = (r, selected) => `<option value="${r}"${r === selected ? ' selected' : ''}>${label(r, { withShort: true })}</option>`;
+  const options = (roles, selected) => {
+    const groups = [...new Set(roles.map(department))];
+    if (groups.length < 2) return roles.map((r) => option(r, selected)).join('');
+    return groups.map((g) => `<optgroup label="${g || 'Other'}">${roles.filter((r) => department(r) === g).map((r) => option(r, selected)).join('')}</optgroup>`).join('');
+  };
 
-  const api = { ROLES, ZONE_STAFF, TRACKED, PORTAL_MODES, APP_PAGES, OWNER_ONLY, label, icon, color, assignable, options, nameWithTitle };
+  const api = { ROLES, ZONE_STAFF, TRACKED, PORTAL_MODES, APP_PAGES, OWNER_ONLY, DEPARTMENTS, department, label, icon, color, assignable, options, nameWithTitle };
   root.StaffRoles = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
