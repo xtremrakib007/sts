@@ -64,8 +64,11 @@
       }
       case 'collection': { // Money in from a customer
         if (d.status !== 'accepted') return none(d.date);
+        // Received in a foreign currency (js/fx.js): the invoice is cleared at
+        // its own rate, the money comes in at the day's rate; the difference is a gain or loss.
+        const fx = d.cashAmount !== undefined ? num(d.fxGainLoss) : 0;
         return { date: d.date || '', ref: d.ref || d.invoiceNo || d.orderRef || '', memo: `Payment from ${d.customer || 'customer'} · ${d.method || ''}`,
-          lines: pair(moneyAccount(d.method), 1100, num(d.amount)) };
+          lines: [...pair(moneyAccount(d.method), 1100, num(d.amount)), ...pair(moneyAccount(d.method), 6980, fx)] };
       }
       case 'credit_note': { // Goods returned by a customer: less sales, less owed
         if (d.status === 'void') return none(d.date);

@@ -94,7 +94,14 @@
 
   // Tax names and labels (SST, VAT, GST…) and the e-Invoice QR (Malaysia
   // only) come from the company's country (js/countries.js).
+  // An invoice billed in the customer's currency (js/fx.js): all amounts are
+  // in that currency; this line says what it is worth in ours.
+  function fxNote(fx) {
+    return '<div style="margin-top:9pt"><strong>Amounts in ' + esc(fx.code) + '.</strong> Equivalent to ' + esc(fx.home) + ' ' + money(fx.homeTotal) +
+      ' at 1 ' + esc(fx.code) + ' = ' + esc(String(fx.rate)) + ' ' + esc(fx.home) + '.</div>';
+  }
   function renderSalesInvoice(inv) {
+    var fx = inv.currency && inv.currency.code ? inv.currency : null;
     var c = {}, k;
     for (k in DEFAULT_COMPANY) c[k] = DEFAULT_COMPANY[k];
     var src = inv.company || {};
@@ -179,9 +186,9 @@
       '<div style="display:flex;justify-content:flex-end;margin-top:7pt"><table class="si-sum" style="width:168pt;border-collapse:collapse">' +
         sumRow('Sub Total', subtotal) + sumRow(esc(LOC.tax.name), sst) + sumRow('Discount', discount) + sumRow('Transport Cost', transport) +
         '<tr><td colspan="2" style="border-top:1pt solid #111!important;padding:0!important;height:1.5pt"></td></tr>' +
-        sumRow('Total', total, true) + sumRow('Paid', paid) + sumRow('Due', due, true) + sumRow('Cash Return', cashReturn) +
+        sumRow(fx ? 'Total (' + esc(fx.code) + ')' : 'Total', total, true) + sumRow('Paid', paid) + sumRow(fx ? 'Due (' + esc(fx.code) + ')' : 'Due', due, true) + sumRow('Cash Return', cashReturn) +
       '</table></div>' +
-      '<div style="margin-top:9pt"><strong>In Word:</strong> ' + esc(amountInWords(total)) + '</div>' +
+      (fx ? fxNote(fx) : '<div style="margin-top:9pt"><strong>In Word:</strong> ' + esc(amountInWords(total)) + '</div>') +
       (inv.notes ? '<div style="margin-top:5pt"><strong>Notes:</strong> ' + esc(inv.notes) + '</div>' : '') +
       (terms.length ? '<ol style="margin:13pt 0 0;padding:0;list-style-position:inside;font-size:7.5pt">' + terms.map(function (t) { return '<li style="margin-bottom:8pt">' + t + '</li>'; }).join('') + '</ol>' : '') +
       '<div style="display:flex;justify-content:space-between;margin-top:57pt">' +
@@ -195,6 +202,7 @@
   // Same invoice data as renderSalesInvoice; black text only, no logo,
   // one column, so it prints sharply on any ESC/POS printer driver.
   function renderThermalReceipt(inv, paperMm) {
+    var fx = inv.currency && inv.currency.code ? inv.currency : null;
     var mm = Number(paperMm) === 80 ? 80 : 58;
     var printMm = mm === 80 ? 72 : 48; // printable width of the roll
     var fs = mm === 80 ? 12 : 10.5;
@@ -245,7 +253,7 @@
         (sst ? lr(esc(LOC.tax.name), money(sst)) : '') +
         (discount ? lr('Discount', '-' + money(discount)) : '') +
         (transport ? lr('Transport', money(transport)) : '') +
-        '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (' + LOC.symbol + ')', money(total), true) + '</div>' +
+        '<div style="font-size:' + (fs + 2) + 'px">' + lr('TOTAL (' + (fx ? esc(fx.code) : LOC.symbol) + ')', money(total), true) + '</div>' +
         lr('Paid', money(paid)) + lr('Due', money(due), true) +
         (cashReturn ? lr('Cash Return', money(cashReturn)) : '') + line +
         (inv.notes ? '<div>Note: ' + esc(inv.notes) + '</div>' + line : '') +

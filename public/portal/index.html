@@ -509,9 +509,10 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
       <details id="ipAudit" style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12px;color:var(--tx3)">🛡️ Change history</summary><div id="ipAuditBody" style="margin-top:8px"></div></details>
       <div id="ipForm">
         <div class="frow">
-          <div class="fgrp"><label class="flbl">Amount received *</label><input class="finp" id="ipAmount" type="number" step="0.01" min="0"></div>
+          <div class="fgrp"><label class="flbl" id="ipAmountLbl">Amount received *</label><input class="finp" id="ipAmount" type="number" step="0.01" min="0"></div>
           <div class="fgrp"><label class="flbl">Method</label><select class="finp" id="ipMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="online">Online / FPX</option></select></div>
         </div>
+        <div id="ipFx"></div>
         <div class="frow">
           <div class="fgrp"><label class="flbl">Date</label><input class="finp" id="ipDate" type="date"></div>
           <div class="fgrp"><label class="flbl">Reference / cheque no.</label><input class="finp" id="ipRef" maxlength="60"></div>
@@ -2494,6 +2495,8 @@ window.saveInvoice = async function() {
   if (!items.length) { showToast('Add at least one product with a quantity', 'error'); return; }
   total = Math.round(total * 100) / 100;
   const linkedOrder = document.getElementById('invLinkedOrder').value;
+  const fxInv = await _invFxFor(document.getElementById('invOutletId').value || '', document.getElementById('invDate').value || _localDate(), total);
+  if (fxInv && fxInv.error) return showToast(fxInv.error, 'warn');
   const data = {
     customer: cust, outletId: document.getElementById('invOutletId').value || '', walkIn: cust === INV_WALKIN,
     repId: document.getElementById('invRep').value || '', repName: document.getElementById('invRep').selectedOptions[0]?.value ? document.getElementById('invRep').selectedOptions[0].text : '',
@@ -2502,7 +2505,8 @@ window.saveInvoice = async function() {
     dueDate: document.getElementById('invDue').value,
     items, subtotal: total, total, linkedOrderId: linkedOrder, orderId: linkedOrder || '',
     notes: document.getElementById('invNotes').value,
-    status: 'issued', createdAt: ts(), createdBy: uid()
+    status: 'issued', createdAt: ts(), createdBy: uid(),
+    ...(fxInv || {})
   };
   try {
     const no = await runTransaction(_db, async tx => {
@@ -4144,8 +4148,23 @@ function _invoiceFromOrder(orderId, o, no) {
   };
 }
 
+// A customer billed in another currency (stsb_config/customerCurrencies, /vendor/fx.js):
+// the invoice carries the currency, the rate on its date and the amount in that currency.
+async function _invFxFor(outletId, date, total) {
+  if (!outletId || !window.FX) return null;
+  const cfg = await getDoc(doc(_db, C('config'), 'customerCurrencies')).then(d => d.exists() ? d.data() : null).catch(_soft(() => null, 'Customer currencies'));
+  const cur = window.FX.customerCurrency(cfg, outletId, LOC.currency);
+  if (!cur) return null;
+  const r = window.FX.rateOn(await _fxRates(), cur, date);
+  if (!r) return { error: `This customer is billed in ${cur}: save a ${cur} rate first (Supplier Bills → 💱 Exchange rates)` };
+  return window.FX.invoiceFields(total, cur, r.rate);
+}
 window.createInvoiceFromOrder = async function(orderId) {
   try {
+    const pre = await getDoc(doc(_db, C('orders'), orderId));
+    const po = pre.exists() ? pre.data() : {};
+    const fxInv = po.invoiceId ? null : await _invFxFor(po.outletId || '', _localDate(), po.deliveredTotal != null ? _n(po.deliveredTotal) : _n(po.total));
+    if (fxInv && fxInv.error) return showToast(fxInv.error, 'warn');
     const result = await runTransaction(_db, async tx => {
       const ordRef = doc(_db, C('orders'), orderId), ctrRef = doc(_db, C('config'), 'counters');
       const [os, cs] = [await tx.get(ordRef), await tx.get(ctrRef)];
@@ -4158,7 +4177,9 @@ window.createInvoiceFromOrder = async function(orderId) {
       const invRef = doc(_db, C('invoices'), no);
       if (!o.isInvoice) tx.set(ctrRef, { invoice: n }, { merge: true });
       const einvoiceToken = _einvToken();
-      tx.set(invRef, { ..._invoiceFromOrder(orderId, o, no), einvoiceToken });
+      const invData = _invoiceFromOrder(orderId, o, no);
+      // The currency fields follow the total read here (the order may have changed since).
+      tx.set(invRef, { ...invData, einvoiceToken, ...(fxInv ? window.FX.invoiceFields(invData.total, fxInv.currency, fxInv.fxRate) : {}) });
       tx.update(ordRef, { invoiceId: no, invoiceNo: no, einvoiceToken, invoicedAt: new Date().toISOString(), updatedAt: ts(),
         ...(o.status === 'pending' ? { status: 'processing', acceptedAt: new Date().toISOString(), acceptedBy: uid() } : {}) });
       return { id: no, no };
@@ -4219,7 +4240,17 @@ function _invoiceArgs(v, c, outlet, qrSvg, invoiceId) {
       name: v.customer || outlet.name, address: v.customerAddress || outlet.address, mobile: v.customerPhone || outlet.phone },
     items: v.items || [], total: _n(v.total), sst: _n(v.sst), transport: _n(v.transportCost),
     paid: v.amountPaid != null ? _n(v.amountPaid) : v.status === 'paid' ? _n(v.total) : 0, cashReturn: _n(v.cashReturn), notes: v.notes,
+    ..._invoiceFxArgs(v),
   };
+}
+// An invoice in the customer's currency prints in that currency, with what it is worth at home.
+function _invoiceFxArgs(v) {
+  if (!v.currency || !(_n(v.fxRate) > 0)) return {};
+  const x = _n(v.fxRate), d = (n) => Math.round(_n(n) / x * 100) / 100;
+  const items = (v.items || []).map(it => ({ ...it, price: d(it.price), total: d(it.total), ...(it.ctnPrice != null ? { ctnPrice: d(it.ctnPrice) } : {}), ...(it.discount != null ? { discount: d(it.discount) } : {}), ...(it.net != null ? { net: d(it.net) } : {}) }));
+  const bal = window.FX ? window.FX.fxBalance({ ...v, balance: window.Receivables ? window.Receivables.balanceOf(v) : v.balance }) : _n(v.fxTotal);
+  return { items, total: _n(v.fxTotal), sst: d(v.sst), transport: d(v.transportCost), paid: Math.max(0, Math.round((_n(v.fxTotal) - bal) * 100) / 100), cashReturn: 0,
+    currency: { code: v.currency, rate: x, home: LOC.currency, homeTotal: _n(v.total) } };
 }
 
 // ═══════════════════════════════════════════
@@ -4741,7 +4772,7 @@ function _invRender() {
       rows+=`<tr>
         <td style="font-family:'DM Mono',monospace;font-size:12px"><strong>${v.invoiceNo||id.slice(-6)}</strong></td>
         <td>${v.customer||'—'}${v.repName?`<div style="font-size:10px;color:var(--tx3)">💼 ${_esc(v.repName)}</div>`:''}</td>
-        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}${v.status!=='void'&&bal>0.005&&bal<(v.total||0)-0.005?`<div style="font-size:10px;color:var(--ylw)">Due ${fmt(bal)}</div>`:''}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--acc)">${fmt(v.total||0)}${v.currency?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.currency)} ${_n(v.fxTotal).toFixed(2)} @ ${_n(v.fxRate)}</div>`:''}${v.status!=='void'&&bal>0.005&&bal<(v.total||0)-0.005?`<div style="font-size:10px;color:var(--ylw)">Due ${fmt(bal)}</div>`:''}</td>
         <td>${badgeStatus(v.status||'issued')}${crPending?`<div style="font-size:10px;color:var(--ylw)" title="${_esc(cr.reason||'')}">Cancel: ${_esc((cr.reason||'').slice(0,40))}</div>`:''}${v.status==='void'?`<div style="font-size:10px;color:var(--tx3)">${_esc(v.voidReason||'')}</div>`:''}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.date||fmtDate(v.createdAt)}</td>
         <td style="font-size:11px;color:var(--tx3)">${v.dueDate||'—'}</td>
@@ -4787,6 +4818,20 @@ window.invPayment = async function(id) {
     document.getElementById('ipSave').style.display = bal > 0.005 && v.status !== 'void' ? '' : 'none';
     document.getElementById('ipAmount').value = bal > 0.005 ? bal.toFixed(2) : '';
     document.getElementById('ipDate').value = _localDate();
+    // In the customer's currency (/vendor/fx.js): the amount in that currency and the day's rate.
+    const fxBox = document.getElementById('ipFx');
+    if (v.currency && window.FX) {
+      const fb = window.FX.fxBalance({ ...v, balance: bal });
+      document.getElementById('ipAmount').value = fb > 0.005 ? fb.toFixed(2) : '';
+      const known = window.FX.rateOn(await _fxRates(), v.currency, _localDate());
+      fxBox.innerHTML = `<div class="frow"><div class="fgrp"><label class="flbl">Rate today: ${_esc(LOC.currency)} per 1 ${_esc(v.currency)} *</label><input class="finp" id="ipFxRate" type="number" min="0" step="0.000001" value="${known ? known.rate : ''}" oninput="_ipFxCalc()"></div><div class="fgrp"><label class="flbl">Invoice rate</label><input class="finp" value="${_n(v.fxRate)}" disabled></div></div><div id="ipFxNote" style="font-size:12px;margin:-4px 0 10px"></div>`;
+      document.getElementById('ipAmount').oninput = _ipFxCalc;
+      document.getElementById('ipAmountLbl').textContent = `Amount received in ${v.currency} * (owed ${v.currency} ${fb.toFixed(2)})`;
+      _ipFxCalc();
+    } else {
+      fxBox.innerHTML = ''; document.getElementById('ipAmount').oninput = null;
+      document.getElementById('ipAmountLbl').textContent = 'Amount received *';
+    }
     ['ipRef', 'ipNotes'].forEach(k => document.getElementById(k).value = '');
     document.getElementById('ipHistory').innerHTML = '<div style="color:var(--tx3);font-size:12px">Loading payments…</div>';
     openModal('mInvPay');
@@ -4808,10 +4853,23 @@ window.invPayment = async function(id) {
       : (v.status === 'paid' && v.paidAmount === undefined ? '<div style="font-size:12px;color:var(--tx3)">Marked paid before payments were recorded.</div>' : '<div style="font-size:12px;color:var(--tx3)">No payments yet.</div>');
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
+window._ipFxCalc = function() {
+  const v = _ipInv, el = document.getElementById('ipFxNote'); if (!v || !el || !v.currency) return;
+  const r = window.FX.receipt({ ...v, balance: window.Receivables.balanceOf(v) }, parseFloat(document.getElementById('ipAmount').value) || 0, parseFloat(document.getElementById('ipFxRate').value) || 0);
+  el.innerHTML = r.error ? `<span style="color:var(--tx3)">${_esc(r.error)}</span>`
+    : `Received: <strong>${fmt(r.cashAmount)}</strong> · clears ${fmt(r.amount)} of the invoice · ${r.fxGainLoss > 0 ? `<span style="color:var(--grn)">exchange gain ${fmt(r.fxGainLoss)}</span>` : r.fxGainLoss < 0 ? `<span style="color:var(--red)">exchange loss ${fmt(-r.fxGainLoss)}</span>` : 'no exchange difference'}`;
+};
 window.saveInvPayment = async function() {
   const v = _ipInv; if (!v) return;
   const bal = window.Receivables.balanceOf(v);
-  const amount = Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100;
+  let fx = null;
+  if (v.currency) {
+    const fxAmount = Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100, rate = parseFloat(document.getElementById('ipFxRate')?.value) || 0;
+    const r = window.FX.receipt({ ...v, balance: bal }, fxAmount, rate);
+    if (r.error) return showToast(r.error, 'warn');
+    fx = { currency: v.currency, fxAmount, fxRate: Math.round(rate * 1e6) / 1e6, cashAmount: r.cashAmount, fxGainLoss: r.fxGainLoss, amount: r.amount };
+  }
+  const amount = fx ? fx.amount : Math.round((parseFloat(document.getElementById('ipAmount').value) || 0) * 100) / 100;
   if (!(amount > 0)) return showToast('Enter the amount received', 'warn');
   if (amount > bal + 0.005) return showToast(`More than the balance (${fmt(bal)})`, 'warn');
   // Collections audit: the same payment entered twice (same reference, or same amount, method and day).
@@ -4833,12 +4891,14 @@ window.saveInvPayment = async function() {
       date: document.getElementById('ipDate').value || _localDate(), notes: document.getElementById('ipNotes').value.trim(),
       repId: v.repId || '', repName: v.repName || '', submittedBy: uid(), submittedByName: _user?.name || '', source: 'erp',
       status: 'pending_erp', createdAt: ts(),
+      ...(fx ? { currency: fx.currency, fxAmount: fx.fxAmount, fxRate: fx.fxRate, cashAmount: fx.cashAmount, fxGainLoss: fx.fxGainLoss } : {}),
     });
+    if (fx) await _fxKeep(fx.currency, document.getElementById('ipDate').value || _localDate(), fx.fxRate);
     // Received at the office: accepted at once (the cashier rules allow pending → accepted).
     await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid(), ...(dupOk ? { dupClearedBy: uid(), dupClearedAt: new Date().toISOString() } : {}) })
       .catch((e) => { if (e.code !== 'permission-denied') throw e; showToast('Saved, but it may repeat another payment — accept it in Collections after checking', 'warn'); });
     closeModal('mInvPay');
-    showToast(`Payment ${fmt(amount)} recorded ✓ — the invoice updates in a few seconds`, 'success');
+    showToast(fx ? `Received ${fx.currency} ${fx.fxAmount.toFixed(2)} (${fmt(fx.cashAmount)}) ✓${fx.fxGainLoss ? ` — exchange ${fx.fxGainLoss > 0 ? 'gain' : 'loss'} ${fmt(Math.abs(fx.fxGainLoss))}` : ''}. The invoice updates in a few seconds.` : `Payment ${fmt(amount)} recorded ✓ — the invoice updates in a few seconds`, 'success');
     setTimeout(() => { if (window.__curPage === 'invoices') invoices(); if (window.__curPage === 'receivables') receivables(); }, 2500);
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
   finally { btn.disabled = false; }
@@ -5020,14 +5080,26 @@ async function _fxKeep(cur, date, rate) {
 // are worth at today's rates (a month-end working paper; nothing is posted).
 window.fxRatesOpen = async function() {
   if (!window.FX) return showToast('Still loading, try again', 'warn');
-  const [rates, bills] = await Promise.all([_fxRates(), window.__pbBills ? Promise.resolve(window.__pbBills) : getDocs(collection(_db, C('purchase_invoices'))).then(x => x.docs.map(d => ({ id: d.id, ...d.data() })))]);
+  const [rates, bills, invs, ccfg] = await Promise.all([_fxRates(), window.__pbBills ? Promise.resolve(window.__pbBills) : getDocs(collection(_db, C('purchase_invoices'))).then(x => x.docs.map(d => ({ id: d.id, ...d.data() }))),
+    getDocs(query(collection(_db, C('invoices')), where('currency', '>', ''))).then(x => x.docs.map(d => ({ id: d.id, ...d.data(), balance: window.Receivables ? window.Receivables.balanceOf(d.data()) : d.data().balance }))).catch(_soft(() => [], 'Invoices in other currencies')),
+    getDoc(doc(_db, C('config'), 'customerCurrencies')).then(d => d.exists() ? d.data() : {}).catch(_soft(() => ({}), 'Customer currencies'))]);
   window.__fxRates = rates;
+  const sign = (n) => n > 0 ? `<span style="color:var(--grn)">+${fmt(n)}</span>` : n < 0 ? `<span style="color:var(--red)">−${fmt(-n)}</span>` : fmt(0);
   const today = _localDate();
   const R = window.FX.revaluation(bills.map(b => ({ id: b.id, v: b })), rates, today, LOC.currency);
+  const RI = window.FX.revaluation(invs.map(b => ({ id: b.id, v: b })), rates, today, LOC.currency, { receivable: true });
+  window.__fxCustMap = { ...((ccfg && ccfg.map) || {}) };
+  const canSetCust = _grpOwner();
+  const custList = Object.entries(window.__fxCustMap);
+  const outs = canSetCust || custList.length ? await getDocs(collection(_db, 'outlets')).then(x => x.docs.map(d => ({ id: d.id, name: d.data().name || d.id }))).catch(_soft(() => [], 'Outlets')) : [];
+  const outName = (id) => (outs.find(o => o.id === id) || {}).name || id;
+  const revTable = (X, who) => X.rows.length ? `<div class="twrap"><table><thead><tr><th>${who === 'bill' ? 'Bill' : 'Invoice'}</th><th>${who === 'bill' ? 'Supplier' : 'Customer'}</th><th style="text-align:right">Owed</th><th style="text-align:right">Rate then</th><th style="text-align:right">In the books</th><th style="text-align:right">Rate today</th><th style="text-align:right">Worth today</th><th style="text-align:right">Gain / loss</th></tr></thead><tbody>
+      ${X.rows.map(r => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(r.billNo)}</td><td>${_esc(r.supplierName)}</td><td style="text-align:right">${_esc(r.currency)} ${r.fxBalance.toFixed(2)}</td><td style="text-align:right">${r.billRate}</td><td style="text-align:right">${fmt(r.booked)}</td>
+        <td style="text-align:right">${r.rate === null ? '<span style="color:var(--ylw)">no rate</span>' : `${r.rate}<div style="font-size:10px;color:var(--tx3)">${_esc(r.rateDate)}</div>`}</td><td style="text-align:right">${r.today === null ? '—' : fmt(r.today)}</td><td style="text-align:right">${r.diff === null ? '—' : sign(r.diff)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div style="color:var(--tx3);font-size:12px">${who === 'bill' ? 'No bills in a foreign currency are owed.' : 'No customer invoices in a foreign currency are owed.'}</div>`;
   const curs = Object.keys(window.FX.CURRENCIES).filter(k => k !== LOC.currency);
-  const used = [...new Set(rates.map(r => r.currency).concat(bills.filter(b => b.currency).map(b => b.currency)))];
+  const used = [...new Set(rates.map(r => r.currency).concat(bills.filter(b => b.currency).map(b => b.currency), Object.values(window.__fxCustMap)))];
   const latest = used.map(c => ({ c, r: window.FX.rateOn(rates, c, today) }));
-  const sign = (n) => n > 0 ? `<span style="color:var(--grn)">+${fmt(n)}</span>` : n < 0 ? `<span style="color:var(--red)">−${fmt(-n)}</span>` : fmt(0);
   _stockModal('mFxRates', '💱 Exchange rates', `
     <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">The books are kept in ${_esc(LOC.currency)}. A rate is ${_esc(LOC.currency)} for 1 unit of the other currency. Bills and payments use the latest rate on or before their date, and any rate typed in a bill or payment is kept here.</div>
     <div class="frow"><div class="fgrp"><label class="flbl">Currency</label><select class="finp" id="fxCur">${curs.map(k => `<option value="${k}"${k === (used[0] || 'USD') ? ' selected' : ''}>${k} — ${_esc(window.FX.CURRENCIES[k])}</option>`).join('')}</select></div>
@@ -5035,14 +5107,29 @@ window.fxRatesOpen = async function() {
       <div class="fgrp"><label class="flbl">Rate</label><input class="finp" id="fxRate" type="number" min="0" step="0.000001"></div>
       <div class="fgrp" style="align-self:flex-end"><button class="btn btn-primary" onclick="fxRateSave()">Save rate</button></div></div>
     ${latest.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${latest.map(x => `<span class="badge" style="background:var(--bg3)">${_esc(x.c)} ${x.r ? `${x.r.rate} <span style="color:var(--tx3)">(${_esc(x.r.date)})</span>` : '— no rate'}</span>`).join('')}</div>` : ''}
-    <div style="font-weight:700;margin:6px 0">Foreign bills still owed, at today's rates</div>
-    ${R.rows.length ? `<div class="twrap"><table><thead><tr><th>Bill</th><th>Supplier</th><th style="text-align:right">Owed</th><th style="text-align:right">Bill rate</th><th style="text-align:right">In the books</th><th style="text-align:right">Rate today</th><th style="text-align:right">Worth today</th><th style="text-align:right">Gain / loss</th></tr></thead><tbody>
-      ${R.rows.map(r => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(r.billNo)}</td><td>${_esc(r.supplierName)}</td><td style="text-align:right">${_esc(r.currency)} ${r.fxBalance.toFixed(2)}</td><td style="text-align:right">${r.billRate}</td><td style="text-align:right">${fmt(r.booked)}</td>
-        <td style="text-align:right">${r.rate === null ? '<span style="color:var(--ylw)">no rate</span>' : `${r.rate}<div style="font-size:10px;color:var(--tx3)">${_esc(r.rateDate)}</div>`}</td><td style="text-align:right">${r.today === null ? '—' : fmt(r.today)}</td><td style="text-align:right">${r.diff === null ? '—' : sign(r.diff)}</td></tr>`).join('')}
-      </tbody></table></div>
-      <div style="font-size:12px;margin-top:8px">Unrealised ${R.total >= 0 ? 'gain' : 'loss'}: <strong>${sign(R.total)}</strong>. Not posted: realised gains and losses are posted when each bill is paid (account 6980). To show this at month-end, make a journal entry.</div>`
-      : '<div style="color:var(--tx3);font-size:12px">No bills in a foreign currency are owed.</div>'}`,
+    <div style="font-weight:700;margin:6px 0">Supplier bills in a foreign currency still owed, at today's rates</div>
+    ${revTable(R, 'bill')}
+    <div style="font-weight:700;margin:14px 0 6px">Customer invoices in a foreign currency still owed, at today's rates</div>
+    ${revTable(RI, 'invoice')}
+    ${R.rows.length || RI.rows.length ? `<div style="font-size:12px;margin-top:8px">Unrealised, all together: <strong>${sign(Math.round((R.total + RI.total) * 100) / 100)}</strong> (suppliers ${sign(R.total)}, customers ${sign(RI.total)}). This is not posted. Realised gains and losses are posted when each bill is paid or each invoice is received (account 6980). To show the unrealised amount at month-end, make a journal entry.</div>` : ''}
+    <div style="font-weight:700;margin:14px 0 6px">Customers billed in another currency</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Their invoices are priced in ${_esc(LOC.currency)} as usual, and are printed and collected in their currency at the rate on the invoice date.</div>
+    ${custList.length ? `<div class="twrap" style="margin-bottom:8px"><table><tbody>${custList.map(([id, c]) => `<tr><td>${_esc(outName(id))}</td><td><b>${_esc(c)}</b></td><td>${canSetCust ? `<button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="fxCustSet('${_esc(id)}','')">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">None.</div>'}
+    ${canSetCust ? `<div class="frow"><div class="fgrp" style="flex:2"><label class="flbl">Customer</label><select class="finp" id="fxCustOut"><option value="">Choose…</option>${outs.sort((a, b) => String(a.name).localeCompare(String(b.name))).map(o => `<option value="${_esc(o.id)}">${_esc(o.name)}</option>`).join('')}</select></div>
+      <div class="fgrp"><label class="flbl">Currency</label><select class="finp" id="fxCustCur">${curs.map(k => `<option value="${k}">${k}</option>`).join('')}</select></div>
+      <div class="fgrp" style="align-self:flex-end"><button class="btn btn-primary" onclick="fxCustSet(document.getElementById('fxCustOut').value, document.getElementById('fxCustCur').value)">Save</button></div></div>` : ''}`,
     `<button class="btn btn-ghost" onclick="closeModal('mFxRates')">Close</button>`, true);
+};
+window.fxCustSet = async function(outletId, cur) {
+  if (!outletId) return showToast('Choose the customer', 'warn');
+  const map = { ...(window.__fxCustMap || {}) };
+  if (cur) map[outletId] = cur; else delete map[outletId];
+  if (Object.keys(map).length > 500) return showToast('At most 500 customers', 'warn');
+  try {
+    await setDoc(doc(_db, C('config'), 'customerCurrencies'), { map, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    showToast(cur ? `Billed in ${cur} from now on ✓ (invoices already made stay as they are)` : 'Billed in our own currency again ✓', 'success');
+    fxRatesOpen();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 window.fxRateSave = async function() {
   try {

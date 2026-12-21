@@ -120,3 +120,61 @@ test('wired in: ERP, rules', () => {
   assert.match(r, /_mhSame\(\) && _fxSame\(\)/);
   assert.match(r, /_booksOpen\(request\.resource\.data\.get\('date', null\)\) && _fxPayOk\(request\.resource\.data\)/);
 });
+
+test('sales invoices in the customer\'s currency: priced at home, collected in theirs', () => {
+  assert.deepEqual(FX.invoiceFields(4450, 'USD', 4.45), { currency: 'USD', fxRate: 4.45, fxTotal: 1000 });
+  assert.deepEqual(FX.invoiceFields(100, 'SGD', 3.3), { currency: 'SGD', fxRate: 3.3, fxTotal: 30.3 });
+  const cfg = { map: { o1: 'USD', o2: 'MYR', o3: 'XXX' } };
+  assert.equal(FX.customerCurrency(cfg, 'o1', 'MYR'), 'USD');
+  assert.equal(FX.customerCurrency(cfg, 'o2', 'MYR'), '', 'our own currency');
+  assert.equal(FX.customerCurrency(cfg, 'o3', 'MYR'), '', 'not a currency');
+  assert.equal(FX.customerCurrency(cfg, 'o9', 'MYR'), '');
+  assert.equal(FX.customerCurrency(null, 'o1', 'MYR'), '');
+  const inv = { currency: 'USD', fxTotal: 1000, fxRate: 4.45, total: 4450, balance: 4450 };
+  // the dollar rose: we receive more ringgit — a gain
+  assert.deepEqual(FX.receipt(inv, 1000, 4.5), { amount: 4450, cashAmount: 4500, fxGainLoss: 50, error: '' });
+  assert.deepEqual(FX.receipt(inv, 400, 4.4), { amount: 1780, cashAmount: 1760, fxGainLoss: -20, error: '' });
+  // an invoice whose dollar amount was rounded still clears to the cent
+  const odd = { currency: 'SGD', fxTotal: 30.3, fxRate: 3.3, total: 100, balance: 100 };
+  assert.equal(FX.receipt(odd, 30.3, 3.3).amount, 100);
+  assert.match(FX.receipt(inv, 2000, 4.5).error, /More than/);
+  // revaluation of what customers owe: a higher rate is a gain
+  const R = FX.revaluation([{ id: 'i', v: { invoiceNo: 'INV-1', customer: 'US Buyer', ...inv, status: 'issued' } }], [{ currency: 'USD', date: '2026-12-20', rate: 4.5 }], '2026-12-20', 'MYR', { receivable: true });
+  assert.deepEqual([R.rows[0].billNo, R.rows[0].supplierName, R.rows[0].diff, R.total], ['INV-1', 'US Buyer', 50, 50]);
+});
+
+test('the books and the server: customer payments in another currency', () => {
+  const A = require('../functions/accounting.js');
+  const net = (lines) => { const o = {}; for (const l of lines) o[l.account] = Math.round(((o[l.account] || 0) + l.debit - l.credit) * 100) / 100; return o; };
+  const gain = A.postingsFor('collection', { status: 'accepted', amount: 4450, method: 'transfer', cashAmount: 4500, fxGainLoss: 50, date: '2026-12-20' });
+  assert.deepEqual(net(gain.lines), { 1010: 4500, 1100: -4450, 6980: -50 });
+  const loss = A.postingsFor('collection', { status: 'accepted', amount: 1780, method: 'cash', cashAmount: 1760, fxGainLoss: -20, date: '2026-12-20' });
+  assert.deepEqual(net(loss.lines), { 1000: 1760, 1100: -1780, 6980: 20 });
+  assert.deepEqual(net(A.postingsFor('collection', { status: 'accepted', amount: 50, method: 'cash', date: '2026-12-20' }).lines), { 1000: 50, 1100: -50 });
+  assert.match(read('functions/index.js'), /\.filter\(\(x\) => x\.balance > 0\.005 && \(target \|\| \(x\.currency \|\| ''\) === \(c\.currency \|\| ''\)\)\)/);
+});
+
+test('wired in: invoices, payments, printing, rules', () => {
+  const p = read('public/portal/index.html');
+  assert.match(p, /async function _invFxFor\(outletId, date, total\)/);
+  assert.match(p, /\.\.\.\(fxInv \|\| \{\}\)/, 'manual invoices');
+  assert.match(p, /window\.FX\.invoiceFields\(invData\.total, fxInv\.currency, fxInv\.fxRate\)/, 'invoices from orders');
+  assert.match(p, /\.\.\.\(fx \? \{ currency: fx\.currency, fxAmount: fx\.fxAmount, fxRate: fx\.fxRate, cashAmount: fx\.cashAmount, fxGainLoss: fx\.fxGainLoss \} : \{\}\),\n    \}\);/);
+  assert.match(p, /\.\.\._invoiceFxArgs\(v\),/);
+  assert.match(p, /window\.fxCustSet = async function/);
+  assert.match(p, /id="ipFx"/);
+  const T = read('js/invoice-template.js');
+  global.window = global.window || {};
+  const tpl = require('../js/invoice-template.js');
+  const html = (tpl.renderSalesInvoice || global.renderSalesInvoice || window.renderSalesInvoice)({ company: {}, number: 'INV-1', date: '2026-12-20', customer: { name: 'US Buyer' },
+    items: [{ name: 'Oil', qty: 10, price: 100, total: 1000, unit: 'pcs' }], total: 1000, paid: 0, currency: { code: 'USD', rate: 4.45, home: 'MYR', homeTotal: 4450 } });
+  assert.match(html, /Total \(USD\)/);
+  assert.match(html, /Amounts in USD\.<\/strong> Equivalent to MYR 4,450\.00 at 1 USD = 4\.45 MYR\./);
+  assert.doesNotMatch(html, /In Word/, 'the words are for our own currency');
+  assert.match(T, /lr\('TOTAL \(' \+ \(fx \? esc\(fx\.code\) : LOC\.symbol\) \+ '\)'/);
+  const r = read('firestore.rules');
+  assert.match(r, /allow create: if isStsbERPAdmin\(\) && _fxInvOk\(request\.resource\.data\);/);
+  assert.match(r, /allow update: if \(isStsbERPAdmin\(\) && _fxSame\(\)\)/);
+  assert.match(r, /'allocInvoiceIds', 'allocatedAt'\]\)\n        && _fxColOk\(request\.resource\.data\);/);
+  assert.match(r, /configId == 'customerCurrencies' && \(isStsbFinance\(\) \|\| isStsbDirector\(\)\)/);
+});

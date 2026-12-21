@@ -2435,3 +2435,32 @@ describe('Group: link keys stay on the server', () => {
     await assertFails(setDoc(doc(as('director'), 'stsb_config/groupParties'), { outlets: [], suppliers: [] }), 'the Director only reads');
   });
 });
+
+describe('Sales invoices and customer payments in another currency (js/fx.js)', () => {
+  const inv = (extra = {}) => ({ invoiceNo: 'INV-FX1', outletId: 'out1', total: 4450, status: 'issued', currency: 'USD', fxRate: 4.45, fxTotal: 1000, ...extra });
+  test('an invoice is worth its amount in the customer\'s currency × the rate, and keeps them', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_invoices/INV-FX1'), inv()));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_invoices/INV-FX2'), inv({ total: 100, fxRate: 3.3, fxTotal: 30.3 })), 'rounded to the cent in their currency');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_invoices/INV-FX3'), inv({ fxTotal: 900 })), 'not what the rate gives');
+    await assertFails(setDoc(doc(as('owner'), 'stsb_invoices/INV-FX3'), inv({ fxRate: 0 })));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_invoices/INV-FX1'), { fxRate: 4 }), 'the rate stays');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_invoices/INV-FX1'), { notes: 'x' }));
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_invoices/INV-H1'), { invoiceNo: 'INV-H1', total: 10, status: 'issued' }), 'in our own currency, as before');
+  });
+  test('money received in that currency: the day\'s rate, the gain or loss is the difference', async () => {
+    const c = (extra = {}) => ({ invoiceId: 'INV-FX1', outletId: 'out1', amount: 4450, method: 'transfer', date: '2026-12-20', status: 'pending_erp', submittedBy: 'finance',
+      currency: 'USD', fxAmount: 1000, fxRate: 4.5, cashAmount: 4500, fxGainLoss: 50, ...extra });
+    await assertSucceeds(setDoc(doc(as('finance'), 'stsb_collections/fx1'), c()));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/fx2'), c({ cashAmount: 4000, fxGainLoss: -450 })), 'not the day\'s rate');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/fx2'), c({ fxGainLoss: 0 })));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/fx2'), c({ invoiceId: '' })), 'for one invoice');
+    await assertFails(setDoc(doc(as('finance'), 'stsb_collections/fx2'), { amount: 10, cashAmount: 9, status: 'pending_erp', submittedBy: 'finance' }));
+  });
+  test('who sees and sets the customers\' currencies', async () => {
+    await assertSucceeds(setDoc(doc(as('owner'), 'stsb_config/customerCurrencies'), { map: { out1: 'USD' } }));
+    await assertSucceeds(getDoc(doc(as('finance'), 'stsb_config/customerCurrencies')));
+    await assertSucceeds(getDoc(doc(as('director'), 'stsb_config/customerCurrencies')));
+    await assertFails(setDoc(doc(as('finance'), 'stsb_config/customerCurrencies'), { map: {} }), 'the owner sets them');
+    await assertFails(getDoc(doc(as('rep'), 'stsb_config/customerCurrencies')));
+  });
+});

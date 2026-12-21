@@ -1309,3 +1309,18 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
   - at most 30 companies and 36 months at a time;
   - entries without a valid date are left out and named;
   - unrealised profit on stock still held by a group company is not taken out.
+
+## 64. Customers billed in another currency (ERP → Invoices)
+
+- **Setting a customer:** Supplier Bills → 💱 Exchange rates → **Customers billed in another currency**. Choose the customer and the currency, for example USD. This is for the owner only. Invoices already made stay as they are.
+- **Invoices:** they are priced in the company's own currency as usual (price lists, discounts, the order).
+  - For such a customer, the invoice also keeps the customer's currency, the rate on the invoice date and the amount in that currency (total ÷ rate).
+  - Without a saved rate for that day or earlier, the invoice isn't made: save a rate first.
+  - The currency and rate never change afterwards.
+- **Printing:** the A4 invoice and the receipt show every amount in the customer's currency, with a line giving what it is worth in ours ("Equivalent to MYR 4,450.00 at 1 USD = 4.45 MYR").
+- **Receiving payment:** 💳 Payment on the invoice asks for the amount in the customer's currency and the rate on the day.
+  - The payment clears the invoice at the invoice's rate.
+  - The money received is worked out at the day's rate, and the difference is an **exchange gain or loss** on account **6980**. The screen shows it before saving.
+- **Not mixed:** a payment recorded for the customer as a whole (without an invoice) is applied only to invoices in its own currency.
+- **Month-end:** 💱 Exchange rates lists customer invoices still owed in another currency, next to the supplier bills, with the unrealised gain or loss. Nothing is posted automatically.
+- **Not yet in the customer's currency:** the Sales App's outlet account, and the WhatsApp payment reminders. They still show our own currency.

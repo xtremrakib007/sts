@@ -2023,11 +2023,12 @@ service cloud.firestore {
 
     match /stsb_invoices/{invoiceId} {
       allow read: if isStsbFinanceAdmin() || isStsbCashier() || isStsbDirector() || isStsbSalesHead();
-      allow create, delete: if isStsbERPAdmin();
+      allow create: if isStsbERPAdmin() && _fxInvOk(request.resource.data);
+      allow delete: if isStsbERPAdmin();
       // Cashier: marks an invoice paid (older screens), or asks for it to be
       // cancelled in their own name; an ERP admin approves the cancellation.
       // Payments themselves are collections, applied by the server.
-      allow update: if isStsbERPAdmin()
+      allow update: if (isStsbERPAdmin() && _fxSame())
         // Finance: payments and cancellation requests (approving stays with ERP admins)
         || (isStsbFinance() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest', 'updatedAt']) && request.resource.data.cancelRequest.status == 'pending' && request.resource.data.cancelRequest.by == request.auth.uid)
         || (isStsbCashier()
@@ -2377,6 +2378,23 @@ service cloud.firestore {
             && d.fxTotal is number && d.fxTotal > 0 && d.fxRate is number && d.fxRate > 0 && d.fxRate <= 1000000
             && _fxClose(d.total, d.fxTotal * d.fxRate));
     }
+    // A sales invoice to a customer billed in another currency: priced at
+    // home, its amount in that currency is total ÷ rate (to the cent).
+    function _fxInvOk(d) {
+      return !('currency' in d || 'fxTotal' in d || 'fxRate' in d)
+        || (d.currency is string && d.currency.matches('^[A-Z]{3}$')
+            && d.fxRate is number && d.fxRate > 0 && d.fxRate <= 1000000 && d.fxTotal is number && d.fxTotal > 0
+            && d.total is number && d.fxTotal * d.fxRate - d.total <= d.fxRate * 0.005 + 0.01
+            && d.total - d.fxTotal * d.fxRate <= d.fxRate * 0.005 + 0.01);
+    }
+    // Money received in that currency: for one invoice; the money at the
+    // day's rate, the difference with what it clears is the gain or loss.
+    function _fxColOk(d) {
+      return !('currency' in d || 'cashAmount' in d || 'fxGainLoss' in d)
+        || (d.currency is string && d.currency.matches('^[A-Z]{3}$') && d.get('invoiceId', '') != ''
+            && d.fxAmount is number && d.fxAmount > 0 && d.fxRate is number && d.fxRate > 0
+            && _fxClose(d.cashAmount, d.fxAmount * d.fxRate) && _fxClose(d.cashAmount - d.amount, d.fxGainLoss));
+    }
     function _fxSame() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['currency', 'fxTotal', 'fxRate']);
     }
@@ -2627,7 +2645,8 @@ service cloud.firestore {
       allow create: if (isStsbFinanceAdmin() || isStsbCashier())
         && request.resource.data.status == 'pending_erp'
         && request.resource.data.submittedBy == request.auth.uid
-        && !request.resource.data.keys().hasAny(['dupOf', 'dupWhy', 'dupCheckedAt', 'dupClearedBy', 'voidRequest', 'voidReason', 'voidedBy', 'acceptedBy', 'allocInvoiceIds', 'allocatedAt']);
+        && !request.resource.data.keys().hasAny(['dupOf', 'dupWhy', 'dupCheckedAt', 'dupClearedBy', 'voidRequest', 'voidReason', 'voidedBy', 'acceptedBy', 'allocInvoiceIds', 'allocatedAt'])
+        && _fxColOk(request.resource.data);
       allow update: if (isStsbFinanceAdmin() || isStsbCashier()) && resource.data.status == 'pending_erp' && (
           (request.resource.data.status == 'accepted'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'dupClearedBy', 'dupClearedAt'])
@@ -3041,7 +3060,9 @@ service cloud.firestore {
         // Three-way match tolerance (ERP → Supplier Bills).
         || (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr()))
         // Which customers and suppliers are group companies (ERP → Group).
-        || (configId == 'groupParties' && isStsbDirector());
+        || (configId == 'groupParties' && isStsbDirector())
+        // Customers billed in another currency (js/fx.js, 💱 Exchange rates).
+        || (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()));
       allow create, update, delete: if isStsbERPAdmin();
       // The Head of Accounts sets the three-way match tolerance.
       allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');
