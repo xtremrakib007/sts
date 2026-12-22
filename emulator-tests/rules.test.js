@@ -2862,6 +2862,34 @@ describe('Price changes: planned by the Head of Sales or the Director, read by r
   });
 });
 
+describe('Shop offers: the Head of Sales sends, a Director approves', () => {
+  const offer = (by, extra = {}) => ({ name: 'Frozen mix', kind: 'mix', pids: ['p1', 'p2'], productNames: ['A', 'B'], unit: 'CTN', steps: [{ minQty: 10, pct: 2 }],
+    tiers: [], startDate: '', endDate: '', status: 'pending', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  test('send, approve, turn down, end', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['hsO', 'head_of_sales'], ['dirO', 'director'], ['finO', 'finance']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    });
+    await assertSucceeds(setDoc(doc(as('hsO'), 'stsb_shop_offers/a'), offer('hsO')));
+    await assertFails(setDoc(doc(as('hsO'), 'stsb_shop_offers/b'), offer('hsO', { status: 'live', approvedBy: 'hsO' })), 'the Head of Sales cannot set one live');
+    await assertFails(setDoc(doc(as('finO'), 'stsb_shop_offers/c'), offer('finO')), 'not Finance');
+    await assertFails(setDoc(doc(as('hsO'), 'stsb_shop_offers/d'), offer('hsO', { steps: [] })), 'a step');
+    await assertFails(setDoc(doc(as('hsO'), 'stsb_shop_offers/e'), offer('hsO', { unit: 'BOX' })));
+    await assertSucceeds(setDoc(doc(as('dirO'), 'stsb_shop_offers/f'), offer('dirO', { status: 'live', approvedBy: 'dirO', approvedByName: 'D', approvedAt: 'now' })), 'a Director sets it live');
+    await assertFails(getDoc(doc(as('finO'), 'stsb_shop_offers/a')));
+    await assertFails(updateDoc(doc(as('hsO'), 'stsb_shop_offers/a'), { status: 'live', approvedBy: 'hsO', approvedByName: 'H', approvedAt: 'now' }), 'not their own approval');
+    await assertFails(updateDoc(doc(as('dirO'), 'stsb_shop_offers/a'), { status: 'live', approvedBy: 'dirO', approvedAt: 'now', steps: [{ minQty: 1, pct: 50 }] }), 'approve only');
+    await assertSucceeds(updateDoc(doc(as('dirO'), 'stsb_shop_offers/a'), { status: 'live', approvedBy: 'dirO', approvedByName: 'D', approvedAt: 'now' }));
+    await assertFails(updateDoc(doc(as('dirO'), 'stsb_shop_offers/a'), { status: 'rejected', approvedBy: 'dirO' }), 'decided once');
+    await assertSucceeds(updateDoc(doc(as('hsO'), 'stsb_shop_offers/a'), { status: 'ended', endedBy: 'hsO', endedByName: 'H', endedAt: 'now' }), 'the sender ends their own');
+    await assertFails(updateDoc(doc(as('hsO'), 'stsb_shop_offers/f'), { status: 'ended', endedBy: 'hsO', endedAt: 'now' }), 'not someone else\'s');
+    await assertSucceeds(updateDoc(doc(as('dirO'), 'stsb_shop_offers/f'), { status: 'ended', endedBy: 'dirO', endedByName: 'D', endedAt: 'now' }));
+    await assertSucceeds(setDoc(doc(as('hsO'), 'stsb_shop_offers/g'), offer('hsO')));
+    await assertSucceeds(updateDoc(doc(as('dirO'), 'stsb_shop_offers/g'), { status: 'rejected', approvedBy: 'dirO', approvedByName: 'D', approvedAt: 'now', rejectReason: 'Too much' }));
+    await assertFails(deleteDoc(doc(as('dirO'), 'stsb_shop_offers/g')));
+  });
+});
+
 describe('Bank deposits recorded as outlet payments; backup checks are the server\'s', () => {
   test('the payment is noted on the bank line', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {

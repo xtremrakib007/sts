@@ -725,6 +725,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/onboarding.js"></script>
 <script defer src="/vendor/price-notice.js"></script>
 <script defer src="/vendor/bank-match.js"></script>
+<script defer src="/vendor/shop-offers.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1139,8 +1140,8 @@ const MODE_PAGES = {
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'staffChat'],
-  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'priceChanges', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'shopOffers', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'priceChanges', 'shopOffers', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
   warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'clearance', 'staffChat'],
@@ -1519,6 +1520,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
       <div class="sb-item" data-page="clearance" onclick="goPage('clearance')"><span class="ico">🏷️</span> Clearance</div>
       <div class="sb-item" data-page="priceChanges" onclick="goPage('priceChanges')"><span class="ico">📣</span> Price changes</div>
+      <div class="sb-item" data-page="shopOffers" onclick="goPage('shopOffers')"><span class="ico">🎁</span> Shop offers</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="repTargets" onclick="goPage('repTargets')"><span class="ico">🎯</span> Rep targets</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
@@ -1653,6 +1655,7 @@ const pageConfig = {
   clearance:      {title:'Clearance',      icon:'🏷️', action:null},
   creditApps:     {title:'Credit applications', icon:'🆕', action:null},
   priceChanges:   {title:'Price changes',  icon:'📣', action:null},
+  shopOffers:     {title:'Shop offers',    icon:'🎁', action:null},
   bankMatch:      {title:'Bank deposits',  icon:'🏦', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
@@ -1791,6 +1794,7 @@ window.goPage = function(page) {
     clearance: () => window.clearancePage(),
     creditApps: () => window.creditAppsPage(),
     priceChanges: () => window.priceChangesPage(),
+    shopOffers: () => window.shopOffersPage(),
     bankMatch: () => window.bankMatchPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
@@ -11107,6 +11111,138 @@ window.pnSaveCfg = async function() {
     await setDoc(doc(_db, C('config'), 'priceNotice'), { noticeDays: Math.min(30, Math.max(0, Math.round(Number(document.getElementById('pnDays').value) || 0))), lang: document.getElementById('pnLang').value, updatedBy: uid(), updatedAt: new Date().toISOString() });
     showToast('Saved', 'success'); priceChangesPage();
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+// ── 🎁 Shop offers (/vendor/shop-offers.js) ──
+// Quantity steps and mix and match for the online shop. An ERP admin or a
+// Director sets one live; the Head of Sales sends one for a Director to
+// approve. The server copies live offers to the shop (shopOfferWritten).
+const _soMe = () => ({ role: _user?.role || '', isOwner: _user?.isOwner === true, erpAdmin: _user?.role === 'super_admin' || _user?.isOwner === true });
+window.shopOffersPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [offs, prods] = await Promise.all([
+      getDocs(query(collection(_db, C('shop_offers')), orderBy('createdAt', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Shop offers')),
+      getDocs(collection(_db, 'products')).catch(_soft(() => ({ docs: [] }), 'Products'))]);
+    const products = prods.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.active !== false && !p.deleted).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    window.__soProducts = products;
+    const me = _soMe();
+    const start = ShopOffers.startStatus(me);
+    const approver = ShopOffers.canApprove(me);
+    const all = offs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const today = _localDate();
+    const waiting = all.filter(o => o.status === 'pending');
+    const live = all.filter(o => o.status === 'live');
+    const past = all.filter(o => o.status !== 'pending' && o.status !== 'live').slice(0, 40);
+    const cur = LOC.symbol || 'RM';
+    const chip = (o) => {
+      const b = (cls, text) => `<span class="badge ${cls}">${text}</span>`;
+      if (o.status === 'pending') return b('badge-yellow', 'Waiting for approval');
+      if (o.status === 'rejected') return b('badge-red', 'Turned down');
+      if (o.status === 'ended') return b('badge-gray', 'Ended');
+      if (o.endDate && today > o.endDate) return b('badge-gray', 'Past its end date');
+      if (o.startDate && today < o.startDate) return b('badge-blue', `Starts ${_esc(o.startDate)}`);
+      return b('badge-green', 'On the shop');
+    };
+    const who = { visitor: 'Visitors', member: 'Members', wholesale: 'Wholesale' };
+    const card = (o) => {
+      const names = Array.isArray(o.productNames) ? o.productNames : [];
+      const btns = [];
+      if (o.status === 'pending' && approver) btns.push(`<button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="soDecide('${_esc(o.id)}',true)">✅ Approve</button>`, `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="soDecide('${_esc(o.id)}',false)">Turn down</button>`);
+      if ((o.status === 'live' && start === 'live') || (o.status === 'pending' && (start === 'live' || o.createdBy === uid())))
+        btns.push(`<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="soEnd('${_esc(o.id)}')">${o.status === 'pending' ? 'Withdraw' : 'End'}</button>`);
+      return `<div style="border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${o.kind === 'mix' ? '🧺 ' : '📦 '}${_esc(o.name)}</strong>${chip(o)}</div>
+        <div style="font-size:13px;margin-top:4px">${_esc(ShopOffers.stepsText(o, cur))}</div>
+        <div style="font-size:12px;color:var(--tx3);margin-top:4px">${o.kind === 'mix' ? 'Mix and match: ' : ''}${_esc(names.slice(0, 12).join(', '))}${names.length > 12 ? ` +${names.length - 12}` : ''}</div>
+        <div style="font-size:11px;color:var(--tx3);margin-top:4px">${(o.tiers || []).length ? _esc(o.tiers.map(t => who[t] || t).join(', ')) : 'Every shop customer'}${o.startDate || o.endDate ? ` · ${_esc(o.startDate || '…')} → ${_esc(o.endDate || '…')}` : ''} · ${_esc(o.createdByName || '')}${o.approvedByName && o.approvedBy !== o.createdBy ? ` · approved by ${_esc(o.approvedByName)}` : ''}${o.rejectReason ? ` · ${_esc(o.rejectReason)}` : ''}</div>
+        ${o.status === 'live' && o.syncError ? `<div style="font-size:12px;color:var(--warn,#b45309);margin-top:4px">⚠️ ${_esc(o.syncError)}</div>` : ''}
+        ${o.status === 'live' && o.inShop ? `<div style="font-size:11px;color:var(--tx3)">${o.inShop} product(s) on the shop</div>` : ''}
+        ${btns.length ? `<div style="display:flex;gap:6px;margin-top:8px">${btns.join('')}</div>` : ''}</div>`;
+    };
+    const stepRow = (i) => `<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><span style="font-size:12px;width:16px">${i + 1}.</span>
+      <input class="finp" id="soQ${i}" type="number" min="1" step="1" placeholder="Qty" style="width:90px">
+      <select class="finp" id="soT${i}" style="width:110px"><option value="pct">% off</option><option value="off">${_esc(cur)} off</option></select>
+      <input class="finp" id="soV${i}" type="number" min="0" step="0.01" placeholder="Discount" style="width:110px"></div>`;
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🎁 Shop offers</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Discounts for buying more on the online shop: on one product (e.g. 5 CTN RM5 off, 10 CTN 2% off) or mix and match (any of the products together). The shop shows them on the product, tells shoppers how many more to add for the next step, and takes them off at checkout. ${start === 'pending' ? 'Your offers go to a Director to approve.' : 'Your offers go on the shop straight away.'}</div>
+      ${start ? `<div style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+        <div>
+          <div class="fgrp"><label class="flbl">Name</label><input class="finp" id="soName" maxlength="80" placeholder="e.g. Frozen mix 10 CTN"></div>
+          <div style="display:flex;gap:8px">
+            <div class="fgrp" style="flex:1"><label class="flbl">Type</label><select class="finp" id="soKind"><option value="single">One product</option><option value="mix">Mix and match</option></select></div>
+            <div class="fgrp" style="flex:1"><label class="flbl">Counted in</label><select class="finp" id="soUnit"><option value="CTN">Cartons (CTN)</option><option value="PCS">Pieces</option></select></div>
+          </div>
+          <label class="flbl">Steps (quantity reached → discount)</label>
+          ${[0, 1, 2, 3, 4].map(stepRow).join('')}
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <div class="fgrp" style="flex:1"><label class="flbl">From (optional)</label><input class="finp" id="soFrom" type="date" min="${_esc(today)}"></div>
+            <div class="fgrp" style="flex:1"><label class="flbl">Until (optional)</label><input class="finp" id="soTo" type="date" min="${_esc(today)}"></div>
+          </div>
+          <label class="flbl">For (none ticked = every shop customer)</label>
+          <div style="display:flex;gap:12px;font-size:12px;margin-bottom:8px">${ShopOffers.TIERS.map(t => `<label><input type="checkbox" class="soTier" value="${t}"> ${who[t]}</label>`).join('')}</div>
+        </div>
+        <div>
+          <div class="fgrp"><label class="flbl">Products <span id="soCount" style="color:var(--tx3)"></span></label><input class="finp" id="soFind" placeholder="Search products" oninput="soFilter()"></div>
+          <div id="soList" style="max-height:300px;overflow:auto;border:1px solid var(--bd);border-radius:8px;padding:6px">${products.map(p => `<label class="soItem" data-n="${_esc(String(p.name || '').toLowerCase())}" style="display:flex;gap:6px;align-items:center;font-size:12px;padding:2px 0"><input type="checkbox" class="soPid" value="${_esc(p.id)}" onchange="soCount()"> ${_esc(p.name)}${p.ctnSize > 1 ? ` <span style="color:var(--tx3)">(${_esc(p.ctnSize)}/CTN)</span>` : ''}</label>`).join('')}</div>
+          <button class="btn btn-primary" style="margin-top:10px" onclick="soSave()">${start === 'pending' ? '📨 Send for approval' : '🎁 Put it on the shop'}</button>
+        </div></div>` : '<div style="color:var(--tx3);font-size:13px">Only an ERP admin, a Director or the Head of Sales sets shop offers.</div>'}
+    </div>
+    ${waiting.length ? `<div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">Waiting for approval (${waiting.length})</div></div>${waiting.map(card).join('')}</div>` : ''}
+    <div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">Live (${live.length})</div></div>${live.length ? live.map(card).join('') : '<div style="color:var(--tx3);font-size:13px">No offers on the shop.</div>'}</div>
+    ${past.length ? `<div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">Past</div></div>${past.map(card).join('')}</div>` : ''}`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+window.soFilter = function() {
+  const q = document.getElementById('soFind').value.trim().toLowerCase();
+  document.querySelectorAll('.soItem').forEach(el => { el.style.display = !q || el.dataset.n.includes(q) ? '' : 'none'; });
+};
+window.soCount = function() {
+  const n = document.querySelectorAll('.soPid:checked').length;
+  document.getElementById('soCount').textContent = n ? `(${n} chosen)` : '';
+};
+window.soSave = async function() {
+  const me = _soMe();
+  const status = ShopOffers.startStatus(me);
+  if (!status) return showToast('Not allowed', 'warn');
+  const pids = [...document.querySelectorAll('.soPid:checked')].map(el => el.value);
+  const byId = new Map((window.__soProducts || []).map(p => [p.id, p]));
+  const steps = [0, 1, 2, 3, 4].map(i => {
+    const q = document.getElementById('soQ' + i).value, v = document.getElementById('soV' + i).value;
+    if (q === '' && v === '') return null;
+    const t = document.getElementById('soT' + i).value;
+    return { minQty: Number(q), [t]: Math.round(Number(v) * 100) / 100 };
+  }).filter(Boolean);
+  const o = { name: document.getElementById('soName').value.trim(), kind: document.getElementById('soKind').value, unit: document.getElementById('soUnit').value,
+    pids, productNames: pids.map(id => String((byId.get(id) || {}).name || id).slice(0, 80)), steps,
+    tiers: [...document.querySelectorAll('.soTier:checked')].map(el => el.value),
+    startDate: document.getElementById('soFrom').value || '', endDate: document.getElementById('soTo').value || '' };
+  const bad = ShopOffers.problem(o);
+  if (bad) return showToast(bad, 'warn');
+  if (o.unit === 'CTN') {
+    const noCtn = pids.filter(id => !(Number((byId.get(id) || {}).ctnSize) > 1));
+    if (noCtn.length) return showToast(`${noCtn.length} of the products have no carton size: count in pieces, or leave them out.`, 'warn');
+  }
+  const now = new Date().toISOString();
+  try {
+    await addDoc(collection(_db, C('shop_offers')), { ...o, status, createdBy: uid(), createdByName: _user?.name || '', createdAt: now,
+      ...(status === 'live' ? { approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: now } : {}) });
+    showToast(status === 'live' ? 'On the shop in a minute' : 'Sent for approval', 'success'); shopOffersPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.soDecide = async function(id, ok) {
+  let reason = '';
+  if (!ok) { reason = prompt('Why turn it down? (the sender sees this)') || ''; if (!reason.trim()) return; }
+  try {
+    await updateDoc(doc(_db, C('shop_offers'), id), { status: ok ? 'live' : 'rejected', approvedBy: uid(), approvedByName: _user?.name || '', approvedAt: new Date().toISOString(), ...(ok ? {} : { rejectReason: reason.trim().slice(0, 200) }) });
+    showToast(ok ? 'Approved: on the shop in a minute' : 'Turned down', 'success'); shopOffersPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.soEnd = async function(id) {
+  if (!confirm('End this offer? It comes off the shop.')) return;
+  try { await updateDoc(doc(_db, C('shop_offers'), id), { status: 'ended', endedBy: uid(), endedByName: _user?.name || '', endedAt: new Date().toISOString() }); shopOffersPage(); }
+  catch (e) { showToast('Could not end it: ' + e.message, 'error'); }
 };
 
 // ── 🏦 Bank deposits → outlets (/vendor/bank-match.js) ──

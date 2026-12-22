@@ -1686,3 +1686,24 @@ The nightly backup only starts the export. Every morning at 08:15 (`backupCheckD
 - it is **not much smaller** (half or less) than the last good one.
 
 The result shows on the backup card; any problem is pushed to the owner and admins; one record a day is kept in `stsb_backup_checks`. **Setup:** the Cloud Functions account needs **Storage Object Viewer** on each backup bucket (for the website's bucket too), or the check says it cannot read the bucket. A full restore test into a spare project is still done by hand (§2).
+
+## 86. Shop offers: buy more, save more and mix and match (ERP → 🎁 Shop offers)
+
+Discounts for buying more on the online shop:
+- **One product:** steps by quantity, for example 5 CTN RM5 off, 10 CTN 2 % off.
+- **Mix and match:** any of the chosen products together, for example any 10 CTN of these frozen items, 3 % off.
+
+**Setting one:** a name, the products, cartons or pieces, up to 5 steps (each a % off, up to 50 %, or an amount off), optional start and end dates, and optionally which customers (visitors, members, wholesale; none ticked means everyone; staff never get offers).
+- An **ERP admin or a Director** puts it on the shop straight away.
+- The **Head of Sales** sends it for approval: the Directors get a push, and a Director (or the owner) **approves** it or **turns it down** with a reason. The Head of Sales hears either way.
+- Anyone of them can **end** an offer; the Head of Sales can end or withdraw only their own.
+
+**On the shop:** the server (`shopOfferWritten`) copies a live offer to the shop with the shop's product ids; the card shows how many products are on the shop, or a warning when some are not.
+- The product page shows the offer and its steps. Product cards show "🎁 Buy more, save more" or "🎁 Mix & match offer".
+- The cart says how many more to add for the next step ("Add 3 more CTN to get 2% off"). For a mix-and-match offer it lists the other products in it, with **+1** buttons.
+- The cart and checkout take the discount off; checkout (`createOrder`) works it out again on the server. A product counts for one offer only (the one worth most). A voucher then counts on what is left.
+- The Promotions page lists every offer.
+
+**In the ERP:** the shop order arrives with the offer as an approved discount (type `shop_offer`, or `voucher+offer` with a voucher too), and the offer is named in the order notes. Records: `stsb_shop_offers`; on the shop, `offers/{id}`.
+
+**Search:** when a shop search finds nothing, the shop now suggests products that come close (a spelling mistake, part of a word, or the Malay word), or else popular products.
