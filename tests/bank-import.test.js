@@ -203,7 +203,7 @@ test('rules: Finance imports and matches; the bank\'s amounts never change; noth
   assert.match(st, /allow update, delete: if false;/);
   const ln = r.slice(r.indexOf('match /stsb_bank_lines/{lineId}'), r.indexOf('match /stsb_bank_recon/{entryId}'));
   assert.match(ln, /status == 'open'/);
-  assert.match(ln, /hasOnly\(\['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt'\]\)/);
+  assert.match(ln, /hasOnly\(\['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt', 'paymentId', 'outletId'\]\)/);
   assert.match(ln, /exists\(\/databases\/\$\(database\)\/documents\/stsb_bank_statements\//);
   assert.match(ln, /allow delete: if false;/);
 });

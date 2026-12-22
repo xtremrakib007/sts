@@ -473,12 +473,14 @@ async function loadMyTrips() {
   const byDay = {};
   open.forEach(o => { const d = o.deliveryDate || today; (byDay[d] = byDay[d] || []).push(o); });
   const days = Object.keys(byDay).sort();
+  // The stop order the Distribution In-charge saved (js/load-order.js).
+  Object.values(byDay).forEach(l => l.sort((a, b) => LoadOrder.stopKey(a) - LoadOrder.stopKey(b)));
   const stop = (o) => {
     const map = o.outletAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.outletAddress)}` : '';
     const st = o.status === 'dispatched' ? '<span class="bdg bdg-acc">On the way</span>' : o.deliveryStatus === 'failed' ? '<span class="bdg bdg-red">Failed</span>' : '<span class="bdg bdg-ylw">To load</span>';
     return `<div class="card" style="padding:12px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-        <div><div style="font-weight:700">${escH(o.customer || '—')}</div>
+        <div><div style="font-weight:700">${o.stopNo ? `<span class="bdg bdg-acc">Stop ${o.stopNo}</span> ` : ''}${escH(o.customer || '—')}</div>
           <div style="font-size:12px;color:var(--tx2)">${escH(o.invoiceNo || o.orderId || o.id)}${o.outletRoute ? ' · 🗺️ ' + escH(o.outletRoute) : ''} · ${(o.items || []).length} item(s)</div>
           ${o.outletAddress ? `<div style="font-size:12px;color:var(--tx3);margin-top:4px">${escH(o.outletAddress)}</div>` : ''}
           ${o.deliveryManName ? `<div style="font-size:12px;color:var(--tx3)">🚚 With ${escH(o.deliveryManName)}</div>` : ''}</div>

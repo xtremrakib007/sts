@@ -720,6 +720,11 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/urgent-delivery.js"></script>
 <script defer src="/vendor/route-profit.js"></script>
 <script defer src="/vendor/leaver.js"></script>
+<script defer src="/vendor/load-order.js"></script>
+<script defer src="/vendor/clearance.js"></script>
+<script defer src="/vendor/onboarding.js"></script>
+<script defer src="/vendor/price-notice.js"></script>
+<script defer src="/vendor/bank-match.js"></script>
 <script defer src="/vendor/data-export.js"></script>
 <script defer src="/vendor/approval-history.js"></script>
 <script defer src="/vendor/approval-delays.js"></script>
@@ -1128,17 +1133,17 @@ const MODE_PAGES = {
   dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
   assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'staffChat'],
-  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'staffChat'],
+  saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'priceChanges', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
-  warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'staffChat'],
+  warehouse: ['myJobs', 'approvals', 'inventory', 'stockTake', 'warehouses', 'vans', 'picking', 'coldChain', 'storeRequests', 'stockApprovals', 'stockLedger', 'hqOrders', 'reorder', 'supplierPrices', 'stockValue', 'deliveryCases', 'clearance', 'staffChat'],
   // Purchase Manager: suppliers, purchase orders, what to reorder and what suppliers charge (stock: view only).
   purchasing: ['myJobs', 'approvals', 'suppliers', 'hqOrders', 'reorder', 'supplierPrices', 'inventory', 'stockLedger', 'stockValue', 'staffChat'],
 };
@@ -1483,6 +1488,8 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="invoices" onclick="goPage('invoices')"><span class="ico">🧾</span> Invoices</div>
       <div class="sb-item" data-page="receivables" onclick="goPage('receivables')"><span class="ico">⏳</span> Receivables</div>
       <div class="sb-item" data-page="creditReview" onclick="goPage('creditReview')"><span class="ico">💳</span> Credit review</div>
+      <div class="sb-item" data-page="creditApps" onclick="goPage('creditApps')"><span class="ico">🆕</span> Credit applications</div>
+      <div class="sb-item" data-page="bankMatch" onclick="goPage('bankMatch')"><span class="ico">🏦</span> Bank deposits</div>
       <div class="sb-item" data-page="priceLists" onclick="goPage('priceLists')"><span class="ico">🏷️</span> Customer Price Lists</div>
       <div class="sb-item" data-page="einvoiceRequests" onclick="goPage('einvoiceRequests')"><span class="ico">🏛️</span> e-Invoice Requests <span class="sb-badge" id="badgeEinv" style="display:none">0</span></div>
       <div class="sb-item" data-page="collections" onclick="goPage('collections')"><span class="ico">💰</span> Collections <span class="sb-badge sb-badge-ylw" id="badgeColl" style="display:none">0</span></div>
@@ -1510,6 +1517,8 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="paymentRun" onclick="goPage('paymentRun')"><span class="ico">💸</span> Payment run</div>
       <div class="sb-item" data-page="supplierPrices" onclick="goPage('supplierPrices')"><span class="ico">💹</span> Supplier Prices</div>
       <div class="sb-item" data-page="stockValue" onclick="goPage('stockValue')"><span class="ico">💎</span> Stock Value &amp; Expiry</div>
+      <div class="sb-item" data-page="clearance" onclick="goPage('clearance')"><span class="ico">🏷️</span> Clearance</div>
+      <div class="sb-item" data-page="priceChanges" onclick="goPage('priceChanges')"><span class="ico">📣</span> Price changes</div>
       <div class="sb-item" data-page="reports" onclick="goPage('reports')"><span class="ico">📈</span> Reports</div>
       <div class="sb-item" data-page="repTargets" onclick="goPage('repTargets')"><span class="ico">🎯</span> Rep targets</div>
       <div class="sb-item" data-page="salesmanOrdersReport" onclick="goPage('salesmanOrdersReport')"><span class="ico">👨‍💼</span> Salesman / Daily Orders</div>
@@ -1641,6 +1650,10 @@ const pageConfig = {
   staffAdvances:  {title:'Staff Advances', icon:'💵', action:'+ New Advance'},
   hrEmployees:    {title:'Employees',      icon:'👥', action:null},
   leavers:        {title:'Leavers',        icon:'🚪', action:null},
+  clearance:      {title:'Clearance',      icon:'🏷️', action:null},
+  creditApps:     {title:'Credit applications', icon:'🆕', action:null},
+  priceChanges:   {title:'Price changes',  icon:'📣', action:null},
+  bankMatch:      {title:'Bank deposits',  icon:'🏦', action:null},
   hrPayroll:      {title:'Payroll',        icon:'💼', action:null},
   hrLeave:        {title:'Leave',          icon:'🌴', action:null},
   hrClaims:       {title:'Claims & Overtime', icon:'🧾', action:null},
@@ -1775,6 +1788,10 @@ window.goPage = function(page) {
     picking, storeRequests, einvoiceRequests, staffAdvances,
     // HR & Payroll: /vendor/hr-portal.js (js/hr-portal.js)
     leavers: () => window.leaversPage(),
+    clearance: () => window.clearancePage(),
+    creditApps: () => window.creditAppsPage(),
+    priceChanges: () => window.priceChangesPage(),
+    bankMatch: () => window.bankMatchPage(),
     hrEmployees: () => window.hrEmployees(), hrPayroll: () => window.hrPayroll(), hrLeave: () => window.hrLeave(),
     hrClaims: () => window.hrClaims(), hrSettings: () => window.hrSettings(), hrCashPay: () => window.hrCashPay()
   };
@@ -3837,7 +3854,7 @@ async function deliveryPlanner() {
         <td><strong>${_esc(v.customer || '—')}</strong>${window.UrgentDelivery && UrgentDelivery.isUrgent(v) ? ` <span class="badge badge-red" title="${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}">⚡ ${_esc(UrgentDelivery.STATES[UrgentDelivery.stateOf(v)].label)}</span>` : ''}<div style="font-size:10px;color:var(--tx3)">${_esc(v.outletRoute || '')}${v.outletPhone ? ' · ' + _esc(v.outletPhone) : ''}</div></td>
         <td style="font-size:11px">${_esc(v.date || '')}</td>
         <td style="font-size:11px;color:${overdue ? 'var(--red)' : 'var(--tx)'}">${v.deliveryDate ? _esc(due) + (overdue ? ' ⚠️' : '') : '<span style="color:var(--tx3)">Not scheduled</span>'}</td>
-        <td style="font-size:12px">${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
+        <td style="font-size:12px">${v.stopNo ? `<span class="badge badge-blue">Stop ${v.stopNo}</span> ` : ''}${v.deliveryManId ? _esc(v.deliveryManName || dms[v.deliveryManId] || v.deliveryManId) : '<span style="color:var(--tx3)">—</span>'}${v.driverId ? `<div style="font-size:10px;color:var(--tx3)">🛻 ${_esc(v.driverName || drivers[v.driverId] || v.driverId)}</div>` : ''}</td>
         <td style="font-family:'DM Mono',monospace;text-align:right">${fmt(v.total)}</td>
         <td><span class="badge badge-gray">${_esc(v.payTerms || 'COD')}</span></td>
         <td>${badgeStatus(v.status)} ${v.deliveryStatus && v.deliveryStatus !== 'pending' ? badgeStatus(v.deliveryStatus) : ''}${v.pickStatus ? ' ' + _pickBadge(v) : ''}${v.failureReason ? `<div style="font-size:10px;color:var(--red)">${_esc(v.failureReason)}</div>` : ''}</td>
@@ -3866,7 +3883,8 @@ async function deliveryPlanner() {
         <button class="btn btn-primary" onclick="plannerAction('dispatch')">🚚 Dispatch</button>
         <button class="btn btn-ghost" onclick="plannerAction('reschedule')">📅 Reschedule</button>
         <button class="btn btn-danger adm-only" onclick="plannerAction('cancel')">✕ Cancel</button>
-        <button class="btn btn-ghost" style="margin-left:auto" onclick="goPage('dispatch')">📋 Top sheet</button>
+        <button class="btn btn-ghost" style="margin-left:auto" onclick="loStops()" title="Choose a delivery man in the filter">🗺️ Stops &amp; loading</button>
+        <button class="btn btn-ghost" onclick="goPage('dispatch')">📋 Top sheet</button>
       </div>
       <div class="card"><div class="twrap"><table id="plTbl"><thead><tr>
         <th><input type="checkbox" onchange="document.querySelectorAll('.pl-chk').forEach(c=>{if(c.closest('tr').style.display!=='none')c.checked=this.checked})"></th>
@@ -3874,6 +3892,86 @@ async function deliveryPlanner() {
         <tbody>${html || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:30px">Nothing due — all caught up 🎉</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
+
+// ── 🗺️ Stops & loading (/vendor/load-order.js) ──
+// One delivery man's orders for the planner's date: put in driving order
+// from the depot (or moved by hand), saved as stopNo on each order, and a
+// load sheet that lists them backwards (the last stop is loaded first).
+window.loStops = async function() {
+  const date = window.__plannerDate || _localDate(), dm = window.__plannerDm || '';
+  if (!dm || dm === '_none') return showToast('Choose a delivery man in the filter first', 'warn');
+  const rows = Object.values(window.__plannerRows || {}).filter(v => (v.deliveryManId || '') === dm && (v.deliveryDate || '') === date && v.status !== 'cancelled');
+  if (!rows.length) return showToast('No orders for this delivery man on ' + date, 'info');
+  const [cfg, outs] = await Promise.all([
+    getDoc(doc(_db, C('config'), 'loadOrder')).catch(_soft(() => null, 'Depot')),
+    Promise.all([...new Set(rows.map(v => v.outletId).filter(Boolean))].map(id => getDoc(doc(_db, 'outlets', id)).then(s => [id, s.exists() ? s.data() : {}]).catch(_soft(() => [id, {}], 'Outlet'))))]);
+  const at = Object.fromEntries(outs.map(([id, o]) => [id, LoadOrder.point(o.lat, o.lng)]));
+  const c = cfg && cfg.exists() ? cfg.data() : {};
+  window.__lo = { date, dm, rows: Object.fromEntries(rows.map(v => [v.id, v])), at, depot: LoadOrder.point(c.depotLat, c.depotLng),
+    order: rows.slice().sort((a, b) => LoadOrder.stopKey(a) - LoadOrder.stopKey(b) || String(a.customer || '').localeCompare(String(b.customer || ''))).map(v => v.id) };
+  if (!document.getElementById('mLoadOrder')) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="moverlay" id="mLoadOrder"><div class="modal" style="max-width:720px"><div class="mhead"><div class="mhead-title" id="loTitle">🗺️ Stops</div><button class="mclose" onclick="closeModal(\'mLoadOrder\')">✕</button></div><div class="mbody" id="loBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="loPrint()">🖨️ Load sheet</button><button class="btn btn-primary" onclick="loSave()">💾 Save stop order</button></div></div></div>');
+  }
+  document.getElementById('loTitle').textContent = `🗺️ ${(window.__plannerDms || {})[dm] || ''} · ${date}`;
+  loDraw();
+  openModal('mLoadOrder');
+};
+function loDraw() {
+  const L = window.__lo, stops = L.order.map(id => ({ id, at: L.at[L.rows[id].outletId] || null }));
+  const kmTotal = LoadOrder.km ? (() => { let t = 0, prev = L.depot; for (const s of stops) { if (s.at) { if (prev) t += LoadOrder.km(prev, s.at); prev = s.at; } } return Math.round(t * 10) / 10; })() : 0;
+  const noLoc = stops.filter(s => !s.at).length;
+  document.getElementById('loBody').innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <button class="btn btn-blue" onclick="loPlan()">🧭 Plan by distance</button>
+      <button class="btn btn-ghost" onclick="loDepot()">📍 Set the depot here</button>
+      <span style="font-size:12px;color:var(--tx3)">${L.depot ? 'From the depot' : 'No depot set: starts at one end'} · about ${kmTotal} km in a straight line${noLoc ? ` · ${noLoc} without a pinned location (last)` : ''}</span></div>
+    <div class="twrap"><table><thead><tr><th>Stop</th><th>Customer</th><th>Items</th><th></th></tr></thead><tbody>
+    ${L.order.map((id, i) => { const v = L.rows[id]; return `<tr><td><strong>${i + 1}</strong></td><td>${_esc(v.customer || '—')}${L.at[v.outletId] ? '' : ' <span class="badge badge-yellow">no location</span>'}<div style="font-size:11px;color:var(--tx3)">${_esc(v.outletAddress || '')}</div></td>
+      <td style="font-size:12px">${(v.items || []).length}</td>
+      <td style="white-space:nowrap"><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',-1)" ${i ? '' : 'disabled'}>↑</button><button class="btn btn-ghost" style="padding:2px 8px" onclick="loMove('${_esc(id)}',1)" ${i < L.order.length - 1 ? '' : 'disabled'}>↓</button></td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div style="font-size:12px;color:var(--tx3);margin-top:8px">The load sheet lists the stops backwards: load the last stop first, so the first stop is at the door. The driver sees the stops in this order in My Trips.</div>`;
+}
+window.loMove = function(id, dir) { window.__lo.order = LoadOrder.move(window.__lo.order, id, dir); loDraw(); };
+window.loPlan = function() {
+  const L = window.__lo;
+  L.order = LoadOrder.plan(L.order.map(id => ({ id, name: L.rows[id].customer, at: L.at[L.rows[id].outletId] || null })), L.depot).order;
+  loDraw();
+};
+window.loDepot = function() {
+  if (!navigator.geolocation) return showToast('This browser cannot give a location', 'warn');
+  navigator.geolocation.getCurrentPosition(async (p) => {
+    const pt = LoadOrder.point(p.coords.latitude, p.coords.longitude);
+    if (!pt) return showToast('Could not read the location', 'error');
+    try {
+      await setDoc(doc(_db, C('config'), 'loadOrder'), { depotLat: pt.lat, depotLng: pt.lng, updatedBy: uid(), updatedAt: new Date().toISOString() });
+      window.__lo.depot = pt; showToast('Depot saved', 'success'); loDraw();
+    } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+  }, () => showToast('Allow location access to set the depot', 'warn'), { enableHighAccuracy: true, timeout: 15000 });
+};
+window.loSave = async function() {
+  const L = window.__lo, now = new Date().toISOString();
+  try {
+    const batch = writeBatch(_db);
+    L.order.forEach((id, i) => batch.update(doc(_db, C('orders'), id), { stopNo: i + 1, stopPlannedAt: now, stopPlannedBy: uid(), updatedAt: ts() }));
+    await batch.commit();
+    L.order.forEach((id, i) => { L.rows[id].stopNo = i + 1; });
+    showToast(`Stop order saved for ${L.order.length} order(s)`, 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.loPrint = function() {
+  const L = window.__lo, S = LoadOrder.loadSheet(L.order.map(id => L.rows[id]));
+  const w = window.open('', '_blank');
+  if (!w) return showToast('Allow pop-ups to print', 'warn');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Load sheet ${_esc(L.date)}</title>
+    <style>body{font-family:Arial,sans-serif;color:#111;padding:24px;max-width:760px;margin:auto}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:16px 0 4px}
+    table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:13px}.r{text-align:right}.muted{color:#666;font-size:12px}.box{width:16px;height:16px;border:1px solid #333;display:inline-block}</style></head><body>
+    <h1>LOAD SHEET</h1><div class="muted">${_esc((window.__plannerDms || {})[L.dm] || '')} · ${_esc(L.date)} · ${S.stops.length} stop(s). Load from the top: the first stop ends up at the door.</div>
+    ${S.stops.map(s => `<h2>Load ${s.loadNo} · Stop ${s.stopNo}: ${_esc(s.customer)}</h2><table><tbody>${s.lines.map(l => `<tr><td style="width:24px"><span class="box"></span></td><td>${_esc(l.name)}</td><td class="r">${_qty(l.qty)} ${_esc(l.unit)}</td></tr>`).join('')}</tbody></table>`).join('')}
+    <h2>Total to load</h2><table><tbody>${S.totals.map(t => `<tr><td>${_esc(t.name)}</td><td class="r">${_qty(t.qty)} ${_esc(t.unit)}</td></tr>`).join('')}</tbody></table>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+};
 
 window.plannerAction = async function(action) {
   const ids = [...document.querySelectorAll('.pl-chk:checked')].map(c => c.value);
@@ -8602,8 +8700,22 @@ async function _backupCard() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkShopOn" ${b.shopEnabled ? 'checked' : ''}> Nightly backup of the website</label>
       <input class="finp" id="bkShopProject" style="width:auto;min-width:160px" placeholder="project, e.g. stfreshperak" value="${_esc(b.shopProject || 'stfreshperak')}">
       <input class="finp" id="bkShopBucket" style="width:auto;min-width:220px" placeholder="bucket, e.g. stfreshperak-backups" value="${_esc(b.shopBucket || '')}"></div>
-    ${_bkLine(b.lastShopRun)}`;
+    ${_bkLine(b.lastShopRun)}
+    ${_bkCheckLine(b.check)}`;
 }
+// The morning check that last night's export finished and is complete (functions/backup-check.js).
+function _bkCheckLine(c) {
+  const head = '<div style="font-weight:700;margin:14px 0 6px">🔍 Backup check</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Every morning at 08:15: did the export of last night finish, are its files in the bucket, is it about the usual size. A problem is sent to the owner and admins.</div>';
+  const btn = '<button class="btn btn-ghost" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="bkCheckNow()">Check now</button>';
+  if (!c) return head + '<div style="font-size:12px;color:var(--tx3)">Not checked yet.</div>' + btn;
+  const when = _esc(String(c.at || '').replace('T', ' ').slice(0, 16));
+  if (c.ok) return head + `<div style="font-size:12px;color:var(--acc)">${(c.notes || []).map(_esc).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
+  return head + `<div style="font-size:12px;color:var(--red)">⚠️ ${(c.problems || []).map(_esc).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
+}
+window.bkCheckNow = async function() {
+  try { await setDoc(doc(_db, C('config'), 'backup'), { checkNowAt: new Date().toISOString() }, { merge: true }); showToast('Checking — the result shows here in a minute', 'success'); setTimeout(_backupCard, 15000); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 function _bkLine(r) {
   return `<div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
 }
@@ -10848,6 +10960,274 @@ window.dcResolve = async function(id) {
   } catch (e) { showToast('Error: ' + e.message, 'error'); }
 };
 
+// ── 🆕 Credit applications (/vendor/onboarding.js) ──
+// New outlets that asked for credit, with documents, a score, the
+// recommended limit and anything known about the same business. The server
+// (creditApplicationDecided) changes the outlet and tells the rep.
+window.creditAppsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const snap = await getDocs(query(collection(_db, C('credit_applications')), orderBy('createdAt', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Credit applications'));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    window.__caAll = all;
+    const open = all.filter(a => a.status === 'pending'), done = all.filter(a => a.status !== 'pending').slice(0, 40);
+    const band = (c) => {
+      if (!c) return '<span class="badge badge-gray">Checking…</span>';
+      if (c.band === 'good') return `<span class="badge badge-green">${c.score}/100</span>`;
+      if (c.band === 'fair') return `<span class="badge badge-yellow">${c.score}/100</span>`;
+      return `<span class="badge badge-red">${c.score}/100</span>`;
+    };
+    const term = (t) => (t === 'bill_to_bill' ? 'Bill to bill' : `${t} days`);
+    const res = (s) => {
+      if (s === 'approved') return '✅ Approved';
+      if (s === 'cash') return '💵 Cash only';
+      return '⛔ Turned down';
+    };
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🆕 Credit applications</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">New outlets that asked to buy on credit. Their credit orders wait for approval until you decide here. The score uses years trading, the premises, a bank reference and what the same business (same SSM no., IC or phone) owes or had written off elsewhere.</div>
+      ${open.length ? `<div class="twrap"><table><thead><tr><th>Outlet</th><th>Asked for</th><th>Score</th><th>Recommended</th><th>Rep</th><th></th></tr></thead><tbody>${open.map(a => `<tr>
+        <td><strong>${_esc(a.company)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(a.outletName)} · SSM ${_esc(a.regNo)}</div>${a.error ? `<div style="font-size:11px;color:var(--red)">${_esc(a.error)}</div>` : ''}</td>
+        <td>${fmt(a.requestedLimit)}<div style="font-size:11px;color:var(--tx3)">${_esc(term(a.requestedTerm))}</div></td>
+        <td>${band(a.check)}</td>
+        <td>${a.check ? fmt(a.check.recommendedLimit) + `<div style="font-size:11px;color:var(--tx3)">${_esc(term(a.check.recommendedTerm))}</div>` : '—'}</td>
+        <td style="font-size:12px">${_esc(a.createdByName)}<div style="font-size:11px;color:var(--tx3)">${_esc(String(a.createdAt || '').slice(0, 10))}</div></td>
+        <td><button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="caOpen('${_esc(a.id)}')">Review</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">No applications waiting.</div>'}
+      ${done.length ? `<h4 style="margin:14px 0 6px">Decided</h4><div style="font-size:12px;color:var(--tx3)">${done.map(a => `<div>${_esc(a.company)}: ${res(a.status)}${a.status === 'approved' ? ' ' + fmt(a.decisionLimit) : ''} · ${_esc(a.decidedByName || '')} ${_esc(String(a.decidedAt || '').slice(0, 10))}</div>`).join('')}</div>` : ''}
+    </div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+window.caOpen = function(id) {
+  const a = (window.__caAll || []).find(x => x.id === id);
+  if (!a) return;
+  document.getElementById('caModal')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="moverlay" id="caModal"><div class="modal"><div class="mhead"><div class="mhead-title">🆕 Credit application</div><button class="mclose" onclick="closeModal(\'caModal\')">✕</button></div><div class="mbody" id="caModalBody"></div><div class="mfoot"><button class="btn btn-ghost" onclick="closeModal(\'caModal\')">Close</button><button class="btn btn-primary" onclick="caDecide(\'' + _esc(id) + '\')">Save decision</button></div></div></div>');
+  const c = a.check || {}, h = c.history || {};
+  const ph = Object.keys(Onboarding.PHOTOS).map(k => a.photos && a.photos[k] ? `<a href="${_esc(a.photos[k])}" target="_blank" rel="noopener"><img src="${_esc(a.photos[k])}" alt="${_esc(Onboarding.PHOTOS[k])}" style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--bdr)"></a>` : '').join(' ');
+  const opt = (t) => `<option value="${t}"${t === (c.recommendedTerm || a.requestedTerm) ? ' selected' : ''}>${t === 'bill_to_bill' ? 'Bill to bill' : t + ' days'}</option>`;
+  document.getElementById('caModalBody').innerHTML = `
+    <div style="font-weight:700">${_esc(a.company)}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">${_esc(a.outletName)} · SSM ${_esc(a.regNo)} · IC ${_esc(String(a.ownerIc || '').replace(/^(\\d{6})\\d{2}/, '$1-**'))} · ${_esc(a.businessType)} · ${_esc(a.yearsTrading)} year(s) · ${_esc(a.ownership)}${a.bankRef ? ' · bank ' + _esc(a.bankRef) : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${ph}</div>
+    ${a.note ? `<div style="font-size:12px;margin-bottom:8px">Note: ${_esc(a.note)}</div>` : ''}
+    <div style="font-size:12px;margin-bottom:8px"><strong>Score ${c.score == null ? '…' : c.score}/100</strong>${(c.why || []).map(w => `<div>• ${_esc(w)}</div>`).join('')}</div>
+    ${(h.matches || []).length ? `<div style="font-size:12px;margin-bottom:8px;color:var(--amb)"><strong>Same business elsewhere</strong>${h.matches.map(m => `<div>• ${_esc(m.name)}: owes ${fmt(m.owes)}${m.overdue > 0 ? ', overdue ' + fmt(m.overdue) : ''}${m.writtenOff > 0 ? ', written off ' + fmt(m.writtenOff) : ''}</div>`).join('')}</div>` : ''}
+    <div class="fgrp"><label class="flbl">Decision</label><select class="finp" id="caDec"><option value="approve">Approve credit</option><option value="cash">Cash only for now</option><option value="reject">Turn down</option></select></div>
+    <div style="display:flex;gap:8px"><div class="fgrp" style="flex:1"><label class="flbl">Limit</label><input class="finp" id="caLim" type="number" min="100" value="${c.recommendedLimit || a.requestedLimit}"></div>
+      <div class="fgrp" style="flex:1"><label class="flbl">Term</label><select class="finp" id="caTrm">${Onboarding.TERMS.map(opt).join('')}</select></div></div>
+    <div class="fgrp"><label class="flbl">Note to the rep (needed for cash only or turn down)</label><input class="finp" id="caNoteF"></div>`;
+  openModal('caModal');
+};
+window.caDecide = async function(id) {
+  const d = { decision: document.getElementById('caDec').value, limit: Number(document.getElementById('caLim').value), term: document.getElementById('caTrm').value, note: document.getElementById('caNoteF').value.trim() };
+  const bad = Onboarding.decisionProblem(d);
+  if (bad) return showToast(bad, 'warn');
+  try {
+    await updateDoc(doc(_db, C('credit_applications'), id), { decision: d.decision, decisionLimit: Math.round(d.limit) || 0, decisionTerm: d.term, decisionNote: d.note.slice(0, 300), decidedBy: uid(), decidedAt: new Date().toISOString() });
+    closeModal('caModal');
+    showToast('Saved. The outlet is updated in a moment.', 'success');
+    setTimeout(() => creditAppsPage(), 3000);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+// ── 📣 Price changes (/vendor/price-notice.js) ──
+// Plan a price change for a date: the outlets that buy the product get a
+// WhatsApp notice some days before, reps see it on the order screen, and
+// the server changes the catalog price on the day (priceChangeDaily, 07:05).
+window.priceChangesPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [chs, prods, cfgSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('price_changes')), orderBy('effectiveDate', 'desc'), limit(200))).catch(_soft(() => ({ docs: [] }), 'Price changes')),
+      getDocs(collection(_db, 'products')).catch(_soft(() => ({ docs: [] }), 'Products')),
+      getDoc(doc(_db, C('config'), 'priceNotice')).catch(_soft(() => null, 'Price notice settings'))]);
+    const cfg = PriceNotice.config(cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {});
+    const products = prods.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.active !== false && !p.deleted).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    window.__pnProducts = products;
+    const all = chs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const soon = all.filter(c => c.status === 'scheduled').sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+    const past = all.filter(c => c.status !== 'scheduled').slice(0, 40);
+    const today = _localDate();
+    const st = (c) => {
+      if (c.status === 'applied') return '<span class="badge badge-green">Changed</span>';
+      if (c.status === 'cancelled') return '<span class="badge badge-gray">Cancelled</span>';
+      if (c.noticeSentAt) return '<span class="badge badge-blue">Outlets told</span>';
+      return '<span class="badge badge-yellow">Coming</span>';
+    };
+    const row = (c, btn) => `<tr><td><strong>${_esc(c.productName)}</strong>${c.reason ? `<div style="font-size:11px;color:var(--tx3)">${_esc(c.reason)}</div>` : ''}</td>
+      <td style="text-align:right">${fmt(c.oldPrice)}</td><td style="text-align:right;font-weight:700">${fmt(c.newPrice)}</td><td>${_esc(c.effectiveDate)}</td><td>${st(c)}${c.notify === false ? ' <span style="font-size:11px;color:var(--tx3)">no notice</span>' : ''}</td><td>${btn}</td></tr>`;
+    const head = '<thead><tr><th>Product</th><th style="text-align:right">Now</th><th style="text-align:right">New</th><th>From</th><th></th><th></th></tr></thead>';
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">📣 Price changes</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Plan a price change for a date. ${cfg.noticeDays} day(s) before, the outlets that bought the product in the last 90 days get a WhatsApp message and the reps a notification; the order screen shows the new price coming. On the day the catalog price changes by itself.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+        <div class="fgrp" style="margin:0;min-width:220px;flex:2"><label class="flbl">Product</label><select class="finp" id="pnProd" onchange="pnPick()"><option value="">— choose —</option>${products.map(p => `<option value="${_esc(p.id)}">${_esc(p.name)} (${fmt(p.price)})</option>`).join('')}</select></div>
+        <div class="fgrp" style="margin:0;width:110px"><label class="flbl">New price</label><input class="finp" id="pnPrice" type="number" min="0" step="0.01"></div>
+        <div class="fgrp" style="margin:0;width:150px"><label class="flbl">From</label><input class="finp" id="pnDate" type="date" min="${_esc(PriceNotice.addDays(today, 1))}" value="${_esc(PriceNotice.addDays(today, Math.max(1, cfg.noticeDays)))}"></div>
+        <div class="fgrp" style="margin:0;flex:1;min-width:160px"><label class="flbl">Reason (optional)</label><input class="finp" id="pnReason" maxlength="200"></div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="pnNotify" checked> Tell the outlets</label>
+        <button class="btn btn-primary" onclick="pnSave()">📣 Plan it</button>
+      </div>
+      <div id="pnNow" style="font-size:12px;color:var(--tx3);margin:-6px 0 10px"></div>
+      <h4 style="margin:6px 0">Coming (${soon.length})</h4>
+      ${soon.length ? `<div class="twrap"><table>${head}<tbody>${soon.map(c => row(c, `<button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="pnCancel('${_esc(c.id)}')">Cancel</button>`)).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">Nothing planned.</div>'}
+      ${past.length ? `<h4 style="margin:14px 0 6px">Done</h4><div class="twrap"><table>${head}<tbody>${past.map(c => row(c, '')).join('')}</tbody></table></div>` : ''}
+    </div>
+    <div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">⚙️ Notice</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fgrp" style="margin:0"><label class="flbl">Days before</label><input class="finp" id="pnDays" type="number" min="0" max="30" value="${cfg.noticeDays}" style="width:90px"></div>
+        <div class="fgrp" style="margin:0"><label class="flbl">Language</label><select class="finp" id="pnLang"><option value="en"${cfg.lang === 'en' ? ' selected' : ''}>English</option><option value="ms"${cfg.lang === 'ms' ? ' selected' : ''}>Malay</option><option value="both"${cfg.lang === 'both' ? ' selected' : ''}>Both</option></select></div>
+        <button class="btn btn-ghost" onclick="pnSaveCfg()">💾 Save</button></div></div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+window.pnPick = function() {
+  const p = (window.__pnProducts || []).find(x => x.id === document.getElementById('pnProd').value);
+  document.getElementById('pnNow').textContent = p ? `Now ${fmt(p.price)}${p.unit ? ' / ' + p.unit : ''}` : '';
+};
+window.pnSave = async function() {
+  const p = (window.__pnProducts || []).find(x => x.id === document.getElementById('pnProd').value);
+  const c = { productId: p ? p.id : '', productName: p ? String(p.name || '').slice(0, 120) : '', unit: p ? String(p.unit || '').slice(0, 20) : '', oldPrice: p ? Number(p.price) || 0 : 0,
+    newPrice: Math.round(Number(document.getElementById('pnPrice').value) * 100) / 100, effectiveDate: document.getElementById('pnDate').value,
+    notify: document.getElementById('pnNotify').checked, reason: document.getElementById('pnReason').value.trim().slice(0, 200) };
+  const bad = PriceNotice.problem(c, _localDate());
+  if (bad) return showToast(bad, 'warn');
+  try {
+    await addDoc(collection(_db, C('price_changes')), { ...c, status: 'scheduled', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });
+    showToast('Planned', 'success'); priceChangesPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.pnCancel = async function(id) {
+  if (!confirm('Cancel this price change?')) return;
+  try { await updateDoc(doc(_db, C('price_changes'), id), { status: 'cancelled', cancelledBy: uid(), cancelledAt: new Date().toISOString() }); priceChangesPage(); }
+  catch (e) { showToast('Could not cancel: ' + e.message, 'error'); }
+};
+window.pnSaveCfg = async function() {
+  try {
+    await setDoc(doc(_db, C('config'), 'priceNotice'), { noticeDays: Math.min(30, Math.max(0, Math.round(Number(document.getElementById('pnDays').value) || 0))), lang: document.getElementById('pnLang').value, updatedBy: uid(), updatedAt: new Date().toISOString() });
+    showToast('Saved', 'success'); priceChangesPage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
+// ── 🏦 Bank deposits → outlets (/vendor/bank-match.js) ──
+// Money in on the imported bank statements that nobody recorded, with the
+// outlet that most likely paid. Recording makes a bank-transfer payment for
+// the outlet (allocated to its bills by the server) with the bank reference;
+// the bank page then ticks the line by itself.
+window.bankMatchPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [bl, outs, invs] = await Promise.all([
+      getDocs(query(collection(_db, C('bank_lines')), where('status', '==', 'open'), limit(1500))).catch(_soft(() => ({ docs: [] }), 'Bank statement lines')),
+      getDocs(collection(_db, 'outlets')).catch(_soft(() => ({ docs: [] }), 'Outlets')),
+      getDocs(collection(_db, C('invoices'))).catch(_soft(() => ({ docs: [] }), 'Invoices'))]);
+    const lines = bl.docs.map(d => ({ key: d.id, ...d.data() })).filter(l => Number(l.amount) > 0 && !l.paymentId);
+    const outlets = outs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const invoices = invs.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => !['void', 'cancelled'].includes(v.status))
+      .map(v => ({ ...v, balance: window.Receivables ? window.Receivables.balanceOf(v) : Number(v.balance) || 0 }));
+    const S = BankMatch.suggest(lines, outlets, invoices);
+    window.__bm = { S, outlets };
+    const sure = S.filter(s => s.sure), rest = S.filter(s => !s.sure);
+    const opts = (s) => s.best.map((b, i) => `<option value="${_esc(b.outletId)}"${i === 0 ? ' selected' : ''}>${_esc(b.name)} · ${b.score}</option>`).join('');
+    const row = (s, i) => `<tr><td>${_esc(s.line.date)}</td><td style="text-align:right;font-weight:700">${fmt(s.line.amount)}</td>
+      <td style="font-size:12px">${_esc(s.line.desc)}${s.line.ref ? `<div style="color:var(--tx3)">${_esc(s.line.ref)}</div>` : ''}</td>
+      <td style="font-size:12px">${s.best.length ? `<select class="finp" id="bmPick_${i}" style="padding:3px 6px;font-size:12px"><option value="">— not sure —</option>${opts(s)}</select><div style="color:var(--tx3);margin-top:2px">${_esc((s.best[0].why || []).join(' · '))}</div>`
+        : `<select class="finp" id="bmPick_${i}" style="padding:3px 6px;font-size:12px"><option value="">— pick the outlet —</option>${outlets.filter(o => !o.deleted).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).map(o => `<option value="${_esc(o.id)}">${_esc(o.name)}</option>`).join('')}</select>`}</td>
+      <td><button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="bmRecord(${i})">Record</button></td></tr>`;
+    const head = '<thead><tr><th>Date</th><th style="text-align:right">Amount</th><th>Bank says</th><th>Outlet</th><th></th></tr></thead>';
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🏦 Bank deposits</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Money in on the imported bank statements that nobody recorded as a payment, with the outlet that most likely paid (an invoice number, the outlet's name or phone in the description, and whether the amount fits its bills). Recording makes a bank-transfer payment for the outlet, allocated to its oldest bills; the bank page then ticks the line.</div>
+      <h4 style="margin:6px 0">Sure (${sure.length}) ${sure.length ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:12px;margin-left:8px" onclick="bmRecordSure()">Record all sure ones</button>` : ''}</h4>
+      ${sure.length ? `<div class="twrap"><table>${head}<tbody>${sure.map(s => row(s, S.indexOf(s))).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">None.</div>'}
+      <h4 style="margin:14px 0 6px">To check (${rest.length})</h4>
+      ${rest.length ? `<div class="twrap"><table>${head}<tbody>${rest.map(s => row(s, S.indexOf(s))).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">Nothing left. Import a statement in Cashbook &amp; Bank → Bank to see new deposits.</div>'}
+    </div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load: ${_esc(e.message)}</div>`; }
+};
+async function _bmOne(i) {
+  const s = window.__bm.S[i];
+  const oid = document.getElementById('bmPick_' + i)?.value || '';
+  const o = window.__bm.outlets.find(x => x.id === oid);
+  if (!o) throw new Error('Pick the outlet first');
+  const p = BankMatch.payment(s.line, o, { uid: uid(), name: _user?.name || '' }, ts());
+  const ref = await addDoc(collection(_db, C('collections')), p);
+  await updateDoc(ref, { status: 'accepted', acceptedAt: ts(), acceptedBy: uid() }).catch((e) => { if (e.code !== 'permission-denied') throw e; });
+  await updateDoc(doc(_db, C('bank_lines'), s.line.key), { paymentId: ref.id, outletId: o.id, matchedBy: uid(), matchedByName: String(_user?.name || '').slice(0, 80), matchedAt: new Date().toISOString() });
+}
+window.bmRecord = async function(i) {
+  try { await _bmOne(i); showToast('Recorded', 'success'); setTimeout(() => { _cbAutoMatch().catch(() => {}); bankMatchPage(); }, 2500); }
+  catch (e) { showToast(e.message, 'warn'); }
+};
+window.bmRecordSure = async function() {
+  const list = window.__bm.S.map((s, i) => [s, i]).filter(([s]) => s.sure);
+  if (!confirm(`Record ${list.length} payment(s)?`)) return;
+  let ok = 0;
+  for (const [, i] of list) { try { await _bmOne(i); ok++; } catch (e) { console.warn('[bank match]', e.message); } }
+  showToast(`${ok} payment(s) recorded`, 'success');
+  setTimeout(() => { _cbAutoMatch().catch(() => {}); bankMatchPage(); }, 2500);
+};
+
+// ── 🏷️ Clearance (/vendor/clearance.js) ──
+// Batches close to expiry, proposed by the server every morning at 06:20.
+// Start makes a discount promotion the Sales App applies by itself and
+// lowers the shop price; it steps up with the tiers and ends by itself
+// when the batch is sold or expired.
+window.clearancePage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [recs, cfgSnap] = await Promise.all([
+      getDocs(query(collection(_db, C('clearance')), orderBy('expiryDate'), limit(300))).catch(_soft(() => ({ docs: [] }), 'Clearance')),
+      getDoc(doc(_db, C('config'), 'clearance')).catch(_soft(() => null, 'Clearance settings'))]);
+    const cfg = Clearance.config(cfgSnap && cfgSnap.exists() ? cfgSnap.data() : {});
+    window.__clCfg = cfg;
+    const all = recs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const prop = all.filter(r => r.status === 'proposed'), live = all.filter(r => r.status === 'live');
+    const done = all.filter(r => ['ended', 'dismissed'].includes(r.status)).slice(-30).reverse();
+    const bdg = (c, t) => `<span class="badge ${c}">${t}</span>`;
+    const daysB = r => bdg(r.days <= 7 ? 'badge-red' : r.days <= 14 ? 'badge-yellow' : 'badge-gray', `${r.days} day(s)`);
+    const row = (r, btns) => `<tr><td><strong>${_esc(r.name)}</strong><div style="font-size:11px;color:var(--tx3)">${r.batchNo ? 'Batch ' + _esc(r.batchNo) + ' · ' : ''}expires ${_esc(r.expiryDate)}</div>${r.error ? `<div style="font-size:11px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
+      <td>${daysB(r)}</td><td style="text-align:right">${_qty(r.qty)}</td><td style="text-align:right">${fmt(r.price)}</td>
+      <td style="text-align:right">${fmt(r.clearPrice)}${r.belowCost ? `<div style="font-size:11px;color:var(--red)">below cost ${fmt(r.cost)}</div>` : ''}</td><td>${btns}</td></tr>`;
+    const head = '<thead><tr><th>Product</th><th>Left</th><th style="text-align:right">Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Clearance price</th><th></th></tr></thead>';
+    mc.innerHTML = `<div class="card"><div class="card-head"><div class="card-title">🏷️ Clearance</div></div>
+      <div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Stock close to its expiry date, sold at a discount before it has to be written off. Every morning the server proposes batches by the tiers below. Start makes a discount the Sales App applies by itself, lowers the shop price and tells the reps; it steps up at the next tier and ends by itself when the batch is sold or expired.</div>
+      <h4 style="margin:6px 0">To start (${prop.length})</h4>
+      ${prop.length ? `<div class="twrap"><table>${head}<tbody>${prop.map(r => row(r, `<input class="finp" id="clPct_${_esc(r.id)}" type="number" min="1" max="90" value="${r.suggestPct || r.pct}" style="width:64px;padding:3px 6px">% <button class="btn btn-primary" style="padding:3px 10px;font-size:12px" onclick="clAct('${_esc(r.id)}','start')">▶ Start</button> <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="clAct('${_esc(r.id)}','dismiss')">Not this one</button>`)).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">Nothing close to expiry.</div>'}
+      <h4 style="margin:14px 0 6px">On clearance now (${live.length})</h4>
+      ${live.length ? `<div class="twrap"><table>${head}<tbody>${live.map(r => row(r, `${bdg('badge-green', r.pct + '% off')} <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px" onclick="clAct('${_esc(r.id)}','stop')">■ Stop</button>`)).join('')}</tbody></table></div>` : '<div style="color:var(--tx3);font-size:13px;padding:8px 0">None.</div>'}
+      ${done.length ? `<h4 style="margin:14px 0 6px">Ended</h4><div style="font-size:12px;color:var(--tx3)">${done.map(r => `<div>${_esc(r.name)} ${r.batchNo ? '(' + _esc(r.batchNo) + ')' : ''}: ${_esc(r.status === 'dismissed' ? 'not cleared' : (r.endedReason || 'ended'))} ${_esc(String(r.endedAt || '').slice(0, 10))}</div>`).join('')}</div>` : ''}
+    </div>
+    <div class="card" style="margin-top:12px"><div class="card-head"><div class="card-title">⚙️ Tiers</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${[0, 1, 2].map(i => `<div class="fgrp" style="margin:0"><label class="flbl">From days before expiry</label><input class="finp" id="clD${i}" type="number" min="1" max="365" value="${(cfg.tiers[i] || {}).days || ''}" style="width:110px"></div><div class="fgrp" style="margin:0"><label class="flbl">% off</label><input class="finp" id="clP${i}" type="number" min="1" max="90" value="${(cfg.tiers[i] || {}).pct || ''}" style="width:80px"></div>`).join('')}</div>
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px"><input type="checkbox" id="clAuto" ${cfg.auto ? 'checked' : ''}> Start clearances by themselves (no need to press Start)</label>
+      <button class="btn btn-primary" onclick="clSaveCfg()">💾 Save tiers</button></div>`;
+  } catch (e) { mc.innerHTML = `<div class="card" style="padding:20px">Could not load clearance: ${_esc(e.message)}</div>`; }
+};
+window.clAct = async function(id, action) {
+  const patch = { action, actionBy: uid(), actionAt: new Date().toISOString() };
+  if (action === 'start') {
+    const pct = Math.round(Number(document.getElementById('clPct_' + id)?.value) || 0);
+    if (!(pct >= 1 && pct <= 90)) return showToast('The discount must be 1–90%', 'warn');
+    patch.actionPct = pct;
+  }
+  if (action === 'stop' && !confirm('Stop this clearance? The price goes back to normal.')) return;
+  try {
+    await updateDoc(doc(_db, C('clearance'), id), patch);
+    showToast(action === 'start' ? 'Starting the clearance…' : action === 'stop' ? 'Stopping…' : 'Left out', 'success');
+    setTimeout(() => clearancePage(), 3000);
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.clSaveCfg = async function() {
+  const tiers = Clearance.cleanTiers([0, 1, 2].map(i => ({ days: document.getElementById('clD' + i).value, pct: document.getElementById('clP' + i).value })));
+  if (!tiers.length) return showToast('Enter at least one tier', 'warn');
+  try {
+    await setDoc(doc(_db, C('config'), 'clearance'), { auto: document.getElementById('clAuto').checked, tiers, updatedBy: uid(), updatedAt: new Date().toISOString() });
+    showToast('Saved', 'success'); clearancePage();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+
 // ── 🚪 Leavers (/vendor/leaver.js) ──
 // Who is leaving, and what they still hold or owe: cash, shortages, advances,
 // outlets, routes, open orders, the van, approvals and company assets. The
@@ -10871,7 +11251,7 @@ window.leaversPage = async function() {
       if (p.closedAt) return bdg('badge-gray', 'Account closed');
       if (p.daysLeft < 0) return bdg('badge-gray', 'Has left');
       if (p.daysLeft === 0) return bdg('badge-red', 'Last day today');
-      return bdg(p.daysLeft <= 3 ? 'badge-red' : 'badge-amber', `${p.daysLeft} day(s) left`);
+      return bdg(p.daysLeft <= 3 ? 'badge-red' : 'badge-yellow', `${p.daysLeft} day(s) left`);
     };
     const openTxt = p => p.open == null ? '<span style="color:var(--tx3)">Not checked yet</span>' : p.open ? `<strong style="color:var(--red)">${p.open} open</strong>` : '<span style="color:var(--grn)">All handed back</span>';
     const rows = j.people.map(p => `<tr><td><strong>${_esc(p.name)}</strong><div style="font-size:11px;color:var(--tx3)">${_esc(p.position)}</div></td>

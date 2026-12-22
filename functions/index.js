@@ -579,6 +579,7 @@ async function _reconcileStock(status, items, ordId, eventTime, nowIso, warehous
 }
 
 const SS = require('./supply-stop');
+const ONB = require('./onboarding');
 const ETA = require('./delivery-eta');
 
 // Credit outlets: hold a salesman's order that would take the outlet past
@@ -594,10 +595,13 @@ async function _creditHold(order, zid) {
   // Too many broken payment promises, with "hold credit orders" on (promise to pay).
   const ph = order.outletId ? await db().doc(`${erp.erpCol('promise_holds')}/${order.outletId}`).get().catch(() => null) : null;
   const broken = ph && ph.exists && ph.data().hold === true ? ph.data() : null;
-  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken) return null;
+  if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken && outlet.creditStatus !== 'pending') return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
   if (role === 'admin' || role === 'sub_admin') return null;
+  // Credit applied for but not decided yet (functions/onboarding.js).
+  const notYet = ONB.pendingHold(outlet, order.total);
+  if (notYet) return notYet;
   const [ords, cols, cns] = await Promise.all([
     db().collection('orders').where('outletId', '==', order.outletId).get(),
     db().collection('collections').where('outletId', '==', order.outletId).get(),
@@ -4581,6 +4585,49 @@ exports.firestoreBackupNow = functions.firestore.document(`${erp.erpCol('config'
   const a = ch.after.exists ? ch.after.data() : {}, b = ch.before.exists ? ch.before.data() : {};
   return a.runNowAt && a.runNowAt !== b.runNowAt ? _runBackup('manual') : null;
 });
+// BACKUP CHECK (functions/backup-check.js): every morning, that last night's
+// export finished and its files are complete; a problem is pushed.
+const BKC = require('./backup-check');
+async function _bkOne(label, enabled, run, prevBytes) {
+  let op = null, files = null, filesError = '';
+  if (enabled && run && run.ok && run.operation) {
+    try {
+      const client = new (require('@google-cloud/firestore').v1.FirestoreAdminClient)();
+      const o = await client.checkExportDocumentsProgress(run.operation);
+      const md = o.metadata || {};
+      op = { done: !!o.done, error: o.error && o.error.message ? o.error.message : '', documents: Number((md.progressDocuments || {}).completedWork) || 0 };
+    } catch (e) { console.warn('[backup check] operation', label, e.message); op = null; }
+    const where = BKC.pathOf(run.to);
+    if (where && op && op.done) {
+      try {
+        const [list] = await admin.storage().bucket(where.bucket).getFiles({ prefix: where.prefix });
+        files = BKC.summarize(list.map((f) => ({ name: f.name, size: Number(f.metadata && f.metadata.size) || 0 })));
+      } catch (e) { console.warn('[backup check] files', label, e.message); files = null; filesError = e.message; }
+    }
+  }
+  return { ...BKC.evaluate({ label, enabled, run, op, files, filesError, prevBytes, now: new Date().toISOString() }), bytes: files ? files.bytes : 0 };
+}
+async function _backupCheck(reason) {
+  const cfg = (await BACKUP_CFG().get()).data() || {};
+  const prev = cfg.check || {};
+  const erpR = await _bkOne('ERP', !!cfg.enabled, cfg.lastRun, prev.erpBytes);
+  const shopR = await _bkOne('Website', !!cfg.shopEnabled, cfg.lastShopRun, prev.shopBytes);
+  const nowIso = new Date().toISOString();
+  const res = BKC.combine([erpR, shopR], nowIso);
+  const check = { ...res, reason, erpBytes: erpR.ok && erpR.bytes ? erpR.bytes : (prev.erpBytes || 0), shopBytes: shopR.ok && shopR.bytes ? shopR.bytes : (prev.shopBytes || 0) };
+  await BACKUP_CFG().set({ check }, { merge: true });
+  await db().doc(`${erp.erpCol('backup_checks')}/${_todayLocal()}`).set(check);
+  if (!res.ok) {
+    await _sendPush(await _getAdminTokens(null), '⚠️ Backup problem', res.problems[0] + (res.problems.length > 1 ? ` (+${res.problems.length - 1} more)` : ''),
+      { screen: 'settings', type: 'backup_check' }).catch(() => {});
+  }
+  return check;
+}
+exports.backupCheckDaily = functions.pubsub.schedule('15 8 * * *').timeZone(LOC.timeZone).onRun(() => _backupCheck('daily'));
+exports.backupCheckNow = functions.firestore.document(`${erp.erpCol('config')}/backup`).onUpdate((ch) => {
+  const a = ch.after.data() || {}, b = ch.before.data() || {};
+  return a.checkNowAt && a.checkNowAt !== b.checkNowAt ? _backupCheck('manual') : null;
+});
 
 // ═══════════════════════════════════════════════════════════════
 // ADMIN SIGN-IN CODES (functions/otp.js). The owner and admins confirm each
@@ -5970,6 +6017,226 @@ exports.myJobsMorning = functions.pubsub.schedule('0 8 * * *').timeZone(LOC.time
   console.log(`[myJobs] morning push to ${sent}`);
   return null;
 });
+
+// ─────────────────────────────────────────────────────────────
+// EXPIRY CLEARANCE (functions/clearance.js): stock close to expiry sold at a
+// discount. clearanceDaily proposes, steps up and ends clearances;
+// clearanceAction runs Start / Stop pressed in ERP → 🏷️ Clearance. A live
+// clearance is a normal discount promotion (root promotions) and a lower
+// promo price on the shop.
+// ─────────────────────────────────────────────────────────────
+const CL = require('./clearance');
+const _CL_COL = () => db().collection(erp.erpCol('clearance'));
+
+// The shop's promo price for this product: set (keeping what it was) or put back.
+async function _clShop(c, pct, prev) {
+  const cfg = await _shopCfg().catch(() => null);
+  if (!cfg || !cfg.enabled || !cfg.projectId || !c.productId) return null;
+  const snap = await _shopDb(cfg.projectId).collection('products').where('erpProductId', '==', c.productId).limit(1).get().catch(() => null);
+  if (!snap || snap.empty) return null;
+  const ref = snap.docs[0].ref, p = snap.docs[0].data();
+  if (pct == null) { // put back
+    if (prev && prev.id === ref.id) await ref.update({ promoPrice: prev.promoPrice > 0 ? prev.promoPrice : FieldValue.delete() });
+    return null;
+  }
+  const promo = CL.shopPromo(p.retailPrice, prev ? prev.promoPrice : p.promoPrice, pct);
+  if (promo == null) return prev || { id: ref.id, promoPrice: Number(p.promoPrice) || 0 };
+  await ref.update({ promoPrice: promo });
+  return prev || { id: ref.id, promoPrice: Number(p.promoPrice) || 0 };
+}
+
+async function _clStart(ref, c, pct, by) {
+  if (!c.productId) { await ref.update({ status: 'proposed', error: 'No Sales App product matches this stock item.' }); return; }
+  const promo = await db().collection('promotions').add(CL.promotion(c, pct, _todayLocal(), by));
+  const shopPrev = await _clShop(c, pct, null).catch((e) => { console.warn('[clearance] shop', e.message); return null; });
+  await ref.update({ status: 'live', pct, promoId: promo.id, shopPrev: shopPrev || null, startedAt: new Date().toISOString(), startedBy: by.uid, startedByName: by.name || '', error: FieldValue.delete() });
+  const reps = await db().collection('users').where('role', 'in', ['sales_rep', 'sub_admin']).get().catch(() => ({ docs: [] }));
+  const t = CL.pushText(c, pct);
+  await _sendPush(await _aaTokens(reps.docs.filter((d) => (d.data().status || 'active') === 'active').map((d) => d.id)), t.title, t.body, { screen: 'neworder', type: 'clearance', notifId: `clearance-${ref.id}-${pct}` }).catch(() => {});
+}
+
+async function _clStop(ref, rec, why, by) {
+  if (rec.promoId) await db().doc(`promotions/${rec.promoId}`).update({ active: false, endedAt: new Date().toISOString(), endedReason: why }).catch(() => {});
+  if (rec.shopPrev) await _clShop(rec, null, rec.shopPrev).catch((e) => console.warn('[clearance] shop', e.message));
+  await ref.update({ status: 'ended', endedAt: new Date().toISOString(), endedReason: why, endedBy: (by && by.uid) || 'server' });
+}
+
+async function _clearanceRun() {
+  const today = _todayLocal();
+  const [cfgSnap, inv, bat, prods, recs] = await Promise.all([
+    db().doc(`${erp.erpCol('config')}/clearance`).get().catch(() => null),
+    db().collection(erp.erpCol('inventory')).get(),
+    db().collection(erp.erpCol('batches')).where('qty', '>', 0).get(),
+    db().collection('products').get(),
+    _CL_COL().where('status', 'in', ['proposed', 'live']).get(),
+  ]);
+  const cfg = cfgSnap && cfgSnap.exists ? cfgSnap.data() : {};
+  const list = CL.candidates({ today, cfg, inventory: inv.docs.map((d) => ({ id: d.id, ...d.data() })), batches: bat.docs.map((d) => d.data()),
+    products: prods.docs.map((d) => ({ id: d.id, ...d.data() })) });
+  const now = Object.fromEntries(list.map((c) => [c.id, c]));
+  const open = Object.fromEntries(recs.docs.map((d) => [d.id, d]));
+  const robot = { uid: 'server', name: 'Automatic clearance' };
+  let proposed = 0;
+  for (const c of list) {
+    if (open[c.id]) continue;
+    const old = await _CL_COL().doc(c.id).get();
+    if (old.exists) continue; // ended or dismissed before: not proposed again
+    const act = CL.next(null, c, cfg);
+    await _CL_COL().doc(c.id).set({ ...c, status: 'proposed', proposedAt: new Date().toISOString() });
+    proposed++;
+    if (act === 'start') await _clStart(_CL_COL().doc(c.id), c, c.pct, robot);
+  }
+  for (const [id, d] of Object.entries(open)) {
+    const rec = d.data(), c = now[id] || null, act = CL.next(rec, c, cfg);
+    if (c) await d.ref.update({ qty: c.qty, days: c.days, suggestPct: c.pct, price: c.price, clearPrice: c.clearPrice, belowCost: c.belowCost });
+    if (act === 'end') await _clStop(d.ref, rec, c ? 'ended' : 'Sold out or expired', null);
+    else if (act === 'start') await _clStart(d.ref, { ...rec, ...c }, c.pct, robot);
+    else if (act === 'bump') {
+      if (rec.promoId) await db().doc(`promotions/${rec.promoId}`).update({ pct: c.pct });
+      const shopPrev = await _clShop({ ...rec, ...c }, c.pct, rec.shopPrev).catch(() => rec.shopPrev || null);
+      await d.ref.update({ pct: c.pct, shopPrev: shopPrev || null, bumpedAt: new Date().toISOString() });
+    }
+  }
+  if (proposed && !CL.config(cfg).auto) {
+    const heads = (await _aaStaff()).filter((s) => (!s.status || s.status === 'active') && ['warehouse_manager', 'head_of_sales', 'director'].includes(s.role));
+    await _sendPush(await _aaTokens(heads.map((s) => s.uid)), `🏷️ ${proposed} batch(es) to clear before they expire`, 'ERP → Clearance: start the discount.', { screen: 'clearance', type: 'clearance' }).catch(() => {});
+  }
+  console.log(`[clearance] ${today}: ${list.length} near expiry, ${proposed} new`);
+  return { today, count: list.length, proposed };
+}
+
+exports.clearanceDaily = functions.pubsub.schedule('20 6 * * *').timeZone(LOC.timeZone).onRun(() => _clearanceRun());
+
+// Start / Stop / Dismiss pressed in the ERP (action, actionBy, actionAt, actionPct).
+exports.clearanceAction = functions.firestore.document(`${erp.erpCol('clearance')}/{id}`).onUpdate(async (ch) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (!a.actionAt || a.actionAt === b.actionAt) return null;
+  const p = await _staffProfile(a.actionBy);
+  const ok = (!p.status || p.status === 'active') && (AR.isOwner(p) || ['admin', 'super_admin', 'director', 'head_of_sales', 'warehouse_manager'].includes(p.role));
+  if (!ok) { await ch.after.ref.update({ error: 'Not allowed' }); return null; }
+  const by = { uid: a.actionBy, name: p.name || p.email || '' };
+  const pct = Math.round(Number(a.actionPct) || a.suggestPct || a.pct || 0);
+  if (a.action === 'start' && a.status === 'proposed') {
+    if (!(pct >= 1 && pct <= CL.MAX_PCT)) { await ch.after.ref.update({ error: `The discount must be 1–${CL.MAX_PCT}%.` }); return null; }
+    await _clStart(ch.after.ref, { ...a, id: ch.after.id }, pct, by);
+  } else if (a.action === 'stop' && a.status === 'live') await _clStop(ch.after.ref, a, 'Stopped by ' + by.name, by);
+  else if (a.action === 'dismiss' && a.status === 'proposed') await ch.after.ref.update({ status: 'dismissed', endedAt: new Date().toISOString(), endedBy: by.uid });
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// NEW OUTLET CREDIT APPLICATION (functions/onboarding.js): the rep applies
+// with documents; the server scores it and looks for the same business
+// elsewhere; Finance decides in ERP → 🆕 Credit applications; the server
+// changes the outlet and tells the rep. Until then credit orders are held.
+// ─────────────────────────────────────────────────────────────
+const _ONB_COL = () => db().collection(erp.erpCol('credit_applications'));
+const _ONB_DECIDERS = ['finance', 'head_of_accounts', 'director', 'admin', 'super_admin'];
+
+async function _onbHistory(app, outletId) {
+  const all = await db().collection('outlets').get();
+  const same = ONB.sameBusiness(app, all.docs.map((d) => ({ id: d.id, ...d.data() })), outletId);
+  let owes = 0, overdue = 0, writtenOff = 0;
+  const matches = [];
+  for (const o of same.slice(0, 5)) {
+    const [ords, cols] = await Promise.all([
+      db().collection('orders').where('outletId', '==', o.id).get(),
+      db().collection('collections').where('outletId', '==', o.id).get()]);
+    const p = { orders: ords.docs.map((d) => d.data()), collections: cols.docs.map((d) => d.data()), outlet: o, today: _todayLocal() };
+    const dues = OA.outletDues(p), late = OA.overdue(p);
+    owes += dues.due; overdue += late ? late.overdueAmount : 0; writtenOff += _num(o.writtenOff);
+    matches.push({ id: o.id, name: String(o.name || '').slice(0, 80), owes: dues.due, overdue: late ? late.overdueAmount : 0, writtenOff: _num(o.writtenOff), paymentType: o.paymentType || '' });
+  }
+  return { outlets: same.length, owes: Math.round(owes * 100) / 100, overdue: Math.round(overdue * 100) / 100, writtenOff, matches };
+}
+
+exports.creditApplicationNew = functions.firestore.document(`${erp.erpCol('credit_applications')}/{outletId}`).onCreate(async (snap, ctx) => {
+  const app = snap.data();
+  const h = await _onbHistory(app, ctx.params.outletId).catch((e) => { console.warn('[onboarding]', e.message); return { outlets: 0, matches: [] }; });
+  const s = ONB.score(app, h);
+  await snap.ref.update({ check: { ...s, history: h, at: new Date().toISOString() } });
+  const fin = (await _aaStaff()).filter((x) => (!x.status || x.status === 'active') && ['finance', 'head_of_accounts'].includes(x.role));
+  await _sendPush(await _aaTokens(fin.map((x) => x.uid)), '🆕 Credit application', `${String(app.company || app.outletName || 'An outlet').slice(0, 60)} asks for ${app.requestedLimit} credit. Score ${s.score}/100.`,
+    { screen: 'creditApps', type: 'credit_application' }).catch(() => {});
+  return null;
+});
+
+exports.creditApplicationDecided = functions.firestore.document(`${erp.erpCol('credit_applications')}/{outletId}`).onUpdate(async (ch, ctx) => {
+  const a = ch.after.data(), b = ch.before.data();
+  if (!a.decidedAt || a.decidedAt === b.decidedAt || a.status !== 'pending') return null;
+  const p = await _staffProfile(a.decidedBy);
+  const ok = (!p.status || p.status === 'active') && (AR.isOwner(p) || _ONB_DECIDERS.includes(p.role));
+  const d = { decision: a.decision, limit: a.decisionLimit, term: a.decisionTerm, note: a.decisionNote };
+  const bad = !ok ? 'Not allowed' : ONB.decisionProblem(d);
+  if (bad) { await ch.after.ref.update({ error: bad, decidedAt: FieldValue.delete() }); return null; }
+  const nowIso = new Date().toISOString();
+  const patch = { ...ONB.outletPatch(d, a.decidedBy, nowIso), updatedAt: nowIso };
+  const id = ctx.params.outletId;
+  const refs = [db().doc(`outlets/${id}`)];
+  (await db().collection('zones').get().catch(() => ({ docs: [] }))).docs.forEach((z) => refs.push(db().doc(`zones/${z.id}/outlets/${id}`)));
+  for (const r of refs) { const s = await r.get(); if (s.exists) await r.update(patch); }
+  await ch.after.ref.update({ status: d.decision === 'approve' ? 'approved' : d.decision === 'cash' ? 'cash' : 'rejected', decidedByName: p.name || p.email || '', error: FieldValue.delete() });
+  const msg = d.decision === 'approve' ? `Credit approved: ${Math.round(Number(d.limit))}, ${d.term === 'bill_to_bill' ? 'bill to bill' : d.term + ' days'}. Held orders can now be approved.`
+    : d.decision === 'cash' ? `Cash only for now: ${String(d.note || '').slice(0, 120)}` : `Credit turned down: ${String(d.note || '').slice(0, 120)}`;
+  await _sendPush(await _getTokenForUid(a.createdBy, null), `🆕 ${String(a.company || a.outletName || 'Outlet').slice(0, 60)}`, msg, { screen: 'outlets', type: 'credit_application' }).catch(() => {});
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// PRICE CHANGES WITH NOTICE (functions/price-notice.js): planned price
+// changes; a WhatsApp notice to the outlets that buy the product, a push
+// to the reps, and the catalog price changed on the day.
+// ─────────────────────────────────────────────────────────────
+const PN = require('./price-notice');
+
+async function _priceChangeRun() {
+  const today = _todayLocal(), nowIso = new Date().toISOString();
+  const [snap, cfgSnap] = await Promise.all([
+    db().collection(erp.erpCol('price_changes')).where('status', '==', 'scheduled').get(),
+    db().doc(`${erp.erpCol('config')}/priceNotice`).get().catch(() => null)]);
+  const cfg = PN.config(cfgSnap && cfgSnap.exists ? cfgSnap.data() : {});
+  const changes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const work = PN.due(changes, today, cfg);
+  let applied = 0, notices = 0;
+  // On the day: change the catalog price (price history records it).
+  for (const c of work.apply) {
+    const ref = db().doc(`products/${c.productId}`);
+    const p = await ref.get();
+    if (!p.exists) { await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ status: 'cancelled', error: 'The product no longer exists', appliedAt: nowIso }); continue; }
+    await ref.update({ price: Math.round(Number(c.newPrice) * 100) / 100, priceChangeId: c.id, updatedAt: nowIso });
+    await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ status: 'applied', appliedAt: nowIso, priceBefore: Number(p.data().price) || 0 });
+    applied++;
+  }
+  // The notice: one message per outlet with all its coming changes.
+  if (work.notify.length) {
+    const waCfg = (await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null));
+    const waOk = !!(waCfg && waCfg.exists && waCfg.data().enabled) && (await _waOn());
+    const company = (waCfg && waCfg.exists && waCfg.data().senderName) || 'ST Fresh Mart';
+    if (waOk) {
+      const ords = await db().collection('orders').where('date', '>=', PN.addDays(today, -cfg.lookbackDays)).get();
+      const who = PN.buyers(ords.docs.map((d) => d.data()), work.notify.map((c) => c.productId), today, cfg.lookbackDays);
+      for (const [outletId, pids] of Object.entries(who)) {
+        const o = await _outletAnywhere(outletId).catch(() => null);
+        if (!o || o.status === 'inactive' || o.deleted || o.whatsappOptOut) continue;
+        const to = payRem.phoneOf(o.whatsapp || o.phone);
+        if (!to) continue;
+        const list = work.notify.filter((c) => pids.includes(c.productId));
+        const id = `pricenotice_${String(outletId).replace(/[^A-Za-z0-9_-]/g, '')}_${today}`.slice(0, 200);
+        await db().doc(`waOutbox/${id}`).create({ to, text: PN.message(o, list, company, cfg.lang), event: 'priceNotice', orderId: '', orderNo: '', outletId,
+          outletName: String(o.name || '').slice(0, 80), status: 'pending', attempts: 0, createdAt: nowIso }).then(() => { notices++; }, (e) => { if (e.code !== 6) console.warn('[price notice]', outletId, e.message); });
+      }
+    }
+    for (const c of work.notify) await db().doc(`${erp.erpCol('price_changes')}/${c.id}`).update({ noticeSentAt: nowIso, noticeByWhatsApp: waOk });
+    const reps = await db().collection('users').where('role', 'in', ['sales_rep', 'sub_admin']).get().catch(() => ({ docs: [] }));
+    const first = work.notify[0];
+    await _sendPush(await _aaTokens(reps.docs.filter((d) => (d.data().status || 'active') === 'active').map((d) => d.id)),
+      `📣 ${work.notify.length} price change(s) coming`, `${first.productName}: ${PN.tag(first)}${work.notify.length > 1 ? ` and ${work.notify.length - 1} more` : ''}. Outlets have been told.`,
+      { screen: 'neworder', type: 'price_notice' }).catch(() => {});
+  }
+  console.log(`[price changes] ${today}: ${applied} applied, ${work.notify.length} announced, ${notices} WhatsApp`);
+  return { applied, announced: work.notify.length, notices };
+}
+exports.priceChangeDaily = functions.pubsub.schedule('5 7 * * *').timeZone(LOC.timeZone).onRun(() => _priceChangeRun());
 
 // ─────────────────────────────────────────────────────────────
 // LEAVER CHECKLIST (functions/leaver.js): what a person who is leaving still
