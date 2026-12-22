@@ -2984,6 +2984,11 @@ service cloud.firestore {
         && request.resource.data.decidedAt is string;
       allow delete: if false;
     }
+    // 🔍 Backup check results, one a day (functions/backup-check.js): server only.
+    match /stsb_backup_checks/{day} {
+      allow read: if isStsbERPAdmin();
+      allow write: if false;
+    }
     // 📣 Price changes with notice (functions/price-notice.js): the Head of
     // Sales, the Director or an ERP admin plans them; reps read them (the
     // order screen shows what is coming); the server announces and applies.

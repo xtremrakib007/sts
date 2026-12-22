@@ -4585,6 +4585,49 @@ exports.firestoreBackupNow = functions.firestore.document(`${erp.erpCol('config'
   const a = ch.after.exists ? ch.after.data() : {}, b = ch.before.exists ? ch.before.data() : {};
   return a.runNowAt && a.runNowAt !== b.runNowAt ? _runBackup('manual') : null;
 });
+// BACKUP CHECK (functions/backup-check.js): every morning, that last night's
+// export finished and its files are complete; a problem is pushed.
+const BKC = require('./backup-check');
+async function _bkOne(label, enabled, run, prevBytes) {
+  let op = null, files = null, filesError = '';
+  if (enabled && run && run.ok && run.operation) {
+    try {
+      const client = new (require('@google-cloud/firestore').v1.FirestoreAdminClient)();
+      const o = await client.checkExportDocumentsProgress(run.operation);
+      const md = o.metadata || {};
+      op = { done: !!o.done, error: o.error && o.error.message ? o.error.message : '', documents: Number((md.progressDocuments || {}).completedWork) || 0 };
+    } catch (e) { console.warn('[backup check] operation', label, e.message); op = null; }
+    const where = BKC.pathOf(run.to);
+    if (where && op && op.done) {
+      try {
+        const [list] = await admin.storage().bucket(where.bucket).getFiles({ prefix: where.prefix });
+        files = BKC.summarize(list.map((f) => ({ name: f.name, size: Number(f.metadata && f.metadata.size) || 0 })));
+      } catch (e) { console.warn('[backup check] files', label, e.message); files = null; filesError = e.message; }
+    }
+  }
+  return { ...BKC.evaluate({ label, enabled, run, op, files, filesError, prevBytes, now: new Date().toISOString() }), bytes: files ? files.bytes : 0 };
+}
+async function _backupCheck(reason) {
+  const cfg = (await BACKUP_CFG().get()).data() || {};
+  const prev = cfg.check || {};
+  const erpR = await _bkOne('ERP', !!cfg.enabled, cfg.lastRun, prev.erpBytes);
+  const shopR = await _bkOne('Website', !!cfg.shopEnabled, cfg.lastShopRun, prev.shopBytes);
+  const nowIso = new Date().toISOString();
+  const res = BKC.combine([erpR, shopR], nowIso);
+  const check = { ...res, reason, erpBytes: erpR.ok && erpR.bytes ? erpR.bytes : (prev.erpBytes || 0), shopBytes: shopR.ok && shopR.bytes ? shopR.bytes : (prev.shopBytes || 0) };
+  await BACKUP_CFG().set({ check }, { merge: true });
+  await db().doc(`${erp.erpCol('backup_checks')}/${_todayLocal()}`).set(check);
+  if (!res.ok) {
+    await _sendPush(await _getAdminTokens(null), '⚠️ Backup problem', res.problems[0] + (res.problems.length > 1 ? ` (+${res.problems.length - 1} more)` : ''),
+      { screen: 'settings', type: 'backup_check' }).catch(() => {});
+  }
+  return check;
+}
+exports.backupCheckDaily = functions.pubsub.schedule('15 8 * * *').timeZone(LOC.timeZone).onRun(() => _backupCheck('daily'));
+exports.backupCheckNow = functions.firestore.document(`${erp.erpCol('config')}/backup`).onUpdate((ch) => {
+  const a = ch.after.data() || {}, b = ch.before.data() || {};
+  return a.checkNowAt && a.checkNowAt !== b.checkNowAt ? _backupCheck('manual') : null;
+});
 
 // ═══════════════════════════════════════════════════════════════
 // ADMIN SIGN-IN CODES (functions/otp.js). The owner and admins confirm each

@@ -8700,8 +8700,22 @@ async function _backupCard() {
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bkShopOn" ${b.shopEnabled ? 'checked' : ''}> Nightly backup of the website</label>
       <input class="finp" id="bkShopProject" style="width:auto;min-width:160px" placeholder="project, e.g. stfreshperak" value="${_esc(b.shopProject || 'stfreshperak')}">
       <input class="finp" id="bkShopBucket" style="width:auto;min-width:220px" placeholder="bucket, e.g. stfreshperak-backups" value="${_esc(b.shopBucket || '')}"></div>
-    ${_bkLine(b.lastShopRun)}`;
+    ${_bkLine(b.lastShopRun)}
+    ${_bkCheckLine(b.check)}`;
 }
+// The morning check that last night's export finished and is complete (functions/backup-check.js).
+function _bkCheckLine(c) {
+  const head = '<div style="font-weight:700;margin:14px 0 6px">🔍 Backup check</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Every morning at 08:15: did last night\'s export finish, are its files in the bucket, is it about the usual size. A problem is sent to the owner and admins.</div>';
+  const btn = '<button class="btn btn-ghost" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="bkCheckNow()">Check now</button>';
+  if (!c) return head + '<div style="font-size:12px;color:var(--tx3)">Not checked yet.</div>' + btn;
+  const when = _esc(String(c.at || '').replace('T', ' ').slice(0, 16));
+  if (c.ok) return head + `<div style="font-size:12px;color:var(--acc)">${(c.notes || []).map(_esc).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
+  return head + `<div style="font-size:12px;color:var(--red)">${(c.problems || []).map(p => '⚠️ ' + _esc(p)).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
+}
+window.bkCheckNow = async function() {
+  try { await setDoc(doc(_db, C('config'), 'backup'), { checkNowAt: new Date().toISOString() }, { merge: true }); showToast('Checking — the result shows here in a minute', 'success'); setTimeout(_backupCard, 15000); }
+  catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 function _bkLine(r) {
   return `<div style="font-size:12px;margin-top:8px;color:${!r ? 'var(--tx3)' : r.ok ? 'var(--acc)' : 'var(--red)'}">${!r ? 'No backup yet.' : r.ok ? `✅ Last backup ${_esc(String(r.at).replace('T', ' ').slice(0, 16))} → ${_esc(r.to)}` : `❌ Last backup failed ${_esc(String(r.at).replace('T', ' ').slice(0, 16))}: ${_esc(r.error)}`}</div>`;
 }
