@@ -8705,12 +8705,12 @@ async function _backupCard() {
 }
 // The morning check that last night's export finished and is complete (functions/backup-check.js).
 function _bkCheckLine(c) {
-  const head = '<div style="font-weight:700;margin:14px 0 6px">🔍 Backup check</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Every morning at 08:15: did last night\'s export finish, are its files in the bucket, is it about the usual size. A problem is sent to the owner and admins.</div>';
+  const head = '<div style="font-weight:700;margin:14px 0 6px">🔍 Backup check</div><div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Every morning at 08:15: did the export of last night finish, are its files in the bucket, is it about the usual size. A problem is sent to the owner and admins.</div>';
   const btn = '<button class="btn btn-ghost" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="bkCheckNow()">Check now</button>';
   if (!c) return head + '<div style="font-size:12px;color:var(--tx3)">Not checked yet.</div>' + btn;
   const when = _esc(String(c.at || '').replace('T', ' ').slice(0, 16));
   if (c.ok) return head + `<div style="font-size:12px;color:var(--acc)">${(c.notes || []).map(_esc).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
-  return head + `<div style="font-size:12px;color:var(--red)">${(c.problems || []).map(p => '⚠️ ' + _esc(p)).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
+  return head + `<div style="font-size:12px;color:var(--red)">⚠️ ${(c.problems || []).map(_esc).join('<br>')}<div style="color:var(--tx3)">Checked ${when}</div></div>` + btn;
 }
 window.bkCheckNow = async function() {
   try { await setDoc(doc(_db, C('config'), 'backup'), { checkNowAt: new Date().toISOString() }, { merge: true }); showToast('Checking — the result shows here in a minute', 'success'); setTimeout(_backupCard, 15000); }
@@ -11049,7 +11049,7 @@ window.priceChangesPage = async function() {
     const all = chs.docs.map(d => ({ id: d.id, ...d.data() }));
     const soon = all.filter(c => c.status === 'scheduled').sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
     const past = all.filter(c => c.status !== 'scheduled').slice(0, 40);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = _localDate();
     const st = (c) => {
       if (c.status === 'applied') return '<span class="badge badge-green">Changed</span>';
       if (c.status === 'cancelled') return '<span class="badge badge-gray">Cancelled</span>';
@@ -11090,7 +11090,7 @@ window.pnSave = async function() {
   const c = { productId: p ? p.id : '', productName: p ? String(p.name || '').slice(0, 120) : '', unit: p ? String(p.unit || '').slice(0, 20) : '', oldPrice: p ? Number(p.price) || 0 : 0,
     newPrice: Math.round(Number(document.getElementById('pnPrice').value) * 100) / 100, effectiveDate: document.getElementById('pnDate').value,
     notify: document.getElementById('pnNotify').checked, reason: document.getElementById('pnReason').value.trim().slice(0, 200) };
-  const bad = PriceNotice.problem(c, new Date().toISOString().slice(0, 10));
+  const bad = PriceNotice.problem(c, _localDate());
   if (bad) return showToast(bad, 'warn');
   try {
     await addDoc(collection(_db, C('price_changes')), { ...c, status: 'scheduled', createdBy: uid(), createdByName: _user?.name || '', createdAt: new Date().toISOString() });

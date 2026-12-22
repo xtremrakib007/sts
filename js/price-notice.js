@@ -24,7 +24,9 @@
   const r2 = (v) => Math.round(num(v) * 100) / 100;
   const str = (v) => (v == null ? '' : String(v)).trim();
   const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d));
-  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  // A calendar date from a UTC-midnight time (date arithmetic, not the clock).
+  const ymd = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; };
+  const addDays = (d, n) => ymd(Date.parse(d + 'T00:00:00Z') + n * 864e5);
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const BULAN = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
   const DEFAULTS = { noticeDays: 7, lang: 'en', lookbackDays: 90 };

@@ -66,7 +66,7 @@
     if (str(a.bankRef)) { s += 5; why.push('Bank reference given (+5)'); }
     if (num(h.writtenOff) > 0) { s -= 40; why.push(`Same business had ${num(h.writtenOff).toFixed(2)} written off (−40)`); }
     if (num(h.overdue) > 0) { s -= 25; why.push(`Same business is overdue ${num(h.overdue).toFixed(2)} now (−25)`); }
-    else if (num(h.outlets) > 0 && num(h.owes) >= 0) { s += 10; why.push('Same business already buys and is up to date (+10)'); }
+    else if (num(h.outlets) > 0 && !(num(h.writtenOff) > 0)) { s += 10; why.push('Same business already buys and is up to date (+10)'); }
     s = Math.max(0, Math.min(100, s));
     const base = BASE[str(a.businessType)] || BASE.other;
     const factor = s >= 80 ? 1.5 : s >= 60 ? 1 : s >= 40 ? 0.5 : 0;

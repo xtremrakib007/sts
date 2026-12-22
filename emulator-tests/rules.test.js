@@ -2765,3 +2765,117 @@ describe('Leavers: the checklist is the server\'s; HR, the Director and admins r
     await assertFails(setDoc(doc(as('dirL'), 'stsb_leavers/x'), { uid: 'x' }));
   });
 });
+
+describe('Stops and loading: the Distribution In-charge sets the stop order and the depot', () => {
+  test('stop numbers and the depot', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'stsb_users/dicS'), { role: 'dic', status: 'active' });
+      await setDoc(doc(d, 'stsb_users/finS'), { role: 'finance', status: 'active' });
+      await setDoc(doc(d, 'stsb_orders/so1'), { status: 'processing', deliveryStatus: 'assigned', total: 10 });
+    });
+    const stop = (n) => ({ stopNo: n, stopPlannedAt: 'now', stopPlannedBy: 'dicS', updatedAt: 'now' });
+    await assertSucceeds(updateDoc(doc(as('dicS'), 'stsb_orders/so1'), stop(3)));
+    await assertFails(updateDoc(doc(as('dicS'), 'stsb_orders/so1'), stop(0)), 'from 1');
+    await assertFails(updateDoc(doc(as('dicS'), 'stsb_orders/so1'), stop(1.5)), 'whole numbers');
+    await assertFails(updateDoc(doc(as('dicS'), 'stsb_orders/so1'), { ...stop(2), total: 1 }), 'only the stop');
+    await assertFails(updateDoc(doc(as('finS'), 'stsb_orders/so1'), stop(2)), 'not Finance');
+    const depot = { depotLat: 4.6, depotLng: 101.1, updatedBy: 'dicS', updatedAt: 'now' };
+    await assertSucceeds(setDoc(doc(as('dicS'), 'stsb_config/loadOrder'), depot));
+    await assertFails(setDoc(doc(as('dicS'), 'stsb_config/loadOrder'), { ...depot, depotLat: 95 }), 'a real latitude');
+    await assertFails(setDoc(doc(as('finS'), 'stsb_config/loadOrder'), depot));
+    await assertSucceeds(getDoc(doc(as('dicS'), 'stsb_config/loadOrder')));
+  });
+});
+
+describe('Expiry clearance: the server proposes; Start, Stop and Dismiss are pressed in the ERP', () => {
+  test('who presses what', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['whC', 'warehouse_manager'], ['hsC', 'head_of_sales'], ['finC', 'finance']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'stsb_clearance/i1__A'), { status: 'proposed', pct: 30, qty: 10 });
+    });
+    const press = (by, extra = {}) => ({ action: 'start', actionBy: by, actionAt: 'now', actionPct: 30, ...extra });
+    await assertSucceeds(updateDoc(doc(as('whC'), 'stsb_clearance/i1__A'), press('whC')));
+    await assertSucceeds(updateDoc(doc(as('hsC'), 'stsb_clearance/i1__A'), press('hsC', { action: 'stop', actionAt: 'later' })));
+    await assertFails(updateDoc(doc(as('whC'), 'stsb_clearance/i1__A'), press('whC', { actionPct: 95 })), 'at most 90%');
+    await assertFails(updateDoc(doc(as('whC'), 'stsb_clearance/i1__A'), press('hsC')), 'in their own name');
+    await assertFails(updateDoc(doc(as('whC'), 'stsb_clearance/i1__A'), { ...press('whC'), status: 'live' }), 'the status is the server\'s');
+    await assertFails(updateDoc(doc(as('finC'), 'stsb_clearance/i1__A'), press('finC')), 'not Finance');
+    await assertFails(setDoc(doc(as('whC'), 'stsb_clearance/new'), { status: 'proposed' }), 'proposals come from the server');
+    await assertFails(getDoc(doc(as('finC'), 'stsb_clearance/i1__A')));
+    const tiers = { auto: true, tiers: [{ days: 30, pct: 15 }], updatedBy: 'hsC', updatedAt: 'now' };
+    await assertSucceeds(setDoc(doc(as('hsC'), 'stsb_config/clearance'), tiers));
+    await assertFails(setDoc(doc(as('finC'), 'stsb_config/clearance'), { ...tiers, updatedBy: 'finC' }));
+  });
+});
+
+describe('Credit applications: reps apply, Finance decides, the server changes the outlet', () => {
+  const app = (by, extra = {}) => ({ outletId: 'oc1', outletName: 'Kedai', company: 'Kedai Sdn Bhd', regNo: '202301012345', ownerIc: '850101145678', phone: '0123456789',
+    businessType: 'grocery', yearsTrading: 3, ownership: 'rented', bankRef: '', requestedLimit: 3000, requestedTerm: '14', photos: { shop: 'u', ssm: 'u', ic: 'u' }, note: '',
+    status: 'pending', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  test('apply and decide', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['finA', 'finance'], ['astA', 'accounts_assistant'], ['dirA', 'director']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    });
+    await assertFails(setDoc(doc(as('rep'), 'stsb_credit_applications/oc1'), app('rep', { status: 'approved' })), 'starts pending');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_credit_applications/oc1'), app('rep', { requestedLimit: 500000 })), 'a sensible limit');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_credit_applications/oc2'), app('rep')), 'one per outlet, under its id');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_credit_applications/oc1'), app('rep2')), 'in their own name');
+    await assertSucceeds(setDoc(doc(as('rep'), 'stsb_credit_applications/oc1'), app('rep')));
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_credit_applications/oc1')), 'the rep sees the answer');
+    await assertFails(getDoc(doc(as('rep2'), 'stsb_credit_applications/oc1')), 'not other reps');
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_credit_applications/oc1'), { requestedLimit: 9000 }), 'not changed after sending');
+    const decide = (by, extra = {}) => ({ decision: 'approve', decisionLimit: 2500, decisionTerm: '14', decisionNote: '', decidedBy: by, decidedAt: 'now', ...extra });
+    await assertFails(updateDoc(doc(as('astA'), 'stsb_credit_applications/oc1'), decide('astA')), 'not the accounts assistant');
+    await assertSucceeds(getDoc(doc(as('astA'), 'stsb_credit_applications/oc1')));
+    await assertFails(updateDoc(doc(as('finA'), 'stsb_credit_applications/oc1'), decide('finA', { status: 'approved' })), 'the status is the server\'s');
+    await assertFails(updateDoc(doc(as('finA'), 'stsb_credit_applications/oc1'), decide('dirA')), 'in their own name');
+    await assertSucceeds(updateDoc(doc(as('finA'), 'stsb_credit_applications/oc1'), decide('finA')));
+    await assertSucceeds(updateDoc(doc(as('dirA'), 'stsb_credit_applications/oc1'), decide('dirA', { decision: 'reject', decisionNote: 'Owes elsewhere' })));
+    await assertFails(deleteDoc(doc(as('finA'), 'stsb_credit_applications/oc1')));
+  });
+});
+
+describe('Price changes: planned by the Head of Sales or the Director, read by reps', () => {
+  const plan = (by, extra = {}) => ({ productId: 'p1', productName: 'Fish ball', unit: 'pkt', oldPrice: 9, newPrice: 9.5, effectiveDate: '2027-01-05', notify: true, reason: '',
+    status: 'scheduled', createdBy: by, createdByName: by, createdAt: 'now', ...extra });
+  test('plan, read, cancel', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['hsP', 'head_of_sales'], ['finP', 'finance'], ['whP', 'warehouse_manager']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+    });
+    await assertSucceeds(setDoc(doc(as('hsP'), 'stsb_price_changes/c1'), plan('hsP')));
+    await assertFails(setDoc(doc(as('hsP'), 'stsb_price_changes/c2'), plan('hsP', { status: 'applied' })), 'starts scheduled');
+    await assertFails(setDoc(doc(as('hsP'), 'stsb_price_changes/c3'), plan('hsP', { effectiveDate: '5 Jan' })), 'a date');
+    await assertFails(setDoc(doc(as('whP'), 'stsb_price_changes/c4'), plan('whP')), 'not the warehouse');
+    await assertFails(setDoc(doc(as('rep'), 'stsb_price_changes/c5'), plan('rep')), 'not reps');
+    await assertSucceeds(getDoc(doc(as('rep'), 'stsb_price_changes/c1')), 'reps see what is coming');
+    await assertSucceeds(getDoc(doc(as('finP'), 'stsb_price_changes/c1')));
+    await assertFails(updateDoc(doc(as('hsP'), 'stsb_price_changes/c1'), { newPrice: 20 }), 'cancel only');
+    await assertSucceeds(updateDoc(doc(as('hsP'), 'stsb_price_changes/c1'), { status: 'cancelled', cancelledBy: 'hsP', cancelledAt: 'now' }));
+    await assertFails(updateDoc(doc(as('hsP'), 'stsb_price_changes/c1'), { status: 'scheduled' }), 'cancelled stays cancelled');
+    await assertSucceeds(setDoc(doc(as('hsP'), 'stsb_config/priceNotice'), { noticeDays: 7, lang: 'both', updatedBy: 'hsP', updatedAt: 'now' }));
+    await assertFails(setDoc(doc(as('hsP'), 'stsb_config/priceNotice'), { noticeDays: 60, lang: 'en', updatedBy: 'hsP', updatedAt: 'now' }), 'at most 30 days');
+    await assertSucceeds(getDoc(doc(as('hsP'), 'products/none')), 'the Head of Sales reads the catalog');
+  });
+});
+
+describe('Bank deposits recorded as outlet payments; backup checks are the server\'s', () => {
+  test('the payment is noted on the bank line', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      for (const [u, role] of [['finB', 'finance'], ['astB', 'accounts_assistant']]) await setDoc(doc(d, `stsb_users/${u}`), { role, status: 'active' });
+      await setDoc(doc(d, 'stsb_bank_lines/L1'), { statementId: 's', date: '2026-12-01', desc: 'IBG', ref: '', amount: 200, balance: null, status: 'open' });
+      await setDoc(doc(d, 'stsb_backup_checks/2026-12-22'), { ok: true });
+    });
+    const mark = { paymentId: 'col1', outletId: 'o1', matchedBy: 'finB', matchedByName: 'Fin', matchedAt: 'now' };
+    await assertSucceeds(updateDoc(doc(as('finB'), 'stsb_bank_lines/L1'), mark));
+    await assertFails(updateDoc(doc(as('finB'), 'stsb_bank_lines/L1'), { amount: 300 }), 'the bank amount never changes');
+    await assertFails(updateDoc(doc(as('astB'), 'stsb_bank_lines/L1'), mark), 'not the accounts assistant');
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_backup_checks/2026-12-22')));
+    await assertFails(getDoc(doc(as('finB'), 'stsb_backup_checks/2026-12-22')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_backup_checks/x'), { ok: true }), 'server only');
+  });
+});

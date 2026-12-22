@@ -1641,3 +1641,48 @@ Hand-overs are done by the server (`myJobsApi/leaver/handover`) and logged on th
 Every morning at 07:10 (`leaverDaily`):
 - **3 days before the last day**, if anything is still open, HR, the Directors and the owner get a push listing it (once per last day).
 - **The day after the last day** the account is switched off (Sales App and ERP profiles `disabled`, sign-in blocked, signed out everywhere) and the employee is marked **Left**. Everything they did stays in their name. Only last days in the past 14 days are closed this way, so people marked Left long ago are not switched off suddenly; the owner can do that in Who has access. The owner account is never switched off.
+
+## 79. Stops and loading (ERP → Delivery Planner → 🗺️ Stops & loading)
+
+Choose a delivery man in the planner's filter, then **🗺️ Stops & loading**. The Distribution In-charge gets the day's orders in a driving order: **🧭 Plan by distance** starts from the depot (set once with **📍 Set the depot here**, `stsb_config/loadOrder`), takes the nearest stop next and then untangles the route; orders for the same outlet share one stop and outlets without a location pin go last. ↑ / ↓ move a stop. **💾 Save stop order** writes `stopNo` on each order; the driver's My Trips lists the stops in that order with "Stop N". **🖨️ Load sheet** prints the stops backwards (load the last stop first, so the first stop is at the door) with the totals to load.
+
+## 80. Expiry clearance (ERP → 🏷️ Clearance)
+
+Every morning at 06:20 (`clearanceDaily`) the server looks at what is left of each batch (first expiry, first out) and proposes a discount for batches close to expiry: by default **15% from 30 days before, 30% from 14 days, 50% from 7 days** (change the tiers on the page). The Warehouse Manager, the Head of Sales or the Director presses **▶ Start** (the % can be changed; a price below cost is shown in red) or **Not this one**. Start (`clearanceAction`):
+- makes a normal **discount promotion** for the product (the Sales App applies it by itself, and the server price check accepts it) ending the day before expiry;
+- lowers the website's **promo price** for the product (the earlier promo price is kept and put back at the end);
+- tells the reps.
+
+It steps up by itself at the next tier, and ends (promotion off, shop price back) when the batch is sold or expired; expired stock still goes to a write-off. **Start clearances by themselves** skips pressing Start. Records: `stsb_clearance/{stock item__batch}`, settings `stsb_config/clearance`.
+
+## 81. Credit applications for new outlets (ERP → 🆕 Credit applications)
+
+When a rep saves an outlet **on credit**, the Sales App asks for the credit application: the registered name, SSM no., the owner's IC, kind of business, years trading, owned or rented premises, the limit and term asked for, a bank reference, and photos of the **shop front, the SSM certificate and the owner's IC** (`credit_docs/` in Storage). The outlet's page shows "Credit not approved yet" until Finance decides. **Until then every credit order for the outlet is held for approval** (reason "Credit not approved yet").
+
+The server (`creditApplicationNew`) scores it (0–100: years trading, premises, bank reference, and what the **same business** — same SSM no., IC or phone on another outlet — owes, has overdue or had written off) and recommends a limit and term; Finance gets a push. Finance, the Head of Accounts or the Director opens **Review**, sees the photos, the score and the reasons, and chooses **Approve credit** (limit and term), **Cash only for now** or **Turn down** (with a note). The server (`creditApplicationDecided`) changes the outlet (root and zone copies) and tells the rep. Records: `stsb_credit_applications/{outletId}`.
+
+## 82. The rep's day on a map (Sales App → Routes → Today's plan)
+
+Today's plan now puts the outlets still to visit in a **visiting order from where the rep is** (nearest next, then untangled), numbered 1, 2, 3…, with the **distance, the driving and visiting time** (30 km/h, 15 minutes a visit) and when the last visit should end. **Show on the map** draws the stops (green ordered, amber no order, blue collected, grey to visit) and the rep's position; **🧭 Whole route** opens Google Maps with the stops as waypoints (in parts of 9). Outlets the rep visited that were **not on the plan** are listed under it.
+
+## 83. Price changes with notice (ERP → 📣 Price changes)
+
+The Head of Sales, the Director or an ERP admin plans a price change: product, new price, **from date** (within 180 days), a reason, and whether to tell the outlets. Every morning at 07:05 (`priceChangeDaily`):
+- **N days before** (7 by default, set under ⚙️ Notice, with the language) the outlets that bought the product in the last 90 days get **one WhatsApp message** listing every change coming (through `waOutbox`; opted-out outlets are skipped), and the reps get a push;
+- **on the day** the catalog price changes by itself (price history and the website follow as usual).
+
+While a change is coming, the rep's order screen shows "⬆️ RM 9.50 from 5 Jan" on the product. A planned change can be cancelled until then. Records: `stsb_price_changes`, settings `stsb_config/priceNotice`.
+
+## 84. Bank deposits matched to outlets (ERP → 🏦 Bank deposits)
+
+After a statement is imported (§ Cashbook & Bank → Bank), money in that nobody recorded is listed here with the outlet that most likely paid: an **invoice number** in the description or reference, the **outlet's name** or **phone number** in it, and whether the **amount** equals one of its bills or its oldest bills together. **Sure** ones (a clear lead) can be recorded together with **Record all sure ones**; the rest show the best guesses to pick from, or any outlet. **Record** makes a bank-transfer payment for the outlet with the bank reference (allocated to its oldest bills by the server, as any payment) and notes it on the bank line; the bank page then ticks the line by itself. Lines that are not outlet payments are left for Finance to post or set aside on the bank page as before.
+
+## 85. Backup check (ERP → Settings → Backups)
+
+The nightly backup only starts the export. Every morning at 08:15 (`backupCheckDaily`, or **Check now** on the backup card) the server checks, for the ERP and for the website when its backup is on:
+- a backup ran in the last 26 hours and started without an error;
+- the export **finished** without an error (and how many documents it wrote);
+- its **files are in the bucket**: the summary file and the data files;
+- it is **not much smaller** (half or less) than the last good one.
+
+The result shows on the backup card; any problem is pushed to the owner and admins; one record a day is kept in `stsb_backup_checks`. **Setup:** the Cloud Functions account needs **Storage Object Viewer** on each backup bucket (for the website's bucket too), or the check says it cannot read the bucket. A full restore test into a spare project is still done by hand (§2).

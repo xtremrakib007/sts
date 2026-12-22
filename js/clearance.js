@@ -26,6 +26,8 @@
   const str = (v) => (v == null ? '' : String(v));
   const key = (s) => str(s).toLowerCase().trim();
   const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d));
+  // A calendar date from a UTC-midnight time (date arithmetic, not the clock).
+  const ymd = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; };
   const MAX_PCT = 90;
   const DEFAULTS = { auto: false, tiers: [{ days: 30, pct: 15 }, { days: 14, pct: 30 }, { days: 7, pct: 50 }] };
 
@@ -123,7 +125,7 @@
 
   /** The promotion (root `promotions`, js/promotions.js) for a clearance. */
   function promotion(c, pct, today, by) {
-    const end = isDay(c.expiryDate) ? new Date(Date.parse(c.expiryDate + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10) : '';
+    const end = isDay(c.expiryDate) ? ymd(Date.parse(c.expiryDate + 'T00:00:00Z') - 864e5) : '';
     return { name: `🏷️ Clearance: ${c.name}${c.batchNo ? ' (batch ' + c.batchNo + ')' : ''}`.slice(0, 120), type: 'discount', buyPid: c.productId, buyQty: 1,
       pct: Math.min(MAX_PCT, Math.max(1, Math.round(num(pct)))), startDate: today, endDate: end >= today ? end : today, active: true,
       outletIds: [], zoneIds: [], clearance: true, clearanceId: c.id, createdBy: str(by && by.uid), createdByName: str(by && by.name), createdAt: new Date().toISOString() };

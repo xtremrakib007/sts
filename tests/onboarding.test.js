@@ -42,6 +42,7 @@ test('score and recommended limit', () => {
   assert.equal(bad.recommendedTerm, 'bill_to_bill');
   assert.ok(bad.why.some((w) => /written off/.test(w)));
   assert.equal(ON.score(good, { outlets: 2, owes: 100, overdue: 0 }).score, 90, 'up to date elsewhere');
+  assert.equal(ON.score(good, { outlets: 1, writtenOff: 500 }).score, 40, 'a write-off elsewhere is never up to date');
 });
 
 test('decisions, the outlet change and the order hold', () => {
