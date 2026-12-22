@@ -3007,6 +3007,38 @@ service cloud.firestore {
         && request.resource.data.status == 'cancelled' && request.resource.data.cancelledBy == request.auth.uid;
       allow delete: if false;
     }
+    // 🎁 Shop offers (functions/shop-offers.js): quantity steps and mix and
+    // match for the online shop. An ERP admin or a Director sets one live;
+    // the Head of Sales sends one for a Director (or the owner) to approve.
+    // Any of them ends one (the Head of Sales only their own). The server
+    // copies live offers to the shop (shopOfferWritten).
+    function _offerSetter() { return isStsbERPAdmin() || isStsbDirector(); }
+    function _offerApprover() { return isStsbDirector() || (isSignedIn() && _isOwner(stsbProfile())); }
+    match /stsb_shop_offers/{id} {
+      allow read: if _offerSetter() || isStsbSalesHead();
+      allow create: if (_offerSetter() || isStsbSalesHead())
+        && request.resource.data.keys().hasOnly(['name', 'kind', 'pids', 'productNames', 'unit', 'steps', 'tiers', 'startDate', 'endDate', 'note', 'status',
+             'createdBy', 'createdByName', 'createdAt', 'approvedBy', 'approvedByName', 'approvedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.kind in ['single', 'mix']
+        && request.resource.data.unit in ['CTN', 'PCS']
+        && request.resource.data.pids is list && request.resource.data.pids.size() >= 1 && request.resource.data.pids.size() <= 200
+        && request.resource.data.steps is list && request.resource.data.steps.size() >= 1 && request.resource.data.steps.size() <= 5
+        && request.resource.data.get('tiers', []) is list
+        && request.resource.data.createdBy == request.auth.uid
+        && ((_offerSetter() && request.resource.data.status == 'live' && request.resource.data.get('approvedBy', '') == request.auth.uid)
+          || (request.resource.data.status == 'pending' && !('approvedBy' in request.resource.data)));
+      allow update: if (_offerApprover() && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByName', 'approvedAt', 'rejectReason'])
+          && request.resource.data.status in ['live', 'rejected']
+          && request.resource.data.approvedBy == request.auth.uid)
+        || ((_offerSetter() || (isStsbSalesHead() && resource.data.createdBy == request.auth.uid))
+          && resource.data.status in ['live', 'pending']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedBy', 'endedByName', 'endedAt'])
+          && request.resource.data.status == 'ended'
+          && request.resource.data.endedBy == request.auth.uid);
+      allow delete: if false;
+    }
     // 🏷️ Expiry clearance (functions/clearance.js): the server proposes and
     // runs them; the Warehouse Manager, the Head of Sales or the Director
     // presses Start (with the %), Stop or Dismiss.

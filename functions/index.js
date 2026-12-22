@@ -6239,6 +6239,64 @@ async function _priceChangeRun() {
 exports.priceChangeDaily = functions.pubsub.schedule('5 7 * * *').timeZone(LOC.timeZone).onRun(() => _priceChangeRun());
 
 // ─────────────────────────────────────────────────────────────
+// 🎁 SHOP OFFERS (functions/shop-offers.js): quantity steps and mix and match
+// for the online shop, set in ERP → 🎁 Shop offers. A live offer is copied
+// to the shop as offers/{id} with the shop's product ids; anything else
+// takes it off the shop. The Directors get a push when the Head of Sales
+// sends one, and whoever set it hears when it is approved or turned down.
+const SO = require('./shop-offers');
+async function _soShopSkus(sdb, pids) {
+  const out = {};
+  for (let i = 0; i < pids.length; i += 30) {
+    const snap = await sdb.collection('products').where('erpProductId', 'in', pids.slice(i, i + 30)).get();
+    snap.docs.forEach((d) => { if (!out[d.data().erpProductId]) out[d.data().erpProductId] = d.id; });
+  }
+  return out;
+}
+async function _soSync(id, o) {
+  const live = !!o && o.status === 'live';
+  const cfg = await _shopCfg().catch(() => null);
+  if (!cfg || !cfg.enabled || !cfg.projectId) return { inShop: 0, error: live ? 'The online shop is not connected (ERP → Settings → Online shop).' : '' };
+  const sdb = _shopDb(cfg.projectId);
+  const ref = sdb.doc(`offers/${id}`);
+  if (!o || o.status !== 'live' || SO.problem(o)) {
+    await ref.delete().catch(() => {});
+    return { inShop: 0, error: o && o.status === 'live' ? SO.problem(o) : '' };
+  }
+  const pids = [...new Set((o.pids || []).filter(Boolean).map(String))];
+  const skuByPid = await _soShopSkus(sdb, pids);
+  const docData = SO.shopDoc(o, skuByPid);
+  if (!docData) {
+    await ref.delete().catch(() => {});
+    return { inShop: 0, error: 'None of these products is on the online shop.' };
+  }
+  await ref.set({ ...docData, erpId: id, updatedAt: new Date().toISOString() });
+  const missing = pids.length - docData.skus.length;
+  return { inShop: docData.skus.length, error: missing ? `${missing} of the products are not on the online shop.` : '' };
+}
+exports.shopOfferWritten = functions.firestore.document(`${erp.erpCol('shop_offers')}/{id}`).onWrite(async (change, ctx) => {
+  const before = change.before.exists ? change.before.data() : null;
+  const after = change.after.exists ? change.after.data() : null;
+  if (before && after && before.status === after.status) return null; // only our own sync fields changed
+  const r = await _soSync(ctx.params.id, after).catch((e) => ({ inShop: 0, error: 'Could not update the online shop: ' + e.message }));
+  if (after) await change.after.ref.update({ syncedAt: new Date().toISOString(), inShop: r.inShop || 0, syncError: r.error || '' }).catch(() => {});
+  if (!after) return null;
+  const currency = LOC.symbol || 'RM';
+  if (!before && after.status === 'pending') {
+    const directors = (await _aaStaff()).filter((x) => (!x.status || x.status === 'active') && (x.role === 'director' || AR.isOwner(x)));
+    const t = SO.approvalText(after, currency);
+    await _sendPush(await _aaTokens(directors.map((x) => x.uid)), t.title, t.body, { screen: 'shopOffers', type: 'shop_offer', notifId: `shopoffer-${ctx.params.id}` }).catch(() => {});
+  }
+  if (before && before.status === 'pending' && ['live', 'rejected'].includes(after.status) && after.createdBy) {
+    const ok = after.status === 'live';
+    await _sendPush(await _aaTokens([after.createdBy]), ok ? '🎁 Shop offer approved' : '🎁 Shop offer turned down',
+      `${String(after.name || '').slice(0, 60)}${ok ? ' is on the online shop now.' : after.rejectReason ? ': ' + String(after.rejectReason).slice(0, 100) : '.'}`,
+      { screen: 'shopOffers', type: 'shop_offer', notifId: `shopoffer-${ctx.params.id}-${after.status}` }).catch(() => {});
+  }
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // LEAVER CHECKLIST (functions/leaver.js): what a person who is leaving still
 // holds or owes. ERP → 🚪 Leavers asks myJobsApi/leaver for the list,
 // /leaver/handover to give outlets, routes, the van or assets to someone

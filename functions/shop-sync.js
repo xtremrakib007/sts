@@ -498,12 +498,17 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
       qtyDisplay: pcsQty ? `${ctnQty}ctn+${pcsQty}pcs` : `${ctnQty}ctn`,
       _ctnTotal: r2(ctnQty * ctnPrice), _pcsTotal: r2(pcsQty * price), _lineTotal: r2(ctnQty * ctnPrice + pcsQty * price)};
   });
-  // A voucher used on the website comes as an approved discount: the
-  // subtotal is the goods, the total what the customer pays.
+  // A voucher, and shop offers (ERP → Shop offers: quantity steps, mix and
+  // match), come as one approved discount: the subtotal is the goods, the
+  // total what the customer pays.
   const disc = o.discount && n(o.discount.amount) > 0 ? o.discount : null;
-  const subtotal = r2(disc ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
+  const offers = o.offers && n(o.offers.amount) > 0 ? o.offers : null;
+  const offerList = offers && Array.isArray(offers.applied) ? offers.applied : [];
+  const subtotal = r2(disc || offers ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
     : n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
-  const total = disc ? r2(Math.max(0, subtotal - n(disc.amount))) : subtotal;
+  const off = r2((disc ? n(disc.amount) : 0) + (offers ? n(offers.amount) : 0));
+  const total = disc || offers ? r2(Math.max(0, subtotal - off)) : subtotal;
+  const offerText = offerList.map((x) => `${String(x.name || 'Offer').slice(0, 60)} (${String(x.label || '').slice(0, 30)})`).join(', ');
   const when = [d.date, d.time].filter(Boolean).join(' ');
   const created = toMillis(o.createdAt) || nowMs;
   const nowIso = new Date(nowMs).toISOString();
@@ -533,7 +538,8 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
       when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
-      disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : ''].filter(Boolean).join(' · '),
+      disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : '',
+      offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : ''].filter(Boolean).join(' · '),
     outletRepId: salesman && salesman.id ? salesman.id : undefined,
     outletRepName: salesman && salesman.name ? salesman.name : undefined,
     repMatchedBy: salesman && salesman.id ? salesman.by : undefined,
@@ -543,9 +549,13 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     createdByName: 'Online shop', repName: 'Online shop',
     approvedBy: '', approvedByName: 'Online shop', approvedAt: nowIso,
     erpSynced: false, erpHeld: false, creditHold: null,
-    discount: disc ? {
-      type: 'voucher', code: String(disc.code || '').slice(0, 30), label: String(disc.label || '').slice(0, 60),
-      amount: r2(n(disc.amount)), status: 'approved', approvedBy: '', approvedByName: 'Online shop voucher', approvedAt: nowIso,
+    discount: disc || offers ? {
+      type: disc && offers ? 'voucher+offer' : disc ? 'voucher' : 'shop_offer',
+      code: disc ? String(disc.code || '').slice(0, 30) : '',
+      label: [disc ? String(disc.label || '') : '', offers ? offerText : ''].filter(Boolean).join(' + ').slice(0, 120),
+      amount: off, status: 'approved', approvedBy: '',
+      approvedByName: disc && offers ? 'Online shop voucher and offer' : disc ? 'Online shop voucher' : 'Online shop offer', approvedAt: nowIso,
+      ...(disc && offers ? { voucherAmount: r2(n(disc.amount)), offerAmount: r2(n(offers.amount)) } : {}),
     } : null,
   });
 }
