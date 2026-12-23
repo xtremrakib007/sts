@@ -83,7 +83,7 @@ test('orders, collections and NP visits save the proof; admins see the badges', 
   assert.match(orders, /\$\{isAdmin\(\)\?VisitProof\.badgeFor\(o\):''\}/);
   assert.match(orders, /VisitProof\.warmUp\(\)/);
   const cols = read('js/collections.js');
-  assert.match(cols, /const proof=await VisitProof\.proofFor\(outletId\);[\s\S]{0,120}sfAdd\('collections',\{\n    \.\.\.proof,/);
+  assert.match(cols, /const proof=await VisitProof\.proofFor\(outletId\);[\s\S]{0,120}const rec=\{\n    \.\.\.proof,[\s\S]{0,500}sfAdd\('collections',\{\.\.\.rec,/);
   assert.match(cols, /VisitProof\.badgeFor\(c\)/);
   const misc = read('js/misc.js');
   assert.match(misc, /const proof=await VisitProof\.proofFor\(outletId\);[\s\S]{0,80}const data=\{\n    \.\.\.proof,/);

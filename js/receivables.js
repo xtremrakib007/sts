@@ -50,7 +50,9 @@
       c[b] = r2(c[b] + bal); c.all = r2(c.all + bal);
       total[b] = r2(total[b] + bal); total.all = r2(total.all + bal); total.count++;
       c.invoices.push({ id, no: v.invoiceNo || id, date: v.date || '', due, bucket: b, total: r2(v.total), paid: r2((v.total || 0) - bal), balance: bal,
-        daysLate: Math.max(0, dayNum(today) - dayNum(due)) || 0, rep: v.repName || '' });
+        daysLate: Math.max(0, dayNum(today) - dayNum(due)) || 0, rep: v.repName || '',
+        // The order it was made from: its signed copy (signedInvoices, js/receipts.js).
+        orderRef: String(v.linkedOrderId || v.orderId || '') });
     }
     const customers = [...byCust.values()].sort((a, b) => b.all - a.all);
     customers.forEach((c) => c.invoices.sort((a, b) => b.daysLate - a.daysLate));

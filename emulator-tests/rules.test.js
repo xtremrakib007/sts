@@ -1254,7 +1254,8 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h3'), ho('driver', { status: 'ok' })), 'not already confirmed');
     await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h4'), ho('driver', { received: 80 })), 'not the cashier\'s fields');
     await assertFails(setDoc(doc(as('driver'), 'cashHandovers/h5'), ho('driver', { declared: -1 })));
-    await assertFails(setDoc(doc(as('rep'), 'cashHandovers/h6'), ho('rep')), 'reps do not');
+    await assertSucceeds(setDoc(doc(as('rep'), 'cashHandovers/h6'), ho('rep')), 'sales reps hand over their cash too');
+    await assertFails(setDoc(doc(as('cashier'), 'cashHandovers/h6b'), ho('cashier')), 'not the cashier');
     // With the notes counted and the day's figures.
     await assertSucceeds(setDoc(doc(as('driver'), 'cashHandovers/h7'), ho('driver', { denoms: [{ v: 50, c: 1 }, { v: 10, c: 3 }], counted: 80,
       report: { deliveries: { done: 3 }, pay: { cash: { n: 1, amount: 80 } }, cheques: [] } })));
@@ -1263,6 +1264,13 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertSucceeds(getDoc(doc(as('driver'), 'cashHandovers/h1')));
     await assertFails(getDoc(doc(as('rep'), 'cashHandovers/h1')));
     await assertSucceeds(getDocs(query(collection(as('cashier'), 'cashHandovers'), where('status', '==', 'submitted'))));
+    await assertSucceeds(getDocs(query(collection(as('dic'), 'cashHandovers'), where('status', '==', 'submitted'))), 'the DIC sees them');
+  });
+  test('the DIC can count a handover too, but not their own', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'cashHandovers/hd1'), ho('rep'));
+    });
+    await assertSucceeds(updateDoc(doc(as('dic'), 'cashHandovers/hd1'), count('dic', { status: 'ok', received: 80, diff: 0, cashierNote: '' })));
   });
   test('the cashier counts it once; an admin resolves a shortage', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -1280,6 +1288,60 @@ describe('driver cash handover (js/cash-handover.js)', () => {
     await assertFails(updateDoc(doc(as('admin'), 'cashHandovers/h1'), res('admin', { resolution: 'forgot' })));
     await assertSucceeds(updateDoc(doc(as('admin'), 'cashHandovers/h1'), res('admin')));
     await assertFails(deleteDoc(doc(as('admin'), 'cashHandovers/h1')));
+  });
+});
+
+describe('signed invoice copies (js/receipts.js)', () => {
+  const jpg = 'data:image/jpeg;base64,' + 'A'.repeat(300);
+  const meta = (u, extra = {}) => ({ orderId: 'ORD-9', orderDocId: 'd9', outletId: 'o1', outletName: 'Kedai A', total: 300, due: 300, missing: false,
+    reason: '', by: u, byName: u, at: 'x', source: 'delivery', zoneId: 'z1', ...extra });
+  const file = (u, extra = {}) => ({ photo: jpg, by: u, at: 'x', ...extra });
+  const put = async (who, id, m, f) => {
+    const db = as(who), b = writeBatch(db);
+    b.set(doc(db, `signedInvoices/${id}`), m);
+    if (f) b.set(doc(db, `signedInvoices/${id}/files/photo`), f);
+    return b.commit();
+  };
+  test('the driver keeps the signed copy with its photo, once', async () => {
+    await assertSucceeds(put('driver', 'd9', meta('driver'), file('driver')));
+    await assertFails(put('driver', 'd8', { ...meta('driver'), orderDocId: 'd8' }), 'a photo with it, unless missing');
+    await assertFails(put('driver', 'd7', { ...meta('driver'), orderDocId: 'd7', missing: true, reason: '' }), 'missing needs a reason');
+    await assertSucceeds(put('driver', 'd6', { ...meta('driver'), orderDocId: 'd6', missing: true, reason: 'Customer has no chop with them' }));
+    await assertFails(put('driver', 'd5', { ...meta('rep'), orderDocId: 'd5' }, file('driver')), 'in their own name');
+    await assertFails(put('driver', 'd4', { ...meta('driver'), orderDocId: 'other' }, file('driver')), 'the id is the order');
+    await assertFails(put('driver', 'd3', { ...meta('driver'), orderDocId: 'd3', photo: jpg }, file('driver')), 'the photo is not in the details');
+    await assertFails(put('driver', 'd2', { ...meta('driver'), orderDocId: 'd2' }, file('driver', { photo: 'x' })), 'a real photo');
+    await assertFails(put('driver', 'd1', { ...meta('driver'), orderDocId: 'd1' }, file('driver', { photo: 'data:image/jpeg;base64,' + 'A'.repeat(450001) })), 'not too large');
+    await assertFails(put('rep', 'r1', { ...meta('rep'), orderDocId: 'r1' }, file('rep')), 'reps do not make them');
+    await assertFails(updateDoc(doc(as('driver'), 'signedInvoices/d9'), { reason: 'x' }), 'never changed');
+    await assertFails(setDoc(doc(as('driver'), 'signedInvoices/d9/files/photo'), file('driver')), 'the photo is kept once');
+    await assertFails(deleteDoc(doc(as('admin'), 'signedInvoices/d9')));
+  });
+  test('who sees them: the office, the driver, the zone\'s reps', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'signedInvoices/s1'), meta('driver', { orderDocId: 's1' }));
+      await setDoc(doc(ctx.firestore(), 'signedInvoices/s1/files/photo'), file('driver'));
+    });
+    for (const u of ['driver', 'rep', 'cashier', 'dic', 'admin', 'finance']) await assertSucceeds(getDoc(doc(as(u), 'signedInvoices/s1/files/photo')), u);
+    await assertSucceeds(getDocs(query(collection(as('finance'), 'signedInvoices'), where('outletId', '==', 'o1'))));
+    await assertFails(getDoc(doc(as('repZ2'), 'signedInvoices/s1')), 'another zone');
+    await assertFails(getDoc(doc(as('repZ2'), 'signedInvoices/s1/files/photo')), 'another zone');
+    await assertFails(getDoc(doc(as('lorry'), 'signedInvoices/s1')));
+  });
+  test('the office adds the photo the driver could not get', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'signedInvoices/m1'), meta('driver', { orderDocId: 'm1', missing: true, reason: 'Will sign at next visit' }));
+    });
+    const add = (u, extra = {}) => {
+      const db = as(u), b = writeBatch(db);
+      b.set(doc(db, 'signedInvoices/m1/files/photo'), file(u));
+      b.update(doc(db, 'signedInvoices/m1'), { missing: false, addedBy: u, addedByName: u, addedAt: 'y', ...extra });
+      return b.commit();
+    };
+    await assertFails(add('driver'), 'not the driver');
+    await assertFails(add('finance', { reason: '' }), 'only the photo fields');
+    await assertSucceeds(add('finance'));
+    await assertSucceeds(put('cashier', 'o9', { ...meta('cashier'), orderDocId: 'o9', source: 'office' }, file('cashier')), 'a paper copy that came back');
   });
 });
 

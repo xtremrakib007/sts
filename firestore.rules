@@ -1308,9 +1308,9 @@ service cloud.firestore {
     // what was received; an admin resolves a shortage.
     match /cashHandovers/{id} {
       allow read: if isSignedIn() && (resource.data.by == request.auth.uid
-        || _isAdminOrSub(ud()) || _isCashier(ud()) || isStsbERPAdmin());
+        || _isAdminOrSub(ud()) || _isCashier(ud()) || _isDic(ud()) || isStsbERPAdmin());
       allow create: if isSignedIn()
-        && _isDeliveryMan(ud())
+        && (_isDeliveryMan(ud()) || _isSalesRep(ud()))
         && request.resource.data.by == request.auth.uid
         && request.resource.data.status == 'submitted'
         && request.resource.data.keys().hasOnly(['date', 'lines', 'collected', 'expenses', 'expensesTotal', 'expected', 'declared', 'note',
@@ -1322,8 +1322,8 @@ service cloud.firestore {
         && request.resource.data.expenses is list && request.resource.data.expenses.size() <= 10
         && request.resource.data.declared is number && request.resource.data.declared >= 0
         && request.resource.data.note is string && request.resource.data.note.size() <= 300;
-      // The cashier's count: once, not by the driver.
-      allow update: if isSignedIn() && (_isCashier(ud()) || _isAdmin(ud()) || isStsbERPAdmin())
+      // The cashier's (or the DIC's) count: once, not by the driver.
+      allow update: if isSignedIn() && (_isCashier(ud()) || _isDic(ud()) || _isAdmin(ud()) || isStsbERPAdmin())
         && resource.data.status == 'submitted'
         && resource.data.by != request.auth.uid
         && request.resource.data.status in ['ok', 'short', 'over']
@@ -1384,6 +1384,60 @@ service cloud.firestore {
         && request.resource.data.get('photo', '').size() < 400000
         && request.resource.data.get('signature', '').size() < 100000;
       allow update, delete: if false;
+    }
+
+    // Signed invoice copy (js/receipts.js): on a credit delivery the driver
+    // photographs our invoice copy with the customer's chop and signature,
+    // the proof to ask for payment. Kept once; when the driver could not get
+    // it (missing, with a reason) the office adds the photo later. Read by
+    // the office, the driver who took it and the zone's sales reps.
+    function _signedReader(d) {
+      return _isAdminOrSub(ud()) || _isCashier(ud()) || _isDic(ud()) || isStsbFinanceAdmin()
+        || d.by == request.auth.uid
+        || (_isSalesRep(ud()) && d.zoneId != null && d.zoneId == ud().get('zoneId', ''));
+    }
+    function _signedOffice() {
+      return _isAdminOrSub(ud()) || _isDic(ud()) || _isCashier(ud()) || isStsbFinanceAdmin();
+    }
+    function _signedPath(orderDocId) { return /databases/$(database)/documents/signedInvoices/$(orderDocId); }
+    match /signedInvoices/{orderDocId} {
+      allow read: if isSignedIn() && _signedReader(resource.data);
+      // The details: by the driver at the delivery, or by the office later
+      // (an invoice copy that came back on paper). With a photo, the photo
+      // is written in the same batch.
+      allow create: if isSignedIn()
+        && (_isDeliveryMan(ud()) || _signedOffice())
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.orderDocId == orderDocId
+        && request.resource.data.keys().hasOnly(['orderId', 'orderDocId', 'outletId', 'outletName', 'total', 'due', 'missing',
+             'reason', 'by', 'byName', 'at', 'source', 'zoneId', 'lat', 'lng'])
+        && request.resource.data.missing is bool
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 200
+        && (request.resource.data.missing
+          ? request.resource.data.reason.size() > 0
+          : existsAfter(/databases/$(database)/documents/signedInvoices/$(orderDocId)/files/photo))
+        && request.resource.data.source in ['delivery', 'office'];
+      // The office adds the photo to a copy the driver could not get.
+      allow update: if isSignedIn() && _signedOffice()
+        && resource.data.missing == true
+        && request.resource.data.missing == false
+        && request.resource.data.addedBy == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/signedInvoices/$(orderDocId)/files/photo)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['missing', 'addedBy', 'addedByName', 'addedAt']);
+      allow delete: if false;
+
+      // The photo: written once, never changed.
+      match /files/{fileId} {
+        allow read: if isSignedIn() && fileId == 'photo' && _signedReader(get(_signedPath(orderDocId)).data);
+        allow create: if isSignedIn() && fileId == 'photo'
+          && (_isDeliveryMan(ud()) || _signedOffice())
+          && request.resource.data.keys().hasOnly(['photo', 'by', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.photo is string
+          && request.resource.data.photo.size() > 100 && request.resource.data.photo.size() <= 450000
+          && getAfter(_signedPath(orderDocId)).data.missing == false;
+        allow update, delete: if false;
+      }
     }
 
     // Error log: each signed-in user records their own app errors; admins read.

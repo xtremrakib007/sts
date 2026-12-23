@@ -153,7 +153,7 @@
       payment: 'Payment', updated: 'Updated', refresh: 'Refresh', private: 'This link is private to your shop — please don’t share it.',
       bad: 'This link is not complete. Ask your salesman to send it again.', offline: 'No connection. Check your internet and try again.',
       tryAgain: 'Try again', items: (n) => n + (n === 1 ? ' item' : ' items'), salesmanIs: 'Your salesman',
-      invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', orderAgain: 'Order again', close: 'Close', receivedBy: 'Received by',
+      invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', signedCopy: 'Signed copy', receipt: 'Receipt', print: 'Print', noFile: 'Not found.', orderAgain: 'Order again', close: 'Close', receivedBy: 'Received by',
       printHint: 'Print, or choose “Save as PDF”.', billTo: 'Bill to', date: 'Date', item: 'Item', qty: 'Qty', amount: 'Amount',
       total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at',
       noPod: 'No delivery photo for this order.',
@@ -187,7 +187,7 @@
       payment: 'Bayaran', updated: 'Dikemas kini', refresh: 'Muat semula', private: 'Pautan ini khas untuk kedai anda — jangan kongsi.',
       bad: 'Pautan ini tidak lengkap. Minta jurujual hantar semula.', offline: 'Tiada sambungan. Semak internet dan cuba lagi.',
       tryAgain: 'Cuba lagi', items: (n) => n + ' barang', salesmanIs: 'Jurujual anda',
-      invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', orderAgain: 'Pesan lagi', close: 'Tutup', receivedBy: 'Diterima oleh',
+      invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', signedCopy: 'Salinan bertandatangan', receipt: 'Resit', print: 'Cetak', noFile: 'Tiada.', orderAgain: 'Pesan lagi', close: 'Tutup', receivedBy: 'Diterima oleh',
       printHint: 'Cetak, atau pilih “Simpan sebagai PDF”.', billTo: 'Kepada', date: 'Tarikh', item: 'Barang', qty: 'Kuantiti', amount: 'Jumlah',
       total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada',
       noPod: 'Tiada foto penghantaran untuk pesanan ini.',
@@ -232,10 +232,10 @@
   const qs = new URLSearchParams(location.search);
   const t = qs.get('t') || '';
   // From the WhatsApp messages: &track=ORDER (live driver), &pod=ORDER (delivery photo)
-  // and &rate=ORDER (rate the delivery or report a problem).
+  // and &rate=ORDER (rate the delivery or report a problem), &rcpt=PAYMENT (payment receipt).
   const idOk = (v) => (/^[A-Za-z0-9_-]{1,128}$/.test(v || '') ? v : '');
-  const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod')), rateId = idOk(qs.get('rate')), urgentId = idOk(qs.get('urgent'));
-  let live = null, liveTimer = null, podShown = false, rateShown = false, urgentShown = false;
+  const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod')), rateId = idOk(qs.get('rate')), urgentId = idOk(qs.get('urgent')), rcptId = idOk(qs.get('rcpt'));
+  let live = null, liveTimer = null, podShown = false, rateShown = false, urgentShown = false, rcptShown = false;
   let lang = 'en';
   try { lang = localStorage.getItem('cp_lang') || (/^ms|^id/i.test(navigator.language || '') ? 'ms' : 'en'); } catch (e) {}
   let data = null, tab = 'orders';
@@ -288,7 +288,7 @@
     const again = data && data.shopUrl && o.reorder
       ? `<a class="doc again" href="${esc(data.shopUrl + '/quick-order?lines=' + encodeURIComponent(o.reorder) + '&from=' + encodeURIComponent(o.number))}" target="_top" rel="noopener">🔁 ${l.orderAgain}</a>` : '';
     const docs = o.cancelled ? (again ? `<div class="docs">${again}</div>` : '')
-      : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}${rateBtn(o)}${again}</div>`;
+      : `<div class="docs"><button class="doc" data-inv="${esc(o.number)}">🧾 ${l.invoice}</button>${o.pod ? `<button class="doc" data-pod="${esc(o.pod)}">📷 ${l.podPhoto}</button>` : ''}${o.signed ? `<button class="doc" data-signed="${esc(o.signed)}">📄 ${l.signedCopy}</button>` : ''}${rateBtn(o)}${again}</div>`;
     return `<div class="card"${o.urgent ? ` id="ug-${esc(o.urgent.id)}"` : ''}><div class="row1"><div><div class="num">${esc(o.number)}</div><div class="date">${fmtDate(o.date)}</div></div>
       <div><div class="amt">${o.cancelled ? '<s>' + rm(o.total) + '</s>' : rm(o.total)}</div><div style="text-align:right">${chip}</div></div></div>
       ${progress}${urgentBlock(o)}${items}${docs}</div>`;
@@ -347,7 +347,7 @@
     if (tab === 'payments') {
       list = d.payments.length ? d.payments.map((p) => `<div class="card pay"><div class="pay-ic">${/cheque/i.test(p.method) ? '🧾' : /cash|tunai/i.test(p.method) ? '💵' : '🏦'}</div>
         <div class="grow"><div class="num" style="font-size:14px">${esc(p.method || l.payment)}</div><div class="date">${fmtDate(p.date)}</div></div>
-        <div class="amt" style="color:var(--brand)">+ ${rm(p.amount)}</div></div>`).join('') : empty(l.noPays);
+        <div style="text-align:right"><div class="amt" style="color:var(--brand)">+ ${rm(p.amount)}</div>${p.receipt ? `<button class="doc" data-rcpt="${esc(p.receipt)}" style="margin-top:4px">🧾 ${l.receipt}</button>` : ''}</div></div>`).join('') : empty(l.noPays);
     } else {
       const src = tab === 'unpaid' ? unpaid : d.orders;
       list = src.length ? src.map(orderCard).join('') : empty(tab === 'unpaid' ? l.noUnpaid : l.noOrders);
@@ -379,6 +379,8 @@
     document.getElementById('stmtBtn').onclick = printStatement;
     app.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = () => printInvoice(d.orders.find((o) => o.number === b.dataset.inv)); });
     app.querySelectorAll('[data-pod]').forEach((b) => { b.onclick = () => showPod(b.dataset.pod); });
+    app.querySelectorAll('[data-signed]').forEach((b) => { b.onclick = () => showSigned(b.dataset.signed); });
+    app.querySelectorAll('[data-rcpt]').forEach((b) => { b.onclick = () => showReceipt(b.dataset.rcpt); });
     app.querySelectorAll('[data-rate]').forEach((b) => { b.onclick = () => showRate(b.dataset.rate); });
     app.querySelectorAll('[data-ug]').forEach((b) => { b.onclick = () => answerUrgent(b.dataset.ug, b.dataset.answer, b); });
     bindLang();
@@ -426,12 +428,41 @@
   // dialog and back to the button that opened it.
   function showPod(id) {
     const l = L();
+    box(l.podPhoto, '&pod=' + encodeURIComponent(id), (p) =>
+      (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
+      (p.signature ? `<img src="${esc(p.signature)}" alt="Signature" style="background:#fff;margin-top:8px;max-height:110px">` : '') +
+      `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}`);
+  }
+  // The invoice copy with our chop and the customer's signature.
+  function showSigned(id) {
+    const l = L();
+    box(l.signedCopy, '&signed=' + encodeURIComponent(id), (p) => (p.photo && /^data:image\//.test(p.photo) ? `<img src="${esc(p.photo)}" alt="${l.signedCopy}">` : `<p>${l.noFile}</p>`) +
+      `${p.orderNo ? `<p style="margin:8px 0 0"><b>${esc(p.orderNo)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}`);
+  }
+  // A payment receipt (made by the server, js/receipts.js) to read or print.
+  function showReceipt(id) {
+    const l = L();
+    box(l.receipt, '&rcpt=' + encodeURIComponent(id), (p, body) => {
+      if (!p.html) return `<p>${p.error ? esc(p.error) : l.noFile}</p>`;
+      setTimeout(() => {
+        const f = body.querySelector('iframe'); if (f) f.srcdoc = p.html;
+        const b = body.querySelector('[data-print]'); if (b) b.onclick = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} };
+      }, 0);
+      return `<iframe title="${l.receipt}" style="width:100%;height:60vh;border:1px solid #ddd;border-radius:8px;background:#fff"></iframe>
+        <button class="refresh" type="button" data-print style="margin-top:8px">🖨️ ${l.print}</button>`;
+    });
+  }
+  // A dialog that fetches from the portal API: Close is always there (also
+  // while loading or on an error), Escape and a tap outside close it, focus
+  // goes into the dialog and back to the button that opened it.
+  function box(label, query, renderFn) {
+    const l = L();
     const opener = document.activeElement;
     const shade = document.createElement('div');
     shade.className = 'shade';
     shade.setAttribute('role', 'dialog');
     shade.setAttribute('aria-modal', 'true');
-    shade.setAttribute('aria-label', l.podPhoto);
+    shade.setAttribute('aria-label', label);
     shade.innerHTML = `<div class="box"><div class="pod-body"><div class="sk" style="height:220px"></div></div>
       <button class="refresh" style="margin-top:10px" type="button" data-close>${l.close}</button></div>`;
     const close = () => {
@@ -450,13 +481,11 @@
     document.body.appendChild(shade);
     shade.querySelector('[data-close]').focus();
     const body = shade.querySelector('.pod-body');
-    fetch('/api/customer-portal?t=' + encodeURIComponent(t) + '&pod=' + encodeURIComponent(id), {cache: 'no-store'})
+    fetch('/api/customer-portal?t=' + encodeURIComponent(t) + query, {cache: 'no-store'})
       .then((r) => r.json())
       .then((p) => {
         if (!shade.isConnected) return;
-        body.innerHTML = (p.photo ? `<img src="${esc(p.photo)}" alt="${l.podPhoto}">` : `<p>${l.noPod}</p>`) +
-          (p.signature ? `<img src="${esc(p.signature)}" alt="Signature" style="background:#fff;margin-top:8px;max-height:110px">` : '') +
-          `${p.receiverName ? `<p style="margin:8px 0 0">${l.receivedBy}: <b>${esc(p.receiverName)}</b></p>` : ''}${p.at ? `<p class="date">${new Date(p.at).toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>` : ''}`;
+        body.innerHTML = renderFn(p, body);
       })
       .catch(() => { if (shade.isConnected) body.innerHTML = `<p>${l.offline}</p>`; });
   }
@@ -607,6 +636,7 @@
         if (!ok) { showMsg('error', j.error); return; }
         data = j; document.title = j.outlet.name + ' — ' + (j.company.name && j.company.name !== 'Sairah Trading' ? j.company.name : COMPANY); render();
         if (podId && !podShown) { podShown = true; showPod(podId); }
+        if (rcptId && !rcptShown && !podId) { rcptShown = true; tab = 'payments'; render(); showReceipt(rcptId); }
         if (rateId && !rateShown && !podId) { rateShown = true; showRate(rateId); }
         if (urgentId && !urgentShown) {
           urgentShown = true;

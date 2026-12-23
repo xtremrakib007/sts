@@ -269,10 +269,46 @@ exports.onOrderUpdatedZone = functions.firestore
 // ─────────────────────────────────────────────────────────────
 // 4. COLLECTIONS
 // ─────────────────────────────────────────────────────────────
+// Payment receipt to the customer on WhatsApp (js/receipts.js). Root and
+// zone copies both fire: the outbox id is the payment's, so it goes once.
+const RCPT = require('./receipts');
+async function _companyForMessages() {
+  const [co, erpCo] = await Promise.all([
+    db().doc('config/company').get().catch(() => null),
+    db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null),
+  ]);
+  const a = co && co.exists ? co.data() : {}, b = erpCo && erpCo.exists ? erpCo.data() : {};
+  return { ...a, ...b, name: b.branchName || b.name || a.name || '' };
+}
+async function _queueReceipt(docId, c, zoneId) {
+  try {
+    if (!c || !c.outletId || !(Number(c.amount) > 0)) return;
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+    if (!RCPT.receiptsOn(cfg)) return;
+    const zid = zoneId || c.zoneId || null;
+    const [r, z] = await Promise.all([
+      db().doc(`outlets/${c.outletId}`).get(),
+      zid ? db().doc(`zones/${zid}/outlets/${c.outletId}`).get().catch(() => null) : null,
+    ]);
+    const outlet = (r.exists && r.data()) || (z && z.exists && z.data()) || null;
+    const base = { ...wa.DEFAULT_CONFIG, ...cfg }.portalBase;
+    const link = outlet && portal.isValidToken(outlet.portalToken) && /^[A-Za-z0-9_-]{1,128}$/.test(docId) ? `${base}${outlet.portalToken}&rcpt=${encodeURIComponent(docId)}` : '';
+    const plan = RCPT.receiptOutbox({ cfg, collection: c, outlet, company: await _companyForMessages(), link, phoneOf: wa.normPhone });
+    if (!plan.doc) return;
+    if (!(await _waOn())) return; // WhatsApp not in the plan
+    await db().doc(`waOutbox/rcpt_${String(c.id || docId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120)}`).create(plan.doc);
+  } catch (e) {
+    if (e.code === 6 || /already exists/i.test(e.message || '')) return; // the other copy queued it
+    console.error('[receipt]', docId, e.message);
+  }
+}
+
 exports.onCollectionCreatedRoot = functions.firestore
   .document('collections/{docId}')
   .onCreate(async (snap) => {
     const d = snap.data();
+    await _queueReceipt(snap.id, d, null);
     const tokens = await _getAdminTokens(d.zoneId);
     await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected ${d.amount ? LOC.money(d.amount, { group: false }) : '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
@@ -281,6 +317,7 @@ exports.onCollectionCreatedZone = functions.firestore
   .document('zones/{zoneId}/collections/{docId}')
   .onCreate(async (snap, ctx) => {
     const d = snap.data();
+    await _queueReceipt(snap.id, d, ctx.params.zoneId);
     const tokens = await _getAdminTokens(ctx.params.zoneId);
     await _sendPush(tokens, '💰 Payment Collected', `${d.repName || 'A rep'} collected ${d.amount ? LOC.money(d.amount, { group: false }) : '?'} from ${d.outletName || 'an outlet'}`, { screen: 'collection', type: 'collection', collectionId: snap.id, notifId: `coll_${snap.id}` });
   });
@@ -1277,6 +1314,17 @@ exports.cashHandoverUpdated = functions.firestore.document('cashHandovers/{id}')
   if (r.status !== h.status || Math.abs((Number(h.diff) || 0) - r.diff) > 0.009) {
     await change.after.ref.update({ status: r.status, diff: r.diff });
   }
+  // The "collection received" receipt to the person who handed over (js/receipts.js).
+  try {
+    const cfgSnap = await db().doc(`${erp.erpCol('config')}/whatsapp`).get();
+    const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+    if (RCPT.handoverOn(cfg) && h.by && (await _waOn())) {
+      const person = await db().doc(`users/${h.by}`).get();
+      const plan = RCPT.handoverOutbox({ cfg, handover: { id: change.after.id, ...h, status: r.status, diff: r.diff }, person: person.exists ? person.data() : null,
+        company: await _companyForMessages(), phoneOf: wa.normPhone });
+      if (plan.doc) await db().doc(`waOutbox/ho_${change.after.id}`).create(plan.doc).catch((e) => { if (e.code !== 6) throw e; });
+    }
+  } catch (e) { console.warn('[handover receipt]', change.after.id, e.message); }
   if (r.status === 'short') {
     const t = cashHandover.alertText({ ...h, diff: r.diff });
     const tokens = await _getAdminTokens(h.zoneId || null);
@@ -1918,6 +1966,31 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       res.json({ photo, signature, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
       return;
     }
+    // One payment receipt (?rcpt=collectionDocId, js/receipts.js): only this outlet's own payment.
+    const rcpt = String(req.query.rcpt || '');
+    if (rcpt) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(rcpt)) { res.status(400).json({ error: 'Not found.' }); return; }
+      const [rc, zc] = await Promise.all([
+        db().doc(`collections/${rcpt}`).get(),
+        zid ? db().doc(`zones/${zid}/collections/${rcpt}`).get().catch(() => null) : null,
+      ]);
+      const c = (rc.exists && rc.data()) || (zc && zc.exists && zc.data()) || null;
+      if (!c || c.outletId !== od.id) { res.status(404).json({ error: 'No receipt found.' }); return; }
+      const r = RCPT.paymentReceipt(c, { company: await _companyForMessages(), outletName: outlet.name });
+      res.json({ no: r.no, html: RCPT.paymentHtml(r) });
+      return;
+    }
+    // The signed and chopped invoice copy (?signed=orderDocId): only this outlet's own invoice.
+    const signedId = String(req.query.signed || '');
+    if (signedId) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(signedId)) { res.status(400).json({ error: 'Not found.' }); return; }
+      const [sc, sf] = await Promise.all([db().doc(`signedInvoices/${signedId}`).get(), db().doc(`signedInvoices/${signedId}/files/photo`).get()]);
+      const sd = sc.exists ? sc.data() : null;
+      const photo = sf.exists ? String(sf.data().photo || '') : '';
+      if (!sd || sd.outletId !== od.id || sd.missing || !photo.startsWith('data:image/')) { res.status(404).json({ error: 'No signed copy for this invoice.' }); return; }
+      res.json({ photo, orderNo: String(sd.orderId || ''), at: String(sd.at || ''), by: String(sd.byName || '') });
+      return;
+    }
     // Live delivery (?live=orderDocId, functions/delivery-eta.js): where the
     // driver is and about when, only for this outlet's own order on its way.
     const live = String(req.query.live || '');
@@ -1943,7 +2016,7 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       const seen = new Set();
       return { docs: lists.flatMap((l) => l.docs).filter((d) => !seen.has(d.id) && seen.add(d.id)) };
     };
-    const [ords, cols, co, erpCo, rep, shopCfg, fbs] = await Promise.all([
+    const [ords, cols, co, erpCo, rep, shopCfg, fbs, signs] = await Promise.all([
       both('orders'),
       both('collections'),
       db().doc('config/company').get().catch(() => null),
@@ -1951,7 +2024,10 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       repId ? db().doc(`users/${repId}`).get().catch(() => null) : null,
       _shopCfg().catch(() => null),
       db().collection(erp.erpCol('delivery_feedback')).where('outletId', '==', od.id).get().catch(() => ({ docs: [] })),
+      // Which invoices have a signed copy (the details; the photos are fetched one by one).
+      db().collection('signedInvoices').where('outletId', '==', od.id).get().catch(() => ({ docs: [] })),
     ]);
+    const signed = new Set(signs.docs.filter((d) => d.data().missing !== true).map((d) => d.id));
     const feedback = {};
     for (const d of fbs.docs) feedback[d.id] = Number(d.data().rating) || 0;
     // The ERP's company profile (name, phone, logo) wins over the app's.
@@ -1960,7 +2036,8 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
     res.json(portal.buildCustomerPortal({
       outlet,
       orders: ords.docs.map((d) => ({ _docId: d.id, ...d.data() })),
-      collections: cols.docs.map((d) => d.data()),
+      collections: cols.docs.map((d) => ({ _docId: d.id, ...d.data() })),
+      signed,
       company,
       salesman: r && ['sales_rep', 'admin', 'sub_admin', 'super_admin'].includes(r.role) && r.active !== false ? { name: r.name, phone: r.phone } : null,
       // "Order again" opens the website (only when it takes orders).

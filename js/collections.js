@@ -17,6 +17,7 @@ async function loadCollections() {
   const todayT=live.filter(c=>c.date===today).reduce((s,c)=>s+c.amount,0);
   const cash=live.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
   loadOutletDues();
+  if(typeof cashHandoverBar==='function')cashHandoverBar('cashBarCol'); // reps hand over their cash here
   document.getElementById('colSummary').innerHTML=`
     <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${fmt(total)}</div><div class="cs-l">Total Collected</div></div>
     <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${fmt(todayT)}</div><div class="cs-l">Today's Collection</div></div>
@@ -30,7 +31,7 @@ async function loadCollections() {
     <td><span class="bdg ${mC[c.mode]||'bdg-gry'}">${c.mode}</span></td>
     <td style="font-size:12px;color:var(--tx2)">${c.date}</td>
     <td style="font-size:11px;color:var(--tx2);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.notes||'—'}</td>
-    <td>${_canAskVoid(c)?`<button class="btn btn-ghost btn-xs" title="Ask the office to void this payment" onclick="requestCollectionVoid('${c._docId}')">🚫 Void</button>`:'—'}</td>
+    <td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" title="Receipt: print, share or WhatsApp" onclick="showPaymentReceipt((window.__colRows||{})['${c._docId}'])">🧾</button>${_canAskVoid(c)?` <button class="btn btn-ghost btn-xs" title="Ask the office to void this payment" onclick="requestCollectionVoid('${c._docId}')">🚫 Void</button>`:''}</td>
   </tr>`).join('')||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--tx3)">No collections found</td></tr>';
 }
 
@@ -90,8 +91,8 @@ async function loadOutletDues() {
   </div>`;
 }
 
-// Pending balance state
-let _pendingAmt = 0;
+// Pending balance state (and which outlet it is for, for the receipt)
+let _pendingAmt = 0, _pendingFor = '';
 
 async function loadOutletPendingBalance(outletId) {
   const info=document.getElementById('pendingBalanceInfo');
@@ -104,7 +105,7 @@ async function loadOutletPendingBalance(outletId) {
   const approvedBal=outlet.balanceStatus==='approved'?outlet.openingBalance:0;
   const writtenOff=outletWrittenOff(outlet);
   const outstanding=Math.max(0,oOrders-oCols+approvedBal-writtenOff);
-  _pendingAmt=outstanding;
+  _pendingAmt=outstanding; _pendingFor=outletId;
   if(outstanding>0){
     document.getElementById('pendingBalanceText').textContent=`Outstanding balance: ${fmt(outstanding)} (Total Orders: ${fmt(oOrders)} − Collected: ${fmt(oCols)}${approvedBal>0?' + Opening Balance: '+fmt(approvedBal):''}${writtenOff>0?' − Written off: '+fmt(writtenOff):''})`;
     info.style.display='';
@@ -131,7 +132,7 @@ async function saveCollection() {
   _colSaving=true;
   try {
   const proof=await VisitProof.proofFor(outletId); // was the rep at the outlet (js/visit-proof.js)
-  await sfAdd('collections',{
+  const rec={
     ...proof,
     id:colId,outletId,amount,
     mode:document.getElementById('cMode').value,
@@ -140,11 +141,14 @@ async function saveCollection() {
     createdBy:CU.uid,createdByName:CU.name,
     zoneId:CU.zoneId||null,
     ...(isDeliveryMan()?{source:'delivery'}:{}), // the rules let delivery men record delivery collections
-    createdAt:window.__SF.serverTimestamp()
-  });
+  };
+  await sfAdd('collections',{...rec,createdAt:window.__SF.serverTimestamp()});
   closeM('mCol');
   invalidateDashCache();showToast(`Collection of ${fmt(amount)} recorded 💰`,'success');
   loadCollections();renderDashboard();updateSidebarStats();
+  // The receipt to print, share or WhatsApp (js/receipts-ui.js), with what is still owed.
+  const left=_pendingFor===outletId?Math.max(0,Math.round((_pendingAmt-amount)*100)/100):null;
+  if(typeof showPaymentReceipt==='function')showPaymentReceipt({...rec,createdAt:new Date()},left);
   } finally { _colSaving=false; }
 }
 
