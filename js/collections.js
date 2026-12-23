@@ -22,10 +22,12 @@ async function loadCollections() {
   const shown=cols.filter(payCounts).reduce((s,c)=>s+(Number(c.amount)||0),0);
   loadOutletDues();
   if(typeof cashHandoverBar==='function')cashHandoverBar('cashBarCol'); // reps hand over their cash here
+  // The currency symbol smaller, so the amounts fit three across on a phone.
+  const cur=v=>escH(fmt(v)).replace(/^([^\d\-]+?)\s*(?=[\d\-])/,'<span class="cs-cur">$1</span>');
   document.getElementById('colSummary').innerHTML=`
-    <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${fmt(sum.today)}</div><div class="cs-l">Today${sum.todayCount?` · ${sum.todayCount}`:''}</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${fmt(sum.month)}</div><div class="cs-l">This month</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--ylw)">${fmt(sum.clearing+sum.waiting)}</div><div class="cs-l">Cheques &amp; transfers to clear${sum.clearingCount+sum.waitingCount?` · ${sum.clearingCount+sum.waitingCount}`:''}</div></div>`;
+    <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${cur(sum.today)}</div><div class="cs-l">Today${sum.todayCount?` · ${sum.todayCount}`:''}</div></div>
+    <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${cur(sum.month)}</div><div class="cs-l">This month</div></div>
+    <div class="cs-card"><div class="cs-v" style="color:var(--ylw)">${cur(sum.clearing+sum.waiting)}</div><div class="cs-l">Cheques &amp; transfers to clear${sum.clearingCount+sum.waitingCount?` · ${sum.clearingCount+sum.waitingCount}`:''}</div></div>`;
   const chips=document.getElementById('colChips');
   if(chips)chips.innerHTML=`<div class="cx-chips">${Object.entries(Collect.RANGES).map(([k,l])=>`<button class="cx-chip${_colRange===k&&!from&&!to?' on':''}" onclick="colRange('${k}')">${l}</button>`).join('')}</div>
     <div class="cx-chips">${Object.entries(Collect.METHODS).map(([k,m])=>`<button class="cx-chip${_colMethod===k?' on':''}" onclick="colMethod('${k}')">${m.icon} ${m.label}</button>`).join('')}</div>`;
