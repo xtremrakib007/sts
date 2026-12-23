@@ -631,5 +631,13 @@
     'Enter the amount received': 'ใส่ยอดเงินที่ได้รับ',
     'Choose the customer': 'เลือกลูกค้า',
     'Void': 'ยกเลิก',
+    // Statement of account (js/outlets.js openStatement)
+    'Statement': 'ใบแจ้งยอด',
+    'Last month': 'เดือนที่แล้ว',
+    'Last 3 months': '3 เดือนที่แล้ว',
+    'Last 6 months': '6 เดือนที่แล้ว',
+    'Credit balance': 'ยอดเครดิต',
+    'Amount due': 'ยอดค้างชำระ',
+    'Not available offline': 'ใช้งานออฟไลน์ไม่ได้',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

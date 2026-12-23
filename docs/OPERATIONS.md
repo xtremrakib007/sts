@@ -1771,7 +1771,7 @@ A long ERP menu is grouped into folders of related pages. A menu of 12 pages or 
   |---|---|
   | 📊 Overview & reports | Business Overview, Reports, Financial Reports, Salesman / Daily Orders, Delivery Report, Route profit, Price & Discount History |
   | 🛒 Sales & customers | Sales Orders, Discount Approvals, Customer Price Lists, Price changes, Rep targets, Must-sell, Quiet outlets, Outlet Feedback, Shelf & Competitors, Free Goods, Freezers at Outlets, Customer problems |
-  | 💰 Invoices & collections | Invoices, Receivables, Collections, Cash Handover, Bank deposits, Credit review, Credit applications, e-Invoice Requests, Bad-Debt Write-offs |
+  | 💰 Invoices & collections | Invoices, Receivables, Collections, Cash Handover, Bank deposits, Credit review, Credit applications, e-Invoice Requests, Bad-Debt Write-offs, Customer Statements |
   | 🚚 Delivery | Delivery Planner, Urgent deliveries, Dispatch, Returns, Vans, Cold Chain |
   | 📦 Products & stock | Products, Inventory, Picking, Stock Movements, Stock Take, Stock In / Out, Stock Approvals, Warehouses, Transfers, Stock Value & Expiry, Clearance, Reorder Suggestions |
   | 🏭 Purchasing & suppliers | Suppliers, HQ Orders, Supplier Bills & Payments, Payment run, Supplier Prices |
@@ -1786,3 +1786,43 @@ A long ERP menu is grouped into folders of related pages. A menu of 12 pages or 
 - Each person sees only their own pages and their plan's pages; a folder with none of them does not show. Staff Chat and Open RsPOS stay at the bottom.
 
 The grouping is in `js/erp-menu.js`. A new ERP page is added to one of its folders, and `tests/erp-menu.test.js` fails until it is.
+
+## 90. Customer statement of account
+
+A statement shows one customer's account over a period:
+- the balance brought forward (an approved opening balance counts);
+- every invoice (what was delivered), credit note, payment and bad-debt write-off, each with the running balance;
+- the closing balance (amount due, or a credit balance), with the amount in words;
+- how old the amount due is: 0–30, 31–60, 61–90 and over 90 days. Payments and credits clear the oldest bills first;
+- the invoices still unpaid, each with a link to its signed and chopped copy (§87) when there is one;
+- the company's name, address and logo, and where to pay (bank, account number, payee from ERP → Settings → Company).
+
+Rejected and voided payments, cancelled orders and write-offs that were not applied or were reversed do not count. Dates are the company's days.
+
+**Where to get one**
+- **ERP → Receivables:** open a customer and tap **📄 Statement**. Choose the dates and tap ↻ Show. Then:
+  - **🖨️ Print / PDF** prints it, or saves it as a PDF from the print window;
+  - **💬 WhatsApp** queues it for the WhatsApp sender. If the sender is off, the ERP offers to open WhatsApp on the computer instead;
+  - **🔗 Copy link** copies the link to the statement on the customer's page.
+- **ERP → 💰 Invoices & collections → Customer Statements:**
+  - shows everyone who owes, those owing for over 30 days, those never sent a statement, or everyone;
+  - filters by route, by sales rep, or by customer name;
+  - **🖨️ Print** prints all of them (or only the ones ticked), each on its own page. 300 at a time at most;
+  - **💬 WhatsApp** sends them all. Customers with no mobile number, or who opted out, are skipped;
+  - **Last statement sent** shows when each customer was last sent one, for which period, who sent it, and whether it went out.
+- **Sales App:** an outlet's menu (⋮), or its details page, has **📄 Statement**. Pick the last 3 months, this month, last month or the last 6 months, then Print / PDF, Share or WhatsApp. Reps see their own outlets; admins see all of them.
+- **The customer's own page** (the 🔗 customer link): the **🖨️ Statement** button shows the same statement, for the last 3 months, this month, last month or the last 6 months, ready to print.
+
+**Monthly WhatsApp on the 1st.** ERP → Settings → WhatsApp → **📄 Monthly statement of account**. It is **off** until you turn it on.
+- When it is on, at about 9:20 in the morning on the 1st, every customer who still owes gets last month's statement on WhatsApp, with the link to view or print it.
+- Skipped: customers who owe nothing, who opted out (or replied STOP ALL), or who have no mobile number.
+- Each customer gets at most one a month. The result of the last run shows on the Customer Statements page.
+
+**Behind it**
+- The statement is worked out in `js/statement.js`; `functions/statement.js` is an exact copy.
+- The server sends it out from three places:
+  - `statementApi` for staff: one statement, the list, printing many, sending;
+  - `customerPortal` (`&stmt=`) for the customer's page;
+  - `statementMonthly` for the monthly run.
+- WhatsApp messages go through `waOutbox` with event `statement`. The monthly run uses the id `stmt_<outlet>_<month>`.
+- Tests: `tests/statement.test.js`.

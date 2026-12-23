@@ -16,7 +16,7 @@
   const FOLDERS = [
     { id: 'overview', icon: '📊', title: 'Overview & reports', pages: ['businessOverview', 'reports', 'finReports', 'salesmanOrdersReport', 'deliveryReport', 'routeProfit', 'priceHistory'] },
     { id: 'sales', icon: '🛒', title: 'Sales & customers', pages: ['salesOrders', 'myOrders', 'discounts', 'priceLists', 'priceChanges', 'repTargets', 'mustSell', 'quietOutlets', 'outletFeedback', 'shelfChecks', 'freeGoods', 'freezers', 'deliveryCases'] },
-    { id: 'moneyIn', icon: '💰', title: 'Invoices & collections', pages: ['invoices', 'receivables', 'collections', 'myCollections', 'cashHandover', 'bankMatch', 'creditReview', 'creditApps', 'einvoiceRequests', 'writeOffs'] },
+    { id: 'moneyIn', icon: '💰', title: 'Invoices & collections', pages: ['invoices', 'receivables', 'collections', 'myCollections', 'cashHandover', 'bankMatch', 'creditReview', 'creditApps', 'einvoiceRequests', 'writeOffs', 'statements'] },
     { id: 'delivery', icon: '🚚', title: 'Delivery', pages: ['deliveryPlanner', 'urgentDeliveries', 'dispatch', 'myDeliveries', 'returns', 'vans', 'coldChain'] },
     { id: 'stock', icon: '📦', title: 'Products & stock', pages: ['products', 'inventory', 'picking', 'stockLedger', 'stockTake', 'storeRequests', 'stockApprovals', 'warehouses', 'transfers', 'stockValue', 'clearance', 'reorder'] },
     { id: 'buying', icon: '🏭', title: 'Purchasing & suppliers', pages: ['suppliers', 'hqOrders', 'purchaseBills', 'paymentRun', 'supplierPrices'] },

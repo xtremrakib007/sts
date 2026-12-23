@@ -385,6 +385,7 @@ function openOutletMenu(id,btn){
     items.push(['👤','Assign sales rep',`adminAssignRep('${id}')`]);
     items.push(['🧾','Orders & invoices',`outletOrderHistory('${id}')`]);
     items.push(['💰','Collect payment',`openNewCollection('${id}')`]);
+    items.push(['📄','Statement',`openStatement('${id}')`]);
     if(o.balanceStatus==='pending'&&o.openingBalance>0){
       items.push(['✅','Approve opening balance',`approveBalance('${id}')`]);
       items.push(['✕','Reject opening balance',`rejectBalance('${id}')`]);
@@ -1297,6 +1298,7 @@ async function viewOutlet(id) {
       ${typeof ofCanUse==='function'&&ofCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openOutletFeedback('${o.id}')">💬 Feedback</button>`:''}
       ${typeof fzCanUse==='function'&&fzCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreezerCheck('${o.id}')">🧊 Freezer</button>`:''}
       ${typeof fgCanUse==='function'&&fgCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreeGoods('${o.id}')">🎁 Free goods</button>`:''}
+      ${stmtCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openStatement('${o.id}')">📄 Statement</button>`:''}
       ${isDeliveryMan()?'':`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="stsbSharePortalLink('${o.id}','whatsapp')" title="Send the shop its private link to see orders and balance">🔗 Customer link</button>`}
     </div>
 
@@ -1485,4 +1487,48 @@ function _fillGroupField(v){
   el.value=v||'';
   const dl=document.getElementById('oGroupList');
   if(dl) dl.innerHTML=[...new Set((allOutlets||[]).map(x=>x.customerGroup).filter(Boolean))].sort().map(g=>`<option value="${escH(g)}">`).join('');
+}
+
+// ── 📄 Statement of account (functions/statement.js through statementApi) ──
+// Opening balance, every invoice, credit note and payment with a running
+// balance, the ageing and the unpaid invoices. A rep sees their own outlets;
+// admins any. Print / Save as PDF, share or WhatsApp it to the shop.
+function stmtCanUse(){return !!CU&&!isDeliveryMan();}
+function _stmtUrl(path){const pid=window.__SF?.auth?.app?.options?.projectId;return pid?`https://us-central1-${pid}.cloudfunctions.net/statementApi/${path}`:'';}
+function _stmtPeriods(){
+  const S=window.Statement,today=S.day(new Date());
+  const [y,m]=today.split('-').map(Number);
+  const ym=(yy,mm)=>{const d=new Date(Date.UTC(yy,mm-1,1));return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');};
+  const def=S.defaultPeriod(today),thisM=S.monthRange(ym(y,m)),lastM=S.monthRange(ym(y,m-1)),six=S.monthRange(ym(y,m-5));
+  return [['3','Last 3 months',def.from,today],['this','This month',thisM.from,today],['last','Last month',lastM.from,lastM.to],['6','Last 6 months',six.from,today]];
+}
+async function openStatement(outletId,which){
+  const o=allOutlets.find(x=>x.id===outletId);
+  const url=_stmtUrl('one');
+  if(!url||!window.Statement){showToast('Not available offline','error');return;}
+  const ps=_stmtPeriods(),p=ps.find(x=>x[0]===which)||ps[0];
+  const id='mStmt';
+  document.getElementById(id)?.remove();
+  const el=document.createElement('div');
+  el.className='moverlay';el.id=id;
+  el.innerHTML=`<div class="modal"><div class="mhdr"><div class="mttl">📄 Statement</div><button class="mcls" onclick="closeM('${id}')">✕</button></div>
+    <div class="mbody"><select class="finp" style="margin-bottom:8px" onchange="openStatement('${escH(outletId)}',this.value)">${ps.map(x=>`<option value="${x[0]}"${x===p?' selected':''}>${escH(x[1])}</option>`).join('')}</select>
+      <div id="stmtSum" style="font-size:12px;color:var(--tx3);margin-bottom:6px">Loading…</div>
+      <iframe title="Statement" style="width:100%;height:420px;border:1px solid var(--bdr);border-radius:8px;background:#fff"></iframe></div>
+    <div class="mfoot" style="flex-wrap:wrap" id="stmtFoot"></div></div>`;
+  document.body.appendChild(el);
+  openM(id);
+  try{
+    const t=await window.__SF.auth.currentUser.getIdToken();
+    const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({outletId,zoneId:o?.zoneId||o?._zoneId||undefined,from:p[2],to:p[3]})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    window.__stmtApp=j;
+    el.querySelector('iframe').srcdoc=j.html;
+    const a=j.ageing||{},late=(a.d31||0)+(a.d61||0)+(a.d90||0);
+    document.getElementById('stmtSum').innerHTML=`<strong>${escH(j.customer)}</strong> · ${j.closing<0?'Credit balance':'Amount due'} <strong>RM ${Math.abs(j.closing).toFixed(2)}</strong>${late>0?` · <span style="color:var(--red)">Over 30 days RM ${late.toFixed(2)}</span>`:''}`;
+    document.getElementById('stmtFoot').innerHTML=`<button class="btn btn-ghost" onclick="rcPrint(window.__stmtApp.html)">🖨️ Print / PDF</button>
+      <button class="btn btn-ghost" onclick="rcShare('Statement',window.__stmtApp.text)">📤 Share</button>
+      <button class="btn btn-grn" onclick="rcWhatsApp(window.__stmtApp.phone,window.__stmtApp.text)">💬 WhatsApp</button>`;
+  }catch(e){const s=document.getElementById('stmtSum');if(s)s.innerHTML=`<span style="color:var(--red)">${escH(e.message)}</span>`;}
 }

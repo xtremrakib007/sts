@@ -631,5 +631,13 @@
     'Enter the amount received': 'প্রাপ্ত পরিমাণ লিখুন',
     'Choose the customer': 'গ্রাহক বাছুন',
     'Void': 'বাতিল',
+    // Statement of account (js/outlets.js openStatement)
+    'Statement': 'স্টেটমেন্ট',
+    'Last month': 'গত মাস',
+    'Last 3 months': 'গত ৩ মাস',
+    'Last 6 months': 'গত ৬ মাস',
+    'Credit balance': 'ক্রেডিট ব্যালান্স',
+    'Amount due': 'বকেয়া টাকা',
+    'Not available offline': 'অফলাইনে পাওয়া যায় না',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

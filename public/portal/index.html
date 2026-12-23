@@ -772,6 +772,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/cash-handover.js"></script>
 <script defer src="/vendor/receipts.js"></script>
 <script defer src="/vendor/erp-menu.js"></script>
+<script defer src="/vendor/statement.js"></script>
 <script defer src="/vendor/stock-take.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
@@ -1151,13 +1152,13 @@ const MODE_PAGES = {
   dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'cashHandover', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
-  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'statements', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Head of Accounts: everything Finance has; closes the month, sets budgets and the cash plan, decides what Finance passes up.
-  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
+  accounts: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'statements', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
   // Accounts Assistant: enters bills, expenses, payments, write-off requests and journals (all wait for Finance); no approving, closing, bank import, budgets or payment runs.
-  assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'writeOffs', 'journal', 'staffChat'],
+  assistant: ['myJobs', 'approvals', 'invoices', 'receivables', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'supplierPrices', 'expenses', 'cashbook', 'statements', 'writeOffs', 'journal', 'staffChat'],
   // Director (MD / CEO): every report and the books, view only; decides what the Approval Rules give them.
-  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'shopOffers', 'staffChat'],
+  director: ['myJobs', 'directorDash', 'approvals', 'businessOverview', 'finReports', 'dailyClose', 'receivables', 'creditReview', 'creditApps', 'invoices', 'collections', 'purchaseBills', 'hqOrders', 'paymentRun', 'expenses', 'cashbook', 'taxReport', 'fixedAssets', 'statements', 'writeOffs', 'journal', 'budgets', 'cashForecast', 'monthClose', 'reports', 'salesOrders', 'discounts', 'stockApprovals', 'stockValue', 'inventory', 'stockLedger', 'approvalRules', 'approvalHistory', 'approvalDelays', 'accessReview', 'security', 'group', 'staffRoles', 'mustSell', 'quietOutlets', 'deliveryCases', 'urgentDeliveries', 'routeProfit', 'repTargets', 'leavers', 'clearance', 'priceChanges', 'shopOffers', 'staffChat'],
   saleshead: ['myJobs', 'approvals', 'discounts', 'salesOrders', 'reports', 'repTargets', 'salesmanOrdersReport', 'outletFeedback', 'deliveryCases', 'mustSell', 'quietOutlets', 'freeGoods', 'approvalRules', 'clearance', 'priceChanges', 'shopOffers', 'staffChat'],
   hr: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'],
   support: ['waInbox', 'shopChats', 'staffChat'],
@@ -1655,6 +1656,7 @@ function _buildSidebarBase() {
       <div class="sb-item" data-page="taxReport" onclick="goPage('taxReport')"><span class="ico">🧾</span> SST Report</div>
       <div class="sb-item" data-page="fixedAssets" onclick="goPage('fixedAssets')"><span class="ico">🚚</span> Fixed Assets</div>
       <div class="sb-item" data-page="writeOffs" onclick="goPage('writeOffs')"><span class="ico">✂️</span> Bad-Debt Write-offs <span class="sb-badge" id="badgeWriteOffs" style="display:none">0</span></div>
+      <div class="sb-item" data-page="statements" onclick="goPage('statements')"><span class="ico">📄</span> Customer Statements</div>
       <div class="sb-item" data-page="journal" onclick="goPage('journal')"><span class="ico">📒</span> Journal</div>
       <div class="sb-item" data-page="finReports" onclick="goPage('finReports')"><span class="ico">📈</span> Financial Reports</div>
       <div class="sb-item" data-page="budgets" onclick="goPage('budgets')"><span class="ico">🎯</span> Budget vs Actual</div>
@@ -1711,6 +1713,7 @@ const pageConfig = {
   cashbook:       {title:'Cashbook & Bank', icon:'🏦'},
   dailyClose:     {title:'Daily Close', icon:'📊'},
   writeOffs:      {title:'Bad-Debt Write-offs', icon:'✂️'},
+  statements:     {title:'Customer Statements', icon:'📄'},
   approvalRules:  {title:'Approval Rules',  icon:'⚖️'},
   directorDash:   {title:'Director Dashboard', icon:'🎩'},
   approvalHistory:{title:'Approval History', icon:'🗂️'},
@@ -1900,7 +1903,7 @@ window.goPage = function(page) {
     cashHandover: () => window.cashHandover(),
     coldChain: () => window.coldChain(),
     waInbox: () => window.waInbox(), waCampaigns: () => window.waCampaigns(),
-    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(), budgets: () => window.budgetsPage(), cashForecast: () => window.cashForecastPage(),
+    expenses: () => window.expensesPage(), cashbook: () => window.cashbook(), dailyClose: () => window.dailyClosePage(), writeOffs: () => window.writeOffsPage(), statements: () => window.statementsPage(), approvals: () => window.approvalsPage(), taxReport: () => window.taxReportPage(), fixedAssets: () => window.fixedAssetsPage(), journal: () => window.journalPage(), finReports: () => window.finReports(), monthClose: () => window.monthClosePage(), budgets: () => window.budgetsPage(), cashForecast: () => window.cashForecastPage(),
     deliveryPlanner, returns, deliveryReport,
     dispatch, suppliers, reports, settings, salesmanOrdersReport, priceHistory, reorder,
     hqOrders, transfers,
@@ -10090,7 +10093,7 @@ function _rcvRender() {
   const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
   const rows = A.customers.map(c => {
     const open = st.open === c.key;
-    const inv = open ? `<tr><td colspan="${B.length + 2 + extraCols}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td style="white-space:nowrap"><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${_signedCell(i)}${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table>${ptpOn && c.outletId && ['erp', 'finance'].includes(_appRole) ? `<button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();ptpNew('${_esc(c.outletId)}','${_esc(String(c.name).replace(/'/g, ''))}')">🤝 Record a promise to pay</button>` : ''}</td></tr>` : '';
+    const inv = open ? `<tr><td colspan="${B.length + 2 + extraCols}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td style="white-space:nowrap"><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${_signedCell(i)}${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table>${ptpOn && c.outletId && ['erp', 'finance'].includes(_appRole) ? `<button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();ptpNew('${_esc(c.outletId)}','${_esc(String(c.name).replace(/'/g, ''))}')">🤝 Record a promise to pay</button>` : ''}${c.outletId && !String(c.outletId).startsWith('grp:') ? ` <button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();stmtOpen('${_esc(c.outletId)}')">📄 Statement</button>` : ''}</td></tr>` : '';
     return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
       ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
       <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td>${lpOn ? `<td>${_lpBadge(lp[c.key])}</td>` : ''}${ptpOn ? `<td>${_ptpCell(ptp[c.key])}</td>` : ''}</tr>${inv}`;
@@ -10117,6 +10120,174 @@ window.rcvExport = async function() {
   const name = `receivables-${_localDate()}`;
   if (typeof window.writeXlsxFile !== 'function') return _downloadCsv(name + '.csv', header, rows);
   await _saveXlsx([header.map(h => ({ value: h, fontWeight: 'bold' })), ...rows.map(r => r.map(v => v === '' ? null : v))], name + '.xlsx');
+};
+
+// ── Customer statements (functions/statement.js through statementApi) ──
+// One customer: Receivables → a customer → 📄 Statement (period, preview,
+// Print / Save as PDF, WhatsApp). Many: ERP → Customer Statements (pick by
+// route, rep or everyone who owes; print them all; who was sent one, when).
+async function _stmtApi(path, body) {
+  const t = await _auth.currentUser.getIdToken();
+  const r = await fetch(`https://us-central1-${SHARED_CONFIG.projectId}.cloudfunctions.net/statementApi/${path}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+function _stmtPeriodInputs(prefix, from, to) {
+  return `<input class="finp" type="date" id="${prefix}From" value="${_esc(from)}" style="width:150px">
+    <span style="font-size:12px;color:var(--tx3)">to</span>
+    <input class="finp" type="date" id="${prefix}To" value="${_esc(to)}" style="width:150px">`;
+}
+function _stmtPrint(html) {
+  const w = window.open('', '_blank');
+  if (!w) { showToast('Allow pop-ups to print', 'warn'); return; }
+  w.document.open(); w.document.write(html.replace('</body>', '<script>window.onload=()=>window.print()<\/script></body>')); w.document.close();
+}
+window.stmtOpen = async function(outletId) {
+  window.__stmtOne = { outletId };
+  let m = document.getElementById('mStmt');
+  if (!m) {
+    m = document.createElement('div');
+    m.className = 'moverlay'; m.id = 'mStmt';
+    document.body.appendChild(m);
+  }
+  const p = window.Statement.defaultPeriod(_localDate());
+  m.innerHTML = `<div class="modal wide" style="max-width:900px"><div class="mhead"><div class="mhead-title">📄 Statement of account</div><button class="mclose" onclick="closeModal('mStmt')">✕</button></div>
+    <div class="mbody"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">${_stmtPeriodInputs('stmtOne', p.from, p.to)}
+      <button class="btn btn-ghost" onclick="stmtLoad()">↻ Show</button></div>
+      <div id="stmtOneSum" style="font-size:12px;color:var(--tx3);margin-bottom:6px">Loading…</div>
+      <iframe id="stmtOneFrame" title="Statement" style="width:100%;height:58vh;border:1px solid var(--bdr);border-radius:10px;background:#fff"></iframe></div>
+    <div class="mfoot" style="display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--bdr)">
+      <button class="btn btn-ghost" onclick="stmtShare()">🔗 Copy link</button>
+      <button class="btn btn-ghost" onclick="stmtWa()">💬 WhatsApp</button>
+      <button class="btn btn-primary" onclick="stmtPrintOne()">🖨️ Print / PDF</button></div></div>`;
+  openModal('mStmt');
+  stmtLoad();
+};
+window.stmtLoad = async function() {
+  const st = window.__stmtOne; if (!st) return;
+  const from = document.getElementById('stmtOneFrom').value, to = document.getElementById('stmtOneTo').value;
+  const bad = window.Statement.periodProblem(from, to, _localDate());
+  if (bad) return showToast(bad, 'warn');
+  const sum = document.getElementById('stmtOneSum');
+  sum.textContent = 'Loading…';
+  try {
+    const r = await _stmtApi('one', { outletId: st.outletId, from, to });
+    Object.assign(st, r, { from, to });
+    document.getElementById('stmtOneFrame').srcdoc = r.html;
+    const a = r.ageing || {};
+    sum.innerHTML = `<strong>${_esc(r.customer)}</strong> · ${r.closing < 0 ? 'Credit balance' : 'Amount due'} <strong>${fmt(Math.abs(r.closing))}</strong>${(a.d31 + a.d61 + a.d90) > 0 ? ` · <span style="color:var(--red)">over 30 days ${fmt(a.d31 + a.d61 + a.d90)}</span>` : ''}${r.phone ? '' : ' · <span style="color:var(--ylw)">no mobile number</span>'}`;
+  } catch (e) { sum.innerHTML = `<span style="color:var(--red)">${_esc(e.message)}</span>`; }
+};
+window.stmtPrintOne = function() {
+  const st = window.__stmtOne;
+  if (!st || !st.html) return showToast('Wait for the statement', 'warn');
+  _stmtPrint(st.html);
+};
+window.stmtShare = async function() {
+  const st = window.__stmtOne;
+  if (!st || !st.link) return showToast('No link yet', 'warn');
+  try { await navigator.clipboard.writeText(st.link); showToast('Link copied ✓', 'success'); } catch (e) { prompt('Copy the link:', st.link); }
+};
+window.stmtWa = async function() {
+  const st = window.__stmtOne;
+  if (!st || !st.text) return showToast('Wait for the statement', 'warn');
+  if (!confirm(`Send this statement to ${st.customer} on WhatsApp${st.phone ? ' (' + st.phone + ')' : ''}?`)) return;
+  try {
+    const r = await _stmtApi('send', { outletId: st.outletId, from: st.from, to: st.to });
+    showToast(`Queued for WhatsApp to ${r.to} ✓`, 'success');
+  } catch (e) {
+    // The sender is off or not set up: open WhatsApp on this computer instead.
+    if (st.phone && confirm(e.message + '\n\nOpen WhatsApp on this computer instead?')) window.open(`https://wa.me/${st.phone}?text=${encodeURIComponent(st.text)}`, '_blank');
+    else showToast(e.message, 'error');
+  }
+};
+
+window.statementsPage = async function() {
+  const mc = document.getElementById('mainContent');
+  mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
+  try {
+    const [r, cfg] = await Promise.all([_stmtApi('list', {}),
+      getDoc(doc(_db, C('config'), 'statements')).then(d => (d.exists() ? d.data() : {})).catch(_soft(() => ({}), 'Statement settings'))]);
+    window.__stmtList = r.rows || [];
+    window.__stmtCfg = cfg || {};
+    window.__stmtSel = new Set();
+    _stmtRender();
+  } catch (e) { mc.innerHTML = _errBox(e); }
+};
+function _stmtRows() {
+  const f = window.__stmtF = window.__stmtF || { route: '', rep: '', who: 'owes', q: '' };
+  const q = f.q.trim().toLowerCase();
+  return (window.__stmtList || []).filter(r => (f.who === 'all' || (f.who === 'owes' ? r.due > 0.004 : f.who === 'late' ? r.over30 > 0.004 : !r.last))
+    && (!f.route || r.route === f.route) && (!f.rep || r.repId === f.rep) && (!q || r.name.toLowerCase().includes(q)));
+}
+function _stmtRender() {
+  const mc = document.getElementById('mainContent');
+  const f = window.__stmtF = window.__stmtF || { route: '', rep: '', who: 'owes', q: '' };
+  const all = window.__stmtList || [], rows = _stmtRows(), sel = window.__stmtSel;
+  const routes = [...new Set(all.map(r => r.route).filter(Boolean))].sort();
+  const reps = {};
+  all.forEach(r => { if (r.repId) reps[r.repId] = r.repName || r.repId; });
+  const p = window.Statement.defaultPeriod(_localDate());
+  const pf = window.__stmtFrom || p.from, pt = window.__stmtTo || p.to;
+  const lr = (window.__stmtCfg || {}).lastRun;
+  const total = rows.reduce((s, r) => s + r.due, 0);
+  const opt = (v, l, cur) => `<option value="${_esc(v)}"${cur === v ? ' selected' : ''}>${_esc(l)}</option>`;
+  mc.innerHTML = `
+    <div class="pbar"><div><div class="page-title">📄 Customer Statements</div><div class="page-sub">${rows.length} customer(s) · owed ${fmt(total)}</div></div>
+      <div class="srch-bar"><input class="srch-inp" placeholder="Customer" value="${_esc(f.q)}" onchange="stmtF('q',this.value)">
+        <select class="finp" style="width:auto" onchange="stmtF('who',this.value)">${opt('owes', '💰 Everyone who owes', f.who)}${opt('late', '⏰ Owes for over 30 days', f.who)}${opt('never', '✉️ Never sent one', f.who)}${opt('all', 'Everyone with a balance or a statement', f.who)}</select>
+        <select class="finp" style="width:auto" onchange="stmtF('route',this.value)">${opt('', '🗺️ All routes', f.route)}${routes.map(x => opt(x, x, f.route)).join('')}</select>
+        <select class="finp" style="width:auto" onchange="stmtF('rep',this.value)">${opt('', '💼 All sales reps', f.rep)}${Object.entries(reps).sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([k, n]) => opt(k, n, f.rep)).join('')}</select></div></div>
+    <div class="card" style="padding:12px 14px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <span style="font-size:12px;color:var(--tx3)">Period</span>${_stmtPeriodInputs('stmtAll', pf, pt)}
+      <button class="btn btn-primary" onclick="stmtBatchPrint()">🖨️ Print ${sel.size ? sel.size + ' chosen' : 'all ' + rows.length}</button>
+      <button class="btn btn-ghost" onclick="stmtBatchSend()">💬 WhatsApp ${sel.size ? sel.size + ' chosen' : 'all ' + rows.length}</button>
+      <span style="font-size:11px;color:var(--tx3);margin-left:auto">${lr ? `Monthly run ${_esc(lr.month || '')}: ${lr.error ? _esc(lr.error) : `${lr.sent || 0} sent${lr.already ? ', ' + lr.already + ' already' : ''}`} · ${_esc(String(lr.at || '').slice(0, 10))}` : 'Monthly WhatsApp on the 1st: ERP → Settings → WhatsApp'}</span></div>
+    <div class="card"><div class="twrap"><table><thead><tr><th style="width:28px"><input type="checkbox" onchange="stmtAll(this.checked)" ${rows.length && rows.every(r => sel.has(r.id)) ? 'checked' : ''}></th><th>Customer</th><th>Route</th><th>Sales rep</th>
+      <th style="text-align:right">Balance</th><th style="text-align:right">Over 30 days</th><th>Last statement sent</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><input type="checkbox" ${sel.has(r.id) ? 'checked' : ''} onchange="stmtTick('${_esc(r.id)}',this.checked)"></td>
+        <td><strong>${_esc(r.name)}</strong>${!r.phone ? ' <span class="badge yellow" title="No mobile number">no mobile</span>' : ''}${r.optOut ? ' <span class="badge gray">opted out</span>' : ''}</td>
+        <td style="font-size:12px">${_esc(r.route || '—')}</td><td style="font-size:12px">${_esc(r.repName || '—')}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${r.balance < 0 ? `<span style="color:var(--acc)">CR ${fmt(-r.balance)}</span>` : fmt(r.balance)}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace;${r.over30 ? 'color:var(--red)' : ''}">${r.over30 ? fmt(r.over30) : '—'}</td>
+        <td style="font-size:12px">${r.last ? `${_esc(String(r.last.at).slice(0, 10))} · ${_esc(r.last.month || '')} <span class="badge ${r.last.status === 'sent' ? 'green' : r.last.status === 'failed' ? 'red' : 'blue'}">${_esc(r.last.status || 'queued')}</span>${r.last.by ? `<div style="font-size:10px;color:var(--tx3)">${_esc(r.last.by)}</div>` : ''}` : '<span style="color:var(--tx3)">never</span>'}</td>
+        <td><button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="stmtOpen('${_esc(r.id)}')">📄 Open</button></td></tr>`).join('')
+        || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:30px">Nobody here 🎉</td></tr>'}</tbody></table></div></div>`;
+}
+window.stmtF = function(k, v) { window.__stmtF[k] = v; window.__stmtSel = new Set(); _stmtRender(); };
+window.stmtTick = function(id, on) { if (on) window.__stmtSel.add(id); else window.__stmtSel.delete(id); _stmtRender(); };
+window.stmtAll = function(on) { window.__stmtSel = new Set(on ? _stmtRows().map(r => r.id) : []); _stmtRender(); };
+function _stmtPicked() {
+  const from = document.getElementById('stmtAllFrom').value, to = document.getElementById('stmtAllTo').value;
+  const bad = window.Statement.periodProblem(from, to, _localDate());
+  if (bad) { showToast(bad, 'warn'); return null; }
+  window.__stmtFrom = from; window.__stmtTo = to;
+  const sel = window.__stmtSel;
+  const ids = sel.size ? [...sel] : _stmtRows().map(r => r.id);
+  if (!ids.length) { showToast('Nobody to do', 'warn'); return null; }
+  return { from, to, ids };
+}
+window.stmtBatchPrint = async function() {
+  const p = _stmtPicked(); if (!p) return;
+  if (p.ids.length > 300) return showToast('300 at a time at most — narrow it down by route or rep', 'warn');
+  showToast(`Making ${p.ids.length} statement(s)…`, 'info');
+  try { const r = await _stmtApi('batch', { outletIds: p.ids, from: p.from, to: p.to }); _stmtPrint(r.html); }
+  catch (e) { showToast('Could not make the statements: ' + e.message, 'error'); }
+};
+window.stmtBatchSend = async function() {
+  const p = _stmtPicked(); if (!p) return;
+  const rows = (window.__stmtList || []).filter(r => p.ids.includes(r.id) && r.phone && !r.optOut);
+  if (!rows.length) return showToast('None of them has a mobile number (or they opted out)', 'warn');
+  if (!confirm(`Send the statement for ${p.from} to ${p.to} on WhatsApp to ${rows.length} customer(s)?${rows.length < p.ids.length ? `\n${p.ids.length - rows.length} without a mobile number or opted out are skipped.` : ''}`)) return;
+  let ok = 0; const bad = [];
+  for (const r of rows) {
+    try { await _stmtApi('send', { outletId: r.id, from: p.from, to: p.to }); ok++; } catch (e) { bad.push(r.name + ': ' + e.message); }
+  }
+  showToast(`${ok} queued for WhatsApp${bad.length ? ` · ${bad.length} not sent` : ''}`, bad.length ? 'warn' : 'success');
+  if (bad.length) console.warn('[statements]', bad);
+  statementsPage();
 };
 
 async function collections() {
@@ -14428,9 +14599,9 @@ window.runPaymentRemindersNow = async function() {
 // Settings in stsb_config/whatsapp. Cloud Functions queue messages in
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
-const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed'], ['urgentQuote', '⚡ Urgent delivery: the quoted charge, to agree on their page'], ['paymentReceipt', '🧾 Payment receipt, when a rep or driver records a payment'], ['handoverReceipt', '💵 Collection received, to the rep or driver when their cash handover is counted']];
+const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed'], ['urgentQuote', '⚡ Urgent delivery: the quoted charge, to agree on their page'], ['paymentReceipt', '🧾 Payment receipt, when a rep or driver records a payment'], ['handoverReceipt', '💵 Collection received, to the rep or driver when their cash handover is counted'], ['statement', '📄 Monthly statement of account on the 1st, to customers who still owe (off until you turn it on)']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
-const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['test', '🧪 Test message']]);
+const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['statement', '📄 Statement of account'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
   no_outlet: 'Skipped: outlet not found', opted_out: 'Skipped: outlet opted out', no_mobile: 'Skipped: outlet has no mobile number', no_text: 'Skipped' };
 const WA_STATE = { online: ['🟢', 'Online — sending'], night: ['🌙', 'Online — night hours, messages wait until morning'], connecting: ['🟡', 'Connecting to WhatsApp'], offline: ['🔴', 'Stopped'], logged_out: ['🔴', 'Logged out by WhatsApp — link it again'] };
@@ -14449,7 +14620,7 @@ window.loadWhatsApp = async function() {
     if (ss && ss.exists()) st = ss.data();
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
-  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true, paymentReceipt: true, handoverReceipt: true, ...(c.events || {}) };
+  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true, paymentReceipt: true, handoverReceipt: true, statement: false, ...(c.events || {}) };
   const sa = c.staffAlerts || {};
   const seen = st && st.at ? Date.now() - Date.parse(st.at) : Infinity;
   const [ico, txt] = !st ? ['⚪', 'Never connected — set up the sender (see below)'] : seen > 3 * 60 * 1000 && st.state !== 'logged_out' ? ['🔴', `Not running (last seen ${new Date(st.at).toLocaleString()})`] : (WA_STATE[st.state] || ['⚪', st.state]);
