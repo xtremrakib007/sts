@@ -456,6 +456,7 @@ function shopPayment(p) {
   if (p.method === 'online') return p.status === 'paid'
     ? `Payment: PAID online (Billplz${p.billId ? ' ' + String(p.billId).slice(0, 40) : ''})`
     : 'Payment: online payment NOT completed, collect on delivery';
+  if (p.method === 'credit') return 'Payment: paid in full from account credit';
   return p.method === 'cod' ? 'Payment: cash on delivery' : '';
 }
 
@@ -547,10 +548,15 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     subtotal,
     total,
     payTerms: 'COD',
+    // Paid partly or fully from account credit at the shop (functions/shop-credit.js):
+    // the outlet's balance counts it, so only toPay is left to collect.
+    creditApplied: n(o.creditApplied) > 0 ? r2(n(o.creditApplied)) : undefined,
+    toPay: n(o.creditApplied) > 0 ? r2(n(o.toPay)) : undefined,
     date: myDate(created),
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
       when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
+      n(o.creditApplied) > 0 ? `Paid from account credit: ${r2(n(o.creditApplied)).toFixed(2)} · ${n(o.toPay) > 0 ? 'collect ' + r2(n(o.toPay)).toFixed(2) : 'nothing to collect'}` : '',
       disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : '',
       offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : '',
       fee ? `Delivery fee${o.deliveryFee.zone ? ' (' + String(o.deliveryFee.zone).slice(0, 60) + ')' : ''}: ${fee.toFixed(2)}` : '',

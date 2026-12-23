@@ -2389,7 +2389,8 @@ const _iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOStrin
 
 async function _importShopExtras(cfg) {
   const sdb = _shopDb(cfg.projectId);
-  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos], ['problems', _importShopProblems]];
+  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos], ['problems', _importShopProblems],
+    ['credit', _publishShopCredits]];
   for (const [name, run] of parts) {
     try { await run(sdb); }
     catch (e) { console.error(`[shop ${name}]`, e.message); await _shopStatus({ ok: false, error: `Shop ${name}: ${e.message}` }).catch(() => {}); }
@@ -2443,6 +2444,66 @@ async function _importShopPhotos(sdb) {
     await d.ref.update({ photoForErp: false });
   }
 }
+
+// ── Account credit on the online shop (functions/shop-credit.js) ──
+// A change that can move an outlet's credit marks it; every 2 minutes, with
+// the shop's extras, the marked outlets that have a shop account get their
+// credit written to the shop (customerCredit/{outletId}). Once a day every
+// shop account is marked, to catch anything missed.
+const SCR = require('./shop-credit');
+const CREDIT_DIRTY = () => db().collection(erp.erpCol('shop_credit_dirty'));
+const _markShopCredit = (outletId, why) => (outletId && /^[A-Za-z0-9_-]{1,100}$/.test(String(outletId))
+  ? CREDIT_DIRTY().doc(String(outletId)).set({ at: new Date().toISOString(), why: String(why || '') }).catch((e) => console.warn('[shop credit] mark', e.message))
+  : Promise.resolve());
+
+async function _publishShopCredits(sdb) {
+  const nowIso = new Date().toISOString();
+  // Once a day: every shop account with an ERP outlet.
+  const sweepRef = db().doc(`${erp.erpCol('config')}/shop_credit`);
+  const sweep = await sweepRef.get();
+  if (!sweep.exists || Date.parse(sweep.data().sweptAt || 0) < Date.now() - 24 * 3600e3) {
+    await sweepRef.set({ sweptAt: nowIso }, { merge: true });
+    const accounts = await sdb.collection('users').where('role', '==', 'customer').select('erpOutletId').get();
+    const ids = [...new Set(accounts.docs.map((d) => String(d.data().erpOutletId || '')).filter(Boolean))];
+    for (const id of ids) await _markShopCredit(id, 'daily');
+  }
+  const marked = await CREDIT_DIRTY().orderBy('at').limit(25).get();
+  const today = LOC.dayStr(new Date());
+  for (const d of marked.docs) {
+    const outletId = d.id;
+    try {
+      const account = await sdb.collection('users').where('erpOutletId', '==', outletId).limit(1).get();
+      const ref = sdb.doc(`customerCredit/${outletId}`);
+      if (account.empty) { await ref.delete().catch(() => {}); await d.ref.delete(); continue; }
+      const [data, outletSnap] = await Promise.all([_stmtData(outletId), db().doc(`outlets/${outletId}`).get()]);
+      const statement = STMT.build({ ...data, outlet: outletSnap.exists ? outletSnap.data() : {}, from: today, to: today });
+      const out = SCR.creditDoc({ statement, orders: data.orders, creditNotes: data.creditNotes, nowIso });
+      await sdb.runTransaction(async (tx) => {
+        const cur = await tx.get(ref);
+        tx.set(ref, { ...out, outletId, pending: SCR.stillPending(cur.exists ? cur.data().pending : {}, data.orders) });
+      });
+      // Marked again while this ran: leave it for the next round.
+      await db().runTransaction(async (tx) => {
+        const again = await tx.get(d.ref);
+        if (again.exists && again.data().at === d.data().at) tx.delete(d.ref);
+      });
+    } catch (e) { console.error('[shop credit]', outletId, e.message); }
+  }
+}
+
+exports.shopCreditFromNotes = functions.firestore.document(`${erp.erpCol('credit_notes')}/{id}`).onWrite((ch) =>
+  _markShopCredit((ch.after.exists ? ch.after.data() : ch.before.data()).outletId, 'credit_note'));
+exports.shopCreditFromPayments = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite((ch) =>
+  _markShopCredit((ch.after.exists ? ch.after.data() : ch.before.data()).outletId, 'payment'));
+exports.shopCreditFromWriteOffs = functions.firestore.document(`${erp.erpCol('writeoffs')}/{id}`).onWrite((ch) =>
+  _markShopCredit((ch.after.exists ? ch.after.data() : ch.before.data()).outletId, 'write_off'));
+exports.shopCreditFromOrders = functions.firestore.document(`${erp.erpCol('orders')}/{id}`).onWrite(async (ch) => {
+  const before = ch.before.exists ? ch.before.data() : null, after = ch.after.exists ? ch.after.data() : null;
+  if (!SCR.orderMoves(before, after)) return null;
+  await _markShopCredit((after || {}).outletId, 'order');
+  if (before && after && before.outletId && before.outletId !== after.outletId) await _markShopCredit(before.outletId, 'order');
+  return null;
+});
 
 // ── Problems customers report on delivered shop orders (functions/shop-problems.js) ──
 // New reports → stsb_shop_problems (ERP → Returns); the shop copy becomes
