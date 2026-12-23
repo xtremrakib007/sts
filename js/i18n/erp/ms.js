@@ -2376,5 +2376,17 @@
     'Monthly collection target (optional)': 'Sasaran kutipan bulanan (pilihan)',
     'Payments to collect this month': 'Bayaran untuk dikutip bulan ini',
     'The collection target cannot be negative': 'Sasaran kutipan tidak boleh negatif',
+    // Shop problem reports (ERP → Returns).
+    '🛒 Shop report': '🛒 Laporan kedai',
+    'Shop problem reports to check': 'Laporan masalah kedai untuk disemak',
+    'Problems reported on the online shop': 'Masalah yang dilaporkan di kedai dalam talian',
+    'No problems reported': 'Tiada masalah dilaporkan',
+    'Replacement': 'Gantian',
+    'Why is it turned down? The customer sees this on the website and WhatsApp.': 'Kenapa ditolak? Pelanggan melihat ini di laman web dan WhatsApp.',
+    'Give the customer a reason': 'Berikan sebab kepada pelanggan',
+    'To check': 'Untuk disemak',
+    'Credit waiting for approval': 'Kredit menunggu kelulusan',
+    'Sorted': 'Selesai',
+    'Send replacements': 'Hantar gantian',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

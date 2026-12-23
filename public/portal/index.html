@@ -1931,7 +1931,7 @@ window.goPage = function(page) {
 const REALTIME_COLLECTIONS = [
   'users', 'products', 'orders', 'inventory', 'invoices',
   'suppliers', 'transfers', 'hq_orders', 'collections', 'config',
-  'stock_requests', 'stock_ledger', 'returns', 'credit_notes', 'einvoice_requests', 'staff_advances',
+  'stock_requests', 'stock_ledger', 'returns', 'credit_notes', 'shop_problems', 'einvoice_requests', 'staff_advances',
   'hr_leave', 'hr_claims'
 ];
 
@@ -4199,10 +4199,15 @@ async function returns() {
   const mc = document.getElementById('mainContent');
   mc.innerHTML = '<div style="text-align:center;padding:40px;color:var(--tx3)">Loading…</div>';
   try {
-    const [rs, cns] = await Promise.all([
+    const [rs, cns, sps] = await Promise.all([
       getDocs(query(collection(_db, C('returns')), orderBy('createdAt', 'desc'), limit(300))),
       getDocs(query(collection(_db, C('credit_notes')), orderBy('createdAt', 'desc'), limit(300))),
+      // Problems customers reported on online-shop orders (functions/shop-problems.js).
+      getDocs(query(collection(_db, C('shop_problems')), orderBy('receivedAt', 'desc'), limit(100))).catch(_soft(() => ({ docs: [] }))),
     ]);
+    window._shopProblems = Object.fromEntries(sps.docs.map(d => [d.id, d.data()]));
+    const spOpen = sps.docs.filter(d => d.data().status === 'open').length;
+    const spRows = sps.docs.map(d => _shopProblemRow(d.id, d.data())).join('');
     const rRows = rs.docs.map(d => {
       const r = d.data(), own = r.requestedBy === uid();
       const items = (r.lines || []).map(l => `${_esc(l.name || 'Line ' + (l.line + 1))} × ${_qty(l.qty)}${l.condition === 'damaged' ? ' (damaged)' : ''}`).join('<br>');
@@ -4214,7 +4219,7 @@ async function returns() {
       return `<tr><td style="font-size:11px">${_esc(String(r.createdAt || '').slice(0, 10))}</td>
         <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(r.orderId)}</td><td>${_esc(r.customer || '')}</td>
         <td style="font-size:11px">${items}</td><td style="font-family:'DM Mono',monospace;text-align:right">${r.amount != null ? fmt(r.amount) : '…'}</td>
-        <td style="font-size:11px">${r.source === 'field' ? `<span class="badge" style="background:var(--blu-bg,#1e3a5f);color:var(--blu,#60a5fa);margin-right:4px">📱 Field</span>` : ''}${_esc(r.reason || '')}${r.fieldReturnId && r.hasPhoto ? ` <button class="btn btn-ghost" style="padding:2px 7px;font-size:11px" onclick="viewFieldReturnPhoto('${_esc(r.fieldReturnId)}')">📷 Photo</button>` : ''}</td><td>${badgeStatus(r.status)}${r.error ? `<div style="font-size:10px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
+        <td style="font-size:11px">${r.source === 'field' ? `<span class="badge" style="background:var(--blu-bg,#1e3a5f);color:var(--blu,#60a5fa);margin-right:4px">📱 Field</span>` : ''}${r.source === 'shop' ? `<span class="badge" style="background:var(--blu-bg,#1e3a5f);color:var(--blu,#60a5fa);margin-right:4px">🛒 Shop report</span>` : ''}${_esc(r.reason || '')}${r.fieldReturnId && r.hasPhoto ? ` <button class="btn btn-ghost" style="padding:2px 7px;font-size:11px" onclick="viewFieldReturnPhoto('${_esc(r.fieldReturnId)}')">📷 Photo</button>` : ''}</td><td>${badgeStatus(r.status)}${r.error ? `<div style="font-size:10px;color:var(--red)">${_esc(r.error)}</div>` : ''}</td>
         <td style="font-size:11px">${_esc(r.requestedByName || '')}</td><td style="white-space:nowrap">${act}</td></tr>`;
     }).join('');
     let cnTotal = 0;
@@ -4231,13 +4236,60 @@ async function returns() {
       <div class="kpi-grid">
         <div class="kpi" style="--kpi-color:var(--ylw)"><div class="kpi-ico">⏳</div><div class="kpi-val">${rs.docs.filter(d => d.data().status === 'pending_approval').length}</div><div class="kpi-lbl">Waiting for approval</div></div>
         <div class="kpi" style="--kpi-color:var(--red)"><div class="kpi-ico">🧾</div><div class="kpi-val">${fmt(cnTotal)}</div><div class="kpi-lbl">Credit notes (latest ${cns.size})</div></div>
+        <div class="kpi" style="--kpi-color:var(--ora)"><div class="kpi-ico">🛒</div><div class="kpi-val">${spOpen}</div><div class="kpi-lbl">Shop problem reports to check</div></div>
       </div>
+      <div class="card" style="margin-bottom:14px"><div style="font-weight:700;padding:12px 14px 2px">Problems reported on the online shop</div>
+        <div style="font-size:11px;color:var(--tx3);padding:0 14px 8px">Customers report damaged, missing or wrong items from Track your order. Accept a credit (a return here for a second admin to approve, goods written off) or send free replacements (a new order); the customer sees the outcome on the website and on WhatsApp.</div>
+        <div class="twrap"><table><thead><tr><th>Received</th><th>Order</th><th>Customer</th><th>Items</th><th>Wants</th><th style="text-align:right">Value</th><th>Status</th><th></th></tr></thead>
+        <tbody>${spRows || '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:24px">No problems reported</td></tr>'}</tbody></table></div></div>
       <div class="card" style="margin-bottom:14px"><div style="font-weight:700;padding:12px 14px 8px">Returns</div><div class="twrap"><table><thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>Items</th><th style="text-align:right">Credit</th><th>Reason</th><th>Status</th><th>By</th><th></th></tr></thead>
         <tbody>${rRows || '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:24px">No returns yet</td></tr>'}</tbody></table></div></div>
       <div class="card"><div style="font-weight:700;padding:12px 14px 8px">Credit notes</div><div class="twrap"><table><thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Order</th><th style="text-align:right">Amount</th><th></th></tr></thead>
         <tbody>${cRows || '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:24px">No credit notes yet</td></tr>'}</tbody></table></div></div>`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
+
+// One reported problem: items, photos, what the customer wants, and the decision.
+const _SP_REASON = { damaged: 'Damaged', missing: 'Missing', wrong: 'Wrong item', expired: 'Expired / near expiry', short: 'Fewer than ordered', quality: 'Poor quality' };
+const _SP_STATUS = { open: ['To check', 'var(--ylw)'], accepted: ['Credit waiting for approval', 'var(--blu,#60a5fa)'], done: ['Sorted', 'var(--grn)'], rejected: ['Turned down', 'var(--red)'] };
+function _shopProblemRow(id, p) {
+  const items = (p.lines || []).map(l => `${_esc(l.name)} × ${_qty(l.qty)} ${_esc(l.unit || '')} <span style="color:var(--tx3)">(${_esc(_SP_REASON[l.reason] || l.reason)})</span>`).join('<br>');
+  const photos = (p.photos || []).filter(u => /^https:\/\//.test(u)).map((u, i) => `<a href="${_esc(u)}" target="_blank" rel="noopener"><img src="${_esc(u)}" alt="Photo ${i + 1}" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--bdr);margin:4px 4px 0 0"></a>`).join('');
+  const [label, color] = _SP_STATUS[p.status] || [p.status, 'var(--tx3)'];
+  const done = p.creditNoteNo ? `<div style="font-size:10px">${_esc(p.creditNoteNo)} · ${fmt(p.creditAmount)}</div>` : p.replacementOrderNo ? `<div style="font-size:10px">Replacement ${_esc(p.replacementOrderNo)}</div>` : '';
+  const act = p.status === 'open'
+    ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" onclick="decideShopProblem('${_esc(id)}','accepted')">✅ ${p.resolution === 'replace' ? 'Send replacements' : 'Credit'}</button>
+       <button class="btn btn-danger" style="padding:4px 9px;font-size:11px;margin-left:4px" onclick="decideShopProblem('${_esc(id)}','rejected')">✕</button>`
+    : '';
+  return `<tr><td style="font-size:11px">${_esc(String(p.receivedAt || '').slice(0, 10))}</td>
+    <td style="font-family:'DM Mono',monospace;font-size:11px">${_esc(p.orderRef || p.erpOrderId)}</td>
+    <td style="font-size:12px">${_esc((p.customer || {}).name || '')}<div style="font-size:10px;color:var(--tx3)">${_esc((p.customer || {}).phone || '')}</div></td>
+    <td style="font-size:11px">${items}${p.note ? `<div style="color:var(--tx2);margin-top:3px">“${_esc(p.note)}”</div>` : ''}${photos ? `<div>${photos}</div>` : ''}</td>
+    <td style="font-size:11px">${p.resolution === 'replace' ? '🔁 Replacements' : '💳 Credit'}</td>
+    <td style="font-family:'DM Mono',monospace;text-align:right">${fmt(p.value || 0)}</td>
+    <td><span style="font-size:11px;font-weight:700;color:${color}">${_esc(label)}</span>${done}${p.decisionNote ? `<div style="font-size:10px;color:var(--tx3)">${_esc(p.decisionNote)}</div>` : ''}${p.error ? `<div style="font-size:10px;color:var(--red)">${_esc(p.error)}</div>` : ''}</td>
+    <td style="white-space:nowrap">${act}</td></tr>`;
+}
+
+window.decideShopProblem = async function(id, decision) {
+  const p = (window._shopProblems || {})[id];
+  if (!p) return;
+  let note = '';
+  if (decision === 'rejected') {
+    note = prompt('Why is it turned down? The customer sees this on the website and WhatsApp.');
+    if (note === null) return;
+    note = note.trim();
+    if (!note) { showToast('Give the customer a reason', 'error'); return; }
+  } else if (!confirm(p.resolution === 'replace'
+    ? `Send free replacements for ${p.orderRef}? A new order is made for the reported items at no charge.`
+    : `Credit ${p.orderRef}? A return (goods written off) goes to Returns for another admin to approve; its credit note settles it.`)) return;
+  try {
+    await updateDoc(doc(_db, C('shop_problems'), id), { status: decision, decisionNote: note.slice(0, 300),
+      decidedBy: uid(), decidedByName: _user?.name || _user?.email || '', decidedAt: new Date().toISOString() });
+    showToast(decision === 'rejected' ? 'Turned down — the customer is told' : p.resolution === 'replace' ? 'Making the replacement order…' : 'Credit sent to Returns for a second admin', decision === 'rejected' ? 'warn' : 'success');
+    setTimeout(returns, 2500);
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+};
 
 // Returns from the field: the photo the rep took stays on field_returns.
 window.viewFieldReturnPhoto = async function(id) {

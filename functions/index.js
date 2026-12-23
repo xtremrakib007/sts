@@ -779,8 +779,10 @@ async function _bridgeOrder(change, ctx, zoneId) {
   // not proof of who wrote it) must also keep catalog prices. ERP-side
   // edits returned above, so special prices set in the ERP are not checked.
   // Shop orders were priced by the shop's own server (createOrder) at its
-  // retail or member prices, so they are not checked against the catalog.
-  if (before && after.source !== 'shop' && !pc.isPriceHeld(after) && pc.itemsChanged(before, after) &&
+  // retail or member prices, so they are not checked against the catalog;
+  // nor are free replacements for a shop problem report (functions/shop-problems.js).
+  const shopPriced = after.source === 'shop' || after.source === 'shop_replacement';
+  if (before && !shopPriced && !pc.isPriceHeld(after) && pc.itemsChanged(before, after) &&
       !['Cancelled', 'Delivered'].includes(after.status)) {
     const price = await _priceCheck(after, zid, false).catch((e) => {
       console.error(`[price] ${ordId} edit check failed:`, e.message);
@@ -810,7 +812,7 @@ async function _bridgeOrder(change, ctx, zoneId) {
       const credit = await _creditHold(after, zid);
       if (credit) hold.creditHold = { ...credit, at: nowIso };
     }
-    if (after.source !== 'shop' && !pc.isPriceHeld(after)) {
+    if (!shopPriced && !pc.isPriceHeld(after)) {
       const price = await _priceCheck(after, zid).catch((e) => {
         console.error(`[price] ${ordId} check failed:`, e.message);
         return null;
@@ -2387,7 +2389,7 @@ const _iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOStrin
 
 async function _importShopExtras(cfg) {
   const sdb = _shopDb(cfg.projectId);
-  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos]];
+  const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos], ['problems', _importShopProblems]];
   for (const [name, run] of parts) {
     try { await run(sdb); }
     catch (e) { console.error(`[shop ${name}]`, e.message); await _shopStatus({ ok: false, error: `Shop ${name}: ${e.message}` }).catch(() => {}); }
@@ -2441,6 +2443,111 @@ async function _importShopPhotos(sdb) {
     await d.ref.update({ photoForErp: false });
   }
 }
+
+// ── Problems customers report on delivered shop orders (functions/shop-problems.js) ──
+// New reports → stsb_shop_problems (ERP → Returns); the shop copy becomes
+// "received". An admin accepts (a credit for a second admin to approve, or a
+// free replacement order) or turns it down; each step goes back to the shop
+// and to the customer on WhatsApp.
+const SP = require('./shop-problems');
+const SHOP_PROBLEMS = () => db().collection(erp.erpCol('shop_problems'));
+async function _importShopProblems(sdb) {
+  const fresh = await sdb.collection('orderProblems').where('status', '==', 'new').limit(50).get();
+  if (fresh.empty) return;
+  const nowIso = new Date().toISOString();
+  for (const d of fresh.docs) {
+    const p = SP.erpProblemDoc(d.data(), d.id, nowIso);
+    const created = await SHOP_PROBLEMS().doc(d.id).create(p).then(() => true, (e) => {
+      if (e.code !== 6) throw e; // ALREADY_EXISTS: fetched before, mark the shop copy below
+      return false;
+    });
+    await d.ref.update({ status: 'received', erpAt: nowIso });
+    if (!created) continue;
+    console.log(`[shop problem] ${d.id} ${p.orderRef} ${p.resolution}`);
+    try {
+      const tokens = await _getAdminTokens(null);
+      await _sendPush(tokens, '⚠️ Problem reported on a shop order',
+        `${p.customer.name || p.orderRef} · ${p.orderRef} · ${p.lines.map((l) => l.name).join(', ').slice(0, 80)}`,
+        { screen: 'returns', type: 'shop_problem' });
+    } catch (e) { console.warn('[shop problem] push', e.message); }
+  }
+}
+
+// The ERP state → the shop copy, and a WhatsApp to the customer when it is decided.
+async function _shopProblemOut(id, p, before = {}) {
+  const cfg = await _shopCfg();
+  if (cfg.enabled && cfg.projectId) {
+    const ref = _shopDb(cfg.projectId).doc(`orderProblems/${id}`);
+    const cur = await ref.get();
+    const patch = cur.exists ? SP.shopPatch(p, cur.data()) : null;
+    if (patch) await ref.update({ ...patch, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  }
+  if (p.status === before.status || !['done', 'rejected'].includes(p.status)) return;
+  try {
+    const waCfg = (await db().doc(`${erp.erpCol('config')}/whatsapp`).get()).data() || {};
+    const to = wa.normPhone(p.customer && p.customer.phone);
+    if (!waCfg.enabled || !to || !(await _waOn())) return;
+    const erpCo = await db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null);
+    const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || String(waCfg.senderName || '');
+    const text = SP.customerMessage(p, company, (v) => LOC.money(v));
+    if (!text) return;
+    await db().doc(`waOutbox/shop_problem_${id}_${p.status}`).create({
+      to, text, event: 'shop_problem', orderId: p.erpOrderId || '', orderNo: p.orderRef || '', outletId: '',
+      outletName: (p.customer && p.customer.name) || '', status: 'pending', attempts: 0, createdAt: new Date().toISOString(),
+    }).catch((e) => { if (e.code !== 6) throw e; });
+  } catch (e) { console.warn('[shop problem] whatsapp', e.message); }
+}
+
+// An admin accepted or turned down a report (ERP → Returns).
+exports.shopProblemDecision = functions.firestore.document(`${erp.erpCol('shop_problems')}/{id}`).onUpdate(async (change, ctx) => {
+  const before = change.before.data(), p = change.after.data();
+  const id = ctx.params.id;
+  const nowIso = new Date().toISOString();
+  if (before.status === 'open' && p.status === 'accepted' && !p.returnId && !p.replacementOrderNo) {
+    try {
+      const orderSnap = await db().doc(`${erp.erpCol('orders')}/${p.erpOrderId}`).get();
+      const rl = SP.returnLines(p, orderSnap.exists ? orderSnap.data() : null);
+      if (rl.error) throw new Error(rl.error);
+      if (p.resolution === 'replace') {
+        const appSnap = await db().doc(`orders/shop_${p.shopOrderId}`).get();
+        const appOrder = appSnap.exists ? appSnap.data() : orderSnap.data();
+        const order = SP.replacementAppOrder({
+          appOrder, problem: p, problemId: id, lines: rl.lines,
+          by: { uid: p.decidedBy || '', name: p.decidedByName || '' }, day: LOC.dayStr(new Date()), nowIso,
+        });
+        await db().doc(`orders/shop_rp_${id}`).create({ ...order, createdAt: FieldValue.serverTimestamp() })
+          .catch((e) => { if (e.code !== 6) throw e; });
+        await change.after.ref.update({ status: 'done', replacementOrderNo: order.id, error: FieldValue.delete(), doneAt: nowIso });
+      } else {
+        const retId = `SP-${id}`;
+        await db().doc(`${erp.erpCol('returns')}/${retId}`).create({
+          orderId: p.erpOrderId, lines: rl.lines, reason: SP.returnReason(p), status: 'pending_approval',
+          requestedBy: p.decidedBy || '', requestedByName: p.decidedByName || '', createdAt: nowIso,
+          source: 'shop', shopProblemId: id,
+        }).catch((e) => { if (e.code !== 6) throw e; });
+        await change.after.ref.update({ returnId: retId, error: FieldValue.delete() });
+      }
+    } catch (e) {
+      console.error('[shop problem] accept', id, e.message);
+      // Back to open, with why, so it can be fixed and accepted again.
+      await change.after.ref.update({ status: 'open', error: e.message });
+      return null;
+    }
+  }
+  await _shopProblemOut(id, p, before).catch((e) => console.warn('[shop problem] out', id, e.message));
+  return null;
+});
+
+// The credit's return was approved and posted (credit note), turned down or failed.
+exports.shopProblemReturn = functions.firestore.document(`${erp.erpCol('returns')}/{retId}`).onUpdate(async (change) => {
+  const ret = change.after.data();
+  if (!ret.shopProblemId || change.before.data().status === ret.status) return null;
+  const patch = SP.fromReturn(ret);
+  if (!patch) return null;
+  await SHOP_PROBLEMS().doc(ret.shopProblemId).update({ ...patch, ...(patch.status ? { doneAt: new Date().toISOString() } : {}) })
+    .catch((e) => console.warn('[shop problem] return', ret.shopProblemId, e.message));
+  return null;
+});
 
 // Chats → shopChats (with their messages). A customer's new message tells
 // the ERP admins on their phones.

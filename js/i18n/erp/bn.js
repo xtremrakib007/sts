@@ -2376,5 +2376,17 @@
     'Monthly collection target (optional)': 'মাসিক কালেকশন লক্ষ্য (ঐচ্ছিক)',
     'Payments to collect this month': 'এই মাসে সংগ্রহের পেমেন্ট',
     'The collection target cannot be negative': 'কালেকশন লক্ষ্য ঋণাত্মক হতে পারে না',
+    // Shop problem reports (ERP → Returns).
+    '🛒 Shop report': '🛒 শপ রিপোর্ট',
+    'Shop problem reports to check': 'যাচাই করার শপ সমস্যা রিপোর্ট',
+    'Problems reported on the online shop': 'অনলাইন শপে জানানো সমস্যা',
+    'No problems reported': 'কোনো সমস্যা জানানো হয়নি',
+    'Replacement': 'বদলি',
+    'Why is it turned down? The customer sees this on the website and WhatsApp.': 'কেন বাতিল? গ্রাহক এটি ওয়েবসাইট ও হোয়াটসঅ্যাপে দেখবেন।',
+    'Give the customer a reason': 'গ্রাহককে কারণ জানান',
+    'To check': 'যাচাই বাকি',
+    'Credit waiting for approval': 'ক্রেডিট অনুমোদনের অপেক্ষায়',
+    'Sorted': 'সমাধান হয়েছে',
+    'Send replacements': 'বদলি পাঠান',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

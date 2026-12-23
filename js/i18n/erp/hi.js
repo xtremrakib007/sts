@@ -700,5 +700,18 @@
     'E.g. Wholesale · KTN · 5 · 190 = wholesale customers buying 5 cartons or more pay RM 190 a carton. Piece slabs start at 2.': 'जैसे थोक · KTN · 5 · 190 = 5 या अधिक कार्टन खरीदने वाले थोक ग्राहक प्रति कार्टन RM 190 देते हैं। पीस स्लैब 2 से शुरू।',
     'The shop shows your products, photos and the stock you can still sell. Guests see the guest price; logged-in customers see the registered price (the sales rep price, plus a markup if you set one). Shop orders arrive here as Sales Orders (numbers start with WEB-) and are reserved, invoiced and delivered like any other order. The customer sees the progress on the shop.': 'दुकान आपके उत्पाद, फ़ोटो और बिकने लायक़ स्टॉक दिखाती है। अतिथि अतिथि-कीमत देखते हैं; लॉग-इन ग्राहक पंजीकृत कीमत देखते हैं (सेल्स रेप कीमत, और मार्कअप हो तो वह भी)। दुकान के ऑर्डर यहाँ बिक्री ऑर्डर के रूप में आते हैं (नंबर WEB- से शुरू) और बाकी ऑर्डर की तरह आरक्षित, इनवॉइस और डिलीवर होते हैं। ग्राहक प्रगति दुकान पर देखता है।',
     'Messages end with “— {name}”': 'संदेशों के अंत में “— {name}”',
+    // Shop problem reports (ERP → Returns).
+    '🛒 Shop report': '🛒 शॉप रिपोर्ट',
+    'Shop problem reports to check': 'जांचने के लिए शॉप समस्या रिपोर्ट',
+    'Problems reported on the online shop': 'ऑनलाइन शॉप पर बताई गई समस्याएं',
+    'No problems reported': 'कोई समस्या नहीं बताई गई',
+    'Replacement': 'बदला',
+    'Why is it turned down? The customer sees this on the website and WhatsApp.': 'क्यों अस्वीकार? ग्राहक इसे वेबसाइट और व्हाट्सऐप पर देखेगा।',
+    'Give the customer a reason': 'ग्राहक को कारण बताएं',
+    'To check': 'जांचना है',
+    'Credit waiting for approval': 'क्रेडिट मंजूरी की प्रतीक्षा में',
+    'Sorted': 'सुलझा दिया',
+    'Turned down': 'अस्वीकृत',
+    'Send replacements': 'बदले में भेजें',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
