@@ -505,19 +505,22 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
   const disc = o.discount && n(o.discount.amount) > 0 ? o.discount : null;
   const offers = o.offers && n(o.offers.amount) > 0 ? o.offers : null;
   const offerList = offers && Array.isArray(offers.applied) ? offers.applied : [];
+  // Loyalty points spent at the shop (stfreshmart functions/loyalty.js): part of the same discount.
+  const pts = o.points && n(o.points.value) > 0 ? {used: Math.floor(n(o.points.used)), value: r2(n(o.points.value))} : null;
+  const anyOff = !!(disc || offers || pts);
   // The shop's delivery fee (by postcode area, free above an amount) is in the
   // shop total; here it is a charge of its own (UrgentDelivery.shopFeeOf),
   // so the goods total stays the goods.
   const fee = o.deliveryFee && n(o.deliveryFee.amount) > 0 ? r2(n(o.deliveryFee.amount)) : 0;
-  const subtotal = r2(disc || offers ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
+  const subtotal = r2(anyOff ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
     : (n(o.total) ? n(o.total) - fee : 0) || items.reduce((s, it) => s + it._lineTotal, 0));
   // What to do when an item is out of stock, as the customer chose at checkout.
   const SUB = {similar: 'replace with similar', call: 'call first', refund: 'leave out'};
   const subs = (o.items || []).filter((it) => SUB[it.substitute])
     .map((it) => `${String(it.name || it.sku || '').slice(0, 60)}: ${SUB[it.substitute]}`);
   const subText = [...new Set(subs)].join('; ');
-  const off = r2((disc ? n(disc.amount) : 0) + (offers ? n(offers.amount) : 0));
-  const total = disc || offers ? r2(Math.max(0, subtotal - off)) : subtotal;
+  const off = r2((disc ? n(disc.amount) : 0) + (offers ? n(offers.amount) : 0) + (pts ? pts.value : 0));
+  const total = anyOff ? r2(Math.max(0, subtotal - off)) : subtotal;
   const offerText = offerList.map((x) => `${String(x.name || 'Offer').slice(0, 60)} (${String(x.label || '').slice(0, 30)})`).join(', ');
   const when = [d.date, d.time].filter(Boolean).join(' ');
   const created = toMillis(o.createdAt) || nowMs;
@@ -559,6 +562,7 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
       n(o.creditApplied) > 0 ? `Paid from account credit: ${r2(n(o.creditApplied)).toFixed(2)} · ${n(o.toPay) > 0 ? 'collect ' + r2(n(o.toPay)).toFixed(2) : 'nothing to collect'}` : '',
       disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : '',
       offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : '',
+      pts ? `Loyalty points: ${pts.used} points = -${pts.value.toFixed(2)}` : '',
       fee ? `Delivery fee${o.deliveryFee.zone ? ' (' + String(o.deliveryFee.zone).slice(0, 60) + ')' : ''}: ${fee.toFixed(2)}` : '',
       o.deliveryFee && o.deliveryFee.free ? 'Free delivery' : '',
       subText ? `If out of stock: ${subText.slice(0, 400)}` : ''].filter(Boolean).join(' · '),
@@ -571,14 +575,24 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     createdByName: 'Online shop', repName: 'Online shop',
     approvedBy: '', approvedByName: 'Online shop', approvedAt: nowIso,
     erpSynced: false, erpHeld: false, creditHold: null,
-    discount: disc || offers ? {
+    discount: anyOff ? (pts ? {
+      // With loyalty points: each part named, with its amount.
+      type: [disc ? 'voucher' : '', offers ? 'offer' : '', 'points'].filter(Boolean).join('+'),
+      code: disc ? String(disc.code || '').slice(0, 30) : '',
+      label: [disc ? String(disc.label || '') : '', offers ? offerText : '', `${pts.used} loyalty points`].filter(Boolean).join(' + ').slice(0, 120),
+      amount: off, status: 'approved', approvedBy: '',
+      approvedByName: disc || offers ? 'Online shop discount and loyalty points' : 'Online shop loyalty points', approvedAt: nowIso,
+      pointsUsed: pts.used, pointsAmount: pts.value,
+      ...(disc ? { voucherAmount: r2(n(disc.amount)) } : {}),
+      ...(offers ? { offerAmount: r2(n(offers.amount)) } : {}),
+    } : {
       type: disc && offers ? 'voucher+offer' : disc ? 'voucher' : 'shop_offer',
       code: disc ? String(disc.code || '').slice(0, 30) : '',
       label: [disc ? String(disc.label || '') : '', offers ? offerText : ''].filter(Boolean).join(' + ').slice(0, 120),
       amount: off, status: 'approved', approvedBy: '',
       approvedByName: disc && offers ? 'Online shop voucher and offer' : disc ? 'Online shop voucher' : 'Online shop offer', approvedAt: nowIso,
       ...(disc && offers ? { voucherAmount: r2(n(disc.amount)), offerAmount: r2(n(offers.amount)) } : {}),
-    } : null,
+    }) : null,
   });
 }
 
