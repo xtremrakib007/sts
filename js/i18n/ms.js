@@ -695,5 +695,13 @@
     'Enter the amount received': 'Masukkan jumlah diterima',
     'Choose the customer': 'Pilih pelanggan',
     'Void': 'Batal',
+    // Statement of account (js/outlets.js openStatement)
+    'Statement': 'Penyata',
+    'Last month': 'Bulan lepas',
+    'Last 3 months': '3 bulan lepas',
+    'Last 6 months': '6 bulan lepas',
+    'Credit balance': 'Baki kredit',
+    'Amount due': 'Jumlah perlu dibayar',
+    'Not available offline': 'Tidak boleh digunakan luar talian',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

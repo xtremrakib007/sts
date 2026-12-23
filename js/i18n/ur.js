@@ -632,5 +632,13 @@
     'Enter the amount received': 'وصول شدہ رقم لکھیں',
     'Choose the customer': 'گاہک منتخب کریں',
     'Void': 'منسوخ',
+    // Statement of account (js/outlets.js openStatement)
+    'Statement': 'اسٹیٹمنٹ',
+    'Last month': 'پچھلے مہینے',
+    'Last 3 months': 'پچھلے 3 مہینے',
+    'Last 6 months': 'پچھلے 6 مہینے',
+    'Credit balance': 'کریڈٹ بیلنس',
+    'Amount due': 'واجب الادا رقم',
+    'Not available offline': 'آف لائن دستیاب نہیں',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

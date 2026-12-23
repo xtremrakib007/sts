@@ -484,7 +484,6 @@
     'Sales by day': 'ยอดขายรายวัน',
     'Orders by order date (cancelled excluded). Returns by credit-note date. Cost = cost of goods delivered from the stock ledger; margin shows only where costs were recorded.': 'คำสั่งซื้อตามวันที่สั่ง (ไม่รวมที่ยกเลิก) การคืนตามวันที่ใบลดหนี้ ต้นทุน = ต้นทุนสินค้าที่ส่งจากสมุดสต็อก กำไรแสดงเฉพาะที่มีบันทึกต้นทุน',
     'No data for this period': 'ไม่มีข้อมูลในช่วงนี้',
-    'Last month': 'เดือนที่แล้ว',
     'This year': 'ปีนี้',
     'Tomorrow': 'พรุ่งนี้',
     'From date': 'จากวันที่',

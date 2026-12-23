@@ -34,7 +34,7 @@ test('every page in the full ERP menu has a folder; none is lost or doubled', ()
   assert.deepEqual([...placed].sort(), [...new Set(want)].sort(), 'each page once');
   // Related pages together
   const inF = (id) => l.folders.find((f) => f.id === id).pages;
-  assert.deepEqual(inF('moneyIn'), ['invoices', 'receivables', 'collections', 'cashHandover', 'bankMatch', 'creditReview', 'creditApps', 'einvoiceRequests', 'writeOffs']);
+  assert.deepEqual(inF('moneyIn'), ['invoices', 'receivables', 'collections', 'cashHandover', 'bankMatch', 'creditReview', 'creditApps', 'einvoiceRequests', 'writeOffs', 'statements']);
   assert.deepEqual(inF('buying'), ['suppliers', 'hqOrders', 'purchaseBills', 'paymentRun', 'supplierPrices']);
   assert.ok(inF('hr').includes('staffAdvances') && inF('online').includes('waInbox') && inF('admin').includes('settings'));
 });

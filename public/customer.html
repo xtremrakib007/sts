@@ -155,7 +155,7 @@
       tryAgain: 'Try again', items: (n) => n + (n === 1 ? ' item' : ' items'), salesmanIs: 'Your salesman',
       invoice: 'Invoice', statement: 'Statement', podPhoto: 'Delivery photo', signedCopy: 'Signed copy', receipt: 'Receipt', print: 'Print', noFile: 'Not found.', orderAgain: 'Order again', close: 'Close', receivedBy: 'Received by',
       printHint: 'Print, or choose “Save as PDF”.', billTo: 'Bill to', date: 'Date', item: 'Item', qty: 'Qty', amount: 'Amount',
-      total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at',
+      total: 'Total', paidSoFar: 'Paid', balanceDue: 'Balance due', opening: 'Opening balance', asAt: 'As at', thisMonthP: 'This month', lastMonthP: 'Last month', last3: 'Last 3 months', last6: 'Last 6 months',
       noPod: 'No delivery photo for this order.',
       trk: 'Your delivery', trkOrder: 'Order', trkAway: (n) => 'About ' + n + ' minutes away', trkKm: (k) => k + ' km away',
       trkSoon: 'On the way to you', trkDriver: 'Driver', trkSeen: 'Last seen',
@@ -189,7 +189,7 @@
       tryAgain: 'Cuba lagi', items: (n) => n + ' barang', salesmanIs: 'Jurujual anda',
       invoice: 'Invois', statement: 'Penyata', podPhoto: 'Foto penghantaran', signedCopy: 'Salinan bertandatangan', receipt: 'Resit', print: 'Cetak', noFile: 'Tiada.', orderAgain: 'Pesan lagi', close: 'Tutup', receivedBy: 'Diterima oleh',
       printHint: 'Cetak, atau pilih “Simpan sebagai PDF”.', billTo: 'Kepada', date: 'Tarikh', item: 'Barang', qty: 'Kuantiti', amount: 'Jumlah',
-      total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada',
+      total: 'Jumlah', paidSoFar: 'Dibayar', balanceDue: 'Baki perlu dibayar', opening: 'Baki awal', asAt: 'Pada', thisMonthP: 'Bulan ini', lastMonthP: 'Bulan lepas', last3: '3 bulan lepas', last6: '6 bulan lepas',
       noPod: 'Tiada foto penghantaran untuk pesanan ini.',
       trk: 'Penghantaran anda', trkOrder: 'Pesanan', trkAway: (n) => 'Kira-kira ' + n + ' minit lagi', trkKm: (k) => k + ' km lagi',
       trkSoon: 'Dalam perjalanan ke kedai anda', trkDriver: 'Pemandu', trkSeen: 'Kali terakhir dilihat',
@@ -235,7 +235,9 @@
   // and &rate=ORDER (rate the delivery or report a problem), &rcpt=PAYMENT (payment receipt).
   const idOk = (v) => (/^[A-Za-z0-9_-]{1,128}$/.test(v || '') ? v : '');
   const trackId = idOk(qs.get('track')), podId = idOk(qs.get('pod')), rateId = idOk(qs.get('rate')), urgentId = idOk(qs.get('urgent')), rcptId = idOk(qs.get('rcpt'));
-  let live = null, liveTimer = null, podShown = false, rateShown = false, urgentShown = false, rcptShown = false;
+  // &stmt=PERIOD (the statement of account), &sig=ORDER (the signed invoice copy, from the statement).
+  const stmtQ = qs.get('stmt'), stmtId = stmtQ != null && /^[0-9_-]{0,21}$/.test(stmtQ) ? stmtQ : null, sigId = idOk(qs.get('sig'));
+  let live = null, liveTimer = null, podShown = false, rateShown = false, urgentShown = false, rcptShown = false, stmtShown = false;
   let lang = 'en';
   try { lang = localStorage.getItem('cp_lang') || (/^ms|^id/i.test(navigator.language || '') ? 'ms' : 'en'); } catch (e) {}
   let data = null, tab = 'orders';
@@ -376,7 +378,7 @@
     app.querySelectorAll('.tab').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); }; });
     app.querySelectorAll('.more').forEach((b) => { b.onclick = () => { const k = b.dataset.o; open.has(k) ? open.delete(k) : open.add(k); render(); }; });
     document.getElementById('refreshBtn').onclick = load;
-    document.getElementById('stmtBtn').onclick = printStatement;
+    document.getElementById('stmtBtn').onclick = () => showStatement();
     app.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = () => printInvoice(d.orders.find((o) => o.number === b.dataset.inv)); });
     app.querySelectorAll('[data-pod]').forEach((b) => { b.onclick = () => showPod(b.dataset.pod); });
     app.querySelectorAll('[data-signed]').forEach((b) => { b.onclick = () => showSigned(b.dataset.signed); });
@@ -412,16 +414,36 @@
       <tr class="tot"><td>${l.balanceDue}</td><td></td><td class="n">${rm(o.due)}</td></tr></tbody></table>
       <p class="muted" style="margin-top:14px">${l.updated} ${new Date().toLocaleString(lang === 'ms' ? 'ms-MY' : 'en-GB')}</p>`);
   }
-  function printStatement() {
-    const d = data, l = L();
-    const live = d.orders.filter((o) => !o.cancelled);
-    const rows = live.map((o) => `<tr><td>${fmtDate(o.date)}</td><td>${esc(o.number)}</td><td class="n">${rm(o.total)}</td><td class="n">${rm(o.due)}</td></tr>`).join('');
-    const pays = d.payments.map((p) => `<tr><td>${fmtDate(p.date)}</td><td>${esc(p.method || l.payment)}</td><td class="n">${rm(p.amount)}</td></tr>`).join('');
-    printNow(docHead(l.statement, `${l.asAt} ${fmtDate(new Date().toISOString().slice(0, 10))}`) + `
-      ${d.opening ? `<p>${l.opening}: <b>${rm(d.opening)}</b></p>` : ''}
-      <h2>${l.orders}</h2><table><thead><tr><th>${l.date}</th><th>${l.invoice}</th><th class="n">${l.total}</th><th class="n">${l.dueX}</th></tr></thead><tbody>${rows}</tbody></table>
-      ${pays ? `<h2>${l.payments}</h2><table><thead><tr><th>${l.date}</th><th>${l.payment}</th><th class="n">${l.amount}</th></tr></thead><tbody>${pays}</tbody></table>` : ''}
-      <table><tbody><tr class="tot"><td>${l.balanceDue}</td><td class="n">${rm(d.balance)}</td></tr></tbody></table>`);
+  // The statement of account, made by the server (js/statement.js): opening
+  // balance, every invoice, credit note and payment with a running balance,
+  // how old the amount due is, and links to the signed invoice copies.
+  function periods() {
+    const l = L(), now = new Date(Date.now() + 8 * 3600e3), y = now.getUTCFullYear(), m = now.getUTCMonth();
+    const ym = (yy, mm) => { const d = new Date(Date.UTC(yy, mm, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
+    const day = (yy, mm, dd) => { const d = new Date(Date.UTC(yy, mm, dd)); return ym(d.getUTCFullYear(), d.getUTCMonth()) + '-' + String(d.getUTCDate()).padStart(2, '0'); };
+    const today = day(y, m, now.getUTCDate());
+    return [['', l.last3], [ym(y, m), l.thisMonthP], [ym(y, m - 1), l.lastMonthP], [day(y, m - 5, 1) + '_' + today, l.last6]];
+  }
+  function showStatement(period) {
+    const l = L();
+    const q = (v) => '&stmt=' + encodeURIComponent(v || '');
+    box(l.statement, q(period), (p, body) => {
+      if (!p.html) return `<p>${p.error ? esc(p.error) : l.noFile}</p>`;
+      setTimeout(() => {
+        const f = body.querySelector('iframe'); if (f) f.srcdoc = p.html;
+        const b = body.querySelector('[data-print]'); if (b) b.onclick = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} };
+        const sel = body.querySelector('select');
+        if (sel) sel.onchange = () => {
+          f.srcdoc = '<p style="font-family:Arial;padding:20px">…</p>';
+          fetch('/api/customer-portal?t=' + encodeURIComponent(t) + q(sel.value), {cache: 'no-store'}).then((r) => r.json())
+            .then((j) => { f.srcdoc = j.html || `<p>${esc(j.error || l.noFile)}</p>`; }).catch(() => { f.srcdoc = `<p>${l.offline}</p>`; });
+        };
+      }, 0);
+      return `<select aria-label="${l.statement}" style="width:100%;padding:8px;border-radius:8px;border:1px solid #ccc;margin-bottom:8px">
+          ${periods().map(([v, name]) => `<option value="${esc(v)}"${(period || '') === v ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
+        <iframe title="${l.statement}" style="width:100%;height:60vh;border:1px solid #ddd;border-radius:8px;background:#fff"></iframe>
+        <button class="refresh" type="button" data-print style="margin-top:8px">🖨️ ${l.print}</button>`;
+    });
   }
   // Delivery photo in a dialog: Close is always there (also while loading or
   // on an error), Escape and a tap outside close it, focus goes into the
@@ -637,6 +659,8 @@
         data = j; document.title = j.outlet.name + ' — ' + (j.company.name && j.company.name !== 'Sairah Trading' ? j.company.name : COMPANY); render();
         if (podId && !podShown) { podShown = true; showPod(podId); }
         if (rcptId && !rcptShown && !podId) { rcptShown = true; tab = 'payments'; render(); showReceipt(rcptId); }
+        if (stmtId != null && !stmtShown && !podId) { stmtShown = true; showStatement(stmtId); }
+        if (sigId && !stmtShown && !podId) { stmtShown = true; showSigned(sigId); }
         if (rateId && !rateShown && !podId) { rateShown = true; showRate(rateId); }
         if (urgentId && !urgentShown) {
           urgentShown = true;

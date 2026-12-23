@@ -631,5 +631,13 @@
     'Enter the amount received': 'प्राप्त राशि लिखें',
     'Choose the customer': 'ग्राहक चुनें',
     'Void': 'रद्द',
+    // Statement of account (js/outlets.js openStatement)
+    'Statement': 'स्टेटमेंट',
+    'Last month': 'पिछले महीने',
+    'Last 3 months': 'पिछले 3 महीने',
+    'Last 6 months': 'पिछले 6 महीने',
+    'Credit balance': 'क्रेडिट बैलेंस',
+    'Amount due': 'देय राशि',
+    'Not available offline': 'ऑफ़लाइन उपलब्ध नहीं',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1966,6 +1966,14 @@ exports.customerPortal = functions.https.onRequest(async (req, res) => {
       res.json({ photo, signature, receiverName: String(p.receiverName || ''), at: String(p.at || ''), by: String(p.deliveredByName || '') });
       return;
     }
+    // The statement of account (?stmt=YYYY-MM or FROM_TO, functions/statement.js).
+    if (req.query.stmt != null) {
+      const today = _todayLocal();
+      const { from, to } = STMT.parsePeriod(String(req.query.stmt || ''), today);
+      const r = await _stmtOne(od.id, outlet, from, to);
+      res.json({ from, to, closing: r.s.closing, due: r.s.due, html: r.html });
+      return;
+    }
     // One payment receipt (?rcpt=collectionDocId, js/receipts.js): only this outlet's own payment.
     const rcpt = String(req.query.rcpt || '');
     if (rcpt) {
@@ -6851,3 +6859,221 @@ exports.paymentAuditMerchant = functions.firestore.document(`${erp.erpCol('confi
   _payAudit(ctx.eventId, PAUDIT.merchantEvent(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null)));
 exports.paymentAuditCollection = functions.firestore.document(`${erp.erpCol('collections')}/{id}`).onWrite((ch, ctx) =>
   _payAudit(ctx.eventId, PAUDIT.collectionEvent(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null, ctx.params.id)));
+
+// ─────────────────────────────────────────────────────────────
+// STATEMENT OF ACCOUNT (functions/statement.js, identical to js/statement.js)
+// One customer's invoices, credit notes, payments and write-offs over a
+// period with the balance brought forward, a running balance, the ageing
+// and the unpaid invoices (with links to their signed copies).
+//  - the customer's page: /customer?t=TOKEN&stmt=YYYY-MM (customerPortal)
+//  - statementApi (signed-in staff): /one, /list, /batch, /send
+//  - statementMonthly: on the 1st, last month's statement on WhatsApp to
+//    customers who still owe (ERP → Settings → WhatsApp → Monthly statement)
+// ─────────────────────────────────────────────────────────────
+const STMT = require('./statement');
+const STMT_ROLES = ['admin', 'super_admin', 'sub_admin', 'director', 'dic', 'finance', 'head_of_accounts', 'accounts_assistant',
+  'accounts', 'erp', 'assistant', 'saleshead', 'sales_head', 'sales_manager'];
+const _stmtRepOf = (o) => String(o.assignedRepId || o.assignedTo || o.repId || o.createdBy || '');
+
+/** Everything the statement needs for one outlet (ERP records). */
+async function _stmtData(outletId) {
+  const q = (col) => db().collection(col).where('outletId', '==', outletId).get().catch(() => ({ docs: [] }));
+  const [o, c, cn, wo, sg] = await Promise.all([q(erp.erpCol('orders')), q(erp.erpCol('collections')), q(erp.erpCol('credit_notes')),
+    q(erp.erpCol('writeoffs')), q('signedInvoices')]);
+  const rows = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return { orders: rows(o), collections: rows(c), creditNotes: rows(cn), writeOffs: rows(wo),
+    signed: new Set(sg.docs.filter((d) => d.data().missing !== true).map((d) => d.id)) };
+}
+async function _stmtWaCfg() {
+  const s = await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null);
+  return { ...wa.DEFAULT_CONFIG, ...(s && s.exists ? s.data() : {}) };
+}
+const _stmtLink = (cfg, outlet, from, to) => (portal.isValidToken(outlet.portalToken)
+  ? `${cfg.portalBase || wa.DEFAULT_CONFIG.portalBase}${outlet.portalToken}&stmt=${STMT.periodParam(from, to)}` : '');
+const _stmtSignedUrl = (cfg, outlet) => (portal.isValidToken(outlet.portalToken)
+  ? (id) => `${cfg.portalBase || wa.DEFAULT_CONFIG.portalBase}${outlet.portalToken}&sig=${encodeURIComponent(id)}` : null);
+
+/** The customer's page link, made the first time (same 32-hex token as the app). */
+async function _stmtEnsureToken(outletId, outlet, by) {
+  if (portal.isValidToken(outlet.portalToken)) return outlet.portalToken;
+  const token = require('crypto').randomBytes(16).toString('hex');
+  const stamp = { portalToken: token, portalCreatedAt: new Date().toISOString(), portalCreatedBy: by || 'statement' };
+  const refs = [db().doc(`outlets/${outletId}`)];
+  if (outlet.zoneId) refs.push(db().doc(`zones/${outlet.zoneId}/outlets/${outletId}`));
+  await Promise.all(refs.map((ref) => ref.update(stamp).catch((e) => { if (e.code !== 5) console.warn('[stmt] portal token', outletId, e.message); })));
+  outlet.portalToken = token;
+  return token;
+}
+
+/** One outlet's statement: the figures, the printable page and the WhatsApp text. */
+async function _stmtOne(outletId, outlet, from, to, opts = {}) {
+  const [data, cfg, company] = await Promise.all([_stmtData(outletId), opts.cfg || _stmtWaCfg(), opts.company || _companyForMessages()]);
+  const s = STMT.build({ ...data, outlet, from, to });
+  const link = _stmtLink(cfg, outlet, from, to);
+  const sign = String(cfg.senderName || '').trim() || company.name || '';
+  return { s, cfg, company, link, sign,
+    html: STMT.html(s, { company, outlet, printed: _todayLocal(), signedUrl: _stmtSignedUrl(cfg, outlet) }),
+    text: STMT.text(s, { link, sign }) };
+}
+
+async function _stmtAuth(req) {
+  const m = String(req.get('Authorization') || '').match(/^Bearer (.+)$/);
+  const tok = m ? await admin.auth().verifyIdToken(m[1], true).catch(() => null) : null;
+  if (!tok) return { code: 401, error: 'Sign in again' };
+  const p = await _staffProfile(tok.uid);
+  if (p.status && p.status !== 'active') return { code: 403, error: 'Not allowed' };
+  if (p.active === false) return { code: 403, error: 'Not allowed' };
+  const office = AR.isOwner(p) || STMT_ROLES.includes(p.role);
+  const rep = !office && ['sales_rep', 'delivery', 'delivery_man', 'driver'].includes(p.role);
+  if (!office && !rep) return { code: 403, error: 'Not allowed' };
+  return { p, office, uid: tok.uid };
+}
+
+exports.statementApi = functions.runWith({ memory: '512MB', timeoutSeconds: 120 }).https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+  const route = (String(req.path || '').match(/\/(one|list|batch|send)\/?$/) || [])[1];
+  if (req.method !== 'POST' || !route) { res.status(404).json({ error: 'Not found' }); return; }
+  try {
+    const who = await _stmtAuth(req);
+    if (who.error) { res.status(who.code).json({ error: who.error }); return; }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const today = _todayLocal();
+    const def = STMT.defaultPeriod(today);
+    const from = String(body.from || def.from), to = String(body.to || def.to);
+    const bad = STMT.periodProblem(from, to, today);
+    if (bad && route !== 'list') { res.status(400).json({ error: bad }); return; }
+    const idOk = (v) => /^[A-Za-z0-9_-]{1,128}$/.test(String(v || ''));
+    // A rep or driver: only their own outlets.
+    const mayOutlet = (o) => who.office || _stmtRepOf(o) === who.uid;
+
+    if (route === 'one' || route === 'send') {
+      const outletId = String(body.outletId || '');
+      if (!idOk(outletId)) { res.status(400).json({ error: 'Pick the customer' }); return; }
+      const outlet = await _loadOutlet(outletId, body.zoneId && idOk(body.zoneId) ? body.zoneId : null);
+      if (!outlet || !outlet.name) { res.status(404).json({ error: 'Customer not found' }); return; }
+      if (!mayOutlet(outlet)) { res.status(403).json({ error: 'Not your customer' }); return; }
+      await _stmtEnsureToken(outletId, outlet, who.uid);
+      const r = await _stmtOne(outletId, outlet, from, to);
+      const phone = wa.normPhone(outlet.whatsapp || outlet.phone) || '';
+      if (route === 'one') {
+        res.json({ customer: r.s.customer, from, to, opening: r.s.opening, closing: r.s.closing, due: r.s.due, ageing: r.s.ageing,
+          html: r.html, text: r.text, link: r.link, phone });
+        return;
+      }
+      // Send on WhatsApp through the sender (the same consent rules as every message).
+      if (!(await _waOn())) { res.status(400).json({ error: 'WhatsApp is not in your plan' }); return; }
+      const plan = STMT.outbox({ cfg: r.cfg, outlet, outletId, s: r.s, link: r.link, sign: r.sign, month: STMT.periodParam(from, to), normPhone: wa.normPhone, monthly: false });
+      if (plan.skip && plan.skip !== 'nothing_due') {
+        const why = { off: 'WhatsApp is off (ERP → Settings → WhatsApp)', opted_out: 'The customer opted out of WhatsApp', no_mobile: 'The customer has no mobile number' }[plan.skip] || plan.skip;
+        res.status(400).json({ error: why }); return;
+      }
+      // Nothing owed: still send it when asked (a clean statement is useful too).
+      const p2 = plan.doc ? plan : { id: `stmt_${outletId}_${STMT.periodParam(from, to)}_${Date.now().toString(36)}`,
+        doc: { to: phone, text: r.text, event: 'statement', outletId, outletName: String(outlet.name).slice(0, 120), month: STMT.periodParam(from, to), amount: 0, status: 'pending', attempts: 0 } };
+      if (!p2.doc.to) { res.status(400).json({ error: 'The customer has no mobile number' }); return; }
+      await db().doc(`waOutbox/${p2.id}`).create({ ...p2.doc, sentBy: who.uid, sentByName: String(who.p.name || who.p.email || '').slice(0, 80), createdAt: FieldValue.serverTimestamp() });
+      res.json({ ok: true, to: p2.doc.to });
+      return;
+    }
+
+    // list / batch: every outlet with a balance (or the ones asked for).
+    const [outs, ords, cols, cns, wos, sent] = await Promise.all([
+      db().collection('outlets').get(),
+      db().collection(erp.erpCol('orders')).get(),
+      db().collection(erp.erpCol('collections')).get(),
+      db().collection(erp.erpCol('credit_notes')).get(),
+      db().collection(erp.erpCol('writeoffs')).get().catch(() => ({ docs: [] })),
+      route === 'list' ? db().collection('waOutbox').where('event', '==', 'statement').get().catch(() => ({ docs: [] })) : { docs: [] },
+    ]);
+    const by = (snap) => {
+      const m = {};
+      snap.docs.forEach((d) => { const v = d.data(); if (v.outletId) (m[v.outletId] = m[v.outletId] || []).push({ id: d.id, ...v }); });
+      return m;
+    };
+    const O = by(ords), Cc = by(cols), N = by(cns), W = by(wos);
+    let outlets = outs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => !o.deleted && mayOutlet(o));
+    if (route === 'batch') {
+      const want = new Set((Array.isArray(body.outletIds) ? body.outletIds : []).filter(idOk).slice(0, 300));
+      if (!want.size) { res.status(400).json({ error: 'Pick the customers' }); return; }
+      outlets = outlets.filter((o) => want.has(o.id));
+      const [cfg, company] = await Promise.all([_stmtWaCfg(), _companyForMessages()]);
+      const list = outlets.map((o) => ({ s: STMT.build({ orders: O[o.id] || [], collections: Cc[o.id] || [], creditNotes: N[o.id] || [], writeOffs: W[o.id] || [], outlet: o, from, to }), outlet: o,
+        signedUrl: _stmtSignedUrl(cfg, o) })).sort((a, b) => a.s.customer.localeCompare(b.s.customer));
+      res.json({ count: list.length, html: STMT.html(list, { company, printed: today }) });
+      return;
+    }
+    const last = {};
+    sent.docs.forEach((d) => {
+      const v = d.data();
+      const at = v.createdAt && v.createdAt.toDate ? v.createdAt.toDate().toISOString() : String(v.createdAt || '');
+      if (v.outletId && (!last[v.outletId] || at > last[v.outletId].at)) last[v.outletId] = { at, status: v.status || '', month: v.month || '', by: v.sentByName || (v.sentBy ? '' : 'Monthly') };
+    });
+    const rows = outlets.map((o) => {
+      const s = STMT.build({ orders: O[o.id] || [], collections: Cc[o.id] || [], creditNotes: N[o.id] || [], writeOffs: W[o.id] || [], outlet: o, from: today, to: today });
+      return { id: o.id, name: String(o.name || ''), route: String(o.route || ''), repId: _stmtRepOf(o), repName: String(o.assignedRepName || ''),
+        zoneId: o.zoneId || '', phone: !!wa.normPhone(o.whatsapp || o.phone), optOut: o.whatsappOptOut === true,
+        balance: s.closing, due: s.due, over30: Math.round((s.ageing.d31 + s.ageing.d61 + s.ageing.d90) * 100) / 100, oldestDays: s.ageing.oldestDays,
+        last: last[o.id] || null };
+    }).filter((r) => Math.abs(r.balance) > 0.004 || r.last).sort((a, b) => b.due - a.due);
+    res.json({ today, rows });
+  } catch (e) {
+    console.error('[statementApi]', e);
+    res.status(500).json({ error: 'Could not make the statement' });
+  }
+});
+
+/** The monthly run: last month's statement to every outlet that still owes. */
+async function _statementMonthly(reason) {
+  const today = _todayLocal();
+  const month = STMT.lastMonth(today);
+  const { from, to } = STMT.monthRange(month);
+  const cfg = await _stmtWaCfg();
+  const out = { at: new Date().toISOString(), reason, month, sent: 0, already: 0, skipped: {} };
+  const skip = (k) => { out.skipped[k] = (out.skipped[k] || 0) + 1; };
+  if (!cfg.enabled || (cfg.events || {}).statement !== true || !(await _waOn())) {
+    out.error = 'Monthly statement is off (ERP → Settings → WhatsApp)';
+  } else {
+    const [outs, ords, cols, cns, wos, company] = await Promise.all([
+      db().collection('outlets').get(),
+      db().collection(erp.erpCol('orders')).get(),
+      db().collection(erp.erpCol('collections')).get(),
+      db().collection(erp.erpCol('credit_notes')).get(),
+      db().collection(erp.erpCol('writeoffs')).get().catch(() => ({ docs: [] })),
+      _companyForMessages(),
+    ]);
+    const by = (snap) => {
+      const m = {};
+      snap.docs.forEach((d) => { const v = d.data(); if (v.outletId) (m[v.outletId] = m[v.outletId] || []).push(v); });
+      return m;
+    };
+    const O = by(ords), Cc = by(cols), N = by(cns), W = by(wos);
+    const sign = String(cfg.senderName || '').trim() || company.name || '';
+    for (const d of outs.docs) {
+      const outlet = d.data();
+      if (outlet.deleted || outlet.status === 'inactive') { skip('inactive'); continue; }
+      const s = STMT.build({ orders: O[d.id] || [], collections: Cc[d.id] || [], creditNotes: N[d.id] || [], writeOffs: W[d.id] || [], outlet, from, to });
+      if (!(s.due > 0.004)) { skip('nothing_due'); continue; }
+      if (outlet.whatsappOptOut === true) { skip('opted_out'); continue; }
+      if (!wa.normPhone(outlet.whatsapp || outlet.phone)) { skip('no_mobile'); continue; }
+      await _stmtEnsureToken(d.id, outlet, 'statement_monthly');
+      const plan = STMT.outbox({ cfg, outlet, outletId: d.id, s, link: _stmtLink(cfg, outlet, from, to), sign, month, normPhone: wa.normPhone });
+      if (plan.skip) { skip(plan.skip); continue; }
+      try {
+        await db().doc(`waOutbox/${plan.id}`).create({ ...plan.doc, createdAt: FieldValue.serverTimestamp() });
+        out.sent++;
+      } catch (e) {
+        if (e.code === 6 || /already exists/i.test(e.message || '')) { out.already++; continue; } // sent this month already
+        console.error('[stmt] queue', d.id, e.message);
+      }
+    }
+  }
+  await db().doc(`${erp.erpCol('config')}/statements`).set({ lastRun: out }, { merge: true });
+  console.log('[stmt]', JSON.stringify(out));
+  return out;
+}
+exports.statementMonthly = functions.runWith({ memory: '512MB', timeoutSeconds: 300 }).pubsub.schedule('20 9 1 * *').timeZone(LOC.timeZone)
+  .onRun(() => _statementMonthly('schedule'));

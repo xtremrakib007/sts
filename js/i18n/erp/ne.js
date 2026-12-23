@@ -484,7 +484,6 @@
     'Sales by day': 'दिनअनुसार बिक्री',
     'Orders by order date (cancelled excluded). Returns by credit-note date. Cost = cost of goods delivered from the stock ledger; margin shows only where costs were recorded.': 'अर्डर, अर्डर मितिअनुसार (रद्द बाहेक)। फिर्ता, क्रेडिट नोट मितिअनुसार। लागत = स्टक खाताबाट डेलिभर सामानको लागत; लागत रेकर्ड भएको ठाउँमा मात्र मार्जिन देखिन्छ।',
     'No data for this period': 'यो अवधिको डेटा छैन',
-    'Last month': 'गत महिना',
     'This year': 'यो वर्ष',
     'Tomorrow': 'भोलि',
     'From date': 'मितिदेखि',
