@@ -30,6 +30,16 @@
   const daysBetween = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400e3));
   const live = (o) => o && o.status !== 'Cancelled';
 
+  // Credit notes not already taken off their order. A posted return lowers
+  // its order's returnedTotal (ERP and Sales App order alike), and amountDue
+  // counts that, so its credit note must not clear a bill a second time.
+  function unreflected(orders = [], creditNotes = []) {
+    const returned = new Set();
+    orders.forEach((o) => { if (n(o.returnedTotal) > 0) [o.id, o.orderId].forEach((k) => { if (k) returned.add(String(k)); }); });
+    return creditNotes.filter((c) => c && !(c.orderId && returned.has(String(c.orderId))))
+      .reduce((s, c) => s + n(c.amount), 0);
+  }
+
   // The bills still unpaid, oldest first, each with what is left and its age
   // in days. Payments and credit notes clear the oldest bills first.
   // excludeOrderId: the order being checked (the server sees it already saved).
@@ -43,7 +53,7 @@
     });
     bills.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     // Bad debt written off with approval (js/write-offs.js) clears the oldest bills too.
-    let paid = collections.filter(counted).reduce((s, c) => s + n(c.amount), 0) + creditNotes.reduce((s, c) => s + n(c.amount), 0) + n(outlet.writtenOff);
+    let paid = collections.filter(counted).reduce((s, c) => s + n(c.amount), 0) + unreflected(orders, creditNotes) + n(outlet.writtenOff);
     const out = [];
     bills.forEach((b) => {
       const cover = Math.min(paid, b.amount);

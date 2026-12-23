@@ -115,3 +115,24 @@ test('credit term: the app and the server use the same rule', () => {
   assert.match(ord, /const late=OutletAccount\.overdue\(\{orders,collections:cols,outlet,today:todayStr\(\)\}\);/);
   assert.match(ord, /overdue: OutletAccount\.overdue\(\{ orders, collections: colD\.map/, 'the order screen shows overdue bills');
 });
+
+test('a return counts once: its credit note does not clear a bill its order already lost', () => {
+  const outlet = { paymentType: 'credit', creditTerm: '30' };
+  // A RM 500 bill (RM 100 returned on it) is 60 days old; another RM 100 bill is 40 days old.
+  const ords = [
+    { id: 'ORD-1', date: '2026-09-09', total: 500, returnedTotal: 100, status: 'Delivered' },
+    { id: 'ORD-2', date: '2026-09-29', total: 100, status: 'Delivered' },
+  ];
+  const cn = [{ number: 'CN-000001', orderId: 'ORD-1', amount: 100 }];
+  const od = A.overdue({ orders: ords, collections: [], creditNotes: cn, outlet, today });
+  assert.equal(od.overdueAmount, 500, '400 left on ORD-1 and all of ORD-2; the return is not taken off twice');
+  assert.equal(od.overdueBills, 2);
+  // ERP orders carry their number in orderId.
+  const erpOrds = ords.map(({ id, ...o }) => ({ ...o, orderId: id }));
+  assert.equal(A.overdue({ orders: erpOrds, collections: [], creditNotes: cn, outlet, today }).overdueAmount, 500);
+  // A credit note whose order does not show the return (older records) still counts.
+  const old = [{ ...ords[0], returnedTotal: 0 }, ords[1]];
+  assert.equal(A.overdue({ orders: old, collections: [], creditNotes: cn, outlet, today }).overdueAmount, 500);
+  assert.equal(A.unpaidBills({ orders: ords, collections: [], creditNotes: [{ amount: 50 }], outlet, today })
+    .reduce((s, b) => s + b.left, 0), 450, 'a credit note with no order clears the oldest bill');
+});
