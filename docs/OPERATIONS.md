@@ -2010,3 +2010,23 @@ delivery, with up to 3 photos, and ask for a **credit** or **replacements**.
 4. The outcome shows on the website and goes to the customer on WhatsApp
    (when WhatsApp is on). If the order or an item cannot be found in the ERP,
    the report goes back to "To check" with the reason in red.
+
+## 98. Online shop: account credit at checkout
+
+A business customer with an ERP account (an outlet) can spend their credit
+on the website. Credit is what the statement shows as paid in advance: credit
+notes (returns, accepted problem reports) and payments beyond the delivered
+bills, less credit already used on shop orders not delivered yet
+(code: `functions/shop-credit.js`; shop: `functions/store-credit.js`).
+
+- The ERP writes each shop account's credit to the shop (`customerCredit/{outletId}`)
+  within about 2 minutes of a credit note, payment, write-off or order change,
+  and checks every account once a day.
+- At checkout, **Use my account credit** is ticked when there is credit. The shop
+  takes it off what is left to pay and holds it until the ERP has the order; a
+  cancelled order gives it back. Online payment bills only the rest.
+- The order arrives with `creditApplied` and `toPay`, and its notes say
+  "Paid from account credit: … · collect …". Collect only that amount: the
+  outlet's balance already counts the credit (payments clear the oldest bills
+  first), so nothing else needs entering.
+- Guests (no account) have no credit; refund them another way.
