@@ -1734,3 +1734,29 @@ Every payment has a **🧾** button on the Collection list to open its receipt a
 - **📎** when there is none (or the driver could not get it): add a photo or scan of a copy that came back on paper. It is kept once.
 
 On the customer's page, invoices with a signed copy show **📄 Signed copy**. The automatic payment reminders link to that page.
+
+## 88. Recording a payment (Sales App → 💰 Collection → + Record payment)
+
+Three steps, then confirm:
+1. **Customer:** search by name, route or phone. The customers who owe the most come first, with what they owe. "Collect" on Outlet dues, an outlet or a visit opens straight on that customer.
+2. **What they owe:** each unpaid invoice, oldest first, with how many days old it is (yellow after 30 days, red after 60) and what is already paid. An approved opening balance is the first line.
+   - Tick the invoices being paid and the amount fills itself; **Pay all** ticks every one. The amount can be changed (a part payment).
+   - The screen says how the money pays them ("Pays ORD-1041 in full, RM 200.00 to ORD-1102 · still owed after: RM 430.00"). Paying more than owed is kept as paid in advance.
+   - One invoice ticked: the payment is for that order, and the office applies it to that invoice. Several ticked: they are named on the payment, and the office applies it oldest first.
+3. **Payment:** the amount and how they paid:
+   - Cash;
+   - Bank Transfer, DuitNow or TNG, with the reference;
+   - Cheque, with its number, bank and date.
+
+   Optionally add a **photo of the bank slip or cheque**. It is kept once, on its own (`collectionSlips/{payment no}`), and the office opens it from ERP → Collections (📎 Slip photo). The date cannot be in the future.
+
+**Review →** shows everything once more: amount in words, method, reference, which invoices it pays and what is still owed. If a payment with the **same reference**, or the same customer, amount, method and day, is already recorded, it warns before saving. **✅ Confirm & save** saves it and opens the receipt (§87).
+
+The delivery screen also warns when a cheque or transfer reference was already used.
+
+**The list:**
+- three totals at the top: today, this month, and cheques and transfers still to clear;
+- payments grouped by day, with each day's total;
+- quick filters: Today, This week, This month, All, and by method;
+- search by customer, receipt number or reference;
+- each payment shows its status (with the office, accepted, finance to confirm, rejected, void) and has 🧾 receipt and 🚫 ask to void. Rejected and voided payments stay listed, struck through.

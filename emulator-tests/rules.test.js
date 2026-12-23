@@ -1291,6 +1291,26 @@ describe('driver cash handover (js/cash-handover.js)', () => {
   });
 });
 
+describe('payment slip photos (js/collect.js)', () => {
+  const jpg = 'data:image/jpeg;base64,' + 'A'.repeat(300);
+  const slip = (u, id, extra = {}) => ({ photo: jpg, colId: id, outletId: 'o1', zoneId: 'z1', by: u, byName: u, at: 'x', ...extra });
+  test('the person who took the payment keeps the photo once; they and the office see it', async () => {
+    await assertSucceeds(setDoc(doc(as('rep'), 'collectionSlips/COL-1'), slip('rep', 'COL-1')));
+    await assertSucceeds(setDoc(doc(as('driver'), 'collectionSlips/COL-2'), slip('driver', 'COL-2')));
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-3'), slip('driver', 'COL-3')), 'in their own name');
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-4'), slip('rep', 'COL-X')), 'the id is the payment');
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-5'), slip('rep', 'COL-5', { photo: 'data:text/html,' + 'A'.repeat(200) })), 'an image');
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-6'), slip('rep', 'COL-6', { photo: 'data:image/jpeg;base64,' + 'A'.repeat(450001) })), 'not too large');
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-7'), slip('rep', 'COL-7', { amount: 5 })), 'only the photo fields');
+    await assertFails(setDoc(doc(as('lorry'), 'collectionSlips/COL-8'), slip('lorry', 'COL-8')), 'field staff and the office only');
+    await assertFails(setDoc(doc(as('rep'), 'collectionSlips/COL-1'), slip('rep', 'COL-1')), 'kept once');
+    await assertFails(deleteDoc(doc(as('admin'), 'collectionSlips/COL-1')));
+    for (const u of ['rep', 'cashier', 'dic', 'admin', 'finance']) await assertSucceeds(getDoc(doc(as(u), 'collectionSlips/COL-1')), u);
+    await assertFails(getDoc(doc(as('driver'), 'collectionSlips/COL-1')), 'someone else\'s');
+    await assertFails(getDoc(doc(as('repZ2'), 'collectionSlips/COL-1')));
+  });
+});
+
 describe('signed invoice copies (js/receipts.js)', () => {
   const jpg = 'data:image/jpeg;base64,' + 'A'.repeat(300);
   const meta = (u, extra = {}) => ({ orderId: 'ORD-9', orderDocId: 'd9', outletId: 'o1', outletName: 'Kedai A', total: 300, due: 300, missing: false,

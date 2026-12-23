@@ -244,6 +244,12 @@ function buildErpCollection({collection: c, erpCurrent = null, docId, zoneId, ou
     method: c.mode || c.paymentMethod || '',
     // Cheque / transfer number: duplicate checks and the journal reference.
     ref: c.paymentRef || c.chequeNo || c.ref || undefined,
+    chequeBank: c.chequeBank ? String(c.chequeBank).slice(0, 60) : undefined,
+    chequeDate: c.chequeDate ? String(c.chequeDate).slice(0, 10) : undefined,
+    // Several invoices picked in the app (js/collect.js record); one is orderRef.
+    invoices: Array.isArray(c.invoices) && c.invoices.length ? c.invoices.slice(0, 20).map(String) : undefined,
+    // A bank slip or cheque photo kept in collectionSlips/{collectionId}.
+    slip: c.hasSlip === true ? true : undefined,
     date: c.date || '',
     notes: c.notes || '',
     // Paid into the company's account by QR: finance confirms it reached the bank.

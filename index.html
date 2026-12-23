@@ -721,39 +721,21 @@
                         <button class="back-btn" onclick="goPage('dashboard')">← Back</button>
                         <div class="page-hdr-info">
                             <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">💰 Collection</div>
-                            <div style="font-size:11px;color:var(--tx3)">Track payment collections</div>
+                            <div style="font-size:11px;color:var(--tx3)">Payments from customers, receipts and cash to hand over</div>
                         </div>
-                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm" onclick="exportCollections()" id="exportCollBtn" style="display:none">&#128229; Export CSV</button> <button class="btn btn-primary btn-sm" onclick="openNewCollection()">+ Record</button></div>
+                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm" onclick="exportCollections()" id="exportCollBtn" style="display:none">&#128229; Export CSV</button> <button class="btn btn-primary btn-sm" onclick="openNewCollection()">+ Record payment</button></div>
                     </div>
                     <div class="col-sum" id="colSummary"></div>
                     <div id="cashBarCol"></div>
                     <div id="colDues"></div>
                     <div class="fbar">
-                        <div class="srch"><input class="finp" placeholder="Search..." oninput="loadCollections()"
-                                id="colSrch"></div><input type="date" id="colFrom" class="finp btn-ghost"
-                            style="width:135px;padding:9px 12px;font-size:12px"> <input type="date" id="colTo"
-                            class="finp btn-ghost" style="width:135px;padding:9px 12px;font-size:12px"> <button
-                            class="btn btn-ghost btn-sm" onclick="loadCollections()">Filter</button>
+                        <div class="srch"><input class="finp" placeholder="Search customer, receipt or reference..." oninput="loadCollections()"
+                                id="colSrch"></div><input type="date" id="colFrom" class="finp btn-ghost" title="From"
+                            style="width:135px;padding:9px 12px;font-size:12px" onchange="loadCollections()"> <input type="date" id="colTo" title="To"
+                            class="finp btn-ghost" style="width:135px;padding:9px 12px;font-size:12px" onchange="loadCollections()">
                     </div>
-                    <div class="card">
-                        <div class="twrap">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Receipt #</th>
-                                        <th>Outlet</th>
-                                        <th>Rep</th>
-                                        <th>Amount</th>
-                                        <th>Mode</th>
-                                        <th>Date</th>
-                                        <th>Notes</th>
-                                        <th>Del</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="colTbody"></tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <div id="colChips"></div>
+                    <div id="colList"></div>
                 </div>
                 <div id="pageReports" class="page">
                     <div class="page-hdr">
@@ -1872,42 +1854,12 @@
         </div>
     </div>
     <div class="moverlay" id="mCol">
-        <div class="modal">
+        <div class="modal cx-modal">
             <div class="mhdr">
-                <div class="mttl">💰 Record Collection</div><button class="mcls" onclick='closeM("mCol")'>✕</button>
+                <div class="mttl" id="mColTitle">💰 Record payment</div><button class="mcls" onclick='closeM("mCol")'>✕</button>
             </div>
-            <div class="mbody">
-                <div class="fgrp"><label class="flbl">Outlet *</label> <select id="cOutlet" class="finp"
-                        onchange="loadOutletPendingBalance(this.value)">
-                        <option value="">Select...</option>
-                    </select></div>
-                <div id="pendingBalanceInfo"
-                    style="display:none;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);border-radius:var(--r2);padding:10px 13px;margin-bottom:12px;font-size:12px">
-                    <div style="font-weight:700;color:var(--ylw);margin-bottom:2px">⚠️ Outstanding Balance Detected
-                    </div>
-                    <div style="color:var(--tx2)" id="pendingBalanceText">This outlet has an outstanding balance.</div>
-                    <button class="btn btn-ylw btn-xs" style="margin-top:6px" onclick="fillPendingAmount()">Use Full
-                        Amount</button>
-                </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-                    <div class="fgrp" style="margin:0"><label class="flbl">Amount (RM) *</label> <input type="number"
-                            id="cAmt" class="finp" placeholder="0.00" min="0" step="0.01"></div>
-                    <div class="fgrp" style="margin:0"><label class="flbl">Mode *</label> <select id="cMode"
-                            class="finp">
-                            <option>Cash</option>
-                            <option>Bank Transfer</option>
-                            <option>TNG</option>
-                            <option>DuitNow</option>
-                            <option>Cheque</option>
-                        </select></div>
-                </div>
-                <div class="fgrp" style="margin-top:12px"><label class="flbl">Date</label><input type="date" id="cDate"
-                        class="finp"></div>
-                <div class="fgrp"><label class="flbl">Reference / Notes</label> <textarea id="cNotes" class="finp"
-                        placeholder="Invoice #, transaction ref..."></textarea></div>
-            </div>
-            <div class="mfoot"><button class="btn btn-ghost btn-sm" onclick='closeM("mCol")'>Cancel</button> <button
-                    class="btn btn-primary btn-sm" onclick="saveCollection()">Record</button></div>
+            <div class="mbody" id="mColBody"></div>
+            <div class="mfoot" id="mColFoot"></div>
         </div>
     </div>
     <div class="moverlay" id="mSelfie">
@@ -2655,6 +2607,7 @@
     <script src="js/quiet-ui.js"></script>
     <script src="js/product-storage.js"></script>
     <script src="js/products.js"></script>
+    <script src="js/collect.js"></script>
     <script src="js/collections.js"></script>
     <script src="js/route-access.js"></script>
     <script src="js/route-plan.js"></script>
