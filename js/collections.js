@@ -2,10 +2,12 @@
 // The list (grouped by day, quick filters, totals) and Record payment:
 // customer → what they owe, invoice by invoice → how they paid → confirm.
 // The money logic is js/collect.js (Collect).
-let _colRange='month', _colMethod='';
+// Four tiles over the dates chosen (Cash, Cheque, Online, QR); a tap lists
+// the payments in it with their invoices (colKindOpen).
+const _colRange='month';
 const _COL_CHIP={green:'var(--grn)',yellow:'var(--ylw)',red:'var(--red)',blue:'var(--blu)'};
-function colRange(r){_colRange=r;loadCollections();}
-function colMethod(m){_colMethod=_colMethod===m?'':m;loadCollections();}
+const _COL_KIND_CLR={cash:'var(--grn)',cheque:'var(--ylw)',online:'var(--blu)',qr:'var(--pur)'};
+let _colKinds=null;
 
 async function loadCollections() {
   const srch=document.getElementById('colSrch')?.value||'';
@@ -17,25 +19,46 @@ async function loadCollections() {
   window.__colRows=Object.fromEntries(all.map(c=>[c._docId,c]));
   const today=todayStr();
   // Rejected / voided payments stay listed, struck through, but do not count (payCounts).
-  const cols=Collect.filter(all,{range:(from||to)?'all':_colRange,method:_colMethod,q:srch,from,to,today,nameOf:outletName});
-  const sum=Collect.summary(all,today,payCounts);
+  const cols=Collect.filter(all,{range:(from||to)?'all':_colRange,q:srch,from,to,today,nameOf:outletName});
+  _colKinds=Collect.byKind(cols,payCounts);
   const shown=cols.filter(payCounts).reduce((s,c)=>s+(Number(c.amount)||0),0);
   loadOutletDues();
   if(typeof cashHandoverBar==='function')cashHandoverBar('cashBarCol'); // reps hand over their cash here
   // The currency symbol smaller, so the amounts fit three across on a phone.
   const cur=v=>escH(fmt(v)).replace(/^([^\d\-]+?)\s*(?=[\d\-])/,'<span class="cs-cur">$1</span>');
-  document.getElementById('colSummary').innerHTML=`
-    <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${cur(sum.today)}</div><div class="cs-l">Today${sum.todayCount?` · ${sum.todayCount}`:''}</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${cur(sum.month)}</div><div class="cs-l">This month</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--ylw)">${cur(sum.clearing+sum.waiting)}</div><div class="cs-l">Cheques &amp; transfers to clear${sum.clearingCount+sum.waitingCount?` · ${sum.clearingCount+sum.waitingCount}`:''}</div></div>`;
-  const chips=document.getElementById('colChips');
-  if(chips)chips.innerHTML=`<div class="cx-chips">${Object.entries(Collect.RANGES).map(([k,l])=>`<button class="cx-chip${_colRange===k&&!from&&!to?' on':''}" onclick="colRange('${k}')">${l}</button>`).join('')}</div>
-    <div class="cx-chips">${Object.entries(Collect.METHODS).map(([k,m])=>`<button class="cx-chip${_colMethod===k?' on':''}" onclick="colMethod('${k}')">${m.icon} ${m.label}</button>`).join('')}</div>`;
+  document.getElementById('colSummary').innerHTML=Object.entries(Collect.KINDS).map(([k,m])=>{const g=_colKinds[k];
+    return `<button type="button" class="cs-card col-kind" onclick="colKindOpen('${k}')" title="See the ${m.label.toLowerCase()} payments and their invoices">
+      <div class="cs-v" style="color:${_COL_KIND_CLR[k]}">${cur(g.total)}</div><div class="cs-l">${m.icon} ${m.label}${g.count?` · ${g.count}`:''}</div></button>`;}).join('');
   const groups=Collect.byDay(cols,payCounts);
   const dayName=d=>d===today?'Today':d===_colDayBefore(today)?'Yesterday':_colNiceDate(d);
   document.getElementById('colList').innerHTML=groups.length?`<div class="cx-shown">${cols.length} payment${cols.length===1?'':'s'} · ${fmt(shown)}</div>`+groups.map(g=>`
     <div class="cx-day"><div class="cx-day-h"><span>${dayName(g.date)}</span><span>${g.count} · <b>${fmt(g.total)}</b></span></div>
-    ${g.items.map(_colCard).join('')}</div>`).join(''):`<div class="cx-empty">No payments ${_colRange==='today'?'today':'found'}.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="openNewCollection()">+ Record payment</button></div>`;
+    ${g.items.map(_colCard).join('')}</div>`).join(''):'';
+}
+// A tile tapped: its payments, each with who submitted it, the reference and the invoices.
+function colKindOpen(k){
+  const m=Collect.KINDS[k], g=_colKinds&&_colKinds[k];
+  if(!m||!g)return;
+  const rows=g.items.map(c=>{
+    const inv=Collect.invoiceRefs(c);
+    const [st,clr]=Collect.statusChip(c);
+    const line=[c.mode&&Collect.KINDS[k].methods.length>1?escH(c.mode):'',c.paymentRef?`Ref ${escH(c.paymentRef)}`:'',c.chequeBank?escH(c.chequeBank)+(c.chequeDate?' · '+escH(c.chequeDate):''):'',c.hasSlip?'📎 Slip':''].filter(Boolean).join(' · ');
+    return `<div class="ck-row">
+      <div class="ck-main"><div class="ck-n">${escH(outletName(c.outletId))}</div>
+        <div class="ck-m">${escH(c.date||'')} · ${escH(c.id)} · by ${c.createdBy===CU.uid?'you':escH(c.createdByName||userName(c.createdBy))}</div>
+        ${line?`<div class="ck-m">${line}</div>`:''}
+        <div class="ck-inv">${inv.length?'Invoices: '+inv.map(x=>`<span>${escH(x)}</span>`).join(''):'<i>No invoice named</i>'}</div></div>
+      <div class="ck-r"><div class="ck-a">${fmt(c.amount)}</div><span class="cx-st" style="color:${_COL_CHIP[clr]};border-color:${_COL_CHIP[clr]}">${st}</span>
+        <button class="btn btn-ghost btn-xs" title="Receipt: print, share or WhatsApp" onclick="showPaymentReceipt((window.__colRows||{})['${c._docId}'])">🧾</button></div></div>`;
+  }).join('')||'<div class="cx-empty">No payments in these dates.</div>';
+  let el=document.getElementById('mColKind');
+  if(el)el.remove();
+  el=document.createElement('div');
+  el.className='moverlay';el.id='mColKind';
+  el.innerHTML=`<div class="modal"><div class="mhdr"><div class="mttl">${m.icon} ${m.label} · ${fmt(g.total)}</div><button class="mcls" onclick="closeM('mColKind')">✕</button></div>
+    <div class="mbody"><div class="ck-sub">${g.count} payment${g.count===1?'':'s'} in the dates chosen</div>${rows}</div></div>`;
+  document.body.appendChild(el);
+  openM('mColKind');
 }
 function _colDayBefore(d){return Collect.addDays(d,-1);}
 function _colNiceDate(d){const t=new Date(d+'T00:00:00Z');return Number.isFinite(t.getTime())?t.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):d;}

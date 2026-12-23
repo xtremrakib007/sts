@@ -646,5 +646,7 @@
     'No signed copy yet': 'ابھی دستخط شدہ کاپی نہیں',
     'No signed copies yet': 'ابھی کوئی دستخط شدہ کاپیاں نہیں',
     'Missing': 'موجود نہیں',
+    'No invoice named': 'کوئی انوائس درج نہیں',
+    'No payments in these dates.': 'ان تاریخوں میں کوئی ادائیگی نہیں۔',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

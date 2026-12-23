@@ -645,5 +645,7 @@
     'No signed copy yet': 'ยังไม่มีสำเนาที่ลงนาม',
     'No signed copies yet': 'ยังไม่มีสำเนาที่ลงนาม',
     'Missing': 'ไม่มี',
+    'No invoice named': 'ไม่ได้ระบุใบแจ้งหนี้',
+    'No payments in these dates.': 'ไม่มีการชำระเงินในช่วงวันที่นี้',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
