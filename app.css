@@ -421,3 +421,8 @@
 #mColKind .ck-inv span{border:1px solid var(--bdr);border-radius:6px;padding:1px 6px;font-weight:600}
 #mColKind .ck-r{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}
 #mColKind .ck-a{font-weight:800;color:var(--grn)}
+/* Collection: each outlet in its own bordered box (Outlet dues and the tile popups) */
+#pageCollection .dues-row{border:1.5px solid var(--bdr);border-radius:var(--r2);padding:10px 12px;margin-top:8px;background:var(--s1)}
+#pageCollection .dues-row+.dues-row{border-top:1.5px solid var(--bdr)}
+#mColKind .ck-row{border:1.5px solid var(--bdr);border-radius:var(--r2);padding:10px 12px;margin-bottom:8px}
+#pageCollection .dues-n{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}

@@ -180,3 +180,9 @@ test('Collection tiles: cash, cheque, online and QR over the dates; a tap lists 
   assert.ok(col.includes('Collect.invoiceRefs(c)') && col.includes("c.createdBy===CU.uid?'you'"));
   assert.ok(read('app.css').includes('#mColKind .ck-row'));
 });
+
+test('Collection: every outlet sits in a bordered box', () => {
+  const css = read('app.css');
+  assert.match(css, /#pageCollection \.dues-row\{border:1\.5px solid var\(--bdr\);border-radius:var\(--r2\)/);
+  assert.match(css, /#mColKind \.ck-row\{border:1\.5px solid var\(--bdr\);border-radius:var\(--r2\)/);
+});
