@@ -4425,9 +4425,10 @@ function _invoiceFromOrder(orderId, o, no) {
       discount: _n(it.qty) ? Math.round((_n(it.discount) * qty / _n(it.qty)) * 100) / 100 : 0, discountType: it.discountType || '', discountValue: _n(it.discountValue),
       total: Math.round(unit * qty * 100) / 100 };
   }).filter(it => it.qty > 0);
-  // ⚡ An urgent delivery charge the customer agreed to is its own line (/vendor/urgent-delivery.js).
+  // ⚡ An urgent delivery charge the customer agreed to, and the online shop's
+  // delivery fee, are lines of their own (/vendor/urgent-delivery.js).
   const urgent = window.UrgentDelivery ? UrgentDelivery.chargeOf(o) : 0;
-  if (urgent > 0) items.push(UrgentDelivery.invoiceLine(o));
+  if (urgent > 0) items.push(...UrgentDelivery.invoiceLines(o));
   const total = Math.round(((o.deliveredTotal != null ? _n(o.deliveredTotal) : _n(o.total)) + urgent) * 100) / 100;
   const subtotal = Math.round(items.reduce((s, it) => s + it.total, 0) * 100) / 100;
   const cod = String(o.payTerms || 'COD').toLowerCase() === 'cod';
