@@ -199,6 +199,8 @@ function signupCopy(s, uid, nowIso) {
     phone: f('phone', 20), email: f('email', 120),
     address: f('address', 200), city: f('city', 60), state: f('state', 60), postcode: f('postcode', 12),
     note: f('note', 500),
+    // Signed up with a customer's referral link (shop functions/referrals.js).
+    ...(f('referredByName', 120) ? { referredByName: f('referredByName', 120) } : {}),
     status: 'pending',
     receivedAt: nowIso,
   };

@@ -660,5 +660,6 @@
     '⏰ Overdue': '⏰ เกินกำหนด',
     '🤝 Promised today': '🤝 สัญญาจ่ายวันนี้',
     '🤝 Promised': '🤝 สัญญาจ่ายแล้ว',
+    'Referred by': 'แนะนำโดย',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

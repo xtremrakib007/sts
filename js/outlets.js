@@ -491,6 +491,7 @@ async function _loadShopSignups(){
           <div class="apv-sub" translate="no">${esc(x.regNo)}${x.taxNo?' · '+esc(x.taxNo):''} · ${esc(x.contact)} · +${esc(x.phone)}${x.email?' · '+esc(x.email):''}</div>
           <div class="apv-sub" translate="no">${esc([x.address,[x.postcode,x.city].filter(Boolean).join(' '),x.state].filter(Boolean).join(', '))}</div>
           ${x.note?`<div class="apv-sub" translate="no">“${esc(x.note)}”</div>`:''}
+          ${x.referredByName?`<div class="apv-sub">🤝 Referred by: <span translate="no">${esc(x.referredByName)}</span></div>`:''}
         </div>
         <div class="apv-actions">
           <button class="btn btn-grn btn-xs" onclick="approveShopSignup('${esc(x.id)}')">✓ Add as outlet</button>

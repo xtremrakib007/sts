@@ -660,5 +660,6 @@
     '⏰ Overdue': '⏰ अतिदेय',
     '🤝 Promised today': '🤝 आज का वादा',
     '🤝 Promised': '🤝 वादा किया',
+    'Referred by': 'रेफ़र किया',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
