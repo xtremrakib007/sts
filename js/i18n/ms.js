@@ -724,5 +724,6 @@
     '⏰ Overdue': '⏰ Lewat tempoh',
     '🤝 Promised today': '🤝 Janji hari ini',
     '🤝 Promised': '🤝 Dijanjikan',
+    'Referred by': 'Dirujuk oleh',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

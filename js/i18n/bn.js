@@ -660,5 +660,6 @@
     '⏰ Overdue': '⏰ মেয়াদোত্তীর্ণ',
     '🤝 Promised today': '🤝 আজ প্রতিশ্রুতি',
     '🤝 Promised': '🤝 প্রতিশ্রুত',
+    'Referred by': 'রেফার করেছেন',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

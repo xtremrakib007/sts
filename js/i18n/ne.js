@@ -660,5 +660,6 @@
     '⏰ Overdue': '⏰ म्याद नाघेको',
     '🤝 Promised today': '🤝 आज वाचा',
     '🤝 Promised': '🤝 वाचा गरिएको',
+    'Referred by': 'सिफारिस गर्ने',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2038,3 +2038,11 @@ The shop's admin switches on loyalty points in shop Admin → Settings → ⭐ L
 - **On the ERP order:** points a customer used come in as part of the order's approved discount. The type is `points` (or `voucher+points`, `offer+points`, `voucher+offer+points`), and the order carries `pointsUsed` and `pointsAmount`. The notes say "Loyalty points: 500 points = -5.00". The order total, and so the invoice and the statement, is what the customer pays. No approval is needed.
 - **Earning:** points are added on the shop when the order is delivered, on the goods paid for. Delivery and what points paid don't count, and a short delivery earns less.
 - **Changing a customer's points:** only from the shop's Admin → Settings, by mobile number, with a reason. The customer sees the reason.
+
+## 100. Online shop: refer a business
+
+On the shop, a customer can share a referral link from My account → Refer a business. A business that signs up with that link (or types the code in) is tagged with the customer who referred it.
+
+- **Sales App → Outlets → shop sign-ups:** the card shows "🤝 Referred by: …" (`shopSignups.referredByName`), so the rep knows who to thank.
+- **Points:** when the new business's first order is delivered, both get the referral points set in shop Admin → Settings → ⭐ Loyalty points, once. This happens on the shop; the ERP sees the points only when they are spent (§99).
+- **Cancelling:** an admin can cancel a referral there, with a reason, before the points are given.

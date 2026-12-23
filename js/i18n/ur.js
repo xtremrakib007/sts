@@ -661,5 +661,6 @@
     '⏰ Overdue': '⏰ واجب الادا',
     '🤝 Promised today': '🤝 آج کا وعدہ',
     '🤝 Promised': '🤝 وعدہ کیا',
+    'Referred by': 'ریفر کیا',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
