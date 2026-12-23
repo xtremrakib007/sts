@@ -2322,5 +2322,20 @@
     'Every shop customer': 'Semua pelanggan kedai',
     'Your offers go to a Director to approve.': 'Tawaran anda dihantar kepada Pengarah untuk diluluskan.',
     'Your offers go on the shop straight away.': 'Tawaran anda terus dipaparkan di kedai.',
+    // Receipts and signed invoice copies
+    'No handovers in this period. Delivery staff hand over cash from My Deliveries, and sales reps from Collection, in the Sales App (💵 Hand over cash).': 'Tiada serahan dalam tempoh ini. Kakitangan penghantaran menyerahkan tunai dari Penghantaran Saya, dan wakil jualan dari Kutipan, dalam Sales App (💵 Serah tunai).',
+    '· signed': '· ditandatangani',
+    'Amount still due:': 'Jumlah masih tertunggak:',
+    '💬 Ask for payment': '💬 Minta bayaran',
+    'A clear photo or scan of the invoice with the customer\'s chop and signature. It is kept to ask for payment and cannot be changed later.': 'Foto atau imbasan jelas invois dengan cop dan tandatangan pelanggan. Ia disimpan untuk meminta bayaran dan tidak boleh diubah kemudian.',
+    'Collection received: print or WhatsApp': 'Kutipan diterima: cetak atau WhatsApp',
+    'Invoice copy with the customer\'s chop and signature': 'Salinan invois dengan cop dan tandatangan pelanggan',
+    'Ask for payment with the signed copy': 'Minta bayaran dengan salinan bertandatangan',
+    'Printing failed:': 'Gagal mencetak:',
+    'Count and confirm it first': 'Kira dan sahkan dahulu',
+    'No signed copy for this invoice': 'Tiada salinan bertandatangan untuk invois ini',
+    'Could not open it:': 'Tidak dapat membukanya:',
+    'The photo is too large': 'Foto terlalu besar',
+    'Signed copy saved ✓': 'Salinan bertandatangan disimpan ✓',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

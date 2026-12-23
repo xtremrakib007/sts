@@ -2322,5 +2322,20 @@
     'Every shop customer': 'শপের সব গ্রাহক',
     'Your offers go to a Director to approve.': 'আপনার অফার অনুমোদনের জন্য ডিরেক্টরের কাছে যায়।',
     'Your offers go on the shop straight away.': 'আপনার অফার সরাসরি শপে যায়।',
+    // Receipts and signed invoice copies
+    'No handovers in this period. Delivery staff hand over cash from My Deliveries, and sales reps from Collection, in the Sales App (💵 Hand over cash).': 'এই সময়ে কোনো হস্তান্তর নেই। ডেলিভারি কর্মীরা Sales App-এর My Deliveries থেকে, আর সেলস রিপরা Collection থেকে নগদ হস্তান্তর করেন (💵 নগদ হস্তান্তর)।',
+    '· signed': '· স্বাক্ষরিত',
+    'Amount still due:': 'এখনও বাকি:',
+    '💬 Ask for payment': '💬 পেমেন্ট চান',
+    'A clear photo or scan of the invoice with the customer\'s chop and signature. It is kept to ask for payment and cannot be changed later.': 'গ্রাহকের সিল ও স্বাক্ষরসহ ইনভয়েসের পরিষ্কার ছবি বা স্ক্যান। এটি পেমেন্ট চাওয়ার জন্য রাখা হয় এবং পরে বদলানো যায় না।',
+    'Collection received: print or WhatsApp': 'কালেকশন গৃহীত: প্রিন্ট বা হোয়াটসঅ্যাপ',
+    'Invoice copy with the customer\'s chop and signature': 'গ্রাহকের সিল ও স্বাক্ষরসহ ইনভয়েসের কপি',
+    'Ask for payment with the signed copy': 'স্বাক্ষরিত কপি দিয়ে পেমেন্ট চান',
+    'Printing failed:': 'প্রিন্ট ব্যর্থ:',
+    'Count and confirm it first': 'আগে গুনে নিশ্চিত করুন',
+    'No signed copy for this invoice': 'এই ইনভয়েসের কোনো স্বাক্ষরিত কপি নেই',
+    'Could not open it:': 'খোলা গেল না:',
+    'The photo is too large': 'ছবিটি খুব বড়',
+    'Signed copy saved ✓': 'স্বাক্ষরিত কপি সংরক্ষিত ✓',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

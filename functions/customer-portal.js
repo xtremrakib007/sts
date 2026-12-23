@@ -86,7 +86,7 @@ function reorderLines(items) {
 const cleanShopUrl = (u) => (/^https:\/\/[A-Za-z0-9.-]+(\/[^\s"'<>]*)?$/.test(String(u || '')) ? String(u).replace(/\/+$/, '') : '');
 
 // feedback: { orderDocId: rating } the outlet already gave (functions/delivery-feedback.js).
-function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null, shopUrl = '', feedback = {}, nowMs = Date.now()}) {
+function buildCustomerPortal({outlet, orders, collections, company = {}, salesman = null, shopUrl = '', feedback = {}, signed = null, nowMs = Date.now()}) {
   const live = orders.filter((o) => o.status !== 'Cancelled' && !o.appDeleted)
     .sort((a, b) => String(dayOf(a)).localeCompare(String(dayOf(b))));
   const opening = outlet.balanceStatus === 'approved' ? n(outlet.openingBalance) : 0;
@@ -141,6 +141,8 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
           cancelled: o.status === 'Cancelled', total: r2(orderValue(o)),
           // The driver's delivery photo, fetched on its own (?pod=).
           pod: o.hasProof === true && !!o._docId ? String(o._docId) : '',
+          // The invoice copy with the customer's chop and signature (?signed=).
+          signed: !!o._docId && !!signed && signed.has(String(o._docId)) ? String(o._docId) : '',
           // Rate the delivery or report a problem (&rate=): rated: the stars given.
           rate: o._docId && (feedback[o._docId] || FB.canRate(o, nowMs)) ? {id: String(o._docId), rated: n(feedback[o._docId])} : null,
           // ⚡ Urgent delivery: where it is, and the charge to agree to (&urgent=).
@@ -156,7 +158,9 @@ function buildCustomerPortal({outlet, orders, collections, company = {}, salesma
       }),
     payments: [...collections].filter(counted)
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 50)
-      .map((c) => ({date: c.date || '', amount: r2(n(c.amount)), method: c.mode || c.method || ''})),
+      .map((c) => ({date: c.date || '', amount: r2(n(c.amount)), method: c.mode || c.method || '',
+        // Its receipt (?rcpt=), for payments recorded by staff.
+        receipt: /^[A-Za-z0-9_-]{1,128}$/.test(String(c._docId || '')) ? String(c._docId) : ''})),
   };
 }
 

@@ -64,7 +64,7 @@
   // Every department opens on ✅ My jobs (functions/my-jobs.js), its own list of what waits today.
   const PORTAL_MODES = {
     storeman: { mode: 'store', pages: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger'], home: 'myJobs' },
-    dic: { mode: 'dic', pages: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger'], home: 'myJobs' },
+    dic: { mode: 'dic', pages: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'cashHandover'], home: 'myJobs' },
     cashier: { mode: 'cashier', pages: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'hrCashPay'], home: 'myJobs' },
     finance: { mode: 'finance', pages: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'], home: 'myJobs' },
     hr_manager: { mode: 'hr', pages: ['myJobs', 'approvals', 'hrEmployees', 'staffRoles', 'hrPayroll', 'hrLeave', 'hrClaims', 'hrCashPay', 'hrSettings', 'staffAdvances', 'leavers', 'staffChat'], home: 'myJobs' },

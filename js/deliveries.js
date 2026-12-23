@@ -226,7 +226,7 @@ async function startDelivery(ordDocId) {
 const FAIL_REASONS=['Customer not available','Shop closed','Customer refused','Wrong address','Payment not ready','Other'];
 const PAY_METHODS={cash:'💵 Cash',cheque:'🧾 Cheque',online:'🏦 Online',pending:'📒 Credit (not paid)'};
 const PAY_MODE={cash:'Cash',cheque:'Cheque',online:'Online Transfer'}; // collection "mode", as in the Collection page
-let _podPhoto='', _cdOrder=null, _cdSigned=false, _cdMerchant=null;
+let _podPhoto='', _cdOrder=null, _cdSigned=false, _cdMerchant=null, _cdInvPhoto='';
 // The company's own QR (js/merchant.js, ERP → Settings → 💳 Collections):
 // offered only when approved. The customer pays into the company's account;
 // finance confirms it reached the bank before it counts as paid.
@@ -244,7 +244,7 @@ async function openCompleteDelivery(ordDocId) {
   const snap=await window.__SF.getDoc(docRef('orders',ordDocId));
   if(!snap.exists()){showToast('Order not found','error');return;}
   const o=snap.data();
-  _podPhoto=''; _cdOrder=o; _cdSigned=false;
+  _podPhoto=''; _cdOrder=o; _cdSigned=false; _cdInvPhoto='';
   _cdMerchant=await _merchantCfg();
   const credit=o.payTerms&&!/^(cod|cash)$/i.test(String(o.payTerms));
   document.getElementById('mCompleteDelivery')?.remove();
@@ -291,6 +291,14 @@ async function openCompleteDelivery(ordDocId) {
         <canvas id="cdSig" width="600" height="200" style="width:100%;height:130px;background:#fff;border:1px dashed var(--bdr);border-radius:8px;touch-action:none"></canvas>
         <div style="font-size:11px;color:var(--tx3);margin-top:4px">The customer signs with a finger.</div>
       </div>
+      <div class="fgrp" id="cdInvWrap" style="display:none;border:1px solid var(--ylw);border-radius:8px;padding:10px">
+        <label class="flbl">📄 Invoice copy with the customer's chop and signature *</label>
+        <div style="font-size:11px;color:var(--tx3);margin-bottom:6px">On credit: take a clear photo of our invoice copy after the customer chops and signs it. The office uses it to ask for payment.</div>
+        <input type="file" accept="image/*" capture="environment" id="cdInvInp" onchange="_cdInvPhotoTake(this)" style="font-size:12px">
+        <img id="cdInvPrev" alt="Signed invoice copy" style="display:none;margin-top:8px;max-width:100%;max-height:200px;border-radius:8px">
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:8px"><input type="checkbox" id="cdInvMissing" onchange="_cdInvShow()"> Could not get it chopped and signed</label>
+        <select class="finp" id="cdInvReason" style="display:none;margin-top:6px">${(window.Receipts?Receipts.MISSING_REASONS:['Other']).map(r=>`<option>${escH(r)}</option>`).join('')}</select>
+      </div>
       <div style="font-size:11px;color:var(--tx3)">${typeof _userLat==='number'&&_userLat?'📍 Your location will be attached':'📍 Location unavailable — turn on GPS for proof of location'}</div>
     </div>
     <div class="mfoot"><button class="btn btn-ghost" onclick="closeM('mCompleteDelivery')">Cancel</button><button class="btn btn-primary" id="cdSave" onclick="saveCompleteDelivery('${ordDocId}')">Save</button></div></div>`;
@@ -325,7 +333,47 @@ function _cdPayM() {
   const q=document.getElementById('cdQr'); if(q) q.style.display=m==='qr'?'':'none';
   _cdPayHint();
 }
+// Goods left on credit (nothing paid, or part paid) need the signed and
+// chopped invoice copy (js/receipts.js signedCopyNeeded).
+function _cdInvNeeded() {
+  const outcome=document.querySelector('input[name="cdOutcome"]:checked')?.value||'full';
+  const m=document.querySelector('input[name="cdPayM"]:checked')?.value||'pending';
+  const amt=m==='pending'?0:Number(document.getElementById('cdAmt')?.value)||0;
+  return !!window.Receipts&&Receipts.signedCopyNeeded({outcome,method:m,paid:amt,due:_cdDeliveredValue()});
+}
+function _cdInvShow() {
+  const w=document.getElementById('cdInvWrap'); if(!w) return;
+  w.style.display=_cdInvNeeded()?'':'none';
+  const miss=document.getElementById('cdInvMissing')?.checked;
+  const r=document.getElementById('cdInvReason'); if(r) r.style.display=miss?'':'none';
+}
+// The invoice photo is kept sharper than the delivery photo (the text and
+// the chop must be readable), but under Receipts.MAX_PHOTO.
+function _cdInvPhotoTake(input) {
+  const f=input.files&&input.files[0]; if(!f)return;
+  const img=new Image();
+  img.onload=()=>{
+    const max=window.Receipts?Receipts.MAX_PHOTO:450000;
+    let side=1600, q=0.7, out='';
+    for(let i=0;i<6;i++){
+      const scale=Math.min(1,side/Math.max(img.width,img.height));
+      const c=document.createElement('canvas');
+      c.width=Math.round(img.width*scale); c.height=Math.round(img.height*scale);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      out=c.toDataURL('image/jpeg',q);
+      if(out.length<=max)break;
+      side=Math.round(side*0.8); q=Math.max(0.4,q-0.1);
+    }
+    _cdInvPhoto=out.length<=max?out:'';
+    if(!_cdInvPhoto)showToast('The photo is too large — take it again','error');
+    const prev=document.getElementById('cdInvPrev'); if(prev){prev.src=_cdInvPhoto;prev.style.display=_cdInvPhoto?'':'none';}
+    URL.revokeObjectURL(img.src);
+  };
+  img.src=URL.createObjectURL(f);
+}
+
 function _cdPayHint() {
+  _cdInvShow();
   const h=document.getElementById('cdPayHint'); if(!h) return;
   const m=document.querySelector('input[name="cdPayM"]:checked')?.value||'cash';
   const due=_cdDeliveredValue(), amt=Number(document.getElementById('cdAmt')?.value)||0;
@@ -401,6 +449,15 @@ async function saveCompleteDelivery(ordDocId) {
     if(ref)patch.paymentRef=ref;
     if(m==='cheque'){patch.chequeBank=document.getElementById('cdChqBank').value.trim();patch.chequeDate=document.getElementById('cdChqDate').value||'';}
   }
+  // On credit: the invoice copy with the customer's chop and signature, or why not.
+  const invNeeded=outcome!=='failed'&&!!window.Receipts&&Receipts.signedCopyNeeded({outcome,method:patch.paymentMethod||'pending',
+    paid:Number(patch.paymentAmount)||0,due:patch.deliveredTotal??(Number(o.total)||0)});
+  const invMissing=!!document.getElementById('cdInvMissing')?.checked;
+  const invReason=document.getElementById('cdInvReason')?.value||'';
+  if(invNeeded){
+    const why=Receipts.signedCopyProblem({needed:true,photo:_cdInvPhoto,missing:invMissing,reason:invReason});
+    if(why){showToast(why,'error');document.getElementById('cdInvWrap')?.scrollIntoView({block:'center'});return;}
+  }
   const btn=document.getElementById('cdSave'); if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try {
     const hasGps=typeof _userLat==='number'&&_userLat&&typeof _userLng==='number';
@@ -414,24 +471,42 @@ async function saveCompleteDelivery(ordDocId) {
       patch.hasProof=true;
     }
     await sfUpdate('orders',ordDocId,patch);
+    // The signed and chopped invoice copy, kept to ask for payment later (signedInvoices/{order}).
+    if(invNeeded){
+      try {
+        const SF=window.__SF, sc=Receipts.signedCopyDocs({
+          order:o, orderDocId:ordDocId, photo:_cdInvPhoto, missing:invMissing||!_cdInvPhoto, reason:invMissing?invReason:'No photo',
+          due:Math.max(0,(patch.deliveredTotal??(Number(o.total)||0))-(Number(patch.paymentAmount)||0)),
+          by:CU.uid, byName:CU.name||'', at:now, lat:hasGps?_userLat:undefined, lng:hasGps?_userLng:undefined, source:'delivery'});
+        const b=SF.writeBatch(SF.db);
+        b.set(SF.doc(SF.db,'signedInvoices',ordDocId),sc.meta);
+        if(sc.file)b.set(SF.doc(SF.db,'signedInvoices',ordDocId,'files','photo'),sc.file);
+        await b.commit();
+      } catch(e){ showToast('Delivery saved, but the signed invoice copy could not be kept: '+e.message,'warn'); }
+    }
     // Money taken at the door is a collection like any other: it reduces
     // the outlet's dues and reaches the ERP for acceptance.
+    let paid=null;
     if(patch.paymentAmount>0){
       try {
-        await sfAdd('collections',{
+        const rec={
           id:'COL-'+uid6(), outletId:o.outletId, amount:patch.paymentAmount, mode:_cdModeName(patch.paymentMethod),
           ...(patch.paymentMethod==='qr'?{awaitConfirm:true,payChannel:'qr'}:{}),
           date:_localDay(now), notes:`Delivery ${o.id||ordDocId}${patch.paymentRef?' · ref '+patch.paymentRef:''}`,
           orderId:o.id||ordDocId, orderDocId:ordDocId, source:'delivery',
           paymentRef:patch.paymentRef||'', chequeBank:patch.chequeBank||'', chequeDate:patch.chequeDate||'',
-          createdBy:CU.uid, createdByName:CU.name, zoneId:CU.zoneId||null, createdAt:window.__SF.serverTimestamp(),
-        });
+          createdBy:CU.uid, createdByName:CU.name, zoneId:CU.zoneId||null,
+        };
+        await sfAdd('collections',{...rec,createdAt:window.__SF.serverTimestamp()});
+        paid=rec;
       } catch(e){ showToast('Delivery saved, but the payment could not be recorded: '+e.message+' — tell your admin','warn'); }
     }
     invalidateDashCache();
     closeM('mCompleteDelivery');
     showToast(outcome==='failed'?'Issue reported. Admin has been notified.':(outcome==='partial'?`Partial delivery saved — ${fmt(patch.deliveredTotal)} delivered`:'Delivery confirmed ✅')+(patch.paymentAmount>0?` · ${fmt(patch.paymentAmount)} ${_cdModeName(patch.paymentMethod).toLowerCase()} ${patch.paymentMethod==='qr'?'— waiting for finance to confirm':'received'}`:' · payment pending'),outcome==='failed'?'warn':'success');
     loadMyDeliveries();
+    // The payment receipt for the customer (print, share, WhatsApp), js/receipts-ui.js.
+    if(paid&&typeof showPaymentReceipt==='function')showPaymentReceipt({...paid,createdAt:new Date(now)},null);
   } catch(e) {
     showToast('Could not save: '+e.message,'error');
     if(btn){btn.disabled=false;btn.textContent='Save';}

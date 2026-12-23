@@ -755,6 +755,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/must-sell.js"></script>
 <script defer src="/vendor/freezers.js"></script>
 <script defer src="/vendor/cash-handover.js"></script>
+<script defer src="/vendor/receipts.js"></script>
 <script defer src="/vendor/stock-take.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
@@ -1131,7 +1132,7 @@ const LIMITED_MODES = { storeman: 'store', dic: 'dic', cashier: 'cashier', finan
 const _finMode = () => ['finance', 'accounts', 'assistant'].includes(_appRole);
 const MODE_PAGES = {
   store: ['myJobs', 'picking', 'coldChain', 'inventory', 'stockTake', 'storeRequests', 'stockLedger', 'staffChat'],
-  dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'staffChat'],
+  dic: ['myJobs', 'deliveryPlanner', 'urgentDeliveries', 'dispatch', 'coldChain', 'deliveryReport', 'routeProfit', 'deliveryCases', 'picking', 'inventory', 'stockLedger', 'cashHandover', 'staffChat'],
   cashier: ['myJobs', 'approvals', 'collections', 'cashHandover', 'invoices', 'receivables', 'hrCashPay', 'staffChat'],
   // PRD roles: pages from js/roles.js PORTAL_MODES
   finance: ['myJobs', 'approvals', 'businessOverview', 'invoices', 'receivables', 'creditReview', 'creditApps', 'bankMatch', 'priceLists', 'collections', 'deliveryCases', 'purchaseBills', 'hqOrders', 'paymentRun', 'supplierPrices', 'expenses', 'cashbook', 'dailyClose', 'taxReport', 'fixedAssets', 'writeOffs', 'journal', 'finReports', 'budgets', 'routeProfit', 'cashForecast', 'monthClose', 'approvalRules', 'approvalHistory', 'approvalDelays', 'staffChat'],
@@ -9816,6 +9817,7 @@ async function receivables() {
     window.__lpCfg = lpCfg && lpCfg.exists() ? lpCfg.data() : {};
     // Customer groups (several outlets, one owner): set on the outlet in the Sales App
     window.__rcvGroups = Object.fromEntries(outs.docs.filter(d => d.data().customerGroup).map(d => [d.id, d.data().customerGroup]));
+    await _signedLoad(); // 📄 signed invoice copies (js/receipts.js)
     _rcvRender();
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 }
@@ -9956,7 +9958,7 @@ function _rcvRender() {
   const kpi = B.map(b => `<div class="kpi" style="--kpi-color:${b.key === 'current' ? 'var(--acc)' : b.key === 'd30' ? 'var(--ylw)' : 'var(--red)'}"><div class="kpi-val">${fmt(A.total[b.key])}</div><div class="kpi-lbl">${b.label}</div></div>`).join('');
   const rows = A.customers.map(c => {
     const open = st.open === c.key;
-    const inv = open ? `<tr><td colspan="${B.length + 2 + extraCols}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table>${ptpOn && c.outletId && ['erp', 'finance'].includes(_appRole) ? `<button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();ptpNew('${_esc(c.outletId)}','${_esc(String(c.name).replace(/'/g, ''))}')">🤝 Record a promise to pay</button>` : ''}</td></tr>` : '';
+    const inv = open ? `<tr><td colspan="${B.length + 2 + extraCols}" style="background:var(--s2);padding:8px 12px"><table style="width:100%"><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th>Days late</th><th>Rep</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th><th></th></tr></thead><tbody>${c.invoices.map(i => `<tr><td style="font-family:'DM Mono',monospace;font-size:12px">${_esc(i.no)}</td><td style="font-size:11px">${_esc(i.date)}</td><td style="font-size:11px">${_esc(i.due)}</td><td style="color:${i.daysLate > 60 ? 'var(--red)' : i.daysLate > 0 ? 'var(--ylw)' : 'var(--tx3)'}">${i.daysLate || '—'}</td><td style="font-size:11px">${_esc(i.rep)}</td><td style="text-align:right">${fmt(i.total)}</td><td style="text-align:right">${fmt(i.paid)}</td><td style="text-align:right;color:var(--ylw)">${fmt(i.balance)}</td><td style="white-space:nowrap"><button class="btn btn-primary" style="padding:3px 8px;font-size:11px" onclick="invPayment('${_esc(i.id)}')">💳</button>${_signedCell(i)}${['erp', 'finance'].includes(_appRole) ? ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Write off as bad debt (needs approval)" onclick="writeOffInvoice('${_esc(i.id)}')">✂️</button>` : ''}</td></tr>`).join('')}</tbody></table>${ptpOn && c.outletId && ['erp', 'finance'].includes(_appRole) ? `<button class="btn btn-ghost" style="margin-top:6px;font-size:11px" onclick="event.stopPropagation();ptpNew('${_esc(c.outletId)}','${_esc(String(c.name).replace(/'/g, ''))}')">🤝 Record a promise to pay</button>` : ''}</td></tr>` : '';
     return `<tr style="cursor:pointer" onclick="rcvToggle('${_esc(c.key)}')"><td><strong>${open ? '▾' : '▸'} ${_esc(c.name)}</strong><div style="font-size:10px;color:var(--tx3)">${c.invoices.length} invoice(s)</div></td>
       ${B.map(b => `<td style="text-align:right;font-family:'DM Mono',monospace;font-size:12px;${c[b.key] && b.key !== 'current' ? 'color:' + (b.key === 'd30' ? 'var(--ylw)' : 'var(--red)') : ''}">${c[b.key] ? fmt(c[b.key]) : '—'}</td>`).join('')}
       <td style="text-align:right;font-family:'DM Mono',monospace"><strong>${fmt(c.all)}</strong></td>${lpOn ? `<td>${_lpBadge(lp[c.key])}</td>` : ''}${ptpOn ? `<td>${_ptpCell(ptp[c.key])}</td>` : ''}</tr>${inv}`;
@@ -12214,7 +12216,8 @@ window.cashHandover = async function(days) {
         ${warn}
         <div style="display:flex;gap:6px;margin-top:6px">
           ${h.status === 'submitted' && h.by !== uid() ? `<button class="btn btn-primary" style="padding:3px 10px;font-size:11px" onclick="confirmCashHandover('${_esc(h.id)}')">💵 Count & confirm</button>` : ''}
-          ${h.status === 'short' && isAdmin ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="resolveCashShort('${_esc(h.id)}')">☑️ Resolve</button>` : ''}</div></div>`;
+          ${h.status === 'short' && isAdmin ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" onclick="resolveCashShort('${_esc(h.id)}')">☑️ Resolve</button>` : ''}
+          ${window.Receipts && Receipts.handoverDone(h) ? `<button class="btn btn-ghost" style="padding:3px 10px;font-size:11px" title="Collection received: print or WhatsApp" onclick="handoverReceipt('${_esc(h.id)}')">🧾 Receipt</button>` : ''}</div></div>`;
     };
     const waiting = all.filter(h => h.status === 'submitted');
     const shorts = all.filter(h => h.status === 'short');
@@ -12230,7 +12233,7 @@ window.cashHandover = async function(days) {
       ${S.people.some(p => p.short) ? `<div class="card" style="padding:14px;margin-bottom:14px"><div style="font-weight:700;font-size:13px;margin-bottom:6px">Shortages by person (${days} days)</div>
         ${S.people.filter(p => p.short).map(p => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${_esc(p.name)} <span style="color:var(--tx3)">(${p.n} handovers)</span></span><span>short ${fmt(p.short)}${p.open ? ` · <strong style="color:var(--red)">open ${fmt(p.open)}</strong>` : ''}</span></div>`).join('')}</div>` : ''}
       <div class="card" style="padding:14px"><div style="font-weight:700;font-size:13px">Done</div>
-        ${rest.map(card).join('') || '<div style="text-align:center;color:var(--tx3);padding:24px;font-size:13px">No handovers in this period. Delivery staff hand over cash from My Deliveries in the Sales App (💵 Hand over cash).</div>'}</div>`;
+        ${rest.map(card).join('') || '<div style="text-align:center;color:var(--tx3);padding:24px;font-size:13px">No handovers in this period. Delivery staff hand over cash from My Deliveries, and sales reps from Collection, in the Sales App (💵 Hand over cash).</div>'}</div>`;
   } catch (e) { mc.innerHTML = _errBox(e); }
 };
 
@@ -12314,8 +12317,158 @@ window.saveCashConfirm = async function(id) {
       confirmedBy: uid(), confirmedByName: _user?.name || _user?.email || '', confirmedAt: new Date().toISOString(), ...extra });
     closeModal('mCashConfirm');
     showToast(r.status === 'short' ? `Saved — short ${fmt(-r.diff)}` : 'Received ✓', r.status === 'short' ? 'warn' : 'success');
-    cashHandover();
+    await cashHandover();
+    handoverReceipt(id); // the "collection received" receipt to print or WhatsApp
   } catch (e) { showToast('Error: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+};
+
+// ── Receipts (js/receipts.js): "collection received" for a counted
+// handover, and the signed invoice copies kept to ask for payment. ──
+let _erpCoCache = null;
+async function _erpCompany() {
+  if (_erpCoCache) return _erpCoCache;
+  const [a, b] = await Promise.all([getDoc(doc(_db, 'config', 'company')).catch(_soft(() => null, 'Company profile')),
+    getDoc(doc(_db, C('config'), 'company')).catch(_soft(() => null, 'Company profile'))]);
+  const x = a && a.exists() ? a.data() : {}, y = b && b.exists() ? b.data() : {};
+  _erpCoCache = { ...x, ...y, name: y.branchName || y.name || x.name || '' };
+  return _erpCoCache;
+}
+// Print a whole HTML page through a hidden frame.
+window._rcPrint = function(html) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { showToast('Printing failed: ' + e.message, 'error'); } setTimeout(() => f.remove(), 60000); }, 300);
+};
+window._rcWa = function(phone, text) {
+  const to = window.LOC && LOC.phone ? LOC.phone(phone || '') : '';
+  window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+};
+
+window.handoverReceipt = async function(id) {
+  const h = (window.__chList || []).find(x => x.id === id);
+  if (!h || !window.Receipts) return;
+  if (!Receipts.handoverDone(h)) { showToast('Count and confirm it first', 'info'); return; }
+  const [co, person] = await Promise.all([_erpCompany(), getDoc(doc(_db, 'users', h.by)).catch(_soft(() => null, 'Staff phone'))]);
+  // The customers' names on the receipt's lines (a handful of outlets).
+  const ids = [...new Set((h.lines || []).map(l => l.outletId).filter(x => /^[A-Za-z0-9_-]{1,128}$/.test(x || '')))].slice(0, 60);
+  const outlets = {};
+  await Promise.all(ids.map(oid => getDoc(doc(_db, 'outlets', oid)).then(d => { if (d.exists()) outlets[oid] = d.data().name || oid; }).catch(() => {})));
+  const r = Receipts.handoverReceipt(h, { company: co, outletName: (oid) => outlets[oid] || oid });
+  const p = person && person.exists() ? person.data() : {};
+  window.__rcCur = { html: Receipts.handoverHtml(r), text: Receipts.handoverText(r), phone: p.whatsapp || p.phone || '' };
+  _stockModal('mHoReceipt', `🧾 Collection received ${_esc(r.no)}`, `
+    <iframe id="hoRcFrame" title="Receipt" style="width:100%;height:430px;border:1px solid var(--bdr);border-radius:8px;background:#fff"></iframe>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">${window.__rcCur.phone ? `${_esc(h.byName || 'The staff member')} also gets it on WhatsApp (${_esc(window.__rcCur.phone)}) automatically, when WhatsApp messages are on.` : 'No phone number saved for this staff member: print the receipt.'}</div>`,
+    `<button class="btn btn-ghost" onclick="closeModal('mHoReceipt')">Close</button>
+     <button class="btn btn-ghost" onclick="_rcPrint(window.__rcCur.html)">🖨️ Print</button>
+     <button class="btn btn-primary" onclick="_rcWa(window.__rcCur.phone, window.__rcCur.text)">💬 WhatsApp</button>`);
+  const f = document.getElementById('hoRcFrame'); if (f) f.srcdoc = window.__rcCur.html;
+};
+
+// Signed copies: their details by ERP order id (the photos are opened one by one).
+window._signedLoad = async function() {
+  const s = await getDocs(collection(_db, 'signedInvoices')).catch(_soft(() => ({ docs: [] }), 'Signed invoice copies'));
+  const m = {};
+  s.docs.forEach(d => { const v = { id: d.id, ...d.data() }; if (v.orderId) m[v.orderId] = v; m['doc:' + d.id] = v; });
+  window.__signed = m;
+  return m;
+};
+window._signedCell = function(i) {
+  const v = (window.__signed || {})[i.orderRef];
+  if (!i.orderRef) return '';
+  if (v && !v.missing) return ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" title="Invoice copy with the customer's chop and signature" onclick="event.stopPropagation();viewSignedCopy('${_esc(v.id)}','${_esc(i.id)}')">📄</button>`;
+  const why = v ? `No signed copy: ${v.reason || ''}` : 'No signed copy yet';
+  return ` <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px;color:var(--ylw)" title="${_esc(why)} — add the photo" onclick="event.stopPropagation();addSignedCopy('${_esc(i.orderRef)}','${_esc(v ? v.id : '')}','${_esc(i.id)}')">📎</button>`;
+};
+
+window.viewSignedCopy = async function(orderDocId, invoiceId) {
+  try {
+    const [m, f] = await Promise.all([getDoc(doc(_db, 'signedInvoices', orderDocId)), getDoc(doc(_db, 'signedInvoices', orderDocId, 'files', 'photo'))]);
+    if (!m.exists() || !f.exists()) { showToast('No signed copy for this invoice', 'info'); return; }
+    const d = m.data(), photo = String(f.data().photo || '');
+    if (!/^data:image\//.test(photo)) { showToast('No signed copy for this invoice', 'info'); return; }
+    const inv = (window.__rcvDocs || []).find(x => x.id === invoiceId);
+    const iv = inv ? inv.v : {};
+    const bal = inv && window.Receivables ? Receivables.balanceOf(iv) : null;
+    const [o, wa] = await Promise.all([d.outletId ? getDoc(doc(_db, 'outlets', d.outletId)).catch(_soft(() => null, 'Outlet')) : null,
+      getDoc(doc(_db, C('config'), 'whatsapp')).catch(_soft(() => null, 'WhatsApp settings'))]);
+    const outlet = o && o.exists() ? o.data() : {};
+    const base = (wa && wa.exists() && wa.data().portalBase) || 'https://sales.stfreshmart.my/customer?t=';
+    const link = /^[a-f0-9]{32}$/.test(outlet.portalToken || '') ? `${base}${outlet.portalToken}&signed=${encodeURIComponent(orderDocId)}` : '';
+    const co = await _erpCompany();
+    const no = iv.invoiceNo || d.orderId;
+    const text = [`📄 *Invoice ${no}*${co.name ? ' — ' + co.name : ''}`, `${outlet.name || d.outletName || ''}`,
+      `Received and signed on ${String(d.at || '').slice(0, 10)}${d.byName ? ` (delivered by ${d.byName})` : ''}.`,
+      bal != null ? `Amount still due: *${fmt(bal)}*` : '', link ? `See the signed copy: ${link}` : '', '', 'Kindly arrange the payment. Thank you 🙏'].filter(x => x !== '').join('\n');
+    window.__rcCur = { phone: outlet.whatsapp || outlet.phone || '', text,
+      html: `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${_esc(no)}</title><style>body{font-family:Arial,sans-serif;margin:10mm}img{max-width:100%}</style></head><body><h3>${_esc(co.name || '')} — Invoice ${_esc(no)}</h3><div>${_esc(outlet.name || d.outletName || '')} · signed ${_esc(String(d.at || '').replace('T', ' ').slice(0, 16))} · ${_esc(d.byName || '')}</div>${bal != null ? `<div>Amount still due: <b>${_esc(fmt(bal))}</b></div>` : ''}<img src="${photo}" alt=""></body></html>` };
+    _stockModal('mSigned', `📄 Signed invoice ${_esc(no)}`, `<img src="${photo}" alt="Signed invoice copy" style="width:100%;border-radius:8px">
+      <div style="font-size:12px;color:var(--tx3);margin-top:6px">${_esc(d.byName || '')} · ${_esc(String(d.at || '').replace('T', ' ').slice(0, 16))}${d.source === 'office' ? ' · added by the office' : ''}${bal != null ? ` · still due <strong style="color:var(--ylw)">${fmt(bal)}</strong>` : ''}</div>`,
+      `<button class="btn btn-ghost" onclick="closeModal('mSigned')">Close</button>
+       <button class="btn btn-ghost" onclick="_rcPrint(window.__rcCur.html)">🖨️ Print</button>
+       <button class="btn btn-primary" title="Ask for payment with the signed copy" onclick="_rcWa(window.__rcCur.phone, window.__rcCur.text)">💬 Ask for payment</button>`);
+  } catch (e) { showToast('Could not open it: ' + e.message, 'error'); }
+};
+
+// The office adds a signed copy that came back on paper (or one the driver could not get).
+window.addSignedCopy = function(orderRef, existingId, invoiceId) {
+  _stockModal('mSignedAdd', '📎 Add the signed invoice copy', `
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:8px">A clear photo or scan of the invoice with the customer's chop and signature. It is kept to ask for payment and cannot be changed later.</div>
+    <input type="file" accept="image/*" id="sgFile" onchange="_sgPick(this)">
+    <img id="sgPrev" alt="" style="display:none;margin-top:8px;max-width:100%;max-height:260px;border-radius:8px">`,
+    `<button class="btn btn-ghost" onclick="closeModal('mSignedAdd')">Cancel</button><button class="btn btn-primary" id="sgSave" onclick="saveSignedCopy('${_esc(orderRef)}','${_esc(existingId)}','${_esc(invoiceId)}')">Save</button>`);
+  window.__sgPhoto = '';
+};
+window._sgPick = function(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const max = Receipts.MAX_PHOTO; let side = 1600, q = 0.7, out = '';
+    for (let i = 0; i < 6; i++) {
+      const sc = Math.min(1, side / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      out = c.toDataURL('image/jpeg', q);
+      if (out.length <= max) break;
+      side = Math.round(side * 0.8); q = Math.max(0.4, q - 0.1);
+    }
+    window.__sgPhoto = out.length <= max ? out : '';
+    const p = document.getElementById('sgPrev'); if (p) { p.src = window.__sgPhoto; p.style.display = window.__sgPhoto ? '' : 'none'; }
+    if (!window.__sgPhoto) showToast('The photo is too large', 'error');
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+};
+window.saveSignedCopy = async function(orderRef, existingId, invoiceId) {
+  const photo = window.__sgPhoto;
+  const why = Receipts.signedCopyProblem({ needed: true, photo });
+  if (why) { showToast(why, 'error'); return; }
+  const btn = document.getElementById('sgSave'); if (btn) btn.disabled = true;
+  try {
+    const now = new Date().toISOString(), me = _user?.name || _user?.email || '';
+    const b = writeBatch(_db);
+    if (existingId) {
+      b.set(doc(_db, 'signedInvoices', existingId, 'files', 'photo'), { photo, by: uid(), at: now });
+      b.update(doc(_db, 'signedInvoices', existingId), { missing: false, addedBy: uid(), addedByName: me, addedAt: now });
+    } else {
+      // Keyed by the Sales App order (as the driver's), found from the ERP order.
+      const eo = await getDoc(doc(_db, C('orders'), orderRef)).catch(_soft(() => null, 'Order'));
+      const o = eo && eo.exists() ? eo.data() : {};
+      const inv = (window.__rcvDocs || []).find(x => x.id === invoiceId);
+      const key = String(o.appDocId || orderRef).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 128);
+      const sc = Receipts.signedCopyDocs({ order: { id: orderRef, outletId: o.outletId || (inv && inv.v.outletId) || '', outletName: o.customer || (inv && inv.v.customer) || '',
+        total: o.total || (inv && inv.v.total) || 0, zoneId: o.zoneId || null }, orderDocId: key, photo,
+        due: inv && window.Receivables ? Receivables.balanceOf(inv.v) : 0, by: uid(), byName: me, at: now, source: 'office' });
+      b.set(doc(_db, 'signedInvoices', key), sc.meta);
+      b.set(doc(_db, 'signedInvoices', key, 'files', 'photo'), sc.file);
+    }
+    await b.commit();
+    closeModal('mSignedAdd');
+    showToast('Signed copy saved ✓', 'success');
+    await _signedLoad(); _rcvRender();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); if (btn) btn.disabled = false; }
 };
 
 window.resolveCashShort = function(id) {
@@ -14140,7 +14293,7 @@ window.runPaymentRemindersNow = async function() {
 // Settings in stsb_config/whatsapp. Cloud Functions queue messages in
 // waOutbox; the wa-sender program (repo folder wa-sender/) sends them and
 // reports in waStatus/sender.
-const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed'], ['urgentQuote', '⚡ Urgent delivery: the quoted charge, to agree on their page']];
+const WA_EVENTS = [['confirmed', '✅ Order confirmed'], ['outForDelivery', '🚚 Out for delivery (driver assigned / on the way)'], ['onTheWay', '📍 On the way (the driver set off), with live tracking'], ['delivered', '📦 Delivered'], ['cancelled', '❌ Cancelled or delivery failed'], ['urgentQuote', '⚡ Urgent delivery: the quoted charge, to agree on their page'], ['paymentReceipt', '🧾 Payment receipt, when a rep or driver records a payment'], ['handoverReceipt', '💵 Collection received, to the rep or driver when their cash handover is counted']];
 // Not a customer update: alerts staff to a new website order (functions/whatsapp.js staffAlertPlan).
 const WA_LABEL = Object.fromEntries([...WA_EVENTS, ['new_shop_order', '🛒 New website order (staff alert)'], ['back_in_stock', '🔔 Back in stock (Notify me)'], ['payment_reminder', '💳 Payment reminder (overdue bills)'], ['test', '🧪 Test message']]);
 const WA_RESULT = { queued: '✅ Queued for the sender', off: 'Skipped: WhatsApp switch was off', event_off: 'Skipped: this update is turned off',
@@ -14161,7 +14314,7 @@ window.loadWhatsApp = async function() {
     if (ss && ss.exists()) st = ss.data();
     recent = rs.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) { card.innerHTML = `<div style="color:var(--red)">${_esc(e.message)}</div>`; return; }
-  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true, ...(c.events || {}) };
+  const ev = { confirmed: true, outForDelivery: true, onTheWay: true, delivered: true, cancelled: true, urgentQuote: true, paymentReceipt: true, handoverReceipt: true, ...(c.events || {}) };
   const sa = c.staffAlerts || {};
   const seen = st && st.at ? Date.now() - Date.parse(st.at) : Infinity;
   const [ico, txt] = !st ? ['⚪', 'Never connected — set up the sender (see below)'] : seen > 3 * 60 * 1000 && st.state !== 'logged_out' ? ['🔴', `Not running (last seen ${new Date(st.at).toLocaleString()})`] : (WA_STATE[st.state] || ['⚪', st.state]);

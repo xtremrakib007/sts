@@ -1707,3 +1707,30 @@ Discounts for buying more on the online shop:
 **In the ERP:** the shop order arrives with the offer as an approved discount (type `shop_offer`, or `voucher+offer` with a voucher too), and the offer is named in the order notes. Records: `stsb_shop_offers`; on the shop, `offers/{id}`.
 
 **Search:** when a shop search finds nothing, the shop now suggests products that come close (a spelling mistake, part of a word, or the Malay word), or else popular products.
+
+## 87. Receipts and signed invoice copies
+
+**Payment receipt.** When a sales rep (💰 Collection → + Record) or a delivery man (Complete delivery) records a payment, the app shows a receipt:
+- receipt number (the payment's own number, `COL-…`), customer, amount in figures and words, how it was paid (reference, bank and cheque date), what it was for, who collected it, and what is still owed when the app knows it;
+- cheque and QR payments say they count once the money reaches the bank; a payment the office rejects or voids later shows VOID;
+- **🖨️ Print** (any printer, also a small receipt printer), **📤 Share** (the phone's share sheet) and **💬 WhatsApp** (the customer's number).
+
+Every payment has a **🧾** button on the Collection list to open its receipt again.
+
+**Sent by WhatsApp on its own:** the server (`_queueReceipt`, on each new payment) sends the receipt to the outlet's WhatsApp number through the usual sender, with a link to the receipt on the customer's page. It is sent once, and only when WhatsApp messages are on (ERP → Settings → WhatsApp, "🧾 Payment receipt"). It is not sent when the outlet turned WhatsApp messages off, or has no mobile number. On the customer's page, every payment has a **🧾 Receipt** button.
+
+**Cash handover receipt ("collection received").** Delivery men hand over cash from My Deliveries, and now **sales reps too, from Collection** (💵 Hand over cash). The cashier, the **DIC** (now also on 💵 Cash Handover in the ERP) or an admin counts it and confirms. Then:
+- the ERP opens the "collection received" receipt: who handed over, the cash received against what was expected (with expenses), short or over, every payment in it, and who received it. **🖨️ Print** or **💬 WhatsApp** it; **🧾 Receipt** on any counted handover opens it again;
+- the server sends it to the person's WhatsApp (their phone number in their user profile), when "💵 Collection received" is on in ERP → Settings → WhatsApp;
+- the person sees **🧾 Receipt** on the handover in the app.
+
+**Signed invoice copy (credit).** When goods are left on credit (nothing paid, or part paid), the delivery screen asks for a photo of **our invoice copy with the customer's chop and signature**.
+- Without it the delivery cannot be saved. When the driver cannot get it (no chop, the person in charge is away, the customer refused, will sign next visit), they tick "Could not get it chopped and signed" and choose why.
+- It is kept once and never changed (`signedInvoices/{order}`, the photo in `signedInvoices/{order}/files/photo`).
+- The office, the driver and the zone's sales reps can see it.
+
+**Asking for payment with it (ERP → Receivables):** open a customer. Each unpaid invoice shows:
+- **📄** when there is a signed copy: view it, **🖨️ Print** it, or **💬 Ask for payment**. This WhatsApps the customer the invoice number, the amount still due and a link to the signed copy on their page;
+- **📎** when there is none (or the driver could not get it): add a photo or scan of a copy that came back on paper. It is kept once.
+
+On the customer's page, invoices with a signed copy show **📄 Signed copy**. The automatic payment reminders link to that page.

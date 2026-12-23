@@ -54,6 +54,8 @@ const JS_FILES = [
   'js/freezers-ui.js',                     // Freezers at outlets: check at the visit
   'js/cash-handover.js',                   // Driver cash handover: rules (tests/cash-handover.test.js)
   'js/cash-handover-ui.js',                // Driver cash handover: form on My Deliveries
+  'js/receipts.js',                        // Payment / handover receipts, signed invoice copy: rules (tests/receipts.test.js)
+  'js/receipts-ui.js',                     // Receipts: print, share, WhatsApp; signed copy viewer
   'js/core.js',
   'js/ui.js',
   'js/auth.js',
@@ -169,6 +171,7 @@ const VENDOR_FILES = {
   'js/outlet-feedback.js': 'vendor/outlet-feedback.js',
   'js/freezers.js': 'vendor/freezers.js',
   'js/cash-handover.js': 'vendor/cash-handover.js',
+  'js/receipts.js': 'vendor/receipts.js',
   'js/stock-take.js': 'vendor/stock-take.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',
@@ -271,7 +274,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|security|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|receipts|receipts-ui|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|security|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

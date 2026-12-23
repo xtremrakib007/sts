@@ -7,7 +7,10 @@
 let _chState = { cash: { lines: [], total: 0 }, handovers: [], expenses: [], report: null, denoms: {} };
 
 function _chEsc(s) { return typeof escH === 'function' ? escH(s) : String(s == null ? '' : s); }
-function chCanUse() { return !!CU && CU.role === 'delivery_man'; }
+// Delivery men (My Deliveries) and sales reps (Collection) hand over the cash they collected.
+function chCanUse() { return !!CU && ['delivery_man', 'sales_rep'].includes(CU.role); }
+// The bar is on My Deliveries (#cashBar) and on Collection (#cashBarCol).
+const _CH_BARS = ['cashBar', 'cashBarCol'];
 function _chOutlet(id) { const o = (typeof allOutlets !== 'undefined' ? allOutlets : []).find(x => x.id === id); return o ? o.name : (id || '—'); }
 
 /** Today's cash collections and handovers. */
@@ -27,8 +30,8 @@ async function _chLoad() {
 }
 
 /** The bar on My Deliveries. */
-async function cashHandoverBar() {
-  const el = document.getElementById('cashBar');
+async function cashHandoverBar(elId) {
+  const el = document.getElementById(elId || 'cashBar');
   if (!el) return;
   if (!chCanUse()) { el.innerHTML = ''; return; }
   try { await _chLoad(); } catch (e) { console.warn('[CashHandover]', e); el.innerHTML = ''; return; }
@@ -42,7 +45,7 @@ async function cashHandoverBar() {
         <div style="font-size:11px;color:var(--tx3)">${cash.lines.length ? `${cash.lines.length} cash payment${cash.lines.length > 1 ? 's' : ''} today not yet handed over` : 'All of today\'s cash is handed over'}</div>
         ${_chPayLine(_chState.report)}</div>
       ${cash.lines.length ? '<button class="btn btn-primary btn-sm" onclick="openCashHandover()">💵 Hand over cash</button>' : ''}</div>
-    ${handovers.map(h => `<div style="font-size:12px;margin-top:6px;color:${color(h.status)}">${_chEsc(H.statusLabel(h.status))} · handed ${fmt(h.declared)}${h.received != null ? ` · received ${fmt(h.received)}` : ''}${h.confirmedByName ? ' · ' + _chEsc(h.confirmedByName) : ''}</div>`).join('')}</div>`;
+    ${handovers.map(h => `<div style="font-size:12px;margin-top:6px;color:${color(h.status)}">${_chEsc(H.statusLabel(h.status))} · handed ${fmt(h.declared)}${h.received != null ? ` · received ${fmt(h.received)}` : ''}${h.confirmedByName ? ' · ' + _chEsc(h.confirmedByName) : ''}${window.Receipts && Receipts.handoverDone(h) ? ` <button class="btn btn-ghost btn-xs" onclick="showHandoverReceipt(_chState.handovers.find(x => x.id === '${_chEsc(h.id)}'))">🧾 Receipt</button>` : ''}</div>`).join('')}</div>`;
 }
 
 /** Today's money by method, one line. */
@@ -206,7 +209,7 @@ async function saveCashHandover() {
       by: CU.uid, byName: CU.name || CU.email || '', zoneId: CU.zoneId || null });
     closeM('mCashHandover');
     showToast(`💵 ${fmt(ok.rec.declared)} handed over — the cashier will confirm`, 'success');
-    cashHandoverBar();
+    _CH_BARS.forEach((id) => cashHandoverBar(id));
   } catch (e) {
     showToast('Could not save: ' + e.message, 'error');
   } finally { if (btn) { btn.disabled = false; btn.textContent = 'Hand over'; } }
