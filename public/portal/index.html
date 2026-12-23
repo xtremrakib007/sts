@@ -2241,6 +2241,22 @@ window.erpRejectCollection = async function(collId, orderId) {
 // ── Collections audit: an accepted payment is voided, never edited or deleted.
 // Finance asks with a reason; an ERP admin (owner / super admin) approves.
 // The journal reverses it and its invoices are worked out again by the server.
+// The bank slip or cheque photo the rep took with the payment (collectionSlips/{payment no}).
+window.viewCollectionSlip = async function(colId) {
+  try {
+    const s = await getDoc(doc(_db, 'collectionSlips', colId));
+    if (!s.exists()) { showToast('No slip photo for this payment', 'error'); return; }
+    const d = s.data();
+    const w = window.open('', '_blank');
+    if (!w) { showToast('Allow pop-ups to see the photo', 'error'); return; }
+    w.document.title = 'Slip ' + colId;
+    w.document.body.style.cssText = 'margin:0;background:#111;color:#eee;font:13px system-ui;text-align:center';
+    const p = w.document.createElement('p'); p.textContent = colId + ' · ' + (d.byName || '') + ' · ' + String(d.at || '').slice(0, 16).replace('T', ' ');
+    const img = w.document.createElement('img'); img.src = d.photo; img.style.cssText = 'max-width:100%;max-height:90vh';
+    w.document.body.append(p, img);
+  } catch (e) { showToast('Could not open the slip: ' + e.message, 'error'); }
+};
+
 window.payVoidRequest = async function(collId) {
   const why = prompt('Ask to void this payment? An ERP admin must approve it.\n\nReason (required):');
   if (why === null) return;
@@ -10016,6 +10032,9 @@ async function collections() {
       if (v.status === 'void') notes.push(`<span style="color:var(--tx3)">Void: ${_esc(v.voidReason || '')}${v.voidRequest && v.voidRequest.decidedByName ? ' · approved by ' + _esc(v.voidRequest.decidedByName) : ''}</span>`);
       if (vr && vr.status === 'pending') notes.push(`<span style="color:var(--ylw)">🚫 Void asked by ${_esc(vr.byName || '')}${vr.from === 'sales_app' ? ' (Sales App)' : ''}: “${_esc(vr.reason)}”</span>`);
       if (vr && vr.status === 'rejected') notes.push(`<span style="color:var(--tx3)">Void turned down by ${_esc(vr.decidedByName || '')}</span>`);
+      if (v.chequeBank || v.chequeDate) notes.push(`<span style="color:var(--tx3)">Cheque: ${_esc(v.chequeBank || '')}${v.chequeDate ? ' · dated ' + _esc(v.chequeDate) : ''}</span>`);
+      if (Array.isArray(v.invoices) && v.invoices.length) notes.push(`<span style="color:var(--tx3)">For ${v.invoices.map(_esc).join(', ')}</span>`);
+      if (v.slip) notes.push(`<button class="btn btn-ghost" style="padding:2px 8px;font-size:11px" onclick="viewCollectionSlip('${_esc(v.collectionId || d.id)}')">📎 Slip photo</button>`);
       rows+=`<tr style="${v.status === 'void' || v.status === 'rejected' ? 'opacity:.6' : ''}">
         <td>${_esc(v.customer||v.orderRef||'—')}${notes.length ? `<div style="font-size:11px;margin-top:3px">${notes.join('<br>')}</div>` : ''}</td>
         <td style="font-family:'DM Mono',monospace;color:var(--acc);${v.status === 'void' ? 'text-decoration:line-through' : ''}">${fmt(v.amount||0)}</td>

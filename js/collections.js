@@ -1,56 +1,272 @@
 // ═══════════════ COLLECTIONS ═══════════════
+// The list (grouped by day, quick filters, totals) and Record payment:
+// customer → what they owe, invoice by invoice → how they paid → confirm.
+// The money logic is js/collect.js (Collect).
+let _colRange='month', _colMethod='';
+const _COL_CHIP={green:'var(--grn)',yellow:'var(--ylw)',red:'var(--red)',blue:'var(--blu)'};
+function colRange(r){_colRange=r;loadCollections();}
+function colMethod(m){_colMethod=_colMethod===m?'':m;loadCollections();}
+
 async function loadCollections() {
-  const srch=document.getElementById('colSrch')?.value.toLowerCase()||'';
-  const from=document.getElementById('colFrom')?.value;
-  const to=document.getElementById('colTo')?.value;
+  const srch=document.getElementById('colSrch')?.value||'';
+  const from=document.getElementById('colFrom')?.value||'';
+  const to=document.getElementById('colTo')?.value||'';
   const {where:wh3}=window.__SF;
   const colDocs=seesZone()?await sfGet('collections'):await sfGet('collections',[wh3('createdBy','==',CU.uid)]);
-  let cols=colDocs.map(d=>({id:d.id,...d.data(),_docId:d.id}));
-  window.__colRows=Object.fromEntries(cols.map(c=>[c._docId,c]));
-  cols.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
-  if(srch)cols=cols.filter(c=>outletName(c.outletId).toLowerCase().includes(srch)||c.id.toLowerCase().includes(srch));
-  if(from)cols=cols.filter(c=>c.date>=from);
-  if(to)cols=cols.filter(c=>c.date<=to);
-  const live=cols.filter(payCounts); // rejected / voided payments stay listed but do not count
-  const total=live.reduce((s,c)=>s+c.amount,0);
+  const all=colDocs.map(d=>({id:d.id,...d.data(),_docId:d.id}));
+  window.__colRows=Object.fromEntries(all.map(c=>[c._docId,c]));
   const today=todayStr();
-  const todayT=live.filter(c=>c.date===today).reduce((s,c)=>s+c.amount,0);
-  const cash=live.filter(c=>c.mode==='Cash').reduce((s,c)=>s+c.amount,0);
+  // Rejected / voided payments stay listed, struck through, but do not count (payCounts).
+  const cols=Collect.filter(all,{range:(from||to)?'all':_colRange,method:_colMethod,q:srch,from,to,today,nameOf:outletName});
+  const sum=Collect.summary(all,today,payCounts);
+  const shown=cols.filter(payCounts).reduce((s,c)=>s+(Number(c.amount)||0),0);
   loadOutletDues();
   if(typeof cashHandoverBar==='function')cashHandoverBar('cashBarCol'); // reps hand over their cash here
   document.getElementById('colSummary').innerHTML=`
-    <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${fmt(total)}</div><div class="cs-l">Total Collected</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${fmt(todayT)}</div><div class="cs-l">Today's Collection</div></div>
-    <div class="cs-card"><div class="cs-v" style="color:var(--blu)">${fmt(cash)}</div><div class="cs-l">Cash Collected</div></div>`;
-  const mC={Cash:'bdg-grn','Bank Transfer':'bdg-blu',bKash:'bdg-pur',Nagad:'bdg-acc',Cheque:'bdg-ylw'};
-  document.getElementById('colTbody').innerHTML=cols.map(c=>`<tr>
-    <td style="font-family:'Syne',sans-serif;font-size:12px;font-weight:700">${c.id}</td>
-    <td style="font-size:12px">${outletName(c.outletId)}</td>
-    <td style="font-size:12px;color:var(--tx2)">${userName(c.createdBy)}${isAdmin()?VisitProof.badgeFor(c):''}</td>
-    <td><span style="font-family:'Syne',sans-serif;font-weight:800;color:${payCounts(c)?'var(--grn)':'var(--tx3)'};${payCounts(c)?'':'text-decoration:line-through'}">${fmt(c.amount)}</span>${_colStatusBadge(c)}</td>
-    <td><span class="bdg ${mC[c.mode]||'bdg-gry'}">${c.mode}</span></td>
-    <td style="font-size:12px;color:var(--tx2)">${c.date}</td>
-    <td style="font-size:11px;color:var(--tx2);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.notes||'—'}</td>
-    <td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" title="Receipt: print, share or WhatsApp" onclick="showPaymentReceipt((window.__colRows||{})['${c._docId}'])">🧾</button>${_canAskVoid(c)?` <button class="btn btn-ghost btn-xs" title="Ask the office to void this payment" onclick="requestCollectionVoid('${c._docId}')">🚫 Void</button>`:''}</td>
-  </tr>`).join('')||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--tx3)">No collections found</td></tr>';
+    <div class="cs-card"><div class="cs-v" style="color:var(--grn)">${fmt(sum.today)}</div><div class="cs-l">Today${sum.todayCount?` · ${sum.todayCount}`:''}</div></div>
+    <div class="cs-card"><div class="cs-v" style="color:var(--acc)">${fmt(sum.month)}</div><div class="cs-l">This month</div></div>
+    <div class="cs-card"><div class="cs-v" style="color:var(--ylw)">${fmt(sum.clearing+sum.waiting)}</div><div class="cs-l">Cheques &amp; transfers to clear${sum.clearingCount+sum.waitingCount?` · ${sum.clearingCount+sum.waitingCount}`:''}</div></div>`;
+  const chips=document.getElementById('colChips');
+  if(chips)chips.innerHTML=`<div class="cx-chips">${Object.entries(Collect.RANGES).map(([k,l])=>`<button class="cx-chip${_colRange===k&&!from&&!to?' on':''}" onclick="colRange('${k}')">${l}</button>`).join('')}</div>
+    <div class="cx-chips">${Object.entries(Collect.METHODS).map(([k,m])=>`<button class="cx-chip${_colMethod===k?' on':''}" onclick="colMethod('${k}')">${m.icon} ${m.label}</button>`).join('')}</div>`;
+  const groups=Collect.byDay(cols,payCounts);
+  const dayName=d=>d===today?'Today':d===_colDayBefore(today)?'Yesterday':_colNiceDate(d);
+  document.getElementById('colList').innerHTML=groups.length?`<div class="cx-shown">${cols.length} payment${cols.length===1?'':'s'} · ${fmt(shown)}</div>`+groups.map(g=>`
+    <div class="cx-day"><div class="cx-day-h"><span>${dayName(g.date)}</span><span>${g.count} · <b>${fmt(g.total)}</b></span></div>
+    ${g.items.map(_colCard).join('')}</div>`).join(''):`<div class="cx-empty">No payments ${_colRange==='today'?'today':'found'}.<br><button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="openNewCollection()">+ Record payment</button></div>`;
+}
+function _colDayBefore(d){return Collect.addDays(d,-1);}
+function _colNiceDate(d){const t=new Date(d+'T00:00:00Z');return Number.isFinite(t.getTime())?t.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):d;}
+function _colCard(c){
+  const counts=payCounts(c), m=Collect.METHODS[Collect.methodOf(c.mode)];
+  const [st,clr]=Collect.statusChip(c);
+  const detail=[c.paymentRef?`Ref ${escH(c.paymentRef)}`:'',c.chequeBank?escH(c.chequeBank)+(c.chequeDate?' · '+escH(c.chequeDate):''):'',c.orderId?`For ${escH(c.orderId)}`:(c.invoices&&c.invoices.length?`For ${c.invoices.length} invoices`:''),seesZone()?escH(userName(c.createdBy)):'',c.hasSlip?'📎 Slip':''].filter(Boolean).join(' · ');
+  return `<div class="cx-card${counts?'':' off'}">
+    <div class="cx-card-ic">${m?m.icon:'💰'}</div>
+    <div class="cx-card-main"><div class="cx-card-n">${escH(outletName(c.outletId))}</div>
+      <div class="cx-card-m">${escH(c.id)} · ${escH(c.mode||'')}${detail?' · '+detail:''}${isAdmin()?VisitProof.badgeFor(c):''}</div>
+      ${c.notes&&!/^For /.test(c.notes)?`<div class="cx-card-m">${escH(c.notes)}</div>`:''}${_colStatusBadge(c)}</div>
+    <div class="cx-card-r"><div class="cx-card-a">${fmt(c.amount)}</div><span class="cx-st" style="color:${_COL_CHIP[clr]};border-color:${_COL_CHIP[clr]}">${st}</span>
+      <div class="cx-card-b"><button class="btn btn-ghost btn-xs" title="Receipt: print, share or WhatsApp" onclick="showPaymentReceipt((window.__colRows||{})['${c._docId}'])">🧾</button>${_canAskVoid(c)?` <button class="btn btn-ghost btn-xs" title="Ask the office to void this payment" onclick="requestCollectionVoid('${c._docId}')">🚫</button>`:''}</div></div>
+  </div>`;
 }
 
+// ── Record payment ────────────────────────────────────────────────
+let _cx={outletId:'',inv:null,picked:[],method:'cash',slip:'',step:'form',orders:[],pays:[],q:''};
 async function openNewCollection(outletId='') {
-  // Outlets: admin sees all, rep sees only own
-  // allOutlets is already each role's own outlets (core.js _scopeOutlets)
-  const myOutlets = allOutlets;
-  document.getElementById('cOutlet').innerHTML='<option value="">Select outlet...</option>'+
-    myOutlets.map(o=>`<option value="${o.id}">${o.name}${o.route?' ['+o.route+']':''}</option>`).join('');
-  document.getElementById('cDate').value=todayStr();
-  document.getElementById('cAmt').value='';
-  document.getElementById('cNotes').value='';
-  document.getElementById('pendingBalanceInfo').style.display='none';
-  if(outletId&&myOutlets.some(o=>o.id===outletId)){
-    document.getElementById('cOutlet').value=outletId;
-    loadOutletPendingBalance(outletId);
-  }
-  VisitProof.warmUp(); // GPS ready by the time it is saved
+  _cx={outletId:'',inv:null,picked:[],method:'cash',slip:'',step:'form',orders:[],pays:[],q:'',loaded:false};
+  document.getElementById('mColTitle').textContent='💰 Record payment';
+  document.getElementById('mColBody').innerHTML=`<div id="cxCust"></div><div id="cxInv"></div><div id="cxPay"></div>`;
+  _cxFoot();
   openM('mCol');
+  VisitProof.warmUp(); // GPS ready by the time it is saved
+  // Orders and payments once: what each customer owes and the duplicate check.
+  // allOutlets is already each role's own outlets (core.js _scopeOutlets).
+  const pick=outletId&&allOutlets.some(o=>o.id===outletId)?outletId:'';
+  _cxCustomer(pick?null:'');
+  try {
+    const [ordD,colD]=await Promise.all([sfGet('orders'),sfGet('collections')]);
+    _cx.orders=ordD.map(d=>({_docId:d.id,...d.data()})); _cx.pays=colD.map(d=>({_docId:d.id,...d.data()})); _cx.loaded=true;
+  } catch(e){ console.warn('[collect] load',e); _cx.loaded=true; }
+  if(pick)cxPick(pick); else _cxCustomer(_cx.q);
+}
+function _cxDueOf(outletId){
+  const o=allOutlets.find(x=>x.id===outletId)||{};
+  return Collect.openInvoices({orders:_cx.orders.filter(x=>x.outletId===outletId),payments:_cx.pays.filter(x=>x.outletId===outletId),outlet:o,dueOf:_orderAmountDue,counts:payCounts,today:todayStr()});
+}
+function _cxCustomer(q){
+  const box=document.getElementById('cxCust'); if(!box)return;
+  if(_cx.outletId){
+    const o=allOutlets.find(x=>x.id===_cx.outletId)||{};
+    box.innerHTML=`<div class="cx-sec"><div class="cx-sec-h"><span class="cx-n">1</span> Customer</div>
+      <div class="cx-cust"><div style="flex:1;min-width:0"><div class="cx-cust-n">${escH(o.name||'—')}</div>
+        <div class="cx-cust-m">${[o.route?'🛣️ '+escH(o.route):'',o.phone?'📞 '+escH(o.phone):'',o.ownerName||o.contactPerson?escH(o.ownerName||o.contactPerson):''].filter(Boolean).join(' · ')}</div></div>
+        <button class="btn btn-ghost btn-xs" onclick="cxChange()">Change</button></div></div>`;
+    return;
+  }
+  if(q==null)q='';
+  _cx.q=q;
+  const s=q.trim().toLowerCase();
+  const due=id=>_cx.loaded?_cxDueOf(id).total:0;
+  let list=allOutlets.filter(o=>!s||[o.name,o.route,o.phone,o.ownerName,o.contactPerson].some(v=>String(v||'').toLowerCase().includes(s)));
+  list=list.map(o=>({o,due:due(o.id)})).sort((a,b)=>(b.due>0)-(a.due>0)||b.due-a.due||String(a.o.name).localeCompare(String(b.o.name))).slice(0,s?40:12);
+  const had=document.getElementById('cxQ');
+  const rows=list.map(({o,due})=>`<button class="cx-res" onclick="cxPick('${escH(o.id)}')"><div style="flex:1;min-width:0;text-align:left"><div class="cx-res-n">${escH(o.name)}</div>
+      <div class="cx-res-m">${[o.route?escH(o.route):'',o.phone?escH(o.phone):''].filter(Boolean).join(' · ')}</div></div>
+      ${due>0?`<div class="cx-res-d">${fmt(due)}</div>`:'<div class="cx-res-ok">No dues</div>'}</button>`).join('')||'<div class="cx-hint">No customer found.</div>';
+  const hint=_cx.loaded?'Customers who owe the most come first.':'Loading what each customer owes…';
+  if(had){document.getElementById('cxRes').innerHTML=rows;const h=document.getElementById('cxQHint');if(h)h.textContent=hint;return;}
+  box.innerHTML=`<div class="cx-sec"><div class="cx-sec-h"><span class="cx-n">1</span> Customer</div>
+    <input id="cxQ" class="finp" placeholder="Search name, route or phone…" autocomplete="off" value="${escH(q)}" oninput="_cxCustomer(this.value)">
+    <div class="cx-hint" id="cxQHint">${hint}</div>
+    <div id="cxRes" class="cx-resl">${rows}</div></div>`;
+  document.getElementById('cxInv').innerHTML=''; document.getElementById('cxPay').innerHTML='';
+}
+function cxChange(){ _cx.outletId=''; _cx.inv=null; _cx.picked=[]; _cx.step='form'; _cxCustomer(''); _cxFoot(); setTimeout(()=>document.getElementById('cxQ')?.focus(),50); }
+function cxPick(id){
+  _cx.outletId=id; _cx.inv=_cxDueOf(id); _cx.picked=[]; _cx.step='form';
+  _cxCustomer(); _cxInvoices(); _cxPayment(); _cxFoot();
+  // The oldest invoice is ticked, as it is what a customer usually pays first.
+  if(_cx.inv.lines.length===1)cxTick(_cx.inv.lines[0].key);
+}
+function _cxInvoices(){
+  const box=document.getElementById('cxInv'); if(!box)return;
+  const inv=_cx.inv||{lines:[],total:0,credit:0};
+  if(!inv.lines.length){box.innerHTML=`<div class="cx-sec"><div class="cx-sec-h"><span class="cx-n">2</span> What they owe</div>
+    <div class="cx-clear">✅ Nothing owed${inv.credit>0?` · ${fmt(inv.credit)} paid in advance`:''}. A payment now is kept as paid in advance.</div></div>`;return;}
+  const all=inv.lines.every(l=>_cx.picked.includes(l.key));
+  box.innerHTML=`<div class="cx-sec"><div class="cx-sec-h"><span class="cx-n">2</span> What they owe <span class="cx-owed">${fmt(inv.total)}</span></div>
+    <div class="cx-hint">Tick the invoices being paid. The amount fills itself.</div>
+    <div class="cx-invl">${inv.lines.map(l=>`<label class="cx-inv${_cx.picked.includes(l.key)?' on':''}"><input type="checkbox" ${_cx.picked.includes(l.key)?'checked':''} onchange="cxTick('${escH(l.key)}')">
+      <div style="flex:1;min-width:0"><div class="cx-inv-n">${escH(l.no)}</div><div class="cx-inv-m">${l.date?escH(l.date):''}${l.days!=null?` · <span style="color:${l.days>60?'var(--red)':l.days>30?'var(--ylw)':'var(--tx3)'}">${l.days} day${l.days===1?'':'s'}</span>`:''}${l.paid>0?` · ${fmt(l.paid)} of ${fmt(l.amount)} paid`:''}</div></div>
+      <div class="cx-inv-a">${fmt(l.left)}</div></label>`).join('')}</div>
+    <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px" onclick="cxAll()">${all?'Untick all':`Pay all · ${fmt(inv.total)}`}</button></div>`;
+}
+function cxTick(key){
+  const i=_cx.picked.indexOf(key); if(i>=0)_cx.picked.splice(i,1); else _cx.picked.push(key);
+  const amt=Collect.pickedTotal(_cx.inv.lines,_cx.picked);
+  const el=document.getElementById('cAmt'); if(el)el.value=amt>0?amt.toFixed(2):'';
+  _cxInvoices(); _cxSpread();
+}
+function cxAll(){
+  const all=_cx.inv.lines.every(l=>_cx.picked.includes(l.key));
+  _cx.picked=all?[]:_cx.inv.lines.map(l=>l.key);
+  const el=document.getElementById('cAmt'); if(el)el.value=all?'':_cx.inv.total.toFixed(2);
+  _cxInvoices(); _cxSpread();
+}
+function _cxPayment(){
+  const box=document.getElementById('cxPay'); if(!box)return;
+  box.innerHTML=`<div class="cx-sec"><div class="cx-sec-h"><span class="cx-n">3</span> Payment</div>
+    <label class="flbl">Amount (RM) *</label>
+    <input type="number" id="cAmt" class="finp cx-amt" placeholder="0.00" min="0" step="0.01" inputmode="decimal" oninput="_cxSpread()">
+    <div id="cxSpread" class="cx-hint"></div>
+    <label class="flbl" style="margin-top:10px">How did they pay? *</label>
+    <div class="cx-meth">${Object.entries(Collect.METHODS).map(([k,m])=>`<button type="button" class="cx-m${_cx.method===k?' on':''}" onclick="cxMethod('${k}')"><span>${m.icon}</span>${m.label}</button>`).join('')}</div>
+    <div id="cxMethF"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+      <div><label class="flbl">Date</label><input type="date" id="cDate" class="finp" value="${todayStr()}" max="${todayStr()}"></div>
+      <div><label class="flbl">Slip / cheque photo</label><label class="btn btn-ghost btn-sm cx-slip" id="cxSlipBtn">📷 ${_cx.slip?'Change photo':'Add photo'}<input type="file" accept="image/*" capture="environment" style="display:none" onchange="_cxSlipTake(this)"></label></div>
+    </div>
+    <img id="cxSlipPrev" class="cx-slip-prev" style="${_cx.slip?'':'display:none'}" src="${_cx.slip||''}" alt="">
+    <label class="flbl" style="margin-top:10px">Note (optional)</label>
+    <textarea id="cNotes" class="finp" rows="2" maxlength="${Collect.MAX_NOTE}" placeholder="Anything the office should know"></textarea></div>`;
+  _cxMethodFields();
+}
+function cxMethod(k){
+  _cx.method=k;
+  document.querySelectorAll('.cx-m').forEach(b=>b.classList.toggle('on',b.getAttribute('onclick')===`cxMethod('${k}')`));
+  _cxMethodFields();
+}
+function _cxMethodFields(){
+  const box=document.getElementById('cxMethF'); if(!box)return;
+  const m=Collect.METHODS[_cx.method];
+  const keep=id=>escH(document.getElementById(id)?.value||'');
+  box.innerHTML=m.ref?`<div class="cx-mf"><label class="flbl">${m.ref} *</label><input id="cxRef" class="finp" maxlength="${Collect.MAX_REF}" value="${keep('cxRef')}" placeholder="${m.cheque?'e.g. 001234':'From the customer\'s bank or app'}">
+    ${m.cheque?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px"><div><label class="flbl">Bank *</label><input id="cxBank" class="finp" maxlength="60" value="${keep('cxBank')}" placeholder="e.g. Maybank"></div>
+      <div><label class="flbl">Cheque date *</label><input type="date" id="cxChqDate" class="finp" value="${keep('cxChqDate')}"></div></div>
+      <div class="cx-hint">A cheque counts once it clears in our bank.</div>`:'<div class="cx-hint">The office checks it against the bank.</div>'}</div>`
+    :'<div class="cx-hint" style="margin-top:6px">💵 Cash goes in your cash to hand over.</div>';
+}
+function _cxSpread(){
+  const el=document.getElementById('cxSpread'); if(!el||!_cx.inv)return;
+  const amt=Number(document.getElementById('cAmt')?.value)||0;
+  if(!(amt>0)){el.textContent='';return;}
+  const sp=Collect.spread(amt,_cx.inv.lines,_cx.picked);
+  const parts=sp.lines.map(l=>l.full?`${escH(l.no)} in full`:`${fmt(l.pay)} to ${escH(l.no)}`);
+  const left=Math.max(0,Math.round((_cx.inv.total-amt)*100)/100);
+  el.innerHTML=(parts.length?'Pays '+parts.join(', '):'')+(sp.extra>0?`${parts.length?' · ':''}<b>${fmt(sp.extra)} paid in advance</b>`:'')+(_cx.inv.total>0?` · still owed after: <b>${fmt(left)}</b>`:'');
+}
+function _cxSlipTake(inp){
+  const f=inp.files&&inp.files[0]; if(!f)return;
+  const img=new Image();
+  img.onload=()=>{
+    const sc=Math.min(1,1280/Math.max(img.width,img.height));
+    const c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    let q=0.7, d=c.toDataURL('image/jpeg',q);
+    while(d.length>Collect.MAX_SLIP&&q>0.25){q-=0.15;d=c.toDataURL('image/jpeg',q);}
+    URL.revokeObjectURL(img.src);
+    if(d.length>Collect.MAX_SLIP){showToast('The photo is too large — try again closer','error');return;}
+    _cx.slip=d;
+    const p=document.getElementById('cxSlipPrev'); if(p){p.src=d;p.style.display='';}
+    const b=document.getElementById('cxSlipBtn'); if(b&&b.firstChild)b.firstChild.textContent='📷 Change photo';
+  };
+  img.src=URL.createObjectURL(f);
+}
+function _cxForm(){
+  const v=id=>(document.getElementById(id)?.value||'').trim();
+  return {outletId:_cx.outletId,amount:Number(v('cAmt'))||0,method:_cx.method,ref:v('cxRef'),chequeBank:v('cxBank'),chequeDate:v('cxChqDate'),date:v('cDate')||todayStr(),notes:v('cNotes'),picked:_cx.picked,lines:(_cx.inv||{}).lines||[]};
+}
+function _cxFoot(){
+  const f=document.getElementById('mColFoot'); if(!f)return;
+  if(_cx.step==='confirm'){f.innerHTML=`<button class="btn btn-ghost btn-sm" onclick="cxBack()">← Back</button> <button class="btn btn-primary btn-sm" id="cxSave" onclick="saveCollection()">✅ Confirm &amp; save</button>`;return;}
+  f.innerHTML=`<button class="btn btn-ghost btn-sm" onclick='closeM("mCol")'>Cancel</button> <button class="btn btn-primary btn-sm" ${_cx.outletId?'':'disabled'} onclick="cxReview()">Review →</button>`;
+}
+// The confirm step: what will be saved, and any payment that looks the same.
+let _cxRec=null;
+function cxReview(){
+  const form=_cxForm();
+  const why=Collect.problem({...form,today:todayStr()});
+  if(why){showToast(why,'error');return;}
+  _cxRec=Collect.record(form);
+  const dups=Collect.duplicates(_cxRec,_cx.pays,payCounts);
+  const o=allOutlets.find(x=>x.id===_cx.outletId)||{};
+  const m=Collect.METHODS[_cx.method];
+  const sp=Collect.spread(_cxRec.amount,_cx.inv.lines,_cx.picked);
+  const left=Math.max(0,Math.round((_cx.inv.total-_cxRec.amount)*100)/100);
+  _cx.step='confirm';
+  _cx.saved={html:document.getElementById('mColBody').innerHTML,form};
+  const row=(k,v)=>v?`<div class="cx-cf-r"><span>${k}</span><b>${v}</b></div>`:'';
+  document.getElementById('mColBody').innerHTML=`<div class="cx-cf">
+    <div class="cx-cf-amt">${fmt(_cxRec.amount)}</div>
+    <div class="cx-cf-w">${window.Receipts?escH(Receipts.words(_cxRec.amount)):''}</div>
+    ${row('From',escH(o.name||''))}${row('Paid with',m.icon+' '+m.label)}${row(m.ref||'',escH(_cxRec.paymentRef))}${row('Bank',escH(_cxRec.chequeBank))}${row('Cheque date',escH(_cxRec.chequeDate))}
+    ${row('Date',escH(_cxRec.date))}${row('Pays',sp.lines.map(l=>l.full?escH(l.no):`${escH(l.no)} (${fmt(l.pay)})`).join(', '))}${row('Paid in advance',sp.extra>0?fmt(sp.extra):'')}
+    ${row('Still owed after',_cx.inv.total>0?fmt(left):'')}${row('Slip photo',_cx.slip?'📎 Attached':'')}${row('Note',escH(_cxRec.notes))}
+  </div>
+  ${dups.length?`<div class="cx-dup">⚠️ <b>This may be entered already:</b>${dups.slice(0,3).map(d=>`<div>${escH(d.c.id||'')} · ${fmt(d.c.amount)} · ${escH(d.c.date||'')} · ${escH(d.why)}</div>`).join('')}<div style="margin-top:4px">Save only if it is a different payment.</div></div>`:''}
+  <div class="cx-hint" style="text-align:center">A receipt opens after saving, to print, share or WhatsApp.</div>`;
+  _cxFoot();
+}
+function cxBack(){
+  const s=_cx.saved; _cx.step='form';
+  if(s){document.getElementById('mColBody').innerHTML=s.html;
+    const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+    set('cAmt',s.form.amount||''); set('cxRef',s.form.ref); set('cxBank',s.form.chequeBank); set('cxChqDate',s.form.chequeDate); set('cDate',s.form.date); set('cNotes',s.form.notes);}
+  _cxFoot();
+}
+
+let _colSaving=false;
+async function saveCollection() {
+  const outletId=_cx.outletId;
+  if(!_cxRec||_cxRec.outletId!==outletId){showToast('Review the payment first','error');return;}
+  const amount=_cxRec.amount;
+  const colId='COL-'+uid6();
+  if(_colSaving)return; // a second tap while the location is taken
+  _colSaving=true;
+  const btn=document.getElementById('cxSave'); if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  try {
+  const proof=await VisitProof.proofFor(outletId); // was the rep at the outlet (js/visit-proof.js)
+  // The slip or cheque photo is kept on its own (collectionSlips/{payment no}) so lists stay light.
+  const slip=_cx.slip&&Collect.slipDoc({photo:_cx.slip,colId,outletId,zoneId:CU.zoneId||null,by:CU.uid,byName:CU.name||'',at:new Date().toISOString()});
+  if(slip){const SF=window.__SF;SF.setDoc(SF.doc(SF.db,'collectionSlips',colId),slip).catch(e=>{console.warn('[collect] slip',e);showToast('The payment is saved, but the slip photo was not: '+e.message,'warn');});}
+  const rec={
+    ...proof,
+    id:colId,..._cxRec,
+    ...(slip?{hasSlip:true}:{}),
+    createdBy:CU.uid,createdByName:CU.name,
+    zoneId:CU.zoneId||null,
+    ...(isDeliveryMan()?{source:'delivery'}:{}), // the rules let delivery men record delivery collections
+  };
+  await sfAdd('collections',{...rec,createdAt:window.__SF.serverTimestamp()});
+  closeM('mCol');
+  invalidateDashCache();showToast(`Payment of ${fmt(amount)} recorded 💰`,'success');
+  loadCollections();renderDashboard();updateSidebarStats();
+  // The receipt to print, share or WhatsApp (js/receipts-ui.js), with what is still owed.
+  const left=_cx.inv?Math.max(0,Math.round((_cx.inv.total-amount)*100)/100):null;
+  if(typeof showPaymentReceipt==='function')showPaymentReceipt({...rec,createdAt:new Date()},left);
+  } catch(e){ showToast('Could not save: '+e.message,'error'); if(btn){btn.disabled=false;btn.textContent='✅ Confirm & save';} }
+  finally { _colSaving=false; }
 }
 
 // What an order still counts for in the outlet balance: its delivered value
@@ -89,67 +305,6 @@ async function loadOutletDues() {
       <button class="btn btn-primary btn-xs" onclick="openNewCollection('${o.id}')">Collect</button></div>`; }).join('')}
     ${rows.length > 5 ? `<button class="btn btn-ghost btn-sm dues-more" onclick="_duesShowAll=!_duesShowAll;loadOutletDues()">${_duesShowAll ? 'Show less' : `Show all ${rows.length}`}</button>` : ''}
   </div>`;
-}
-
-// Pending balance state (and which outlet it is for, for the receipt)
-let _pendingAmt = 0, _pendingFor = '';
-
-async function loadOutletPendingBalance(outletId) {
-  const info=document.getElementById('pendingBalanceInfo');
-  if(!outletId){info.style.display='none';return;}
-  // Calculate outstanding: total orders - total collections + approved opening balance
-  const [ordD,colD]=await Promise.all([sfGet('orders'),sfGet('collections')]);
-  const outlet=allOutlets.find(o=>o.id===outletId)||{};
-  const oOrders=ordD.map(d=>d.data()).filter(x=>x.outletId===outletId&&x.status!=='Cancelled').reduce((s,x)=>s+_orderAmountDue(x),0);
-  const oCols=colD.map(d=>d.data()).filter(x=>x.outletId===outletId&&payCounts(x)).reduce((s,x)=>s+x.amount,0);
-  const approvedBal=outlet.balanceStatus==='approved'?outlet.openingBalance:0;
-  const writtenOff=outletWrittenOff(outlet);
-  const outstanding=Math.max(0,oOrders-oCols+approvedBal-writtenOff);
-  _pendingAmt=outstanding; _pendingFor=outletId;
-  if(outstanding>0){
-    document.getElementById('pendingBalanceText').textContent=`Outstanding balance: ${fmt(outstanding)} (Total Orders: ${fmt(oOrders)} − Collected: ${fmt(oCols)}${approvedBal>0?' + Opening Balance: '+fmt(approvedBal):''}${writtenOff>0?' − Written off: '+fmt(writtenOff):''})`;
-    info.style.display='';
-  } else {
-    info.style.display='none';
-  }
-}
-
-function fillPendingAmount() {
-  if(_pendingAmt>0){
-    document.getElementById('cAmt').value=_pendingAmt.toFixed(2);
-    showToast('Amount pre-filled with outstanding balance','info');
-  }
-}
-
-let _colSaving=false;
-async function saveCollection() {
-  const outletId=document.getElementById('cOutlet').value;
-  const amount=parseFloat(document.getElementById('cAmt').value);
-  if(!outletId){showToast('Select an outlet','error');return;}
-  if(!amount||amount<=0){showToast('Enter valid amount','error');return;}
-  const colId='COL-'+uid6();
-  if(_colSaving)return; // a second tap while the location is taken
-  _colSaving=true;
-  try {
-  const proof=await VisitProof.proofFor(outletId); // was the rep at the outlet (js/visit-proof.js)
-  const rec={
-    ...proof,
-    id:colId,outletId,amount,
-    mode:document.getElementById('cMode').value,
-    date:document.getElementById('cDate').value,
-    notes:document.getElementById('cNotes').value,
-    createdBy:CU.uid,createdByName:CU.name,
-    zoneId:CU.zoneId||null,
-    ...(isDeliveryMan()?{source:'delivery'}:{}), // the rules let delivery men record delivery collections
-  };
-  await sfAdd('collections',{...rec,createdAt:window.__SF.serverTimestamp()});
-  closeM('mCol');
-  invalidateDashCache();showToast(`Collection of ${fmt(amount)} recorded 💰`,'success');
-  loadCollections();renderDashboard();updateSidebarStats();
-  // The receipt to print, share or WhatsApp (js/receipts-ui.js), with what is still owed.
-  const left=_pendingFor===outletId?Math.max(0,Math.round((_pendingAmt-amount)*100)/100):null;
-  if(typeof showPaymentReceipt==='function')showPaymentReceipt({...rec,createdAt:new Date()},left);
-  } finally { _colSaving=false; }
 }
 
 // ── Collections audit (js/payment-controls.js) ──

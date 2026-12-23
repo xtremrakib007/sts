@@ -1440,6 +1440,23 @@ service cloud.firestore {
       }
     }
 
+    // Bank slip or cheque photo for a payment (js/collect.js slipDoc), kept
+    // on its own so payment lists stay light. Written once by the person who
+    // took the payment; read by them and the office. Never changed.
+    match /collectionSlips/{colId} {
+      allow read: if isSignedIn() && (_signedOffice() || resource.data.by == request.auth.uid);
+      allow create: if isSignedIn()
+        && (_isSalesRep(ud()) || _isDeliveryMan(ud()) || _isAdminOrSub(ud()))
+        && request.resource.data.keys().hasOnly(['photo', 'colId', 'outletId', 'zoneId', 'by', 'byName', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.colId == colId
+        && request.resource.data.photo is string
+        && request.resource.data.photo.size() > 100
+        && request.resource.data.photo.size() <= 450000
+        && request.resource.data.photo.matches('^data:image/.*');
+      allow update, delete: if false;
+    }
+
     // Error log: each signed-in user records their own app errors; admins read.
     match /error_log/{entryId} {
       // ERP admins too; failed loads carry a reference (ref) the person was shown.

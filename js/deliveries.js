@@ -443,6 +443,14 @@ async function saveCompleteDelivery(ordDocId) {
     if(m==='cheque'&&!ref){showToast('Enter the cheque number','error');return;}
     if(m==='qr'&&!ref){showToast('Enter the payment reference from the customer\'s app','error');return;}
     if(m==='online'&&!ref){showToast('Enter the transfer reference','error');return;}
+    // The same cheque or transfer entered before (js/collect.js duplicates): ask first.
+    if(ref&&window.Collect&&Collect.refKey(ref).length>=3){
+      try {
+        const seen=(await sfGet('collections',[window.__SF.where('paymentRef','==',ref)])).map(d=>d.data());
+        const dup=Collect.duplicates({paymentRef:ref,outletId:o.outletId,amount:amt,date:_localDay(now),mode:_cdModeName(m)},seen,payCounts)[0];
+        if(dup&&!confirm(`A payment with reference ${ref} is already recorded (${dup.c.id||''}, ${fmt(dup.c.amount)}, ${dup.c.date||''}).\n\nSave this one too?`))return;
+      } catch(e){ console.warn('[collect] duplicate check',e); }
+    }
     Object.assign(patch,{paymentMethod:m,paymentAmount:amt,paymentAt:now,
       // A QR payment is not paid until finance has seen it in the bank.
       paymentStatus:amt<=0?'pending':m==='qr'?'to_confirm':amt+0.009<due?'part_paid':'paid'});
