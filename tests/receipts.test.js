@@ -168,7 +168,8 @@ test('wiring: app, ERP, server, rules, customer page', () => {
   assert.ok(rules.includes('&& (_isDeliveryMan(ud()) || _isSalesRep(ud()))'), 'reps hand over cash');
   assert.ok(rules.includes('allow update: if isSignedIn() && (_isCashier(ud()) || _isDic(ud()) || _isAdmin(ud()) || isStsbERPAdmin())'), 'the DIC counts');
   const portal = read('public/portal/index.html');
-  for (const s of ['<script defer src="/vendor/receipts.js"></script>', 'window.handoverReceipt = async function', 'window.viewSignedCopy = async function',
+  assert.match(portal, /<script defer src="\/vendor\/receipts\.js(\?v=[0-9a-f]+)?"><\/script>/, 'the build may stamp a version on it');
+  for (const s of ['window.handoverReceipt = async function', 'window.viewSignedCopy = async function',
     'window.addSignedCopy = function', '${_signedCell(i)}', "['paymentReceipt', '🧾 Payment receipt", "'stockLedger', 'cashHandover', 'staffChat'"]) assert.ok(portal.includes(s), s);
   assert.ok(read('js/roles.js').includes("'stockLedger', 'cashHandover'], home: 'myJobs'"));
   const cust = read('public/customer.html');
