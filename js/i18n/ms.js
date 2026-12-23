@@ -711,5 +711,18 @@
     'Missing': 'Tiada',
     'No invoice named': 'Tiada invois dinyatakan',
     'No payments in these dates.': 'Tiada bayaran dalam tarikh ini.',
+    'Follow up': 'Susulan',
+    'What the customer said': 'Apa kata pelanggan',
+    'Follow up again on': 'Susul semula pada',
+    'Earlier follow-ups': 'Susulan terdahulu',
+    'My collection target': 'Sasaran kutipan saya',
+    'Team collection target': 'Sasaran kutipan pasukan',
+    'Owes': 'Berhutang',
+    'Monthly collection target (RM, optional)': 'Sasaran kutipan bulanan (RM, pilihan)',
+    '📞 Follow up today': '📞 Susul hari ini',
+    '⚠️ Promise late': '⚠️ Janji lewat',
+    '⏰ Overdue': '⏰ Lewat tempoh',
+    '🤝 Promised today': '🤝 Janji hari ini',
+    '🤝 Promised': '🤝 Dijanjikan',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

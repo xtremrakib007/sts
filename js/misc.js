@@ -358,9 +358,11 @@ async function loadCurrentTarget() {
       info.style.display='';
       info.textContent=`Current target: ${fmt(d.amount)} (set by ${d.setByName||'Admin'})`;
       document.getElementById('targetAmount').value=d.amount;
+      const tc=document.getElementById('targetCollect');if(tc)tc.value=d.collect>0?d.collect:'';
       document.querySelectorAll('#targetLines [data-line]').forEach(el=>{const v=d.lines&&d.lines[el.dataset.line];el.value=v>0?v:'';});
     } else {
       document.querySelectorAll('#targetLines [data-line]').forEach(el=>{el.value='';});
+      const tc=document.getElementById('targetCollect');if(tc)tc.value='';
       info.style.display='';
       info.textContent='No target set for this period.';
     }
@@ -379,7 +381,8 @@ async function saveSalesTarget() {
   try{
     const lines={};
     document.querySelectorAll('#targetLines [data-line]').forEach(el=>{const v=parseFloat(el.value);if(v>0)lines[el.dataset.line]=v;});
-    const _tdata={userId,month,amount,lines,setBy:CU.uid,setByName:CU.name,targetFor:targetUser,updatedAt:new Date().toISOString()};
+    const collect=Math.max(0,parseFloat(document.getElementById('targetCollect')?.value)||0); // the Collection page's target
+    const _tdata={userId,month,amount,collect,lines,setBy:CU.uid,setByName:CU.name,targetFor:targetUser,updatedAt:new Date().toISOString()};
     await window.__SF.setDoc(docRef('targets',targetId),_tdata);
     if(CU&&CU.zoneId&&!isOwner()){
       try{await window.__SF.setDoc(rootDocRef('targets',targetId),{..._tdata,_zoneId:CU.zoneId});}catch(e){}

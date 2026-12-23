@@ -1734,6 +1734,34 @@ exports.duesReminderRunNow = functions.firestore.document(`${erp.erpCol('config'
 });
 
 // ─────────────────────────────────────────────────────────────
+// COLLECTION FOLLOW-UPS (functions/followup.js): each morning a push to the
+// rep listing the outlets they said they would follow up today (or earlier)
+// and that still owe money. Reps record follow-ups on the Sales App's
+// Collection page (the outlet's followUp field). Promises to pay have their
+// own reminder (PROMISE TO PAY below).
+// ─────────────────────────────────────────────────────────────
+const followup = require('./followup');
+async function _followUpReminders() {
+  const today = LOC.dayStr(new Date());
+  const outlets = (await _readAll('outlets')).filter((o) => o.followUp && o.followUp.next && o.followUp.next <= today);
+  if (!outlets.length) return { reps: 0, sent: 0 };
+  const [orders, collections] = await Promise.all([_readAll('orders'), _readAll('collections')]);
+  const rows = followup.list({ outlets, orders, collections, today });
+  const list = followup.reminders({ rows, today });
+  let sent = 0;
+  for (const r of list) {
+    const tokens = await _getTokenForUid(r.repId, r.zoneId);
+    if (tokens.length) { await _sendPush(tokens, r.title, r.body, { screen: 'collection', type: 'follow_up' }); sent++; }
+  }
+  console.log('[follow-ups]', JSON.stringify({ today, outlets: rows.length, reps: list.length, sent }));
+  return { reps: list.length, sent };
+}
+exports.followUpReminderDaily = functions.pubsub.schedule('35 8 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  await _followUpReminders();
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // WHATSAPP PAYMENT REMINDERS — customers with bills past their credit term
 // (functions/payment-reminder.js). ERP → Settings → Dues reminder →
 // "WhatsApp payment reminders" (stsb_config/paymentReminders). Once a day

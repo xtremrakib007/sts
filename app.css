@@ -426,3 +426,28 @@
 #pageCollection .dues-row+.dues-row{border-top:1.5px solid var(--bdr)}
 #mColKind .ck-row{border:1.5px solid var(--bdr);border-radius:var(--r2);padding:10px 12px;margin-bottom:8px}
 #pageCollection .dues-n{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* Collection: what to chase first (js/followup.js) and the collection target */
+#pageCollection .dues-row{align-items:flex-start}
+#pageCollection .dues-row.fu-hot{border-color:var(--red)}
+#pageCollection .fu-flag{display:inline-block;font-size:10px;font-weight:700;border:1px solid;border-radius:999px;padding:1px 7px;margin-bottom:3px}
+#pageCollection .fu-last{font-style:italic;margin-top:2px}
+#pageCollection .fu-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0}
+#pageCollection .fu-btns{display:flex;gap:6px}
+#pageCollection .ct-box{border:1.5px solid var(--bdr);border-radius:var(--r2);background:var(--s1);padding:12px 14px;margin:10px 0}
+#pageCollection .ct-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#pageCollection .ct-t{font-weight:700}
+#pageCollection .ct-s{font-size:12px;color:var(--tx3)}
+#pageCollection .ct-pct{font-family:'DM Sans',sans-serif;font-weight:800;font-size:22px}
+#pageCollection .ct-bar{height:8px;border-radius:999px;background:var(--s2);overflow:hidden;margin:8px 0 6px}
+#pageCollection .ct-bar span{display:block;height:100%;border-radius:999px}
+#mFollowUp .fu-sum{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+#mFollowUp .fu-sum>div{border:1px solid var(--bdr);border-radius:var(--r2);padding:8px 10px}
+#mFollowUp .fu-sum-l{font-size:11px;color:var(--tx3)}
+#mFollowUp .fu-sum-v{font-weight:800}
+#mFollowUp .fu-prom{font-size:12px;border-radius:var(--r2);padding:8px 10px;margin-bottom:10px;border:1px solid var(--bdr)}
+#mFollowUp .fu-late{border-color:var(--red);color:var(--red)}
+#mFollowUp .fu-today{border-color:var(--ylw);color:var(--ylw)}
+#mFollowUp .fu-acts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#mFollowUp .fu-hist-t{font-size:12px;font-weight:700;margin:10px 0 4px}
+#mFollowUp .fu-h{font-size:12px;border-top:1px dashed var(--bdr);padding:6px 0}
+#mFollowUp .fu-h-m{color:var(--tx3);font-size:11px}

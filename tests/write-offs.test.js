@@ -83,7 +83,10 @@ test('the outlet owes the written-off total no more, wherever its balance is wor
   assert.equal(read('functions/outlet-account.js'), read('js/outlet-account.js'));
   // The Sales App's own totals use outletWrittenOff (js/core.js)
   assert.match(read('js/core.js'), /function outletWrittenOff\(o\) \{ return Math\.max\(0, Number\(o && o\.writtenOff\) \|\| 0\); \}/);
-  for (const f of ['js/collections.js', 'js/dashboard.js', 'js/orders.js', 'js/outlets.js']) assert.match(read(f), /outletWrittenOff\(/, f);
+  for (const f of ['js/dashboard.js', 'js/orders.js', 'js/outlets.js']) assert.match(read(f), /outletWrittenOff\(/, f);
+  // The Collection page's dues list: js/followup.js through OutletAccount.unpaidBills (outlet.writtenOff, above)
+  assert.match(read('js/collections.js'), /FollowUp\.list\(/);
+  assert.match(read('js/followup.js'), /A\.unpaidBills\(/);
   assert.match(read('js/outlets.js'), /outletLedger\(oOrders,oCols,approvedBalance,outletWrittenOff\(o\)\)/);
 });
 
