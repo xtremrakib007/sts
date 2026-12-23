@@ -2331,5 +2331,16 @@
     'No slip photo for this payment': 'Tiada foto slip untuk bayaran ini',
     'Allow pop-ups to see the photo': 'Benarkan tetingkap timbul untuk melihat foto',
     'Could not open the slip:': 'Tidak dapat membuka slip:',
+    // ERP menu folders (js/erp-menu.js)
+    'No page found': 'Tiada halaman dijumpai',
+    '🔎 Search menu…': '🔎 Cari menu…',
+    'Overview & reports': 'Ringkasan & laporan',
+    'Sales & customers': 'Jualan & pelanggan',
+    'Invoices & collections': 'Invois & kutipan',
+    'Products & stock': 'Produk & stok',
+    'Purchasing & suppliers': 'Pembelian & pembekal',
+    'HR & payroll': 'HR & gaji',
+    'Online shop & WhatsApp': 'Kedai dalam talian & WhatsApp',
+    'Admin & settings': 'Pentadbiran & tetapan',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

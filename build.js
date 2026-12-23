@@ -173,6 +173,7 @@ const VENDOR_FILES = {
   'js/freezers.js': 'vendor/freezers.js',
   'js/cash-handover.js': 'vendor/cash-handover.js',
   'js/receipts.js': 'vendor/receipts.js',
+  'js/erp-menu.js': 'vendor/erp-menu.js',
   'js/stock-take.js': 'vendor/stock-take.js',
   'js/sync-monitor.js': 'vendor/sync-monitor.js',
   'js/payables.js': 'vendor/payables.js',

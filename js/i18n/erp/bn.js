@@ -2331,5 +2331,16 @@
     'No slip photo for this payment': 'এই পেমেন্টের কোনো স্লিপের ছবি নেই',
     'Allow pop-ups to see the photo': 'ছবি দেখতে পপ-আপ চালু করুন',
     'Could not open the slip:': 'স্লিপ খোলা যায়নি:',
+    // ERP menu folders (js/erp-menu.js)
+    'No page found': 'কোনো পেজ পাওয়া যায়নি',
+    '🔎 Search menu…': '🔎 মেনু খুঁজুন…',
+    'Overview & reports': 'সারসংক্ষেপ ও রিপোর্ট',
+    'Sales & customers': 'বিক্রয় ও গ্রাহক',
+    'Invoices & collections': 'ইনভয়েস ও কালেকশন',
+    'Products & stock': 'পণ্য ও স্টক',
+    'Purchasing & suppliers': 'ক্রয় ও সরবরাহকারী',
+    'HR & payroll': 'এইচআর ও বেতন',
+    'Online shop & WhatsApp': 'অনলাইন শপ ও WhatsApp',
+    'Admin & settings': 'অ্যাডমিন ও সেটিংস',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

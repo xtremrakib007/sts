@@ -70,6 +70,21 @@ html,body{height:100%;font-family:'DM Sans',sans-serif;background:var(--bg);colo
 .sb-tenant-chip:hover{background:rgba(0,229,160,.15);}
 .sb-section{padding:12px 12px 3px;font-size:9px;font-weight:700;color:var(--tx3);letter-spacing:1px;text-transform:uppercase;}
 .sb-nav{flex:1;overflow-y:auto;padding:6px 8px;}
+/* Menu folders (/vendor/erp-menu.js) */
+.sb-search{width:100%;box-sizing:border-box;margin:2px 0 6px;padding:7px 10px;border:1px solid var(--bdr);border-radius:9px;background:var(--s2);color:var(--tx);font:inherit;font-size:12px;outline:none}
+.sb-search:focus{border-color:var(--acc)}
+.sb-folder{margin-bottom:2px}
+.sb-folder-h{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:700;color:var(--tx);cursor:pointer;user-select:none}
+.sb-folder-h:hover{background:var(--s2)}
+.sb-folder-t{flex:1;min-width:0}
+.sb-folder-h .chev{margin-left:4px;font-size:10px;color:var(--tx3);transition:transform .15s}
+.sb-folder.open>.sb-folder-h .chev{transform:rotate(90deg)}
+.sb-folder.has-active>.sb-folder-h{color:var(--acc)}
+.sb-folder-b{display:none;margin:0 0 4px 12px;padding-left:6px;border-left:1px solid var(--bdr)}
+.sb-folder.open>.sb-folder-b{display:block}
+.sb-folder.open>.sb-folder-h .sb-fbadge{display:none!important}
+.sb-folder-b .sb-item{padding:7px 10px;font-size:12px}
+.sb-nomatch{padding:8px 12px;font-size:12px;color:var(--tx3)}
 .sb-item{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:500;color:var(--tx2);cursor:pointer;transition:all .15s;margin-bottom:2px;user-select:none;}
 .sb-item:hover{background:var(--s2);color:var(--tx);}
 .sb-item.active{background:rgba(0,229,160,.1);color:var(--acc);font-weight:600;}
@@ -756,6 +771,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
 <script defer src="/vendor/freezers.js"></script>
 <script defer src="/vendor/cash-handover.js"></script>
 <script defer src="/vendor/receipts.js"></script>
+<script defer src="/vendor/erp-menu.js"></script>
 <script defer src="/vendor/stock-take.js"></script>
 <script defer src="/vendor/sync-monitor.js"></script>
 <script defer src="/vendor/payables.js"></script>
@@ -1327,6 +1343,7 @@ async function _applyPlan() {
   // Pages of modules the plan does not include, and their menu headings
   document.querySelectorAll('.sb-item[data-page]').forEach((el) => { if (!window.Plan.erpPageAllowed(plan, el.dataset.page)) el.remove(); });
   document.querySelectorAll('.sb-section').forEach((h) => { let nx = h.nextElementSibling; if (!nx || nx.classList.contains('sb-section')) h.remove(); });
+  if (_sbLayout) _sbBadges(); // empty folders go
   return false;
 }
 
@@ -1342,9 +1359,107 @@ function buildSidebar() {
   if (nav && !nav.querySelector('[data-page="staffChat"]')) nav.insertAdjacentHTML('beforeend', `
       <div class="sb-section">Team</div>
       <div class="sb-item" data-page="staffChat" onclick="goPage('staffChat')"><span class="ico">🗨️</span> Staff Chat <span class="sb-badge" id="badgeStaffChat" style="display:none">0</span></div>`);
+  _sbFolderize();
   _watchStaffChat();
   _rsposNavItem();
 }
+// ── Menu folders (/vendor/erp-menu.js) ───────────────────────────────
+// The links built above are moved into folders of related pages; a long
+// menu only (a short one stays as it is). Which folders are open is kept
+// in this browser; the folder of the page on screen always opens.
+let _sbLayout = null;
+const _SB_OPEN_KEY = 'erpMenuOpen';
+function _sbSaved() { try { return JSON.parse(localStorage.getItem(_SB_OPEN_KEY) || '[]'); } catch (e) { return []; } }
+function _sbSave() {
+  const open = [...document.querySelectorAll('#sbNav .sb-folder.open')].map((f) => f.dataset.folder);
+  try { localStorage.setItem(_SB_OPEN_KEY, JSON.stringify(open)); } catch (e) { /* private mode */ }
+}
+function _sbFolderize() {
+  const nav = document.getElementById('sbNav');
+  if (!nav || !window.ErpMenu) { _sbLayout = null; return; }
+  let section = '';
+  const items = [];
+  for (const el of [...nav.children]) {
+    if (el.classList.contains('sb-section')) { section = el.textContent.trim(); continue; }
+    if (el.classList.contains('sb-item') && el.dataset.page) items.push({ page: el.dataset.page, section, el });
+  }
+  const layout = ErpMenu.group(items);
+  if (layout.flat) { _sbLayout = null; return; }
+  _sbLayout = layout;
+  const byPage = new Map(items.map((i) => [i.page, i.el]));
+  const keep = []; // Team / Apps headings and their links stay at the end
+  let inKeep = false;
+  for (const el of [...nav.children]) {
+    if (el.classList.contains('sb-section')) inKeep = ErpMenu.KEEP.includes(el.textContent.trim());
+    if (inKeep) keep.push(el);
+  }
+  const open = ErpMenu.openFolders(_sbSaved(), layout, window.__curPage || '');
+  nav.innerHTML = '<input class="sb-search" id="sbSearch" type="search" placeholder="🔎 Search menu…" autocomplete="off" oninput="_sbSearch(this.value)">';
+  layout.top.forEach((p) => nav.appendChild(byPage.get(p)));
+  for (const f of layout.folders) {
+    const box = document.createElement('div');
+    box.className = 'sb-folder' + (open.includes(f.id) ? ' open' : '');
+    box.dataset.folder = f.id;
+    box.innerHTML = `<div class="sb-folder-h" onclick="_sbToggle('${f.id}')"><span class="ico">${f.icon}</span> <span class="sb-folder-t">${_esc(f.title)}</span> <span class="sb-badge sb-fbadge" style="display:none">0</span><span class="chev">▶</span></div><div class="sb-folder-b"></div>`;
+    const body = box.lastElementChild;
+    f.pages.forEach((p) => body.appendChild(byPage.get(p)));
+    nav.appendChild(box);
+  }
+  keep.forEach((el) => nav.appendChild(el));
+  _sbBadges();
+  if (!nav.__sbObs) {
+    // Counters inside a closed folder show on the folder.
+    nav.__sbObs = new MutationObserver(() => { clearTimeout(nav.__sbT); nav.__sbT = setTimeout(_sbBadges, 50); });
+    nav.__sbObs.observe(nav, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
+  }
+}
+window._sbToggle = function(id) {
+  const f = document.querySelector(`#sbNav .sb-folder[data-folder="${id}"]`);
+  if (!f) return;
+  f.classList.toggle('open');
+  _sbSave();
+};
+/** The page on screen: its folder opens and is marked. */
+window._sbReveal = function(page) {
+  document.querySelectorAll('#sbNav .sb-folder').forEach((f) => {
+    const has = !!f.querySelector(`.sb-item[data-page="${page}"]`);
+    f.classList.toggle('has-active', has);
+    if (has && !f.classList.contains('open')) { f.classList.add('open'); _sbSave(); }
+  });
+};
+function _sbBadges() {
+  document.querySelectorAll('#sbNav .sb-folder').forEach((f) => {
+    const n = ErpMenu.badgeSum([...f.querySelectorAll('.sb-folder-b .sb-badge')].filter((b) => b.style.display !== 'none').map((b) => b.textContent));
+    const fb = f.querySelector('.sb-fbadge');
+    const txt = String(n), show = n > 0 ? '' : 'none';
+    if (fb && fb.textContent !== txt) fb.textContent = txt;
+    if (fb && fb.style.display !== show) fb.style.display = show;
+    // A folder with nothing left in it (the plan, the country) goes.
+    if (!f.querySelector('.sb-folder-b .sb-item')) f.remove();
+  });
+}
+window._sbSearch = function(q) {
+  const nav = document.getElementById('sbNav');
+  const entries = [...nav.querySelectorAll('.sb-item[data-page]')].map((el) => ({ page: el.dataset.page, text: el.textContent, folder: el.closest('.sb-folder')?.querySelector('.sb-folder-t')?.textContent || '', el }));
+  const hits = ErpMenu.search(entries, q);
+  nav.querySelector('.sb-nomatch')?.remove();
+  if (!hits) {
+    entries.forEach((e) => { e.el.style.display = ''; });
+    nav.querySelectorAll('.sb-folder').forEach((f) => { f.style.display = ''; f.classList.remove('searching'); });
+    const saved = _sbSaved();
+    nav.querySelectorAll('.sb-folder').forEach((f) => f.classList.toggle('open', saved.includes(f.dataset.folder) || f.classList.contains('has-active')));
+    nav.querySelectorAll('.sb-section').forEach((h) => { h.style.display = ''; });
+    return;
+  }
+  entries.forEach((e) => { e.el.style.display = hits.includes(e.page) ? '' : 'none'; });
+  nav.querySelectorAll('.sb-folder').forEach((f) => {
+    const any = [...f.querySelectorAll('.sb-item')].some((el) => el.style.display !== 'none');
+    f.style.display = any ? '' : 'none';
+    f.classList.toggle('open', any);
+  });
+  nav.querySelectorAll('.sb-section').forEach((h) => { h.style.display = 'none'; });
+  if (!hits.length) nav.insertAdjacentHTML('beforeend', '<div class="sb-nomatch">No page found</div>');
+};
 // "Open RsPOS" (one login): shown when the RsPOS till is linked and the role may open it.
 const _RSPOS_SSO_ROLES = ['sales_rep', 'sub_admin', 'admin', 'super_admin'];
 async function _rsposNavItem() {
@@ -1735,6 +1850,7 @@ window.goPage = function(page) {
   const cfg = pageConfig[page] || {};
   document.getElementById('topbarTitle').textContent = cfg.icon + ' ' + cfg.title;
   document.querySelectorAll('.sb-item').forEach(i => i.classList.toggle('active', i.dataset.page === page));
+  if (_sbLayout) window._sbReveal(page);
   const ab = document.getElementById('topbarAction');
   if (cfg.action) {
     ab.style.display = '';
@@ -15988,6 +16104,7 @@ window.goPage = function(page) {
     const titles = { hqOrders:'🛒 HQ Orders', transfers:'↔️ Transfers' };
     document.getElementById('topbarTitle').textContent = titles[page] || page;
     document.querySelectorAll('.sb-item').forEach(i => i.classList.toggle('active', i.dataset.page === page));
+    if (_sbLayout) window._sbReveal(page);
     document.getElementById('topbarAction').style.display = 'none';
     _erpExtraPages[page]();
     return;
