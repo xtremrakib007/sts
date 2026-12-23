@@ -126,13 +126,13 @@ test('slip photo: images only, under the limit', () => {
 test('wired in: app, delivery screen, rules, ERP', () => {
   const html = read('index.html');
   assert.ok(html.indexOf('js/collect.js') > -1 && html.indexOf('js/collect.js') < html.indexOf('js/collections.js'));
-  for (const id of ['mColBody', 'mColFoot', 'mColTitle', 'colChips', 'colList', 'colSrch']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['mColBody', 'mColFoot', 'mColTitle', 'colSummary', 'colList', 'colSrch']) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(!html.includes('id="colTbody"') && !html.includes('loadOutletPendingBalance'), 'the old table and form are gone');
   const build = read('build.js');
   assert.ok(build.includes("'js/collect.js',") && build.includes('|receipts|receipts-ui|collect|'));
   const col = read('js/collections.js');
   for (const s of ['Collect.openInvoices({', 'Collect.problem({...form,today:todayStr()})', 'Collect.duplicates(_cxRec,_cx.pays,payCounts)', 'id:colId,..._cxRec,',
-    "SF.setDoc(SF.doc(SF.db,'collectionSlips',colId),slip)", 'Collect.byDay(cols,payCounts)', 'Collect.summary(all,today,payCounts)']) assert.ok(col.includes(s), s);
+    "SF.setDoc(SF.doc(SF.db,'collectionSlips',colId),slip)", 'Collect.byDay(cols,payCounts)', 'Collect.byKind(cols,payCounts)']) assert.ok(col.includes(s), s);
   assert.ok(read('js/deliveries.js').includes('Collect.duplicates({paymentRef:ref,'), 'the delivery screen checks the reference');
   assert.ok(read('app.css').includes('.cx-card{'));
   const rules = read('firestore.rules');
@@ -151,4 +151,32 @@ test('calendar days', () => {
   assert.equal(C.addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(C.rangeStart('week', '2027-01-01'), '2026-12-28');
   assert.equal(C.addDays('x', 1), '');
+});
+
+test('Collection tiles: cash, cheque, online and QR over the dates; a tap lists who submitted it and the invoices', () => {
+  const pays = [
+    { id: 'C1', mode: 'Cash', amount: 100, date: '2026-12-01', orderId: 'INV-1' },
+    { id: 'C2', mode: 'Cheque', amount: 50.5, date: '2026-12-02', invoices: ['INV-2', 'INV-3'] },
+    { id: 'C3', mode: 'Bank Transfer', amount: 20, date: '2026-12-03' },
+    { id: 'C4', mode: 'DuitNow', amount: 10, date: '2026-12-04' },
+    { id: 'C5', mode: 'TNG', amount: 5, date: '2026-12-05' },
+    { id: 'C6', mode: 'Cash', amount: 999, date: '2026-12-05', status: 'void' },
+    { id: 'C7', mode: 'Cash', amount: 1, date: '2026-12-06', hold: true },
+  ];
+  assert.deepEqual(Object.keys(C.KINDS), ['cash', 'cheque', 'online', 'qr']);
+  const k = C.byKind(pays, (c) => !c.hold);
+  assert.deepEqual(Object.fromEntries(Object.entries(k).map(([n, g]) => [n, [g.total, g.count]])), { cash: [100, 1], cheque: [50.5, 1], online: [20, 1], qr: [15, 2] });
+  assert.deepEqual(k.qr.items.map((c) => c.id), ['C5', 'C4'], 'newest first');
+  assert.deepEqual(C.invoiceRefs(pays[0]), ['INV-1']);
+  assert.deepEqual(C.invoiceRefs(pays[1]), ['INV-2', 'INV-3']);
+  assert.deepEqual(C.invoiceRefs(pays[2]), []);
+  const html = read('index.html');
+  const page = html.slice(html.indexOf('id="pageCollection"'), html.indexOf('id="pageReports"'));
+  assert.ok(!page.includes('colChips'), 'no quick-filter chips');
+  const col = read('js/collections.js');
+  assert.ok(!/cx-chip|Collect\.RANGES|Collect\.METHODS\)/.test(col.slice(0, col.indexOf('// ── Record payment'))), 'no range or method chips');
+  assert.ok(!/No payments \$\{/.test(col) && !col.slice(0, col.indexOf('// ── Record payment')).includes('cx-empty">No payments ${'), 'no empty-state button');
+  assert.match(col, /onclick="colKindOpen\('\$\{k\}'\)"/);
+  assert.ok(col.includes('Collect.invoiceRefs(c)') && col.includes("c.createdBy===CU.uid?'you'"));
+  assert.ok(read('app.css').includes('#mColKind .ck-row'));
 });

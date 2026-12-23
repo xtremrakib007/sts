@@ -1861,3 +1861,28 @@ How `saas/deploy.js` handles it:
 - If the rules still fail, the deploy fails with "Firestore rules not deployed, even on a second try". The step's log shows the reason just before that message.
 
 The rules that are live stay in force until a deploy succeeds. Firebase limits the size of a ruleset, and `firestore.rules` is now about 220 KB. If the reason is size, shorten the rules: shared helper functions and fewer repeated conditions help. Comments may not help.
+
+## 93. Collection page: Cash, Cheque, Online and QR tiles
+
+The Collection page in the Sales App shows four tiles above the list:
+
+| Tile | Payment methods counted |
+|---|---|
+| Cash | Cash |
+| Cheque | Cheque |
+| Online | Bank Transfer |
+| QR | DuitNow and TNG |
+
+How the totals work:
+- They use the dates chosen (the last 30 days by default) and the search.
+- Rejected, void and not-yet-counted payments are left out.
+
+Tap a tile to see its payments. Each payment shows:
+- the customer and the date;
+- the receipt number and who submitted it;
+- the reference (and the cheque's bank and date);
+- the invoices it pays, with a button for the receipt.
+
+The quick filters (Today / This week / This month / All, and the method chips) are gone, and so is the "No payments" box with its button. "+ Record payment" stays at the top of the page.
+
+The code is in `js/collect.js`: `KINDS`, `kindOf`, `byKind` and `invoiceRefs`. Tests are in `tests/collect.test.js`.

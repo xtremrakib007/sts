@@ -645,5 +645,7 @@
     'No signed copy yet': 'अभी कोई हस्ताक्षरित प्रति नहीं',
     'No signed copies yet': 'अभी कोई हस्ताक्षरित प्रतियाँ नहीं',
     'Missing': 'नहीं है',
+    'No invoice named': 'कोई इनवॉइस नहीं बताया गया',
+    'No payments in these dates.': 'इन तारीखों में कोई भुगतान नहीं।',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

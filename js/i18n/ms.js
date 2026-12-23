@@ -709,5 +709,7 @@
     'No signed copy yet': 'Belum ada salinan bertandatangan',
     'No signed copies yet': 'Belum ada salinan bertandatangan',
     'Missing': 'Tiada',
+    'No invoice named': 'Tiada invois dinyatakan',
+    'No payments in these dates.': 'Tiada bayaran dalam tarikh ini.',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

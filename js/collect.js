@@ -241,6 +241,43 @@
     return out;
   }
 
+  // The Collection page's four tiles: how the money came in.
+  const KINDS = {
+    cash: { icon: '💵', label: 'Cash', methods: ['cash'] },
+    cheque: { icon: '🧾', label: 'Cheque', methods: ['cheque'] },
+    online: { icon: '🏦', label: 'Online', methods: ['transfer'] },
+    qr: { icon: '📱', label: 'QR', methods: ['duitnow', 'tng'] },
+  };
+  /** The tile a payment belongs to; a mode we do not know counts as online. */
+  function kindOf(mode) {
+    const m = methodOf(mode);
+    for (const [k, v] of Object.entries(KINDS)) if (v.methods.includes(m)) return k;
+    return 'online';
+  }
+  /**
+   * The payments in each tile: {cash: {total, count, items}, ...}. Rejected,
+   * void and not-yet-counted payments are left out (counts = payCounts).
+   */
+  function byKind(list, counts) {
+    const live = counts || (() => true);
+    const out = {};
+    for (const k of Object.keys(KINDS)) out[k] = { total: 0, count: 0, items: [] };
+    for (const c of list || []) {
+      const st = str(c && (c.erpStatus || c.status));
+      if (!c || st === 'rejected' || st === 'void' || !live(c)) continue;
+      const g = out[kindOf(c.mode)];
+      g.total = r2(g.total + num(c.amount)); g.count++; g.items.push(c);
+    }
+    for (const g of Object.values(out)) g.items.sort((a, b) => str(b.date).localeCompare(str(a.date)) || str(b.id).localeCompare(str(a.id)));
+    return out;
+  }
+  /** The invoices a payment is for: its order, else the invoices it names. */
+  function invoiceRefs(c) {
+    if (!c) return [];
+    if (Array.isArray(c.invoices) && c.invoices.length) return c.invoices.map(str).filter(Boolean);
+    return c.orderId ? [str(c.orderId)] : [];
+  }
+
   /** The status chip for a payment: [text, colour name]. */
   function statusChip(c) {
     const st = str(c && (c.erpStatus || c.status));
@@ -260,6 +297,6 @@
 
   return {
     METHODS, addDays, MAX_REF, MAX_NOTE, MAX_SLIP, RANGES, methodOf, days, openInvoices, pickedTotal, spread, problem,
-    refKey, duplicates, record, rangeStart, filter, byDay, summary, statusChip, slipDoc,
+    refKey, duplicates, record, rangeStart, filter, byDay, summary, statusChip, slipDoc, KINDS, kindOf, byKind, invoiceRefs,
   };
 });

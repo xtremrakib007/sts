@@ -645,5 +645,7 @@
     'No signed copy yet': 'अझै हस्ताक्षर गरिएको प्रति छैन',
     'No signed copies yet': 'अझै कुनै हस्ताक्षर गरिएका प्रति छैनन्',
     'Missing': 'छैन',
+    'No invoice named': 'कुनै इनभ्वाइस उल्लेख छैन',
+    'No payments in these dates.': 'यी मितिहरूमा कुनै भुक्तानी छैन।',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
