@@ -13,6 +13,7 @@ on:
     paths:
       - 'functions/**'
       - 'firestore.rules'
+      - 'firestore.deploy.rules'
       - 'storage.rules'
       - 'firestore.indexes.json'
       - 'firebase.json'

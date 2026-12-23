@@ -1886,3 +1886,33 @@ Tap a tile to see its payments. Each payment shows:
 The quick filters (Today / This week / This month / All, and the method chips) are gone, and so is the "No payments" box with its button. "+ Record payment" stays at the top of the page.
 
 The code is in `js/collect.js`: `KINDS`, `kindOf`, `byKind` and `invoiceRefs`. Tests are in `tests/collect.test.js`.
+
+## 95. Firestore rules size: firestore.deploy.rules
+
+### Why the rules stopped deploying
+
+Every Firestore rules release from #238 (December 2026) onwards was refused. With #244, the deploy log showed Firebase's real answer: `Total size of compiled executables must be smaller than 256000 bytes (actual: 260504 bytes)`. Google limits the compiled size of a ruleset, and the rules had grown just past it.
+
+### How it works now
+
+- **`firestore.rules`** is still the file people read, edit and review, and the file the unit tests check.
+- **`firestore.deploy.rules`** is what `firebase.json` deploys and what the emulator tests run against. `scripts/compact-rules.js` makes it from `firestore.rules` by:
+  - taking out the comments, blank lines and indentation;
+  - writing the four longest expressions that repeat hundreds of times as calls to four helper functions, so each is compiled once:
+
+    | Expression | Helper |
+    |---|---|
+    | `request.resource.data.diff(resource.data).affectedKeys()` | `chg()` |
+    | `request.resource.data` | `nd()` |
+    | `resource.data` | `od()` |
+    | `request.auth.uid` | `me()` |
+
+The rules mean exactly the same. The emulator rules tests (193) pass against the compact copy.
+
+### After changing firestore.rules
+
+Run `npm run rules` and commit both files. `tests/rules-compact.test.js` fails until `firestore.deploy.rules` matches. Don't name a function `chg`, `nd`, `od` or `me` in `firestore.rules`; the script stops with an error if you do.
+
+If a future release is refused for size again, the deploy log will say so (§92). The next things to shrink:
+- repeated role lists that could become helper functions;
+- `hasOnly([...])` field lists that repeat.

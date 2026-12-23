@@ -2,7 +2,7 @@
   "firestore": {
     "database": "(default)",
     "location": "asia-southeast1",
-    "rules": "firestore.rules",
+    "rules": "firestore.deploy.rules",
     "indexes": "firestore.indexes.json"
   },
   "hosting": {
