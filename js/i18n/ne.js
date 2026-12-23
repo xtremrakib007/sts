@@ -647,5 +647,18 @@
     'Missing': 'छैन',
     'No invoice named': 'कुनै इनभ्वाइस उल्लेख छैन',
     'No payments in these dates.': 'यी मितिहरूमा कुनै भुक्तानी छैन।',
+    'Follow up': 'फलो-अप',
+    'What the customer said': 'ग्राहकले के भने',
+    'Follow up again on': 'फेरि फलो-अप गर्ने',
+    'Earlier follow-ups': 'अघिल्ला फलो-अप',
+    'My collection target': 'मेरो सङ्कलन लक्ष्य',
+    'Team collection target': 'टोलीको सङ्कलन लक्ष्य',
+    'Owes': 'बाँकी',
+    'Monthly collection target (RM, optional)': 'मासिक सङ्कलन लक्ष्य (RM, ऐच्छिक)',
+    '📞 Follow up today': '📞 आज फलो-अप',
+    '⚠️ Promise late': '⚠️ वाचा ढिलो',
+    '⏰ Overdue': '⏰ म्याद नाघेको',
+    '🤝 Promised today': '🤝 आज वाचा',
+    '🤝 Promised': '🤝 वाचा गरिएको',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

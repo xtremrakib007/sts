@@ -648,5 +648,18 @@
     'Missing': 'موجود نہیں',
     'No invoice named': 'کوئی انوائس درج نہیں',
     'No payments in these dates.': 'ان تاریخوں میں کوئی ادائیگی نہیں۔',
+    'Follow up': 'فالو اپ',
+    'What the customer said': 'گاہک نے کیا کہا',
+    'Follow up again on': 'دوبارہ فالو اپ کریں',
+    'Earlier follow-ups': 'پچھلے فالو اپ',
+    'My collection target': 'میرا کلیکشن ہدف',
+    'Team collection target': 'ٹیم کا کلیکشن ہدف',
+    'Owes': 'واجب الادا',
+    'Monthly collection target (RM, optional)': 'ماہانہ کلیکشن ہدف (RM، اختیاری)',
+    '📞 Follow up today': '📞 آج فالو اپ',
+    '⚠️ Promise late': '⚠️ وعدہ تاخیر سے',
+    '⏰ Overdue': '⏰ واجب الادا',
+    '🤝 Promised today': '🤝 آج کا وعدہ',
+    '🤝 Promised': '🤝 وعدہ کیا',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

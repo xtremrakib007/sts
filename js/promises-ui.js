@@ -77,6 +77,7 @@ window.savePromise=async function(outletId){
     if(d.repId===CU.uid||isAdmin())_ptpOpen[outletId]={id:ref.id,...d};
     closeM('mPromise');
     showToast(`Promise saved: ${fmt(d.amount)} by ${Promises.fmtDay(d.dueDate)}`,'success');
+    if(typeof loadOutletDues==='function'&&document.getElementById('pageCollection')?.classList.contains('active'))loadOutletDues(); // the Collection page's list
     if(typeof _ocAcct!=='undefined'&&_ocAcct&&_ocAcct.outletId===outletId&&typeof ocOutletChanged==='function'){_ocAcct=null;ocOutletChanged();}
   }catch(e){showToast('Could not save: '+(e.code||e.message),'error');btn.disabled=false;}
 };
@@ -87,6 +88,7 @@ window.cancelPromise=async function(id){
     await updateDoc(doc(db(),'stsb_promises',id),{status:'cancelled',cancelledBy:CU.uid,cancelledByName:CU.name||'',cancelledAt:new Date().toISOString()});
     for(const k of Object.keys(_ptpOpen))if(_ptpOpen[k].id===id)delete _ptpOpen[k];
     showToast('Promise cancelled','success');
+    if(typeof loadOutletDues==='function'&&document.getElementById('pageCollection')?.classList.contains('active'))loadOutletDues(); // the Collection page's list
     if(typeof _ocAcct!=='undefined'&&_ocAcct&&typeof ocOutletChanged==='function'){_ocAcct=null;ocOutletChanged();}
   }catch(e){showToast('Could not cancel: '+(e.code||e.message),'error');}
 };

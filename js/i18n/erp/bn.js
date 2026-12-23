@@ -2366,5 +2366,15 @@
     'Could not make the statements:': 'স্টেটমেন্ট তৈরি করা যায়নি:',
     'None of them has a mobile number (or they opted out)': 'কারও মোবাইল নম্বর নেই (অথবা তারা বাদ দিয়েছেন)',
     'Send the statement for': 'স্টেটমেন্ট পাঠান',
+    // Rep targets: collection targets (js/followup.js)
+    'Collection target': 'কালেকশন লক্ষ্য',
+    'Team collected': 'টিমের কালেকশন',
+    'Of the collection target': 'কালেকশন লক্ষ্যের',
+    'Each rep\'s sales and collections this month against their targets, best first.': 'এই মাসে প্রতিটি প্রতিনিধির বিক্রি ও কালেকশন তাদের লক্ষ্যের তুলনায়, সেরা আগে।',
+    'Rank by sales': 'বিক্রি অনুযায়ী সাজান',
+    'Rank by collection': 'কালেকশন অনুযায়ী সাজান',
+    'Monthly collection target (optional)': 'মাসিক কালেকশন লক্ষ্য (ঐচ্ছিক)',
+    'Payments to collect this month': 'এই মাসে সংগ্রহের পেমেন্ট',
+    'The collection target cannot be negative': 'কালেকশন লক্ষ্য ঋণাত্মক হতে পারে না',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

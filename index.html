@@ -733,6 +733,7 @@
                     </div>
                     <div class="col-sum" id="colSummary"></div>
                     <div id="cashBarCol"></div>
+                    <div id="colTarget"></div>
                     <div id="colDues"></div>
                     <div id="colList"></div>
                 </div>
@@ -2335,6 +2336,8 @@
                         class="finp" onchange="loadCurrentTarget()"></div>
                 <div class="fgrp"><label class="flbl">Monthly Target (RM) *</label> <input type="number"
                         id="targetAmount" class="finp" placeholder="e.g. 500000" min="0" step="100"></div>
+                <div class="fgrp"><label class="flbl">Monthly collection target (RM, optional)</label> <input type="number"
+                        id="targetCollect" class="finp" placeholder="Payments to collect this month" min="0" step="100"></div>
                 <div class="fgrp"><label class="flbl">By product line (optional)</label>
                     <div style="font-size:11px;color:var(--tx3);margin-bottom:6px">A target for each product category. Leave a line empty for none.</div>
                     <div id="targetLines" style="display:grid;grid-template-columns:1fr 130px;gap:6px;align-items:center;max-height:220px;overflow:auto"></div></div>
@@ -2608,6 +2611,7 @@
     <script src="js/product-storage.js"></script>
     <script src="js/products.js"></script>
     <script src="js/collect.js"></script>
+    <script src="js/followup.js"></script>
     <script src="js/collections.js"></script>
     <script src="js/route-access.js"></script>
     <script src="js/route-plan.js"></script>

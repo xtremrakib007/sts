@@ -23,6 +23,7 @@ async function loadCollections() {
   _colKinds=Collect.byKind(cols,payCounts);
   const shown=cols.filter(payCounts).reduce((s,c)=>s+(Number(c.amount)||0),0);
   loadOutletDues();
+  loadCollectTarget(all);
   if(typeof cashHandoverBar==='function')cashHandoverBar('cashBarCol'); // reps hand over their cash here
   // The currency symbol smaller, so the amounts fit three across on a phone.
   const cur=v=>escH(fmt(v)).replace(/^([^\d\-]+?)\s*(?=[\d\-])/,'<span class="cs-cur">$1</span>');
@@ -308,28 +309,97 @@ let _duesShowAll = false;
 async function loadOutletDues() {
   const box = document.getElementById('colDues');
   if (!box) return;
-  const [ordD, colD] = await Promise.all([sfGet('orders'), sfGet('collections')]);
-  const owed = {}, paid = {}, oldest = {};
-  ordD.forEach(d => { const o = d.data(); if (!o.outletId || o.status === 'Cancelled') return;
-    owed[o.outletId] = (owed[o.outletId] || 0) + _orderAmountDue(o);
-    if (o.date && (!oldest[o.outletId] || o.date < oldest[o.outletId])) oldest[o.outletId] = o.date; });
-  colD.forEach(d => { const c = d.data(); if (c.outletId && payCounts(c)) paid[c.outletId] = (paid[c.outletId] || 0) + (Number(c.amount) || 0); });
+  const [ordD, colD, promises] = await Promise.all([sfGet('orders'), sfGet('collections'), typeof loadMyPromises === 'function' ? loadMyPromises() : {}]);
+  const orders = ordD.map(d => ({ id: d.id, ...d.data() }));
+  const collections = colD.map(d => ({ id: d.id, ...d.data() })).filter(payCounts);
   const mine = isAdmin() ? allOutlets : allOutlets.filter(o => o.createdBy === CU.uid || o.assignedRepId === CU.uid);
-  const rows = mine.map(o => ({ o, due: Math.round(Math.max(0, (owed[o.id] || 0) - (paid[o.id] || 0) + (o.balanceStatus === 'approved' ? Number(o.openingBalance) || 0 : 0) - outletWrittenOff(o)) * 100) / 100 }))
-    .filter(r => r.due > 0).sort((a, b) => b.due - a.due);
+  // The ones to chase first: a promise to pay late or due today, a follow-up due, the longest overdue (js/followup.js).
+  const rows = FollowUp.list({ outlets: mine, orders, collections, promises: promises || {}, today: todayStr() });
+  window.__fuRows = Object.fromEntries(rows.map(r => [r.outlet.id, r]));
   if (!rows.length) { box.innerHTML = '<div class="dues-box dues-clear">✅ No outlet dues — everything is collected.</div>'; return; }
   const total = rows.reduce((s, r) => s + r.due, 0);
   const shown = _duesShowAll ? rows : rows.slice(0, 5);
-  const days = d => d ? Math.max(0, Math.round((Date.now() - Date.parse(d)) / 86400e3)) : null;
+  const tag = { red: 'var(--red)', yellow: 'var(--ylw)', blue: 'var(--blu)', green: 'var(--grn)' };
+  const nice = d => _colNiceDate(d).replace(/ \d{4}$/, '');
+  const meta = r => {
+    const o = r.outlet, p = r.promise, bits = [];
+    if (isAdmin()) bits.push(escH(userName(o.assignedRepId || o.createdBy)));
+    if (r.overdue) bits.push(`<b style="color:var(--red)">${r.overdue.overdueDays} days overdue</b>`);
+    else if (r.oldestDays != null) bits.push(`since ${r.oldestDays} day${r.oldestDays === 1 ? '' : 's'}`);
+    if (p) bits.push(`🤝 ${fmt(p.left)} ${p.state === 'late' ? `was due ${nice(p.date)}` : p.state === 'today' ? 'today' : 'by ' + nice(p.date)}`);
+    if (r.next && r.flag !== 'follow') bits.push(`📞 ${nice(r.next)}`);
+    if (o.phone) bits.push(`<a href="tel:${escH(o.phone)}">📞 Call</a>`);
+    return bits.join(' · ');
+  };
   box.innerHTML = `<div class="dues-box">
-    <div class="dues-hd"><div><div class="dues-t">🧾 Outlet dues</div><div class="dues-s">${rows.length} outlet${rows.length > 1 ? 's' : ''} to collect from</div></div><div class="dues-tot">${fmt(total)}</div></div>
-    ${shown.map(({ o, due }) => { const age = days(oldest[o.id]); return `<div class="dues-row">
-      <div class="dues-info"><div class="dues-n">${escH(o.name)}</div>
-        <div class="dues-m">${isAdmin() ? escH(userName(o.assignedRepId || o.createdBy)) + ' · ' : ''}${age != null ? `since ${age} day${age === 1 ? '' : 's'}` : ''}${o.phone ? ` · <a href="tel:${escH(o.phone)}">📞 Call</a>` : ''}</div></div>
-      <div class="dues-amt">${fmt(due)}</div>
-      <button class="btn btn-primary btn-xs" onclick="openNewCollection('${o.id}')">Collect</button></div>`; }).join('')}
+    <div class="dues-hd"><div><div class="dues-t">🧾 Outlet dues</div><div class="dues-s">${rows.length} outlet${rows.length > 1 ? 's' : ''} to collect from · the ones to chase first</div></div><div class="dues-tot">${fmt(total)}</div></div>
+    ${shown.map(r => { const o = r.outlet; return `<div class="dues-row${r.rank < 2 ? ' fu-hot' : ''}">
+      <div class="dues-info">${r.label[0] ? `<span class="fu-flag" style="color:${tag[r.label[1]]};border-color:${tag[r.label[1]]}">${r.label[0]}</span>` : ''}<div class="dues-n">${escH(o.name)}</div>
+        <div class="dues-m">${meta(r)}</div>
+        ${r.followUp && r.followUp.note ? `<div class="dues-m fu-last">💬 ${escH(r.followUp.note)}</div>` : ''}</div>
+      <div class="fu-side"><div class="dues-amt">${fmt(r.due)}</div>
+      <div class="fu-btns"><button class="btn btn-ghost btn-xs" onclick="openFollowUp('${o.id}')">Follow up</button><button class="btn btn-primary btn-xs" onclick="openNewCollection('${o.id}')">Collect</button></div></div></div>`; }).join('')}
     ${rows.length > 5 ? `<button class="btn btn-ghost btn-sm dues-more" onclick="_duesShowAll=!_duesShowAll;loadOutletDues()">${_duesShowAll ? 'Show less' : `Show all ${rows.length}`}</button>` : ''}
   </div>`;
+}
+
+// ── Follow up: what the customer said and when to try again; a promise to pay (js/promises-ui.js) ──
+function openFollowUp(outletId) {
+  const r = (window.__fuRows || {})[outletId];
+  if (!r) return;
+  const o = r.outlet, p = r.promise, today = todayStr(), max = FollowUp.addDays(today, FollowUp.MAX_AHEAD);
+  const hist = (o.followUps || []).map(h => `<div class="fu-h"><div class="fu-h-m">${escH(_colNiceDate(String(h.at || '').slice(0, 10)))} · ${escH(h.byName || '')}${h.next ? ` · next ${escH(h.next)}` : ''}</div>${h.note ? `<div>${escH(h.note)}</div>` : ''}</div>`).join('');
+  const canPromise = typeof openPromise === 'function';
+  let el = document.getElementById('mFollowUp');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.className = 'moverlay'; el.id = 'mFollowUp';
+  el.innerHTML = `<div class="modal"><div class="mhdr"><div class="mttl">📞 ${escH(o.name)}</div><button class="mcls" onclick="closeM('mFollowUp')">✕</button></div>
+    <div class="mbody">
+      <div class="fu-sum"><div><div class="fu-sum-l">Owes</div><div class="fu-sum-v">${fmt(r.due)}</div></div>
+        <div><div class="fu-sum-l">Overdue</div><div class="fu-sum-v">${r.overdue ? `${fmt(r.overdue.overdueAmount)} · ${r.overdue.overdueDays} days` : '—'}</div></div></div>
+      ${p ? `<div class="fu-prom fu-${p.state}">🤝 Promised ${fmt(p.amount)} by ${escH(p.date)} — ${p.state === 'late' ? `late, ${fmt(p.left)} left` : p.state === 'today' ? `due today, ${fmt(p.left)} left` : `${fmt(p.left)} left`}</div>` : ''}
+      <div class="fu-acts">${o.phone ? `<a class="btn btn-ghost btn-sm" href="tel:${escH(o.phone)}">📞 Call</a>` : ''}${typeof openStatement === 'function' && typeof stmtCanUse === 'function' && stmtCanUse() ? `<button class="btn btn-ghost btn-sm" onclick="closeM('mFollowUp');openStatement('${o.id}')">📄 Statement / WhatsApp</button>` : ''}${canPromise && !p ? `<button class="btn btn-ghost btn-sm" onclick="closeM('mFollowUp');openPromise('${o.id}')">🤝 Promise to pay</button>` : ''}<button class="btn btn-ghost btn-sm" onclick="closeM('mFollowUp');openNewCollection('${o.id}')">💰 Collect</button></div>
+      <div class="fgrp"><label class="flbl">What the customer said</label><textarea class="finp" id="fuNote" rows="2" maxlength="${FollowUp.MAX_NOTE}" placeholder="e.g. Owner away, call back Monday"></textarea></div>
+      <div class="fgrp"><label class="flbl">Follow up again on</label><input class="finp" type="date" id="fuNext" min="${today}" max="${max}" value="${FollowUp.addDays(today, 3)}"></div>
+      ${hist ? `<div class="fu-hist-t">Earlier follow-ups</div>${hist}` : ''}
+    </div>
+    <div class="mfoot"><button class="btn btn-ghost" onclick="closeM('mFollowUp')">Close</button><button class="btn btn-primary" id="fuSave" onclick="saveFollowUp('${o.id}')">💾 Save</button></div></div>`;
+  document.body.appendChild(el);
+  openM('mFollowUp');
+}
+async function saveFollowUp(outletId) {
+  const r = (window.__fuRows || {})[outletId];
+  if (!r) return;
+  const v = id => document.getElementById(id)?.value || '';
+  const res = FollowUp.entry({ outlet: r.outlet, note: v('fuNote'), next: v('fuNext'), by: CU.uid, byName: CU.name || '', now: new Date().toISOString(), today: todayStr() });
+  if (res.error) { showToast(res.error, 'error'); return; }
+  const btn = document.getElementById('fuSave');
+  if (btn) btn.disabled = true;
+  try {
+    await sfUpdate('outlets', outletId, res.patch);
+    Object.assign(r.outlet, res.patch);
+    closeM('mFollowUp');
+    showToast(res.patch.followUp.next ? `Saved. You'll be reminded on ${res.patch.followUp.next}.` : 'Follow-up saved', 'success');
+    loadOutletDues();
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); if (btn) btn.disabled = false; }
+}
+
+// ── Collection target: this month's payments against it (targets/{uid}-{month}.collect) ──
+async function loadCollectTarget(all) {
+  const box = document.getElementById('colTarget');
+  if (!box) return;
+  const month = todayStr().slice(0, 7), mineOnly = !isAdmin();
+  let t = null;
+  try { const d = await window.__SF.getDoc(docRef('targets', `${mineOnly ? CU.uid : '__all__'}-${month}`)); t = d.exists() ? d.data() : null; } catch (e) { t = null; }
+  if (!t || !(Number(t.collect) > 0)) { box.innerHTML = ''; return; }
+  const p = FollowUp.collectProgress({ collections: all, target: Number(t.collect), month, today: todayStr(), uid: mineOnly ? CU.uid : undefined });
+  const clr = p.pace === 'done' ? 'var(--grn)' : p.pace === 'behind' ? 'var(--red)' : 'var(--grn)';
+  box.innerHTML = `<div class="ct-box"><div class="ct-top"><div><div class="ct-t">🎯 ${mineOnly ? 'My collection target' : 'Team collection target'}</div>
+      <div class="ct-s">${fmt(p.achieved)} of ${fmt(p.target)}${p.pace === 'done' ? ' · 🎉 reached' : p.perDay ? ` · ${fmt(p.perDay)} a day to go` : ''}</div></div>
+      <div class="ct-pct" style="color:${clr}">${p.pct}%</div></div>
+    <div class="ct-bar"><span style="width:${Math.min(100, p.pct)}%;background:${clr}"></span></div>
+    <div class="ct-s">${p.pace === 'behind' ? `⚠️ Behind by ${fmt(-p.gap)}` : p.pace === 'on_track' ? '✅ On track' : ''}${p.daysLeft ? ` · ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left` : ''}</div></div>`;
 }
 
 // ── Collections audit (js/payment-controls.js) ──
