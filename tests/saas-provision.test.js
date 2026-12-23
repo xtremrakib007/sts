@@ -289,3 +289,30 @@ test('the SaaS workflows: inputs through env, never Sairah\'s projects, matrix f
   assert.match(wf('saas-deploy-all.yml'), /fromJSON\(needs\.list\.outputs\.ids\)/);
   assert.match(wf('saas-apk.yml'), /--latest=false/, 'Sairah\'s APK stays the latest release');
 });
+
+test('deploy: Firestore rules retried on their own with --debug, so Firebase\'s real answer shows (not only "409 already exists")', () => {
+  const D = require('../saas/deploy.js');
+  const batches = D.backendBatches();
+  assert.equal(batches[0].split(',')[0], 'firestore:rules');
+  const pieces = D.retryChunks(batches[0]);
+  assert.equal(pieces[0], 'firestore:rules', 'the rules are a piece of their own');
+  assert.ok(pieces.slice(1).every((p) => !p.includes('firestore:rules') && p.split(',').length <= D.RETRY_CHUNK));
+  assert.deepEqual(pieces.join(',').split(','), batches[0].split(','), 'nothing lost, nothing twice');
+  assert.match('HTTP Error: 400, Ruleset exceeds the size limit', D.RULES_DEBUG);
+  const run = (calls, fail) => (c, a, o = {}) => { const line = [c, ...a].join(' '); calls.push({ line, o }); return fail.some((f) => line.includes(f)) ? false : ''; };
+  // The rules fail both times: the functions still go out; the deploy fails naming the rules.
+  const calls = [];
+  const logs = [];
+  assert.throws(() => D.deploy('sairah', { only: 'backend', run: run(calls, ['firestore:rules']), log: (m) => logs.push(m) }), /Firestore rules not deployed, even on a second try.*The functions were deployed/);
+  const retry = calls.map((x) => x.line).slice(calls.findIndex((x) => x.line === `sleep ${D.RETRY_PAUSE_SECONDS}`));
+  const rulesTry = retry.find((l) => l.includes('--only firestore:rules '));
+  assert.match(rulesTry, /set -o pipefail; .*deploy --only firestore:rules --project stfm-sales --non-interactive --debug 2>&1 \| \{ grep -iE .* \|\| true; \} \| cut -c1-400/);
+  assert.ok(retry.filter((l) => /deploy --only functions:/.test(l)).length === pieces.length - 1, 'the functions of batch 1 retried without the rules');
+  assert.ok(logs.some((m) => /batch 1 deployed on the second try/.test(m)) && logs.some((m) => /Firestore rules failed again/.test(m)));
+  // The rules go through on the second try: no error.
+  const ok = [];
+  let n = 0;
+  const once = (c, a, o = {}) => { const line = [c, ...a].join(' '); ok.push(line); return line.includes('firestore:rules') && !n++ ? false : ''; };
+  D.deploy('sairah', { only: 'backend', run: once, log: () => {} });
+  assert.ok(ok.some((l) => l.includes('firestore:rules --project stfm-sales --non-interactive --debug')));
+});

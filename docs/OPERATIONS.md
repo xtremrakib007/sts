@@ -1849,3 +1849,15 @@ Each copy carries the order's sales rep (`repId`):
 - the server (`signedCopyRep`) fills it in for any copy that has none, and once a day (`signedCopyRepDaily`) for older copies.
 
 Tests: `tests/signed-app.test.js` and the emulator rules tests.
+
+## 92. When the Firestore rules do not deploy ("409 … already exists")
+
+firebase-tools first tries to update the rules release. If that fails for any reason, it tries to create the release instead. So every rules failure is reported as `HTTP Error: 409, Release … cloud.firestore already exists`, and Firebase's real reason is not shown.
+
+How `saas/deploy.js` handles it:
+
+- On the second try, the Firestore rules are deployed on their own with `--debug`, so a rules failure no longer holds back the functions of batch 1.
+- That try keeps only the lines that carry Firebase's answer (cut to 400 characters), such as size limits or missing permissions.
+- If the rules still fail, the deploy fails with "Firestore rules not deployed, even on a second try". The step's log shows the reason just before that message.
+
+The rules that are live stay in force until a deploy succeeds. Firebase limits the size of a ruleset, and `firestore.rules` is now about 220 KB. If the reason is size, shorten the rules: shared helper functions and fewer repeated conditions help. Comments may not help.
