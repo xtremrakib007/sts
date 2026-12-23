@@ -1826,3 +1826,26 @@ Rejected and voided payments, cancelled orders and write-offs that were not appl
   - `statementMonthly` for the monthly run.
 - WhatsApp messages go through `waOutbox` with event `statement`. The monthly run uses the id `stmt_<outlet>_<month>`.
 - Tests: `tests/statement.test.js`.
+
+## 91. Signed invoice copies in the Sales App
+
+The sales rep and the managers can open the signed and chopped invoice copies (§87) in the Sales App, to show the customer as proof when asking for payment. This includes copies the office uploaded in the ERP (Receivables → 📎).
+- **From the order:** an order's invoice screen shows **📄 Signed copy** when there is one ("(office)" when it was uploaded in the ERP), or **⚠️ No signed copy yet**.
+- **From the outlet:** the outlet's menu (⋮) and its details page have **📄 Signed copies**. It lists every copy for that outlet, newest first, with the date, who took it and what was owed at delivery.
+- **Open** shows the photo. **📤 Share** sends the photo through the phone's share sheet (WhatsApp, for example) or downloads it.
+
+**Who sees which copies**
+
+| Who | Copies they see |
+|---|---|
+| Sales rep | Copies of their own orders, and their zone's |
+| Delivery man | The copies they took |
+| Regional Manager, Head of Sales, Director, admins | All copies |
+| Office (cashier, DIC, finance) | All copies |
+
+Each copy carries the order's sales rep (`repId`):
+- the driver's app sets it from the order;
+- the ERP sets it from the ERP order;
+- the server (`signedCopyRep`) fills it in for any copy that has none, and once a day (`signedCopyRepDaily`) for older copies.
+
+Tests: `tests/signed-app.test.js` and the emulator rules tests.

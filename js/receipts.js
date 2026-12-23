@@ -274,6 +274,8 @@ table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}td,th{pa
       total: r2(o.total), due: r2(due), missing: !hasPhoto,
       reason: hasPhoto ? '' : (str(reason) || 'No photo').slice(0, MAX_REASON), by: str(by), byName: str(byName), at: str(at),
       source: source === 'office' ? 'office' : 'delivery', zoneId: o.zoneId || null,
+      // The order's sales rep: they can open the copy in the Sales App to ask for payment.
+      repId: str(o.repId || o.createdBy),
     };
     if (Number.isFinite(lat) && Number.isFinite(lng)) { meta.lat = lat; meta.lng = lng; }
     return { meta, file: hasPhoto ? { photo: String(photo), by: str(by), at: str(at) } : null };

@@ -639,5 +639,11 @@
     'Credit balance': 'ยอดเครดิต',
     'Amount due': 'ยอดค้างชำระ',
     'Not available offline': 'ใช้งานออฟไลน์ไม่ได้',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'สำเนาที่ลงนาม',
+    'Signed copy': 'สำเนาที่ลงนาม',
+    'No signed copy yet': 'ยังไม่มีสำเนาที่ลงนาม',
+    'No signed copies yet': 'ยังไม่มีสำเนาที่ลงนาม',
+    'Missing': 'ไม่มี',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

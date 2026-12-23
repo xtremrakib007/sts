@@ -7077,3 +7077,46 @@ async function _statementMonthly(reason) {
 }
 exports.statementMonthly = functions.runWith({ memory: '512MB', timeoutSeconds: 300 }).pubsub.schedule('20 9 1 * *').timeZone(LOC.timeZone)
   .onRun(() => _statementMonthly('schedule'));
+
+// ─────────────────────────────────────────────────────────────
+// SIGNED INVOICE COPIES IN THE SALES APP
+// A signed copy (signedInvoices/{appOrderDocId}, js/receipts.js) carries
+// the order's sales rep (repId), so the rep can open it in the Sales App to
+// ask for payment — also a copy the office uploaded in the ERP, and older
+// copies made before repId existed (filled in here, and once a day).
+// ─────────────────────────────────────────────────────────────
+async function _signedRepOf(orderDocId, d) {
+  const [ro, zo] = await Promise.all([
+    db().doc(`orders/${orderDocId}`).get().catch(() => null),
+    d.zoneId ? db().doc(`zones/${d.zoneId}/orders/${orderDocId}`).get().catch(() => null) : null,
+  ]);
+  const o = (ro && ro.exists && ro.data()) || (zo && zo.exists && zo.data()) || null;
+  if (o && (o.repId || o.createdBy)) return String(o.repId || o.createdBy);
+  // Not an app order (an ERP invoice): the ERP order's rep, else the outlet's.
+  const eo = await db().doc(`${erp.erpCol('orders')}/${orderDocId}`).get().catch(() => null);
+  if (eo && eo.exists && eo.data().repId) return String(eo.data().repId);
+  if (d.outletId) {
+    const out = await _loadOutlet(d.outletId, d.zoneId || null);
+    return _stmtRepOf(out || {});
+  }
+  return '';
+}
+async function _signedFillRep(ref, d) {
+  if (!d || d.repId) return false;
+  const repId = await _signedRepOf(ref.id, d);
+  if (!repId) return false;
+  await ref.update({ repId });
+  return true;
+}
+exports.signedCopyRep = functions.firestore.document('signedInvoices/{orderDocId}').onWrite(async (ch) => {
+  if (!ch.after.exists) return;
+  try { await _signedFillRep(ch.after.ref, ch.after.data()); } catch (e) { console.warn('[signed rep]', ch.after.id, e.message); }
+});
+exports.signedCopyRepDaily = functions.pubsub.schedule('40 4 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const snap = await db().collection('signedInvoices').get();
+  let filled = 0;
+  for (const d of snap.docs.filter((x) => !x.data().repId).slice(0, 500)) {
+    try { if (await _signedFillRep(d.ref, d.data())) filled++; } catch (e) { console.warn('[signed rep]', d.id, e.message); }
+  }
+  console.log('[signed rep] filled', filled);
+});

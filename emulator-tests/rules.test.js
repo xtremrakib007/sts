@@ -1348,6 +1348,20 @@ describe('signed invoice copies (js/receipts.js)', () => {
     await assertFails(getDoc(doc(as('repZ2'), 'signedInvoices/s1/files/photo')), 'another zone');
     await assertFails(getDoc(doc(as('lorry'), 'signedInvoices/s1')));
   });
+  test('the order\'s rep and managers open them in the Sales App (also an ERP upload)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      // An office upload from the ERP: no zone, the rep from the ERP order.
+      await setDoc(doc(ctx.firestore(), 'signedInvoices/e1'), meta('finance', { orderDocId: 'e1', source: 'office', zoneId: null, repId: 'repZ2' }));
+      await setDoc(doc(ctx.firestore(), 'signedInvoices/e1/files/photo'), file('finance'));
+    });
+    await assertSucceeds(getDoc(doc(as('repZ2'), 'signedInvoices/e1/files/photo')), 'the order\'s rep, any zone');
+    await assertSucceeds(getDocs(query(collection(as('repZ2'), 'signedInvoices'), where('outletId', '==', 'o1'), where('repId', '==', 'repZ2'))), 'their own list');
+    await assertFails(getDocs(query(collection(as('repZ2'), 'signedInvoices'), where('outletId', '==', 'o1'))), 'not everyone\'s');
+    await assertFails(getDoc(doc(as('rep'), 'signedInvoices/e1')), 'another rep, no zone');
+    for (const u of ['sub', 'hos', 'admin']) await assertSucceeds(getDoc(doc(as(u), 'signedInvoices/e1/files/photo')), u);
+    await assertSucceeds(put('driver', 'r7', { ...meta('driver'), orderDocId: 'r7', repId: 'rep' }, file('driver')), 'the driver names the rep');
+    await assertFails(put('driver', 'r6', { ...meta('driver'), orderDocId: 'r6', repId: 5 }, file('driver')), 'a text');
+  });
   test('the office adds the photo the driver could not get', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'signedInvoices/m1'), meta('driver', { orderDocId: 'm1', missing: true, reason: 'Will sign at next visit' }));
