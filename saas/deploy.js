@@ -79,10 +79,15 @@ const BATCH_PAUSE_SECONDS = 75;
 // batches get a second try after a longer pause, in smaller pieces.
 const RETRY_PAUSE_SECONDS = 300;
 const RETRY_CHUNK = 10;
-/** A failed batch's --only list cut into retry pieces of RETRY_CHUNK functions. */
+/**
+ * A failed batch's --only list cut into retry pieces of RETRY_CHUNK functions.
+ * Firestore rules go on their own first: a rules failure then holds back no
+ * function, and the rules try can print Firebase's real answer (RULES_DEBUG).
+ */
 function retryChunks(only, size = RETRY_CHUNK) {
-  const items = only.split(',');
-  const out = [];
+  const all = only.split(',');
+  const items = all.filter((x) => x !== 'firestore:rules');
+  const out = all.length > items.length ? ['firestore:rules'] : [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size).join(','));
   return out;
 }
@@ -90,6 +95,12 @@ function retryChunks(only, size = RETRY_CHUNK) {
  * The --only lists of the batches: Firestore rules with the first.
  * @return {string[]}
  */
+// firebase-tools releases the rules by updating the release and, when that
+// fails for any reason, by creating it, so every failure reads "409 ... already
+// exists". The second try therefore runs with --debug and keeps the lines that
+// carry Firebase's own answer (too large, no permission, ...).
+const RULES_DEBUG = /firebaserules|HTTP Error|error|exceed|limit|too large|permission|"status"|"message"/i;
+
 function backendBatches(root = ROOT, size = FUNCTION_BATCH) {
   const names = functionNames(root).map((n) => `functions:${n}`);
   const out = [];
@@ -227,6 +238,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     }
     // Second try for the failed batches, in pieces, after a longer pause.
     const stillFailed = [];
+    let rulesFailed = false;
     if (failed.length) {
       log(`• ${failed.length} functions batch${failed.length > 1 ? 'es' : ''} failed; trying again in ${RETRY_PAUSE_SECONDS / 60} minutes, ${RETRY_CHUNK} functions at a time.`);
       run('sleep', [String(RETRY_PAUSE_SECONDS)]);
@@ -237,9 +249,15 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
           if (!first) run('sleep', [String(BATCH_PAUSE_SECONDS)]);
           first = false;
           const args = [...step.args]; args[2] = piece;
+          if (piece === 'firestore:rules') {
+            const r = sh(`set -o pipefail; ${[...FIREBASE, ...args, '--debug'].join(' ')} 2>&1 | { grep -iE ${JSON.stringify(RULES_DEBUG.source)} || true; } | cut -c1-400`, dir, null, { allowFail: true });
+            if (r === false) rulesFailed = true;
+            continue;
+          }
           if (fb(args, dir, { allowFail: true }) === false) ok = false;
         }
         log(ok ? `✔ Functions batch ${step.batch} deployed on the second try.` : `✖ Functions batch ${step.batch} failed again.`);
+        if (rulesFailed && step.batch === 1) log('✖ Firestore rules failed again — Firebase\'s own answer is in the --debug lines above.');
         if (!ok) stillFailed.push(step.batch);
       }
     }
@@ -255,6 +273,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     if (!sairah) require('./plan.js').setPlan(id, {}, { dryRun, log, run, save: false });
     // RsPOS bought with the plan: link the ERP to its shop (once its functions are live).
     if (!sairah && parts.includes('backend')) require('./pos-link.js').link(t, { dryRun, log, run });
+    if (rulesFailed) throw new Error('Firestore rules not deployed, even on a second try: Firebase\'s own answer is in the lines above the "firestore:rules" retry (firebase-tools reports every rules failure as "409 already exists"). ' + (stillFailed.length ? `Functions batch${stillFailed.length > 1 ? 'es' : ''} ${stillFailed.join(', ')} failed too.` : 'The functions were deployed.'));
     if (stillFailed.length) throw new Error(`Functions batch${stillFailed.length > 1 ? 'es' : ''} ${stillFailed.join(', ')} of ${backendBatches(root).length} not deployed, even on a second try (see the log above). The rest were.`);
   }
   if (kinds.includes('shop')) {
@@ -274,7 +293,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
+module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, RULES_DEBUG, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
