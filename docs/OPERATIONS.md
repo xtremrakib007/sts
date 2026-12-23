@@ -1760,3 +1760,29 @@ The delivery screen also warns when a cheque or transfer reference was already u
 - quick filters: Today, This week, This month, All, and by method;
 - search by customer, receipt number or reference;
 - each payment shows its status (with the office, accepted, finance to confirm, rejected, void) and has 🧾 receipt and 🚫 ask to void. Rejected and voided payments stay listed, struck through.
+
+## 89. The ERP menu in folders
+
+A long ERP menu is grouped into folders of related pages. A menu of 12 pages or fewer (the storeman, DIC, cashier, Support) stays as it is.
+- **Always on top:** My jobs, Dashboard, Approvals Inbox and Director Dashboard, as far as the person has them.
+- **Folders:**
+
+  | Folder | Pages |
+  |---|---|
+  | 📊 Overview & reports | Business Overview, Reports, Financial Reports, Salesman / Daily Orders, Delivery Report, Route profit, Price & Discount History |
+  | 🛒 Sales & customers | Sales Orders, Discount Approvals, Customer Price Lists, Price changes, Rep targets, Must-sell, Quiet outlets, Outlet Feedback, Shelf & Competitors, Free Goods, Freezers at Outlets, Customer problems |
+  | 💰 Invoices & collections | Invoices, Receivables, Collections, Cash Handover, Bank deposits, Credit review, Credit applications, e-Invoice Requests, Bad-Debt Write-offs |
+  | 🚚 Delivery | Delivery Planner, Urgent deliveries, Dispatch, Returns, Vans, Cold Chain |
+  | 📦 Products & stock | Products, Inventory, Picking, Stock Movements, Stock Take, Stock In / Out, Stock Approvals, Warehouses, Transfers, Stock Value & Expiry, Clearance, Reorder Suggestions |
+  | 🏭 Purchasing & suppliers | Suppliers, HQ Orders, Supplier Bills & Payments, Payment run, Supplier Prices |
+  | 📒 Accounting | Expenses, Cashbook & Bank, Daily Close, Journal, Budget vs Actual, Cash forecast, Month-end Close, SST Report, Fixed Assets |
+  | 👥 HR & payroll | Employees, Payroll, Leave, Claims & Overtime, Cash Salaries, Staff Advances, Leavers, HR Settings |
+  | 🌐 Online shop & WhatsApp | Shop offers, Shop Chats, WhatsApp Inbox, WhatsApp Campaigns |
+  | ⚙️ Admin & settings | Settings, Staff roles, Approval Rules, Approval History, Approval Delays, Who has access, Security, Group, Audit Trail, Sync Monitor |
+
+- **Opening folders:** tap a folder to open or close it. The browser remembers which folders are open, and the folder of the page on screen always opens.
+- **Counters:** a closed folder shows the total of its pages' counters, for example payments waiting for the office plus cash handovers to count.
+- **Search menu** at the top finds any page by its name or its folder's name.
+- Each person sees only their own pages and their plan's pages; a folder with none of them does not show. Staff Chat and Open RsPOS stay at the bottom.
+
+The grouping is in `js/erp-menu.js`. A new ERP page is added to one of its folders, and `tests/erp-menu.test.js` fails until it is.
