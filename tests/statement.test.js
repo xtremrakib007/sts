@@ -135,7 +135,7 @@ test('the server copy is identical; server, customer page, ERP and Sales App use
   assert.match(cp, /function showStatement\(period\)/);
   assert.match(cp, /qs\.get\('sig'\)/, 'signed copy links from the statement');
   const portal = read('public/portal/index.html');
-  assert.match(portal, /<script defer src="\/vendor\/statement\.js"><\/script>/);
+  assert.match(portal, /<script defer src="\/vendor\/statement\.js(\?v=[0-9a-f]+)?"><\/script>/);
   assert.match(portal, /window\.stmtOpen = async function\(outletId\)/);
   assert.match(portal, /window\.statementsPage = async function\(\)/);
   assert.match(portal, /statements: \(\) => window\.statementsPage\(\)/);
