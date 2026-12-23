@@ -1960,3 +1960,32 @@ Run `npm run rules` and commit both files. `tests/rules-compact.test.js` fails u
 If a future release is refused for size again, the deploy log will say so (§92). The next things to shrink:
 - repeated role lists that could become helper functions;
 - `hasOnly([...])` field lists that repeat.
+
+## 96. Online shop: delivery times, delivery fee and out-of-stock choices
+
+These are set in the shop's **Admin → Settings → Delivery** (stfreshmart repository, `functions/delivery.js`).
+
+**Delivery times.** Customers choosing Standard delivery pick a day and then a time, for example 09:00–12:00.
+- Each time can take a set number of orders a day. Once full, it shows as "Full" and can't be chosen.
+- A cancelled order gives its place back.
+- The time comes to the ERP in the order's "When" note and in `deliverySlot`.
+
+**Delivery fee.** The fee is added to Standard and Urgent orders, never to Pickup.
+- An area with its own fee applies when the postcode matches it, for example `50000-50999, 52100, 47*`. Otherwise the standard fee applies.
+- Above the "free delivery" amount there is no fee. The cart shows "Add RM X more for free delivery".
+- With "Only deliver to these areas" ticked, other postcodes can only choose Pickup.
+- In the ERP the fee is a charge of its own, `shopDeliveryFee` on the order, as an agreed urgent charge is. The goods total stays the goods. The fee is:
+  - in what the customer owes;
+  - in statements;
+  - a line on the invoice: "Delivery fee (area)".
+
+  The code is `UrgentDelivery.shopFeeOf` / `chargeOf` / `invoiceLines` in `js/urgent-delivery.js`.
+
+**If an item is out of stock.** At checkout the customer picks one choice for the whole order, or a choice for each item:
+- replace with a similar item;
+- call me first;
+- leave it out (no charge).
+
+The choice shows on each item in the shop's Admin → Orders, and in the ERP order's notes ("If out of stock: …").
+
+Tests: `tests/shop-delivery-fee.test.js` here, and `tests/delivery-slots.test.mjs` in the shop.

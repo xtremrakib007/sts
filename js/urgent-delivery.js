@@ -33,6 +33,7 @@
   };
   /** States where the charge is owed. */
   const CHARGED = ['accepted', 'sent'];
+  const CANCELLED = ['Cancelled', 'Rejected'];
   const MAX_CHARGE = 10000;
   const MAX_TEXT = 200;
   /** Fields only the ERP (the DIC) and the server write. */
@@ -46,10 +47,16 @@
   /** Where it is ('' when not urgent). */
   const stateOf = (o) => (isUrgent(o) ? (STATES[o.urgentState] ? o.urgentState : 'requested') : '');
 
-  /** The charge the customer owes for it (0 until they agreed). */
-  const chargeOf = (o) => (CHARGED.includes(stateOf(o)) ? Math.max(0, r2(o.urgentCharge)) : 0);
+  /** The urgent charge the customer owes (0 until they agreed). */
+  const urgentOf = (o) => (CHARGED.includes(stateOf(o)) ? Math.max(0, r2(o.urgentCharge)) : 0);
 
-  /** An amount owed for the order's goods, plus the agreed urgent charge. */
+  /** The online shop's delivery fee, paid with the order (functions/shop-sync.js). */
+  const shopFeeOf = (o) => (o && !CANCELLED.includes(str(o.status)) ? Math.max(0, r2(o.shopDeliveryFee)) : 0);
+
+  /** Charges on top of the goods: the agreed urgent charge and the shop's delivery fee. */
+  const chargeOf = (o) => r2(urgentOf(o) + shopFeeOf(o));
+
+  /** An amount owed for the order's goods, plus its charges. */
   const withCharge = (amount, o) => r2(num(amount) + chargeOf(o));
 
   /** The rep's or customer's request. neededBy: 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM'. */
@@ -120,9 +127,16 @@
     };
   }
 
-  /** The invoice line for the charge (no product, no stock). */
+  /** The invoice line for the urgent charge (no product, no stock). */
   const invoiceLine = (o) => ({ productId: '', sku: '', name: 'Urgent delivery charge (rented transport)', unit: 'trip', qty: 1, pcsQty: 1, ctnQty: 0, ctnSize: 0,
-    price: chargeOf(o), total: chargeOf(o), charge: true });
+    price: urgentOf(o), total: urgentOf(o), charge: true });
+
+  /** Invoice lines for every charge on the order: urgent transport and the shop's delivery fee. */
+  const invoiceLines = (o) => [
+    ...(urgentOf(o) > 0 ? [invoiceLine(o)] : []),
+    ...(shopFeeOf(o) > 0 ? [{ productId: '', sku: '', name: `Delivery fee${o.shopDeliveryZone ? ' (' + str(o.shopDeliveryZone).slice(0, 60) + ')' : ''}`,
+      unit: 'trip', qty: 1, pcsQty: 1, ctnQty: 0, ctnSize: 0, price: shopFeeOf(o), total: shopFeeOf(o), charge: true }] : []),
+  ];
 
   /**
    * Urgent orders over a period: how many, what customers were charged and
@@ -135,14 +149,14 @@
     let charged = 0, cost = 0, costed = 0;
     for (const o of list) {
       by[stateOf(o)] += 1;
-      charged += chargeOf(o);
-      if (stateOf(o) === 'sent' && o.urgentCost != null) { cost += num(o.urgentCost); costed += chargeOf(o); }
+      charged += urgentOf(o);
+      if (stateOf(o) === 'sent' && o.urgentCost != null) { cost += num(o.urgentCost); costed += urgentOf(o); }
     }
     return { count: list.length, by, charged: r2(charged), cost: r2(cost), margin: r2(costed - cost) };
   }
 
-  const api = { STATES, CHARGED, MAX_CHARGE, QUOTE_FIELDS, isUrgent, stateOf, chargeOf, withCharge, validateRequest, validateQuote, validateSent,
-    actions, canRespond, respond, answerAlert, invoiceLine, report };
+  const api = { STATES, CHARGED, MAX_CHARGE, QUOTE_FIELDS, isUrgent, stateOf, urgentOf, shopFeeOf, chargeOf, withCharge, validateRequest, validateQuote, validateSent,
+    actions, canRespond, respond, answerAlert, invoiceLine, invoiceLines, report };
   root.UrgentDelivery = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

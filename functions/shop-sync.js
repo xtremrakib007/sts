@@ -504,8 +504,17 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
   const disc = o.discount && n(o.discount.amount) > 0 ? o.discount : null;
   const offers = o.offers && n(o.offers.amount) > 0 ? o.offers : null;
   const offerList = offers && Array.isArray(offers.applied) ? offers.applied : [];
+  // The shop's delivery fee (by postcode area, free above an amount) is in the
+  // shop total; here it is a charge of its own (UrgentDelivery.shopFeeOf),
+  // so the goods total stays the goods.
+  const fee = o.deliveryFee && n(o.deliveryFee.amount) > 0 ? r2(n(o.deliveryFee.amount)) : 0;
   const subtotal = r2(disc || offers ? n(o.subtotal) || items.reduce((s, it) => s + it._lineTotal, 0)
-    : n(o.total) || items.reduce((s, it) => s + it._lineTotal, 0));
+    : (n(o.total) ? n(o.total) - fee : 0) || items.reduce((s, it) => s + it._lineTotal, 0));
+  // What to do when an item is out of stock, as the customer chose at checkout.
+  const SUB = {similar: 'replace with similar', call: 'call first', refund: 'leave out'};
+  const subs = (o.items || []).filter((it) => SUB[it.substitute])
+    .map((it) => `${String(it.name || it.sku || '').slice(0, 60)}: ${SUB[it.substitute]}`);
+  const subText = [...new Set(subs)].join('; ');
   const off = r2((disc ? n(disc.amount) : 0) + (offers ? n(offers.amount) : 0));
   const total = disc || offers ? r2(Math.max(0, subtotal - off)) : subtotal;
   const offerText = offerList.map((x) => `${String(x.name || 'Offer').slice(0, 60)} (${String(x.label || '').slice(0, 30)})`).join(', ');
@@ -524,6 +533,10 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     deliveryMethod: o.method || '',
     deliveryAddress: address,
     deliveryDate: d.date || undefined,
+    // The time slot the customer chose (the shop puts its label in time).
+    deliverySlot: d.slot && d.time ? String(d.time).slice(0, 20) : undefined,
+    shopDeliveryFee: fee || undefined,
+    shopDeliveryZone: fee && o.deliveryFee.zone ? String(o.deliveryFee.zone).slice(0, 60) : undefined,
     // ⚡ Urgent: rented transport, the charge is quoted to the customer (js/urgent-delivery.js).
     urgent: /URGENT/i.test(String(o.method || '')) ? true : undefined,
     urgentReason: /URGENT/i.test(String(o.method || '')) && d.reason ? String(d.reason).slice(0, 200) : undefined,
@@ -539,7 +552,10 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
       when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
       disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : '',
-      offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : ''].filter(Boolean).join(' · '),
+      offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : '',
+      fee ? `Delivery fee${o.deliveryFee.zone ? ' (' + String(o.deliveryFee.zone).slice(0, 60) + ')' : ''}: ${fee.toFixed(2)}` : '',
+      o.deliveryFee && o.deliveryFee.free ? 'Free delivery' : '',
+      subText ? `If out of stock: ${subText.slice(0, 400)}` : ''].filter(Boolean).join(' · '),
     outletRepId: salesman && salesman.id ? salesman.id : undefined,
     outletRepName: salesman && salesman.name ? salesman.name : undefined,
     repMatchedBy: salesman && salesman.id ? salesman.by : undefined,

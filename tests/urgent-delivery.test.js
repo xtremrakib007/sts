@@ -95,7 +95,7 @@ test('the invoice: its own line, no product', () => {
   assert.deepEqual([line.productId, line.qty, line.price, line.total, line.charge], ['', 1, 75, 75, true]);
   const p = read('public/portal/index.html');
   const fn = p.slice(p.indexOf('function _invoiceFromOrder'), p.indexOf('async function _invFxFor'));
-  assert.match(fn, /if \(urgent > 0\) items\.push\(UrgentDelivery\.invoiceLine\(o\)\);/);
+  assert.match(fn, /if \(urgent > 0\) items\.push\(\.\.\.UrgentDelivery\.invoiceLines\(o\)\);/);
   assert.match(fn, /\+ urgent\) \* 100\) \/ 100;/);
 });
 
