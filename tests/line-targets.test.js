@@ -39,7 +39,7 @@ test('wiring: Sales App form and card, ERP page, roles, rules', () => {
   const html = read('index.html');
   assert.match(html, /<div id="targetLines"/);
   const misc = read('js/misc.js');
-  assert.match(misc, /const _tdata=\{userId,month,amount,lines,setBy:CU\.uid/);
+  assert.match(misc, /const _tdata=\{userId,month,amount,(collect,)?lines,setBy:CU\.uid/);
   assert.match(misc, /SalesTargets\.byLine\(\{orders:_targetOrders,lines:isAdmin\(\)\?_targets\.allLines:_targets\.linesByUser\[CU\.uid\]/);
   const p = read('public/portal/index.html');
   assert.match(p, /repTargets: \(\) => window\.repTargetsPage\(\),/);

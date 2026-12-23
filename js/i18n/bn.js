@@ -647,5 +647,18 @@
     'Missing': 'নেই',
     'No invoice named': 'কোনো ইনভয়েস উল্লেখ নেই',
     'No payments in these dates.': 'এই তারিখগুলোতে কোনো পেমেন্ট নেই।',
+    'Follow up': 'ফলো-আপ',
+    'What the customer said': 'গ্রাহক যা বললেন',
+    'Follow up again on': 'আবার ফলো-আপ করবেন',
+    'Earlier follow-ups': 'আগের ফলো-আপ',
+    'My collection target': 'আমার কালেকশন লক্ষ্য',
+    'Team collection target': 'টিমের কালেকশন লক্ষ্য',
+    'Owes': 'বকেয়া',
+    'Monthly collection target (RM, optional)': 'মাসিক কালেকশন লক্ষ্য (RM, ঐচ্ছিক)',
+    '📞 Follow up today': '📞 আজ ফলো-আপ',
+    '⚠️ Promise late': '⚠️ প্রতিশ্রুতি দেরি',
+    '⏰ Overdue': '⏰ মেয়াদোত্তীর্ণ',
+    '🤝 Promised today': '🤝 আজ প্রতিশ্রুতি',
+    '🤝 Promised': '🤝 প্রতিশ্রুত',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

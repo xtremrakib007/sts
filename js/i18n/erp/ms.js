@@ -2366,5 +2366,15 @@
     'Could not make the statements:': 'Tidak dapat membuat penyata:',
     'None of them has a mobile number (or they opted out)': 'Tiada seorang pun ada nombor telefon (atau mereka menarik diri)',
     'Send the statement for': 'Hantar penyata untuk',
+    // Rep targets: collection targets (js/followup.js)
+    'Collection target': 'Sasaran kutipan',
+    'Team collected': 'Kutipan pasukan',
+    'Of the collection target': 'Daripada sasaran kutipan',
+    'Each rep\'s sales and collections this month against their targets, best first.': 'Jualan dan kutipan setiap wakil bulan ini berbanding sasaran, yang terbaik dahulu.',
+    'Rank by sales': 'Susun ikut jualan',
+    'Rank by collection': 'Susun ikut kutipan',
+    'Monthly collection target (optional)': 'Sasaran kutipan bulanan (pilihan)',
+    'Payments to collect this month': 'Bayaran untuk dikutip bulan ini',
+    'The collection target cannot be negative': 'Sasaran kutipan tidak boleh negatif',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

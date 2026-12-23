@@ -647,5 +647,18 @@
     'Missing': 'ไม่มี',
     'No invoice named': 'ไม่ได้ระบุใบแจ้งหนี้',
     'No payments in these dates.': 'ไม่มีการชำระเงินในช่วงวันที่นี้',
+    'Follow up': 'ติดตาม',
+    'What the customer said': 'ลูกค้าบอกว่าอย่างไร',
+    'Follow up again on': 'ติดตามอีกครั้งวันที่',
+    'Earlier follow-ups': 'การติดตามก่อนหน้า',
+    'My collection target': 'เป้าเก็บเงินของฉัน',
+    'Team collection target': 'เป้าเก็บเงินของทีม',
+    'Owes': 'ค้างชำระ',
+    'Monthly collection target (RM, optional)': 'เป้าเก็บเงินรายเดือน (RM, ไม่บังคับ)',
+    '📞 Follow up today': '📞 ติดตามวันนี้',
+    '⚠️ Promise late': '⚠️ เลยกำหนดตามสัญญา',
+    '⏰ Overdue': '⏰ เกินกำหนด',
+    '🤝 Promised today': '🤝 สัญญาจ่ายวันนี้',
+    '🤝 Promised': '🤝 สัญญาจ่ายแล้ว',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

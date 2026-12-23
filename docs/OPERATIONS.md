@@ -1887,6 +1887,50 @@ The quick filters (Today / This week / This month / All, and the method chips) a
 
 The code is in `js/collect.js`: `KINDS`, `kindOf`, `byKind` and `invoiceRefs`. Tests are in `tests/collect.test.js`.
 
+## 94. Collection follow-ups and collection targets
+
+### Follow-ups (Sales App → Collection → Outlet dues)
+
+The outlets that owe money are listed with the ones to chase first on top:
+
+1. a promise to pay that is late;
+2. a promise to pay due today;
+3. a follow-up due today or earlier;
+4. the longest overdue past the credit term;
+5. promises still to come;
+6. the rest.
+
+Each row shows a flag for its group, how many days it is overdue, any open promise, the next follow-up date and the last note.
+
+**Follow up** opens a popup with:
+- what the outlet owes, and how much of it is overdue;
+- Call, the statement (print or WhatsApp), **Promise to pay** and Collect;
+- what the customer said, and when to follow up again;
+- the last 10 follow-ups.
+
+How it is stored and sent:
+- The last follow-up is on the outlet (`followUp`), and the last 10 are in `followUps`.
+- Reps can already update their outlets, so there is no rules change.
+- Every morning at 08:35, `followUpReminderDaily` sends each rep one push. It lists the outlets whose follow-up is due that still owe money.
+
+Promises to pay are the existing feature (`stsb_promises`, `js/promises.js`, §Promise to pay): the same records, reminders, broken-promise alerts and credit holds. The Collection page only reads them to order the list.
+
+### Collection targets
+
+A monthly collection target sits next to the sales target on the same record, `targets/{uid}-{YYYY-MM}.collect`. `__all__` is the team's target.
+
+Where it is set:
+- Sales App → Set Sales Target → "Monthly collection target";
+- ERP → 🎯 Rep targets → Set targets.
+
+Where it is shown:
+- **Rep's Collection page:** a card shows collected against the target, the percentage, the amount needed each day, and whether the rep is on track or behind. An admin sees the team's card.
+- **ERP 🎯 Rep targets:** "Collected", "Collection target", the percentage and the pace for each rep, plus the team totals. A "Rank by collection" option turns the table into a leaderboard.
+
+Which payments count: payments dated this month that are not rejected or void. A payment that is still waiting for confirmation does not count yet.
+
+The code is in `js/followup.js` (the server has an exact copy, `functions/followup.js`). Tests are in `tests/followup.test.js`.
+
 ## 95. Firestore rules size: firestore.deploy.rules
 
 ### Why the rules stopped deploying
