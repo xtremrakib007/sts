@@ -3003,3 +3003,26 @@ describe('Bank deposits recorded as outlet payments; backup checks are the serve
     await assertFails(setDoc(doc(as('owner'), 'stsb_backup_checks/x'), { ok: true }), 'server only');
   });
 });
+
+describe('shop problem reports (functions/shop-problems.js)', () => {
+  test('fetched by the server; an ERP admin accepts or turns one down, nothing else', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      const base = { orderRef: 'WEB-ABC', erpOrderId: 'WEB-ABC', lines: [{ sku: 'A', qty: 1 }], resolution: 'refund', value: 10 };
+      await setDoc(doc(d, 'stsb_shop_problems/p1'), { ...base, status: 'open' });
+      await setDoc(doc(d, 'stsb_shop_problems/p2'), { ...base, status: 'accepted' });
+    });
+    const by = (uid, extra = {}) => ({ status: 'accepted', decisionNote: '', decidedBy: uid, decidedByName: uid, decidedAt: 'x', ...extra });
+    await assertSucceeds(getDoc(doc(as('owner'), 'stsb_shop_problems/p1')));
+    await assertFails(getDoc(doc(as('rep'), 'stsb_shop_problems/p1')));
+    await assertFails(setDoc(doc(as('owner'), 'stsb_shop_problems/p3'), { status: 'open' }), 'server only');
+    await assertFails(updateDoc(doc(as('rep'), 'stsb_shop_problems/p1'), by('rep')));
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_shop_problems/p1'), by('someoneElse')), 'in their own name');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_shop_problems/p1'), { ...by('owner'), value: 999 }), 'the report stays the customer\'s');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_shop_problems/p1'), by('owner', { status: 'rejected' })), 'a reason to turn down');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_shop_problems/p1'), by('owner', { status: 'done' })), 'only the server settles it');
+    await assertFails(updateDoc(doc(as('owner'), 'stsb_shop_problems/p2'), by('owner')), 'already decided');
+    await assertSucceeds(updateDoc(doc(as('owner'), 'stsb_shop_problems/p1'), by('owner')));
+    await assertFails(deleteDoc(doc(as('owner'), 'stsb_shop_problems/p1')));
+  });
+});

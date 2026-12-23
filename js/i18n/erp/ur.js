@@ -700,5 +700,18 @@
     'E.g. Wholesale · KTN · 5 · 190 = wholesale customers buying 5 cartons or more pay RM 190 a carton. Piece slabs start at 2.': 'مثلاً تھوک · KTN · 5 · 190 = 5 یا زیادہ کارٹن خریدنے والے تھوک گاہک فی کارٹن RM 190 دیتے ہیں۔ عدد سلیب 2 سے شروع۔',
     'The shop shows your products, photos and the stock you can still sell. Guests see the guest price; logged-in customers see the registered price (the sales rep price, plus a markup if you set one). Shop orders arrive here as Sales Orders (numbers start with WEB-) and are reserved, invoiced and delivered like any other order. The customer sees the progress on the shop.': 'دکان آپ کی مصنوعات، تصاویر اور قابل فروخت اسٹاک دکھاتی ہے۔ مہمان مہمان قیمت دیکھتے ہیں؛ لاگ اِن گاہک رجسٹرڈ قیمت دیکھتے ہیں (سیلز ریپ قیمت، اور مارک اپ ہو تو وہ بھی)۔ دکان کے آرڈر یہاں فروخت آرڈر کے طور پر آتے ہیں (نمبر WEB- سے شروع) اور باقی آرڈرز کی طرح محفوظ، انوائس اور ڈیلیور ہوتے ہیں۔ گاہک پیش رفت دکان پر دیکھتا ہے۔',
     'Messages end with “— {name}”': 'پیغامات کے آخر میں “— {name}”',
+    // Shop problem reports (ERP → Returns).
+    '🛒 Shop report': '🛒 شاپ رپورٹ',
+    'Shop problem reports to check': 'جانچنے کے لیے شاپ مسئلہ رپورٹس',
+    'Problems reported on the online shop': 'آن لائن شاپ پر بتائے گئے مسائل',
+    'No problems reported': 'کوئی مسئلہ نہیں بتایا گیا',
+    'Replacement': 'متبادل',
+    'Why is it turned down? The customer sees this on the website and WhatsApp.': 'کیوں مسترد؟ گاہک اسے ویب سائٹ اور واٹس ایپ پر دیکھے گا۔',
+    'Give the customer a reason': 'گاہک کو وجہ بتائیں',
+    'To check': 'جانچنا ہے',
+    'Credit waiting for approval': 'کریڈٹ منظوری کا منتظر',
+    'Sorted': 'حل ہو گیا',
+    'Turned down': 'مسترد',
+    'Send replacements': 'متبادل بھیجیں',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

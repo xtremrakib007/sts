@@ -700,5 +700,18 @@
     'E.g. Wholesale · KTN · 5 · 190 = wholesale customers buying 5 cartons or more pay RM 190 a carton. Piece slabs start at 2.': 'เช่น ขายส่ง · KTN · 5 · 190 = ลูกค้าขายส่งที่ซื้อ 5 ลังขึ้นไปจ่ายลังละ RM 190 ขั้นราคาชิ้นเริ่มที่ 2',
     'The shop shows your products, photos and the stock you can still sell. Guests see the guest price; logged-in customers see the registered price (the sales rep price, plus a markup if you set one). Shop orders arrive here as Sales Orders (numbers start with WEB-) and are reserved, invoiced and delivered like any other order. The customer sees the progress on the shop.': 'ร้านแสดงสินค้า รูป และสต็อกที่ยังขายได้ ผู้เยี่ยมชมเห็นราคาผู้เยี่ยมชม ลูกค้าที่เข้าสู่ระบบเห็นราคาสมาชิก (ราคาพนักงานขาย บวกส่วนเพิ่มถ้าตั้งไว้) คำสั่งซื้อจากร้านมาที่นี่เป็นใบสั่งขาย (เลขขึ้นต้น WEB-) และจอง ออกใบแจ้งหนี้ และจัดส่งเหมือนคำสั่งซื้ออื่น ลูกค้าเห็นความคืบหน้าในร้าน',
     'Messages end with “— {name}”': 'ข้อความลงท้ายด้วย “— {name}”',
+    // Shop problem reports (ERP → Returns).
+    '🛒 Shop report': '🛒 รายงานจากร้าน',
+    'Shop problem reports to check': 'รายงานปัญหาจากร้านที่ต้องตรวจ',
+    'Problems reported on the online shop': 'ปัญหาที่แจ้งในร้านออนไลน์',
+    'No problems reported': 'ไม่มีการแจ้งปัญหา',
+    'Replacement': 'สินค้าทดแทน',
+    'Why is it turned down? The customer sees this on the website and WhatsApp.': 'ทำไมปฏิเสธ? ลูกค้าจะเห็นข้อความนี้บนเว็บไซต์และ WhatsApp',
+    'Give the customer a reason': 'ระบุเหตุผลให้ลูกค้า',
+    'To check': 'รอตรวจสอบ',
+    'Credit waiting for approval': 'เครดิตรออนุมัติ',
+    'Sorted': 'แก้ไขแล้ว',
+    'Turned down': 'ปฏิเสธแล้ว',
+    'Send replacements': 'ส่งสินค้าทดแทน',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

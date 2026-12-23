@@ -1636,6 +1636,19 @@ allow update: if isStsbERPAdmin()
 .hasOnly(['status', 'approvedBy', 'approvedByName', 'decidedAt', 'decisionNote']);
 allow delete: if false;
 }
+match /stsb_shop_problems/{id} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow update: if isStsbERPAdmin()
+&& od().status == 'open'
+&& nd().status in ['accepted', 'rejected']
+&& chg()
+.hasOnly(['status', 'decisionNote', 'decidedBy', 'decidedByName', 'decidedAt', 'error'])
+&& nd().decidedBy == me()
+&& nd().get('decisionNote', '') is string
+&& nd().get('decisionNote', '').size() <= 300
+&& (nd().status == 'accepted' || nd().get('decisionNote', '').size() > 0);
+allow create, delete: if false;
+}
 match /stsb_credit_notes/{cnId} {
 allow read: if isStsbFinanceAdmin() || isStsbDirector() || isStsbSalesHead();
 allow write: if false;

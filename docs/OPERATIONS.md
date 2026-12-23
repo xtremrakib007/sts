@@ -1989,3 +1989,24 @@ These are set in the shop's **Admin → Settings → Delivery** (stfreshmart rep
 The choice shows on each item in the shop's Admin → Orders, and in the ERP order's notes ("If out of stock: …").
 
 Tests: `tests/shop-delivery-fee.test.js` here, and `tests/delivery-slots.test.mjs` in the shop.
+
+## 97. Online shop: problems reported on delivered orders
+
+Customers report damaged, missing, wrong, expired, short or poor-quality items
+from **Track your order → Report a problem** on the website, within 14 days of
+delivery, with up to 3 photos, and ask for a **credit** or **replacements**.
+
+1. Every 2 minutes, with the shop's other extras, new reports are copied into
+   `stsb_shop_problems` (code: `functions/shop-problems.js`, `_importShopProblems`).
+   Admins get a push; the customer sees "Being checked".
+2. **ERP → Returns → Problems reported on the online shop** shows the items,
+   reasons, photos and note. An ERP admin presses **Credit** / **Send
+   replacements**, or **✕** to turn it down with a reason the customer sees.
+3. **Credit:** a return `SP-<id>` is made (goods written off, not back into
+   stock). A **second admin** approves it as any return; its credit note
+   settles the report and the amount shows on the website.
+   **Replacements:** a free order `RPL-…` (prices 0, confirmed, no price check)
+   is made on the customer's account; plan its delivery like any order.
+4. The outcome shows on the website and goes to the customer on WhatsApp
+   (when WhatsApp is on). If the order or an item cannot be found in the ERP,
+   the report goes back to "To check" with the reason in red.

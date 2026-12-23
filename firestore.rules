@@ -2139,6 +2139,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Problems customers reported on online-shop orders (functions/shop-problems.js).
+    // Fetched from the shop by the server; an ERP admin accepts or turns one
+    // down, nothing else. A credit then needs a second admin (stsb_returns).
+    match /stsb_shop_problems/{id} {
+      allow read: if isStsbERPAdmin() || isStsbDirector();
+      allow update: if isStsbERPAdmin()
+        && resource.data.status == 'open'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'decisionNote', 'decidedBy', 'decidedByName', 'decidedAt', 'error'])
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.get('decisionNote', '') is string
+        && request.resource.data.get('decisionNote', '').size() <= 300
+        && (request.resource.data.status == 'accepted' || request.resource.data.get('decisionNote', '').size() > 0);
+      allow create, delete: if false;
+    }
+
     match /stsb_credit_notes/{cnId} {
       allow read: if isStsbFinanceAdmin() || isStsbDirector() || isStsbSalesHead();
       allow write: if false;
