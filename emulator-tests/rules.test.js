@@ -15,7 +15,7 @@ let env;
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-stfm',
-    firestore: { rules: fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8') },
+    firestore: { rules: fs.readFileSync(path.join(root, 'firestore.deploy.rules'), 'utf8') /* the copy Firebase gets: scripts/compact-rules.js */ },
     storage: { rules: fs.readFileSync(path.join(root, 'storage.rules'), 'utf8'), host: '127.0.0.1', port: 9199 },
   });
 });

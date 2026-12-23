@@ -1,0 +1,2691 @@
+// Made from firestore.rules by scripts/compact-rules.js (npm run rules). Do not edit: edit firestore.rules.
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+function chg() { return request.resource.data.diff(resource.data).affectedKeys(); }
+function nd() { return request.resource.data; }
+function od() { return resource.data; }
+function me() { return request.auth.uid; }
+function isSignedIn() {
+return request.auth != null;
+}
+function ud() {
+return exists(/databases/$(database)/documents/users/$(me()))
+? get(/databases/$(database)/documents/users/$(me())).data
+: {};
+}
+function pd() {
+return exists(/databases/$(database)/documents/portalUsers/$(me()))
+? get(/databases/$(database)/documents/portalUsers/$(me())).data
+: {};
+}
+function _otpRequired() {
+return (exists(/databases/$(database)/documents/config/subscription)
+&& get(/databases/$(database)/documents/config/subscription).data.get('adminOtp', false) == true)
+|| (exists(/databases/$(database)/documents/config/security)
+&& get(/databases/$(database)/documents/config/security).data.get('adminOtp', false) == true);
+}
+function _otpOk() {
+return request.auth != null
+&& (request.auth.token.get('otpAt', -1) == request.auth.token.auth_time || !_otpRequired());
+}
+function _isOwner(u)       { return ((u.get('role','') == 'admin' && u.get('isOwner', false) == true) || u.get('role','') == 'super_admin') && _otpOk(); }
+function _isAdmin(u)       { return (u.get('role','') == 'admin' || u.get('role','') == 'super_admin') && _otpOk(); }
+function _isSubAdmin(u)    { return u.get('role','') == 'sub_admin'; }
+function _isAdminOrSub(u)  { return u.get('role','') == 'sub_admin' || _isAdmin(u); }
+function _isSalesRep(u)    { return u.get('role','') == 'sales_rep'; }
+function _isDeliveryMan(u) { return u.get('role','') == 'delivery_man'; }
+function _priceStamped(fields) {
+return nd().get('updatedBy', '') == me()
+|| (resource != null && !chg().hasAny(fields));
+}
+function _isDriver(u)      { return u.get('role','') == 'driver'; }
+function _isDic(u)         { return u.get('role','') == 'dic'; }
+function _isCashier(u)     { return u.get('role','') == 'cashier'; }
+function _outletVisitCheckOut() {
+return od().createdBy == me()
+&& od().status == 'open'
+&& nd().status in ['closed', 'auto_closed']
+&& chg()
+.hasOnly(['status', 'checkOutAt', 'durationMin', 'outGps', 'outGpsError', 'outDistM', 'closeNote']);
+}
+function _isFieldUser(u)   { return u.get('role','') in ['sales_rep', 'delivery_man', 'driver', 'dic', 'cashier']; }
+function _inZone(u, zoneId)      { return _isOwner(u) || (u.get('zoneId','') != '' && zoneId != '' && u.get('zoneId','') == zoneId); }
+function _isZoneAdmin(u, zoneId) { return _isOwner(u) || (_isAdminOrSub(u) && u.get('zoneId','') != '' && zoneId != '' && u.get('zoneId','') == zoneId); }
+function _outletServerKeys() { return ['writtenOff', 'writtenOffAt', 'supplyStopped', 'supplyStopReason', 'supplyStoppedAt']; }
+function _outletWriteOffKept() {
+return resource == null
+? !nd().keys().hasAny(_outletServerKeys())
+: !chg().hasAny(_outletServerKeys());
+}
+function _payMoneyKeys() { return ['id', 'amount', 'mode', 'date', 'outletId', 'orderId', 'createdBy', 'source', 'paymentRef', 'chequeNo', 'awaitConfirm', 'payChannel']; }
+function _payServerKeys() { return ['erpStatus', 'erpStatusAt', 'erpReason', 'voidRequestStatus']; }
+function _payCreateClean() { return !nd().keys().hasAny(_payServerKeys().concat(['voidRequest'])); }
+function _payVoidRequestOk() {
+let vr = nd().voidRequest;
+return vr is map && vr.keys().hasOnly(['status', 'reason', 'by', 'byName', 'at'])
+&& vr.status == 'pending' && vr.by == me()
+&& vr.reason is string && vr.reason.size() > 0 && vr.reason.size() <= 200
+&& od().get('voidRequest', {}).get('status', '') != 'pending';
+}
+function _payAdminUpdateOk() {
+let k = chg();
+return !k.hasAny(_payMoneyKeys().concat(_payServerKeys())) && (!k.hasAny(['voidRequest']) || _payVoidRequestOk());
+}
+function _payOwnVoidRequest() {
+return od().get('createdBy', '') == me()
+&& chg().hasOnly(['voidRequest', 'updatedAt']) && _payVoidRequestOk();
+}
+function isPortalUser() {
+return isSignedIn() && exists(/databases/$(database)/documents/portalUsers/$(me()));
+}
+function isStfmUser() {
+return isSignedIn() && ud().get('role','') != '';
+}
+function isAnyActiveUser() { return isSignedIn(); }
+function _noUrgentQuote() {
+return !nd().keys().hasAny(['urgentState', 'urgentCharge', 'urgentTransporter', 'urgentVehicle', 'urgentCost', 'urgentNote', 'urgentQuotedAt', 'urgentQuotedBy', 'urgentQuotedByName', 'urgentRespondedAt', 'urgentDeclineReason', 'urgentSentAt', 'urgentSentBy', 'urgentSentByName', 'urgentWithdrawnReason']);
+}
+match /portalUsers/{uid} {
+allow read:   if isSignedIn() && (me() == uid || _isAdminOrSub(ud()));
+allow create: if isSignedIn() && me() == uid;
+allow update: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (
+me() == uid
+&& chg().hasOnly([
+'name','phone','company','address','fcmToken','lastSeen','updatedAt'
+])
+)
+);
+allow delete: if isSignedIn() && _isOwner(ud());
+}
+match /users/{uid} {
+allow read: if isSignedIn() && (
+_isOwner(ud())
+|| me() == uid
+|| (_isAdminOrSub(ud())
+&& ud().get('zoneId','') != ''
+&& od().get('zoneId','') == ud().get('zoneId',''))
+|| (_isDic(ud()) && od().get('role','') in ['delivery_man', 'driver'])
+);
+allow create: if isSignedIn() && (
+_isOwner(ud())
+|| (
+_isAdminOrSub(ud())
+&& ud().get('zoneId','') != ''
+&& nd().get('zoneId','') == ud().get('zoneId','')
+&& nd().get('isOwner', false) == false
+&& nd().get('role','') in ['sub_admin','sales_rep','delivery_man','driver','dic','cashier']
+&& (_isAdmin(ud()) || nd().get('role','') in ['sales_rep','delivery_man','driver','dic','cashier'])
+)
+);
+allow update: if isSignedIn()
+&& (nd().get('updatedBy', '') == od().get('updatedBy', '')
+|| nd().get('updatedBy', '') == me())
+&& (
+_isOwner(ud())
+|| (
+me() != uid
+&& _isAdminOrSub(ud())
+&& ud().get('zoneId','') != ''
+&& od().get('zoneId','') == ud().get('zoneId','')
+&& nd().get('zoneId','') == od().get('zoneId','')
+&& nd().get('isOwner', false) == od().get('isOwner', false)
+&& (_isAdmin(ud()) || nd().get('role','') == od().get('role',''))
+&& (!(nd().get('role','') in ['storeman', 'finance', 'head_of_accounts', 'accounts_assistant', 'hr_manager', 'support', 'warehouse_manager', 'purchase_manager', 'head_of_sales', 'director'])
+|| nd().get('role','') == od().get('role',''))
+&& nd().get('role','') != 'super_admin'
+&& od().get('role','') != 'super_admin'
+)
+|| (
+_isDic(ud())
+&& od().get('role','') in ['delivery_man', 'driver']
+&& chg().hasOnly(['deliveryClosedAt', 'deliveryClosedBy'])
+)
+|| (
+me() == uid
+&& chg().hasOnly([
+'fcmToken','lastSeen','pushEnabled','name','phone','avatar',
+'lastLat','lastLng','lastLocationAt','lastAccuracy',
+'locMode','locModeAt','locModeNote'
+])
+)
+);
+allow delete: if isSignedIn() && _isOwner(ud());
+}
+match /zones/{zoneId} {
+allow read:           if isAnyActiveUser();
+allow create, update: if isSignedIn() && _isOwner(ud());
+allow delete:         if isSignedIn() && _isOwner(ud());
+match /orders/{orderId} {
+allow read: if isSignedIn() && _inZone(ud(), zoneId);
+allow create: if isSignedIn()
+&& _inZone(ud(), zoneId)
+&& (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().createdBy == me()
+&& _noUrgentQuote();
+allow update: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId)
+|| (
+_isSalesRep(ud()) && _inZone(ud(), zoneId)
+&& od().createdBy == me()
+&& od().get('status', '') in ['Pending', 'Confirmed']
+&& od().get('invoiceNo', '') == ''
+&& od().get('erpStatus', '') in ['', 'pending']
+&& (
+chg()
+.hasOnly(['items','subtotal','total','notes','updatedAt','editedAt','editedBy','editedByName'])
+&& (od().get('priceHold', null) == null || od().priceHold.get('status', '') != 'pending')
+|| (
+nd().get('status', '') == 'Cancelled'
+&& nd().get('cancelledBy', '') == me()
+&& chg()
+.hasOnly(['status','cancelledAt','cancelledBy','cancelReason','updatedAt'])
+)
+)
+)
+|| (
+_isDeliveryMan(ud()) && _inZone(ud(), zoneId)
+&& od().deliveryManId == me()
+&& (
+(od().get('status', '') == 'Assigned'
+&& nd().get('status', '') == 'In Transit')
+|| (od().get('status', '') == 'In Transit'
+&& nd().get('status', '') in ['Delivered', 'Failed'])
+)
+&& chg()
+.hasOnly([
+'status','deliveryNote','updatedAt',
+'inTransitAt','inTransitBy',
+'deliveredAt','deliveredBy',
+'failureReason','failedAt','failedBy',
+'deliveryOutcome','partial','deliveredItems','deliveredTotal',
+'receiverName','hasProof',
+'paymentMethod','paymentAmount','paymentStatus','paymentAt',
+'paymentRef','chequeBank','chequeDate'
+])
+&& (
+!('inTransitBy' in nd())
+|| nd().inTransitBy == me()
+)
+&& (
+!('deliveredBy' in nd())
+|| nd().deliveredBy == me()
+)
+&& (
+!('failedBy' in nd())
+|| nd().failedBy == me()
+)
+)
+);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /outlets/{outletId} {
+allow read:   if isSignedIn() && (_isZoneAdmin(ud(), zoneId) || (_isFieldUser(ud()) && _inZone(ud(), zoneId)));
+allow create,
+update: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId)
+|| (_isSalesRep(ud()) && _inZone(ud(), zoneId))
+) && _outletWriteOffKept();
+allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+}
+match /collections/{colId} {
+allow read: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId) || _isFieldUser(ud()) && _inZone(ud(), zoneId)
+);
+allow create: if isSignedIn()
+&& _inZone(ud(), zoneId)
+&& (
+_isAdminOrSub(ud())
+|| (_isSalesRep(ud()) && nd().createdBy == me())
+|| (_isDeliveryMan(ud()) && nd().createdBy == me()
+&& nd().get('source', '') == 'delivery')
+)
+&& _payCreateClean();
+allow update: if isSignedIn() && (
+(_isZoneAdmin(ud(), zoneId) && _payAdminUpdateOk())
+|| (_inZone(ud(), zoneId) && _payOwnVoidRequest())
+);
+allow delete: if false;
+}
+match /products/{productId} {
+allow read:   if isSignedIn() && _inZone(ud(), zoneId);
+allow create,
+update: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /productOverrides/{productId} {
+allow read:  if isSignedIn() && _inZone(ud(), zoneId);
+allow create, update: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && _priceStamped(['price', 'ctnPrice', 'cost']);
+allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+}
+match /attendance/{recordId} {
+allow read: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId) || (_isFieldUser(ud()) && _inZone(ud(), zoneId))
+);
+allow create: if isSignedIn()
+&& _inZone(ud(), zoneId)
+&& nd().userId == me();
+allow update: if isSignedIn() && _inZone(ud(), zoneId) && (
+_isAdminOrSub(ud())
+|| (od().userId == me()
+&& nd().userId == od().userId
+&& chg()
+.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
+);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /visits/{visitId} {
+allow read: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId) || (_isSalesRep(ud()) && _inZone(ud(), zoneId))
+);
+allow create: if isSignedIn()
+&& _inZone(ud(), zoneId)
+&& (
+_isAdminOrSub(ud())
+|| (_isSalesRep(ud()) && nd().createdBy == me())
+);
+allow update: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /outletVisits/{visitId} {
+allow read: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId)
+|| (_inZone(ud(), zoneId) && od().createdBy == me())
+);
+allow create: if isSignedIn()
+&& _inZone(ud(), zoneId)
+&& (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().createdBy == me()
+&& nd().status == 'open';
+allow update: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId)
+|| (_inZone(ud(), zoneId) && _outletVisitCheckOut())
+);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /routes/{routeId} {
+allow read:   if isSignedIn() && _inZone(ud(), zoneId);
+allow create: if isSignedIn() && _inZone(ud(), zoneId)
+&& (_isAdminOrSub(ud()) || _isSalesRep(ud()))
+&& nd().createdBy == me();
+allow update: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId)
+|| (_isSalesRep(ud()) && _inZone(ud(), zoneId)
+&& od().repId == me()
+&& chg()
+.hasOnly(['name','description','days','updatedAt']))
+);
+allow delete: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+}
+match /broadcasts/{broadcastId} {
+allow read:  if isSignedIn() && _inZone(ud(), zoneId);
+allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+}
+match /targets/{targetId} {
+allow read: if isSignedIn() && (
+_isZoneAdmin(ud(), zoneId) || (_isFieldUser(ud()) && _inZone(ud(), zoneId))
+) || isStsbSalesHead() || isStsbERPAdmin();
+allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) || isStsbSalesHead() || isStsbERPAdmin();
+}
+match /deleteRequests/{reqId} {
+allow read:   if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+allow create: if isSignedIn() && _inZone(ud(), zoneId);
+allow update: if isSignedIn() && _isZoneAdmin(ud(), zoneId);
+allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
+}
+match /users/{uid} {
+allow read:   if isSignedIn() && (_isZoneAdmin(ud(), zoneId) || me() == uid);
+allow create,
+delete: if isSignedIn() && _isOwner(ud());
+allow update: if isSignedIn() && (
+_isOwner(ud())
+|| (
+me() == uid
+&& chg().hasOnly([
+'fcmToken','fcmUpdatedAt','lastSeen','pushEnabled',
+'lastLat','lastLng','lastLocationAt','lastAccuracy',
+'locMode','locModeAt','locModeNote'
+])
+)
+);
+}
+match /{subCol}/{docId} {
+allow read:  if isSignedIn() && _inZone(ud(), zoneId) && !(subCol in ['outlets', 'outletVisits']);
+allow write: if isSignedIn() && _isZoneAdmin(ud(), zoneId) && !(subCol in ['productOverrides', 'collections', 'outlets']);
+}
+}
+match /orders/{orderId} {
+allow read: if isSignedIn() && (
+_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isDic(ud()) || _isCashier(ud())
+|| stsbActive('head_of_sales') || stsbActive('director')
+|| _actingIn(od().get('discount', {}).get('atRole', ''), od().get('zoneId', ''))
+|| (_isDriver(ud()) && od().get('driverId', '') == me())
+|| (isPortalUser() && od().createdBy == me())
+);
+allow create: if isSignedIn() && (
+nd().createdBy == me()
+&& (isStfmUser() || isPortalUser())
+&& _noUrgentQuote()
+);
+allow update: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (
+od().get('discount', null) != null
+&& (((stsbActive('head_of_sales') || stsbActive('director')) && od().discount.get('atRole', '') == stsbProfile().get('role', ''))
+|| _actingIn(od().discount.get('atRole', ''), od().get('zoneId', '')))
+&& od().discount.get('status', '') == 'pending'
+&& od().get('createdBy', '') != me()
+&& chg()
+.hasOnly(['discount', 'status', 'total', 'erpHeld', 'approvedBy', 'approvedAt', 'approvedByName', 'updatedAt'])
+&& nd().discount.get('amount', 0) == od().discount.get('amount', 0)
+&& (
+(nd().discount.get('status', '') == 'rejected'
+&& nd().discount.get('decidedBy', '') == me())
+|| (nd().discount.get('status', '') == 'approved'
+&& nd().discount.get('decidedBy', '') == me()
+&& _chCovers('discount', od().discount.get('atRole', ''), od().discount.get('amount', 0)))
+|| (nd().discount.get('status', '') == 'pending'
+&& chg().hasOnly(['discount', 'updatedAt'])
+&& !_chCovers('discount', od().discount.get('atRole', ''), od().discount.get('amount', 0))
+&& _chPassed('discount', od().discount.get('atRole', ''), nd().discount.get('atRole', ''),
+od().discount.get('steps', []), nd().discount.get('steps', [])))
+)
+)
+|| (
+_isSalesRep(ud())
+&& od().createdBy == me()
+&& od().get('status', '') in ['Pending', 'Confirmed']
+&& od().get('invoiceNo', '') == ''
+&& od().get('erpStatus', '') in ['', 'pending']
+&& (
+chg()
+.hasOnly(['items','subtotal','total','notes','updatedAt','editedAt','editedBy','editedByName'])
+&& (od().get('priceHold', null) == null || od().priceHold.get('status', '') != 'pending')
+|| (
+nd().get('status', '') == 'Cancelled'
+&& nd().get('cancelledBy', '') == me()
+&& chg()
+.hasOnly(['status','cancelledAt','cancelledBy','cancelReason','updatedAt'])
+)
+)
+)
+|| (
+_isDeliveryMan(ud())
+&& od().deliveryManId == me()
+&& (
+(od().get('status', '') == 'Assigned'
+&& nd().get('status', '') == 'In Transit')
+|| (od().get('status', '') == 'In Transit'
+&& nd().get('status', '') in ['Delivered', 'Failed'])
+)
+&& chg()
+.hasOnly([
+'status','deliveryNote','updatedAt',
+'inTransitAt','inTransitBy',
+'deliveredAt','deliveredBy',
+'failureReason','failedAt','failedBy',
+'deliveryOutcome','partial','deliveredItems','deliveredTotal',
+'receiverName','hasProof',
+'paymentMethod','paymentAmount','paymentStatus','paymentAt',
+'paymentRef','chequeBank','chequeDate'
+])
+&& (
+!('inTransitBy' in nd())
+|| nd().inTransitBy == me()
+)
+&& (
+!('deliveredBy' in nd())
+|| nd().deliveredBy == me()
+)
+&& (
+!('failedBy' in nd())
+|| nd().failedBy == me()
+)
+)
+|| (
+isPortalUser()
+&& od().createdBy == me()
+&& chg()
+.hasOnly(['items','notes','updatedAt'])
+)
+);
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /outlets/{outletId} {
+allow read: if (isSignedIn() && (
+_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDic(ud()) || _isCashier(ud())
+|| isStsbFinance()
+|| isPortalUser()
+))
+|| isStsbDirector();
+allow create,
+update: if isSignedIn() && (
+_isAdminOrSub(ud()) || _isSalesRep(ud())
+|| (isPortalUser() && nd().createdBy == me())
+) && _outletWriteOffKept();
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /collections/{colId} {
+allow read: if isSignedIn() && (
+_isAdminOrSub(ud()) || _isSalesRep(ud()) || _isDeliveryMan(ud()) || _isCashier(ud()) || _isDic(ud())
+|| (isPortalUser() && od().createdBy == me())
+);
+allow create: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (_isSalesRep(ud()) && nd().createdBy == me())
+|| (_isDeliveryMan(ud()) && nd().createdBy == me()
+&& nd().get('source', '') == 'delivery')
+|| (isPortalUser() && nd().createdBy == me())
+) && _payCreateClean();
+allow update: if isSignedIn() && (
+(_isAdminOrSub(ud()) && _payAdminUpdateOk())
+|| _payOwnVoidRequest()
+|| (
+isPortalUser()
+&& od().createdBy == me()
+&& chg()
+.hasOnly(['notes','updatedAt','proofImage'])
+)
+);
+allow delete: if false;
+}
+match /products/{productId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isPortalUser() || isStsbFinance()) || isStsbDirector()
+|| isStsbSalesHead();
+allow create,
+update: if isSignedIn() && _isAdminOrSub(ud()) && _priceStamped(['price', 'ctnPrice', 'cost']);
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /promotions/{promoId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isStsbFinance());
+allow create, update: if isSignedIn() && _isAdmin(ud())
+&& nd().get('updatedBy', '') == me()
+&& nd().keys().hasOnly(['name', 'type', 'buyPid', 'buyQty', 'getPid', 'getQty', 'repeat', 'maxFree',
+'pct', 'startDate', 'endDate', 'outletIds', 'zoneIds', 'active', 'notes',
+'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().name is string && nd().name.size() > 0 && nd().name.size() <= 80
+&& nd().type in ['free_goods', 'discount']
+&& nd().buyPid is string && nd().buyPid.size() > 0
+&& nd().buyQty is int && nd().buyQty >= 1
+&& nd().get('pct', 0) is number && nd().get('pct', 0) >= 0 && nd().get('pct', 0) <= 90
+&& nd().get('outletIds', []) is list;
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+function _isWaSender(u) { return u.get('role','') == 'wa_sender' && u.get('status','active') == 'active'; }
+match /waOutbox/{msgId} {
+allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+allow update: if isSignedIn() && _isWaSender(ud())
+&& chg().hasOnly(['status', 'sentAt', 'error', 'attempts', 'lockedAt', 'waId']);
+allow create: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin())
+&& msgId.matches('test_[A-Za-z0-9_-]{6,60}')
+&& nd().keys().hasOnly(['to', 'text', 'event', 'status', 'attempts', 'createdAt', 'orderId', 'orderNo', 'outletName', 'requestedBy'])
+&& nd().event == 'test' && nd().status == 'pending' && nd().attempts == 0
+&& nd().to is string && nd().to.matches('601[0-9]{8,9}')
+&& nd().text is string && nd().text.size() <= 1000;
+allow delete: if false;
+}
+function waAgent() {
+return isStsbERPAdmin() || (isSignedIn() && stsbProfile().get('role', '') == 'support' && stsbProfile().get('status', 'active') == 'active');
+}
+match /waConversations/{phone} {
+allow read: if waAgent();
+allow update: if waAgent()
+&& chg().hasOnly(['unread', 'status', 'assignedTo', 'assignedToName', 'outletId', 'outletName', 'tags'])
+&& nd().get('status', 'open') in ['open', 'closed'];
+allow create, delete: if false;
+match /messages/{msgId} {
+allow read: if waAgent();
+allow write: if false;
+}
+match /notes/{noteId} {
+allow read: if waAgent();
+allow create: if waAgent() && nd().by == me()
+&& nd().keys().hasOnly(['text', 'by', 'byName', 'at'])
+&& nd().text is string && nd().text.size() > 0 && nd().text.size() <= 1000;
+allow update, delete: if false;
+}
+}
+match /payReminders/{outletId} {
+allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /waContacts/{phone} {
+allow read: if waAgent();
+allow create, update: if isStsbERPAdmin()
+&& nd().diff(resource == null ? {} : od()).affectedKeys().hasOnly(['optIn', 'promoOptOut', 'allOptOut', 'consentBy', 'consentAt', 'consentNote', 'name'])
+&& nd().consentBy == me();
+allow delete: if false;
+}
+match /stsb_wa_requests/{reqId} {
+allow read: if waAgent();
+allow create: if (waAgent() || (isStsbCashier() && nd().kind == 'invoice'))
+&& nd().by == me()
+&& nd().kind in ['reply', 'invoice']
+&& nd().keys().hasOnly(['kind', 'phone', 'text', 'invoiceId', 'by', 'byName', 'at'])
+&& nd().get('text', '') is string && nd().get('text', '').size() <= 4000;
+allow update, delete: if false;
+}
+match /stsb_wa_campaigns/{campId} {
+allow read: if waAgent();
+allow create: if isStsbERPAdmin() && nd().status == 'draft' && nd().createdBy == me();
+allow update: if isStsbERPAdmin()
+&& ((od().status == 'draft' && nd().status in ['draft', 'cancelled'])
+|| (od().status == 'draft' && nd().status == 'approved' && nd().approvedBy == me())
+|| (od().status == 'approved' && nd().status == 'cancelled'));
+allow delete: if isStsbERPAdmin() && od().status in ['draft', 'cancelled'];
+}
+match /waStatus/{docId} {
+allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+allow write: if isSignedIn() && _isWaSender(ud()) && docId == 'sender';
+}
+function shopChatFileOk(f) {
+return f is map && f.keys().hasOnly(['url', 'name', 'type', 'size', 'kind'])
+&& f.url is string && f.url.size() <= 2000
+&& f.url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[A-Za-z0-9._-]+/o/[^ ]+')
+&& f.name is string && f.name.size() > 0 && f.name.size() <= 120
+&& f.type is string && f.type.matches('image/(jpeg|png|webp|gif|heic|heif)|video/(mp4|quicktime|webm|3gpp)|audio/(mpeg|mp4|aac|ogg|webm|wav|x-m4a)|application/(pdf|zip|msword|vnd[.]ms-excel|vnd[.]ms-powerpoint|vnd[.]openxmlformats-officedocument[.](wordprocessingml[.]document|spreadsheetml[.]sheet|presentationml[.]presentation))|text/(plain|csv)')
+&& f.size is int && f.size > 0 && f.size <= 20 * 1024 * 1024
+&& f.kind in ['image', 'video', 'audio', 'doc'];
+}
+function shopChatCardOk(c) {
+return c is map && (
+(c.keys().hasOnly(['type']) && c.type == 'promotions')
+|| (c.keys().hasOnly(['type', 'id', 'name', 'imageUrl']) && c.type == 'product'
+&& c.id is string && c.id.matches('[A-Za-z0-9._-]{1,100}')
+&& c.name is string && c.name.size() > 0 && c.name.size() <= 200
+&& c.imageUrl is string && c.imageUrl.size() <= 2000
+&& (c.imageUrl == '' || c.imageUrl.matches('https://.+'))));
+}
+match /shopChats/{chatId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
+allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
+&& chg().hasOnly(['staffUnread', 'erpReadAt'])
+&& nd().staffUnread == false;
+allow create, delete: if false;
+match /messages/{msgId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport());
+allow create: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbSupport())
+&& nd().keys().hasOnly(['from', 'text', 'by', 'byUid', 'at', 'file', 'card'])
+&& nd().from == 'staff'
+&& nd().byUid == me()
+&& nd().text is string && nd().text.size() <= 1000
+&& (nd().text.size() > 0 || 'file' in nd() || 'card' in nd())
+&& (!('file' in nd()) || shopChatFileOk(nd().file))
+&& (!('card' in nd()) || shopChatCardOk(nd().card))
+&& nd().by is string && nd().by.size() <= 80;
+allow update, delete: if false;
+}
+}
+match /shopSignups/{uid} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+allow update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin())
+&& od().status == 'pending'
+&& chg()
+.hasOnly(['status', 'outletId', 'reason', 'decidedBy', 'decidedByName', 'decidedAt'])
+&& nd().decidedBy == me()
+&& (nd().status == 'rejected'
+|| (nd().status == 'approved' && nd().outletId is string
+&& nd().outletId.size() > 0));
+allow create, delete: if false;
+}
+match /waCatalog/{itemId} {
+allow read: if isSignedIn() && (_isWaSender(ud()) || _isOwner(ud()) || isStsbERPAdmin());
+allow update: if isSignedIn() && _isWaSender(ud())
+&& chg().hasOnly(['webProductId', 'webDirty', 'webSyncedAt', 'webError'])
+&& nd().webDirty == false;
+allow create, delete: if false;
+}
+match /waInbox/{msgId} {
+allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn() && _isWaSender(ud())
+&& msgId.matches('(order|text)_[A-Za-z0-9_-]{1,120}')
+&& nd().keys().hasOnly(['kind', 'from', 'jid', 'name', 'waId', 'at', 'status', 'note', 'lines', 'mediaPath', 'mime', 'fileName', 'mediaType', 'mediaError'])
+&& (!('mediaPath' in nd()) || (nd().mediaPath is string && nd().mediaPath.matches('wa_media/[0-9A-Za-z_-]+/[A-Za-z0-9_-]+[.][A-Za-z0-9]{1,5}')))
+&& nd().kind in ['order', 'text'] && nd().status == 'new'
+&& nd().from is string && nd().from.matches('[0-9]{0,15}')
+&& nd().jid is string && nd().jid.size() <= 80
+&& nd().name is string && nd().name.size() <= 120
+&& (!('lines' in nd()) || (nd().lines is list && nd().lines.size() <= 100))
+&& (!('note' in nd()) || (nd().note is string && nd().note.size() <= 1000));
+allow update, delete: if false;
+}
+match /stsb_wa_keys/{docId} {
+allow read: if false;
+allow create, update: if isStsbERPAdmin() && docId == 'cloud'
+&& nd().keys().hasOnly(['token', 'appSecret', 'verifyToken', 'updatedAt', 'updatedBy']);
+allow delete: if false;
+}
+match /productMinPrices/{productId} {
+allow read, delete: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create, update: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin()) && _priceStamped(['minPrice']);
+allow read: if isStsbFinance();
+}
+match /priceHistory/{id} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /discountLog/{id} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /attendance/{recordId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()));
+allow create: if isSignedIn()
+&& nd().userId == me();
+allow update: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (od().userId == me()
+&& nd().userId == od().userId
+&& chg()
+.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
+);
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /visits/{visitId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()));
+allow create: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (_isSalesRep(ud()) && nd().createdBy == me())
+);
+allow update: if isSignedIn() && _isAdminOrSub(ud());
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /outletVisits/{visitId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || od().createdBy == me());
+allow create: if isSignedIn()
+&& (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().createdBy == me()
+&& nd().status == 'open';
+allow update: if isSignedIn() && (_isAdminOrSub(ud()) || _outletVisitCheckOut());
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /routes/{routeId} {
+allow read:   if isAnyActiveUser();
+allow create: if isSignedIn()
+&& (_isAdminOrSub(ud()) || _isSalesRep(ud()))
+&& nd().createdBy == me();
+allow update: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (_isSalesRep(ud())
+&& od().repId == me()
+&& chg()
+.hasOnly(['name','description','days','updatedAt']))
+);
+allow delete: if isSignedIn() && _isAdminOrSub(ud());
+}
+match /broadcasts/{broadcastId} {
+allow read:  if isAnyActiveUser();
+allow write: if isSignedIn() && _isAdminOrSub(ud());
+}
+match /targets/{targetId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()))
+|| isStsbSalesHead() || isStsbDirector() || isStsbERPAdmin();
+allow write: if isSignedIn() && _isAdminOrSub(ud()) || isStsbSalesHead() || isStsbERPAdmin();
+}
+match /deleteRequests/{reqId} {
+allow read: if isSignedIn() && _isAdminOrSub(ud());
+allow create: if isSignedIn()
+&& isStfmUser()
+&& nd().get('requestedBy', '') == me()
+&& nd().get('status', '') == 'pending'
+&& nd().get('itemType', '') in [
+'outlet', 'order', 'collection', 'product', 'route', 'broadcast'
+]
+&& nd().get('reason', '') is string
+&& nd().get('reason', '').size() > 0
+&& (
+_isOwner(ud())
+|| !('zoneId' in ud())
+|| ud().get('zoneId', '') == ''
+|| nd().get('_zoneId', ud().get('zoneId', '')) == ud().get('zoneId', '')
+);
+allow update: if isSignedIn() && _isAdminOrSub(ud());
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /deviceApprovalRequests/{requestId} {
+allow create: if isSignedIn();
+allow read:   if isSignedIn() && (
+_isAdminOrSub(ud()) || me() == od().uid
+);
+allow update: if isSignedIn() && _isAdminOrSub(ud());
+allow delete: if isSignedIn() && _isAdmin(ud());
+}
+match /deviceApprovals/{uid}/devices/{deviceId} {
+allow read:  if isSignedIn() && (me() == uid || _isAdminOrSub(ud()));
+allow create: if isSignedIn() && me() == uid;
+allow update: if isSignedIn() && (
+_isAdminOrSub(ud())
+|| (
+me() == uid
+&& !chg()
+.hasAny(['status','approvedBy','approvedAt','rejectedBy','rejectedAt'])
+)
+);
+allow delete: if isSignedIn() && _isAdminOrSub(ud());
+}
+function _secPolicyOk(d) {
+return d.keys().hasOnly(['idleMinutes', 'adminOtp', 'minPasswordLength', 'ipAllow', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& d.idleMinutes in [0, 5, 10, 15, 30, 60, 120, 240, 480]
+&& d.adminOtp is bool
+&& d.minPasswordLength is int && d.minPasswordLength >= 8 && d.minPasswordLength <= 64
+&& d.ipAllow is list && d.ipAllow.size() <= 50
+&& d.updatedBy == me() && d.updatedAt is string;
+}
+match /signins/{id} {
+allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /signinFails/{id} {
+allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /securityStatus/{id} {
+allow read: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin());
+allow write: if false;
+}
+match /config/{docId} {
+allow read:  if isSignedIn() && (docId == 'webPush' || _isAdminOrSub(ud()) || _isFieldUser(ud()));
+allow write: if isSignedIn() && _isOwner(ud()) && !(docId in ['subscription', 'security']);
+allow read: if isSignedIn() && docId == 'security';
+allow write: if isSignedIn() && docId == 'security' && (_isOwner(ud()) || isStsbERPAdmin()) && _secPolicyOk(nd());
+allow read: if isSignedIn() && docId in ['featureAccess', 'coldChain', 'subscription', 'mustSell'];
+allow write: if isSignedIn() && docId == 'featureAccess' && (_isAdmin(ud()) || isStsbERPAdmin())
+&& nd().keys().hasOnly(['coldChain', 'freeGoods', 'updatedBy', 'updatedAt']);
+allow write: if isSignedIn() && docId == 'mustSell' && (_isAdmin(ud()) || isStsbERPAdmin())
+&& nd().keys().hasOnly(['items', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().items is list && nd().items.size() <= 40
+&& nd().updatedBy == me();
+}
+function featureOk(f, defaults) {
+let fa = exists(/databases/$(database)/documents/config/featureAccess)
+? get(/databases/$(database)/documents/config/featureAccess).data : {};
+let s = fa.get(f, {});
+return !(me() in s.get('blocked', []))
+&& (me() in s.get('users', [])
+|| ud().get('role', '') in s.get('roles', defaults)
+|| stsbProfile().get('role', '') in s.get('roles', defaults));
+}
+match /settings/{docId} {
+allow read:  if isSignedIn() && _isAdminOrSub(ud());
+allow write: if isSignedIn() && _isOwner(ud());
+}
+match /fcmTokens/{uid} {
+allow read:   if isSignedIn() && (_isAdminOrSub(ud()) || me() == uid);
+allow create,
+update: if isSignedIn() && me() == uid;
+allow delete: if isSignedIn() && (_isOwner(ud()) || me() == uid);
+}
+match /admin_notifications/{id} {
+allow create: if isSignedIn() && _isAdminOrSub(ud());
+allow read:   if isSignedIn() && _isAdminOrSub(ud());
+allow update: if isSignedIn() && _isAdminOrSub(ud());
+}
+match /notification_history/{id} {
+allow read:   if isSignedIn() && _isAdminOrSub(ud());
+allow create: if isSignedIn() && _isAdminOrSub(ud());
+allow update,
+delete: if isSignedIn() && _isOwner(ud());
+}
+match /pushQueue/{docId} {
+allow create: if false;
+allow read, update: if isSignedIn() && _isAdminOrSub(ud());
+allow delete: if isSignedIn() && _isOwner(ud());
+}
+match /van_stock/{vanId} {
+allow read: if isSignedIn() && (od().get('assignedTo', '') == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+allow write: if false;
+}
+match /van_loads/{loadId} {
+allow read: if isSignedIn() && (od().get('assignedTo', '') == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+allow update: if isSignedIn() && od().get('assignedTo', '') == me()
+&& od().get('receivedAt', null) == null
+&& nd().receivedBy == me()
+&& chg().hasOnly(['receivedAt', 'receivedBy', 'receivedNote']);
+allow create, delete: if false;
+}
+match /van_counts/{countId} {
+allow read: if isSignedIn() && (od().get('countedBy', '') == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr());
+allow create: if isSignedIn()
+&& nd().countedBy == me()
+&& nd().status == 'submitted'
+&& get(/databases/$(database)/documents/van_stock/$(nd().vanId)).data.get('assignedTo', '') == me()
+&& nd().keys().hasOnly(['vanId', 'counted', 'note', 'status', 'countedBy', 'countedByName', 'createdAt'])
+&& nd().counted is map && nd().counted.size() <= 200
+&& nd().get('note', '').size() <= 300;
+allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& od().status == 'pending_receipt'
+&& nd().status in ['received', 'rejected']
+&& nd().decidedBy == me()
+&& chg().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote']);
+allow delete: if false;
+}
+match /coldChecks/{id} {
+allow read: if isSignedIn() && (od().by == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbDic() || isStsbStoreman());
+allow create: if isSignedIn()
+&& featureOk('coldChain', ['storeman', 'warehouse_manager'])
+&& nd().by == me()
+&& nd().keys().hasOnly(['date', 'at', 'by', 'byName', 'zoneId', 'frozenTemp', 'chilledTemp',
+'vehicleNo', 'note', 'need', 'photo', 'gps', 'forDriver', 'forDriverName'])
+&& nd().date is string && nd().at is string
+&& (nd().get('frozenTemp', null) == null || nd().frozenTemp is number)
+&& (nd().get('chilledTemp', null) == null || nd().chilledTemp is number)
+&& nd().photo is string && nd().photo.size() > 0 && nd().photo.size() < 400000
+&& nd().get('note', '').size() <= 300;
+allow update, delete: if false;
+}
+match /shelfChecks/{id} {
+allow read: if isSignedIn() && (od().createdBy == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn()
+&& (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().createdBy == me()
+&& nd().keys().hasOnly(['outletId', 'outletName', 'outletVisitId', 'zoneId', 'area', 'date', 'at',
+'closed', 'items', 'competitors', 'note', 'photos', 'gps', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().outletVisitId is string
+&& nd().at is string
+&& nd().items is list && nd().items.size() <= 60
+&& nd().competitors is list && nd().competitors.size() <= 30
+&& nd().photos is list && nd().photos.size() > 0 && nd().photos.size() <= 40
+&& nd().get('note', '').size() <= 500;
+allow update, delete: if false;
+}
+match /shelfCheckPhotos/{id} {
+allow read: if isSignedIn() && (od().createdBy == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn()
+&& (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().createdBy == me()
+&& nd().keys().hasOnly(['checkId', 'outletId', 'kind', 'comp', 'photo', 'createdBy', 'createdAt'])
+&& nd().kind in ['shelf', 'promo']
+&& nd().checkId is string
+&& nd().photo is string && nd().photo.size() < 400000;
+allow update, delete: if false;
+}
+match /field_returns/{id} {
+allow read: if isSignedIn() && (od().requestedBy == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn()
+&& nd().requestedBy == me()
+&& nd().status == 'submitted'
+&& nd().keys().hasOnly(['orderDocId', 'orderNo', 'outletId', 'outletName', 'zoneId', 'lines',
+'reason', 'note', 'photo', 'gps', 'requestedBy', 'requestedByName', 'status', 'createdAt'])
+&& nd().orderDocId is string && nd().orderDocId.size() > 0
+&& nd().lines is list && nd().lines.size() > 0 && nd().lines.size() <= 100
+&& nd().reason is string && nd().reason.size() > 0 && nd().reason.size() <= 300
+&& nd().get('note', '').size() <= 300
+&& nd().get('photo', '').size() < 400000;
+allow update, delete: if false;
+}
+match /outletFeedback/{id} {
+allow read: if (isSignedIn() && (od().by == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin()))
+|| isStsbSalesHead();
+allow create: if isSignedIn()
+&& ud().get('role', '') in ['sales_rep', 'sub_admin', 'admin']
+&& nd().by == me()
+&& nd().keys().hasOnly(['outletId', 'outletName', 'area', 'outletVisitId', 'rating', 'kind', 'good', 'bad',
+'text', 'product', 'date', 'at', 'by', 'byName', 'zoneId'])
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().rating is int && nd().rating >= 1 && nd().rating <= 5
+&& nd().kind in ['general', 'praise', 'complaint', 'product_request', 'suggestion']
+&& nd().good is list && nd().good.size() <= 10
+&& nd().bad is list && nd().bad.size() <= 10
+&& nd().text is string && nd().text.size() <= 500
+&& nd().product is string && nd().product.size() <= 120;
+allow update: if isSignedIn() && (isStsbERPAdmin() || _isAdminOrSub(ud()))
+&& od().get('followUp', false) == true
+&& nd().status == 'resolved'
+&& nd().resolvedBy == me()
+&& chg()
+.hasOnly(['status', 'resolvedBy', 'resolvedByName', 'resolvedAt', 'resolution']);
+allow delete: if false;
+}
+match /freezers/{id} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isSalesRep(ud()) || isStsbERPAdmin());
+allow create, update: if isSignedIn() && (isStsbERPAdmin() || _isAdmin(ud()))
+&& nd().serialNo is string && nd().serialNo.size() > 0 && nd().serialNo.size() <= 40
+&& nd().status in ['at_outlet', 'in_store', 'repair', 'lost', 'retired']
+&& nd().condition in ['good', 'needs_repair', 'broken']
+&& (nd().status != 'at_outlet' || (nd().outletId is string && nd().outletId.size() > 0));
+allow delete: if false;
+}
+match /freezerChecks/{id} {
+allow read: if isSignedIn() && (od().by == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn()
+&& ud().get('role', '') in ['sales_rep', 'sub_admin', 'admin']
+&& nd().by == me()
+&& nd().keys().hasOnly(['freezerId', 'serialNo', 'outletId', 'outletName', 'outletVisitId', 'present', 'working',
+'ourStockOnly', 'clean', 'temp', 'note', 'photo', 'lat', 'lng', 'date', 'at', 'by', 'byName', 'zoneId'])
+&& nd().freezerId is string && nd().freezerId.size() > 0
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().present is bool
+&& nd().note is string && nd().note.size() <= 300
+&& nd().photo is string && nd().photo.size() < 400000
+&& (nd().present == false || nd().photo.size() > 0)
+&& exists(/databases/$(database)/documents/freezers/$(nd().freezerId))
+&& get(/databases/$(database)/documents/freezers/$(nd().freezerId)).data.get('outletId', '') == nd().outletId;
+allow update, delete: if false;
+}
+match /routeRequests/{id} {
+allow read: if isSignedIn() && (od().repId == me() || _isAdminOrSub(ud()));
+allow create: if isSignedIn()
+&& _isSalesRep(ud())
+&& nd().repId == me()
+&& nd().status == 'pending'
+&& nd().keys().hasOnly(['repId', 'repName', 'zoneId', 'date', 'routeId', 'routeName',
+'outletIds', 'outletNames', 'reason', 'status', 'at'])
+&& nd().date is string && nd().date.size() == 10
+&& nd().routeId is string && nd().routeId.size() <= 200
+&& nd().outletIds is list && nd().outletIds.size() <= 30
+&& (nd().routeId.size() > 0 || nd().outletIds.size() > 0)
+&& nd().reason is string && nd().reason.size() >= 3 && nd().reason.size() <= 200;
+allow update: if isSignedIn() && _isAdminOrSub(ud())
+&& od().status == 'pending'
+&& nd().status in ['approved', 'rejected']
+&& nd().decidedBy == me()
+&& chg().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'note']);
+allow delete: if isSignedIn() && (_isAdmin(ud()) || (od().repId == me() && od().status == 'pending'));
+}
+match /cashHandovers/{id} {
+allow read: if isSignedIn() && (od().by == me()
+|| _isAdminOrSub(ud()) || _isCashier(ud()) || _isDic(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn()
+&& (_isDeliveryMan(ud()) || _isSalesRep(ud()))
+&& nd().by == me()
+&& nd().status == 'submitted'
+&& nd().keys().hasOnly(['date', 'lines', 'collected', 'expenses', 'expensesTotal', 'expected', 'declared', 'note',
+'status', 'at', 'by', 'byName', 'zoneId', 'denoms', 'counted', 'report'])
+&& (!('denoms' in nd()) || (nd().denoms is list && nd().denoms.size() <= 10))
+&& (!('report' in nd()) || nd().report is map)
+&& nd().date is string && nd().date.size() == 10
+&& nd().lines is list && nd().lines.size() <= 200
+&& nd().expenses is list && nd().expenses.size() <= 10
+&& nd().declared is number && nd().declared >= 0
+&& nd().note is string && nd().note.size() <= 300;
+allow update: if isSignedIn() && (_isCashier(ud()) || _isDic(ud()) || _isAdmin(ud()) || isStsbERPAdmin())
+&& od().status == 'submitted'
+&& od().by != me()
+&& nd().status in ['ok', 'short', 'over']
+&& nd().received is number && nd().received >= 0
+&& nd().confirmedBy == me()
+&& nd().get('cashierNote', '').size() <= 300
+&& chg()
+.hasOnly(['status', 'received', 'diff', 'cashierNote', 'confirmedBy', 'confirmedByName', 'confirmedAt', 'receivedDenoms', 'chequesReceived'])
+&& (!('receivedDenoms' in nd()) || (nd().receivedDenoms is list && nd().receivedDenoms.size() <= 10));
+allow update: if isSignedIn() && (_isAdmin(ud()) || isStsbERPAdmin())
+&& od().status == 'short'
+&& nd().status == 'resolved'
+&& nd().resolution in ['paid_back', 'salary', 'found', 'written_off']
+&& nd().resolvedBy == me()
+&& nd().get('resolutionNote', '').size() <= 300
+&& chg()
+.hasOnly(['status', 'resolution', 'resolutionNote', 'resolvedBy', 'resolvedByName', 'resolvedAt']);
+allow delete: if false;
+}
+match /freeGoods/{id} {
+allow read: if (isSignedIn() && (od().by == me()
+|| _isAdminOrSub(ud()) || isStsbERPAdmin()))
+|| isStsbSalesHead();
+allow create: if isSignedIn()
+&& featureOk('freeGoods', ['sales_rep', 'sub_admin', 'admin'])
+&& nd().by == me()
+&& nd().status == 'submitted'
+&& nd().keys().hasOnly(['outletId', 'outletName', 'type', 'lines', 'value', 'note', 'photo', 'gps',
+'date', 'month', 'at', 'overBudget', 'by', 'byName', 'zoneId', 'status'])
+&& nd().type in ['sample', 'display', 'promo', 'goodwill']
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().lines is list && nd().lines.size() > 0 && nd().lines.size() <= 30
+&& nd().value is number && nd().value >= 0
+&& nd().get('note', '').size() <= 300
+&& nd().get('photo', '').size() < 400000;
+allow update: if isSignedIn() && (isStsbERPAdmin() || _isAdminOrSub(ud()))
+&& od().status == 'submitted'
+&& od().by != me()
+&& nd().status in ['approved', 'rejected']
+&& nd().decidedBy == me()
+&& chg()
+.hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote', 'stockPosted']);
+allow delete: if false;
+}
+match /deliveryProofs/{orderDocId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || od().deliveredBy == me());
+allow create: if isSignedIn()
+&& (_isDeliveryMan(ud()) || _isAdminOrSub(ud()))
+&& nd().deliveredBy == me()
+&& nd().get('photo', '').size() < 400000
+&& nd().get('signature', '').size() < 100000;
+allow update, delete: if false;
+}
+function _signedReader(d) {
+return _isAdminOrSub(ud()) || _isCashier(ud()) || _isDic(ud()) || isStsbFinanceAdmin()
+|| ud().get('role', '') in ['head_of_sales', 'director', 'super_admin']
+|| d.by == me()
+|| (_isSalesRep(ud()) && d.get('repId', '') == me())
+|| (_isSalesRep(ud()) && d.zoneId != null && d.zoneId == ud().get('zoneId', ''));
+}
+function _signedOffice() {
+return _isAdminOrSub(ud()) || _isDic(ud()) || _isCashier(ud()) || isStsbFinanceAdmin();
+}
+function _signedPath(orderDocId) { return /databases/$(database)/documents/signedInvoices/$(orderDocId); }
+match /signedInvoices/{orderDocId} {
+allow read: if isSignedIn() && _signedReader(od());
+allow create: if isSignedIn()
+&& (_isDeliveryMan(ud()) || _signedOffice())
+&& nd().by == me()
+&& nd().orderDocId == orderDocId
+&& nd().keys().hasOnly(['orderId', 'orderDocId', 'outletId', 'outletName', 'total', 'due', 'missing',
+'reason', 'by', 'byName', 'at', 'source', 'zoneId', 'lat', 'lng', 'repId'])
+&& nd().get('repId', '') is string
+&& nd().missing is bool
+&& nd().reason is string && nd().reason.size() <= 200
+&& (nd().missing
+? nd().reason.size() > 0
+: existsAfter(/databases/$(database)/documents/signedInvoices/$(orderDocId)/files/photo))
+&& nd().source in ['delivery', 'office'];
+allow update: if isSignedIn() && _signedOffice()
+&& od().missing == true
+&& nd().missing == false
+&& nd().addedBy == me()
+&& existsAfter(/databases/$(database)/documents/signedInvoices/$(orderDocId)/files/photo)
+&& chg().hasOnly(['missing', 'addedBy', 'addedByName', 'addedAt']);
+allow delete: if false;
+match /files/{fileId} {
+allow read: if isSignedIn() && fileId == 'photo' && _signedReader(get(_signedPath(orderDocId)).data);
+allow create: if isSignedIn() && fileId == 'photo'
+&& (_isDeliveryMan(ud()) || _signedOffice())
+&& nd().keys().hasOnly(['photo', 'by', 'at'])
+&& nd().by == me()
+&& nd().photo is string
+&& nd().photo.size() > 100 && nd().photo.size() <= 450000
+&& getAfter(_signedPath(orderDocId)).data.missing == false;
+allow update, delete: if false;
+}
+}
+match /collectionSlips/{colId} {
+allow read: if isSignedIn() && (_signedOffice() || od().by == me());
+allow create: if isSignedIn()
+&& (_isSalesRep(ud()) || _isDeliveryMan(ud()) || _isAdminOrSub(ud()))
+&& nd().keys().hasOnly(['photo', 'colId', 'outletId', 'zoneId', 'by', 'byName', 'at'])
+&& nd().by == me()
+&& nd().colId == colId
+&& nd().photo is string
+&& nd().photo.size() > 100
+&& nd().photo.size() <= 450000
+&& nd().photo.matches('^data:image/.*');
+allow update, delete: if false;
+}
+match /error_log/{entryId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || isStsbERPAdmin());
+allow create: if isSignedIn() && (isStfmUser() || stsbProfile().get('role', '') != '')
+&& nd().keys().hasOnly(['kind','message','stack','page','appVersion','platform','userAgent',
+'userId','userName','userRole','timestamp','ts_client','ref','app','code'])
+&& nd().get('userId', '') == me()
+&& nd().get('kind', '') in ['error','promise','console','toast','load']
+&& nd().get('ref', '') is string && nd().get('ref', '').size() <= 12
+&& nd().get('code', '') is string && nd().get('code', '').size() <= 60
+&& nd().get('message', '') is string
+&& nd().get('message', '').size() <= 1000
+&& nd().get('stack', '') is string
+&& nd().get('stack', '').size() <= 2000
+&& nd().get('timestamp', null) is timestamp;
+allow update: if false;
+allow delete: if isSignedIn() && _isOwner(ud());
+}
+match /audit_trail/{entryId} {
+allow read: if isSignedIn() && (_isOwner(ud()) || isStsbERPAdmin()
+|| (isStsbDirector() && od().get('kind', '') in ['user', 'erp_user']));
+allow write: if false;
+}
+match /audit_log/{entryId} {
+allow read: if isSignedIn() && _isAdminOrSub(ud());
+allow create: if isSignedIn() && isStfmUser()
+&& nd().keys().hasOnly(['action','userId','userName','userRole','details','timestamp','ts_client'])
+&& nd().get('action', '') is string
+&& nd().get('action', '').size() > 0
+&& nd().get('userId', '') == me()
+&& nd().get('userName', '') is string
+&& nd().get('userRole', '') is string
+&& nd().get('details', {}) is map
+&& nd().get('timestamp', null) is timestamp
+&& nd().get('ts_client', 0) is number;
+allow update, delete: if false;
+}
+function stsbProfile() {
+return exists(/databases/$(database)/documents/stsb_users/$(me()))
+? get(/databases/$(database)/documents/stsb_users/$(me())).data
+: ud();
+}
+function isStsbERPAdmin() {
+return isSignedIn() && (
+_isOwner(stsbProfile()) || (stsbProfile().get('role', '') == 'super_admin' && _otpOk())
+);
+}
+function isStsbStoreman() {
+return isSignedIn()
+&& stsbProfile().get('role', '') == 'storeman'
+&& stsbProfile().get('status', 'active') == 'active';
+}
+function stsbActive(role) {
+return isSignedIn() && stsbProfile().get('role', '') == role
+&& stsbProfile().get('status', 'active') == 'active';
+}
+function isStsbDic() { return stsbActive('dic'); }
+function isStsbCashier() { return stsbActive('cashier'); }
+function isStsbFinance() {
+return isSignedIn() && stsbProfile().get('role', '') in ['finance', 'head_of_accounts', 'accounts_assistant']
+&& stsbProfile().get('status', 'active') == 'active';
+}
+function isStsbAcctAsst() { return stsbActive('accounts_assistant'); }
+function isStsbDirector() { return stsbActive('director'); }
+function isStsbSalesHead() { return stsbActive('head_of_sales'); }
+function isStsbHr() { return stsbActive('hr_manager'); }
+function isStsbSupport() { return stsbActive('support'); }
+function isStsbWarehouseMgr() { return stsbActive('warehouse_manager'); }
+function isStsbPurchaseMgr() { return stsbActive('purchase_manager'); }
+function isStsbFinanceAdmin() { return isStsbERPAdmin() || isStsbFinance(); }
+function isStsbHrAdmin() { return isStsbERPAdmin() || isStsbHr(); }
+function isStsbStaff() { return isStsbERPAdmin() || isStsbStoreman() || isStsbDic() || isStsbWarehouseMgr() || isStsbPurchaseMgr(); }
+function _apCfg() {
+return exists(/databases/$(database)/documents/stsb_config/approvals)
+? get(/databases/$(database)/documents/stsb_config/approvals).data : {};
+}
+function _apFinanceKind(kind) { return kind in ['supplier_bill', 'supplier_payment', 'expense', 'journal', 'credit_limit', 'purchase_order']; }
+function _chArea(kind) {
+return kind == 'discount' ? 'sales' : (kind == 'stock' ? 'warehouse' : (kind in ['leave', 'claim', 'overtime', 'advance'] ? 'hr' : 'finance'));
+}
+function _chNextMap(kind) {
+return _chArea(kind) == 'finance'
+? {'accounts_assistant': 'finance', 'finance': 'head_of_accounts', 'head_of_accounts': 'director', 'director': 'super_admin'}
+: (_chArea(kind) == 'sales'
+? {'sales_rep': 'sub_admin', 'sub_admin': 'head_of_sales', 'head_of_sales': 'director', 'director': 'super_admin'}
+: (_chArea(kind) == 'hr'
+? {'sub_admin': 'hr_manager', 'warehouse_manager': 'hr_manager', 'head_of_accounts': 'hr_manager', 'head_of_sales': 'hr_manager', 'hr_manager': 'director', 'director': 'super_admin'}
+: {'storeman': 'warehouse_manager', 'warehouse_manager': 'director', 'director': 'super_admin'}));
+}
+function _chDeciders(kind) {
+return _chArea(kind) == 'finance' ? ['finance', 'head_of_accounts', 'director']
+: (_chArea(kind) == 'sales' ? ['sub_admin', 'head_of_sales', 'director'] : ['warehouse_manager', 'director']);
+}
+function _chNext(kind, role) { return _chNextMap(kind).get(role, ''); }
+function _chRole() { return isSignedIn() ? _chRoleOf(stsbProfile()) : ''; }
+function _chRoleOf(p) {
+return _isOwner(p) ? 'super_admin' : (p.get('status', 'active') == 'active' ? p.get('role', '') : '');
+}
+function _actPath(at) { return /databases/$(database)/documents/stsb_acting/$(me() + '_' + at); }
+function _acting(at) {
+return isSignedIn() && at is string && at != '' && at != 'super_admin' && exists(_actPath(at))
+&& get(_actPath(at)).data.startMs <= request.time.toMillis() && request.time.toMillis() < get(_actPath(at)).data.endMs;
+}
+function _actingIn(at, zone) {
+return _acting(at) && (at != 'sub_admin' || get(_actPath(at)).data.get('zoneId', '') == zone);
+}
+function _chStart(kind, me) { return _chNextMap(kind).get(me, _chDeciders(kind)[0]); }
+function _chDefault(kind) { return kind == 'write_off' ? 0 : -1; }
+function _chCovers(kind, role, amt) {
+let l = _apCfg().get(kind, {}).get('limits', {}).get(role, _chDefault(kind));
+return role == 'super_admin'
+|| (role in _chDeciders(kind) && (l == -1 || (l is number && l >= 0 && amt <= l)));
+}
+function _chMay(kind, me, atRole, requester) {
+return (me != '' || _acting(atRole))
+&& (requester != me() || (me == 'super_admin' && stsbProfile().get('isOwner', false) == true))
+&& (me == 'super_admin' || (atRole == '' ? me in _chDeciders(kind) : (me == atRole || (atRole != 'sub_admin' && _acting(atRole)))));
+}
+function _chFinal(kind, me, atRole, amt) { return me == 'super_admin' || atRole == '' || _chCovers(kind, atRole, amt); }
+function _chDecideOk(kind, atRole, requester, amt, approve) {
+let me = _chRole();
+return _chMay(kind, me, atRole, requester) && (!approve || _chFinal(kind, me, atRole, amt));
+}
+function _chPassOk(kind, atRole, requester, amt, oSteps, nAt, nSteps) {
+let me = _chRole();
+return _chMay(kind, me, atRole, requester) && !_chFinal(kind, me, atRole, amt) && _chPassed(kind, atRole, nAt, oSteps, nSteps);
+}
+function _chPassed(kind, oAt, nAt, oSteps, nSteps) {
+return oAt != '' && nAt == _chNext(kind, oAt) && nAt != ''
+&& nSteps is list && nSteps.size() == oSteps.size() + 1 && nSteps.size() <= 6
+&& nSteps == oSteps.concat([nSteps[oSteps.size()]])
+&& nSteps[oSteps.size()].get('by', '') == me()
+&& nSteps[oSteps.size()].get('role', '') == oAt;
+}
+function _apDirectOk(kind, amt) {
+return !isStsbAcctAsst() && (_chCovers(kind, _chRole(), amt) || _apOwnOk(kind, amt));
+}
+function _apOwnOk(kind, amt) {
+let l = _apCfg().get(kind, {}).get('limits', {}).get('purchase_manager', 0);
+return kind == 'purchase_order' && _chRole() == 'purchase_manager'
+&& (l == -1 || (l is number && l >= 0 && amt <= l));
+}
+function _apPendingOk(kind, a) {
+return a.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps'])
+&& a.status == 'pending' && a.requestedBy == me()
+&& a.get('atRole', '') == _chStart(kind, _chRole()) && a.get('steps', []) == [];
+}
+function _apCreateOk(kind, amt) {
+let a = nd().get('approval', null);
+return amt is number && (a == null ? _apDirectOk(kind, amt) : _apPendingOk(kind, a));
+}
+function _apDecision(kind, amt) {
+let o = od().get('approval', null);
+let n = nd().get('approval', null);
+return o != null && n != null && o.get('status', '') == 'pending'
+&& n.keys().hasOnly(['status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps', 'decidedBy', 'decidedByName', 'decidedAt', 'note'])
+&& n.requestedBy == o.requestedBy && n.get('requestedAt', '') == o.get('requestedAt', '')
+&& chg().hasOnly(['approval', 'status', 'updatedAt'])
+&& _apDecided(kind, amt, o, n, o.get('atRole', ''), _chRole());
+}
+function _apDecided(kind, amt, o, n, at, me) {
+return _chMay(kind, me, at, o.requestedBy)
+&& (
+(n.get('status', '') in ['approved', 'rejected']
+&& n.get('atRole', '') == at && n.get('steps', []) == o.get('steps', [])
+&& n.decidedBy == me()
+&& (n.status == 'approved' ? _chFinal(kind, me, at, amt) : (n.get('note', '') is string && n.get('note', '').size() > 0))
+&& (nd().get('status', '') == od().get('status', '')
+|| (n.status == 'rejected' && nd().status == 'void')
+|| (kind == 'purchase_order' && nd().get('status', '') == (n.status == 'approved' ? 'ordered' : 'cancelled'))))
+|| (n.get('status', '') == 'pending' && !_chFinal(kind, me, at, amt)
+&& !n.keys().hasAny(['decidedBy', 'decidedByName', 'decidedAt', 'note'])
+&& _chPassed(kind, at, n.get('atRole', ''), o.get('steps', []), n.get('steps', []))
+&& nd().get('status', '') == od().get('status', ''))
+);
+}
+function _apEditOk(kind, f) {
+let o = od(); let n = nd();
+return n.get('approval', null) == o.get('approval', null)
+&& (isStsbAcctAsst()
+? (o.get('approval', null) != null && o.approval.status == 'pending' && o.approval.requestedBy == me())
+: (n.get(f, 0) == o.get(f, 0)
+|| (o.get('approval', null) == null ? _apDirectOk(kind, n.get(f, 0)) : o.approval.status == 'pending')));
+}
+function _pcState() { return /databases/$(database)/documents/stsb_period_close/state; }
+function _pcThrough() { return exists(_pcState()) ? get(_pcState()).data.get('through', '') : ''; }
+function _booksOpen(date) {
+let t = _pcThrough();
+return t == '' || !(date is string) || date.size() != 10 || date > t + '-99';
+}
+function _pcEditOk() {
+return (_booksOpen(od().get('date', null)) && _booksOpen(nd().get('date', null)))
+|| !chg().hasAny(['date', 'total', 'amount', 'account', 'method', 'supplierId', 'billNo', 'lines', 'subtotal', 'tax']);
+}
+function _pcNowMonth() {
+let t = request.time + duration.value(8, 'h');
+return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month());
+}
+function _pcMayClose() { return isStsbERPAdmin() || stsbActive('head_of_accounts'); }
+function _pcMayReopen() { return isStsbERPAdmin() || isStsbDirector() || stsbActive('head_of_accounts'); }
+function chatProfile() { return stsbProfile(); }
+function chatStaff() {
+return isSignedIn()
+&& chatProfile().get('role', '') in ['admin', 'sub_admin', 'super_admin', 'erp_user', 'sales_rep',
+'delivery_man', 'driver', 'dic', 'cashier', 'storeman', 'finance', 'hr_manager', 'support', 'warehouse_manager',
+'director', 'head_of_accounts', 'accounts_assistant', 'head_of_sales', 'purchase_manager']
+&& chatProfile().get('status', 'active') == 'active';
+}
+function chatManager() {
+return chatStaff() && (chatProfile().get('role', '') == 'sub_admin'
+|| (chatProfile().get('role', '') in ['admin', 'super_admin'] && _otpOk()));
+}
+function chatOwnName(n) {
+return n is string && n.size() > 0 && n.size() <= 120
+&& (n == ud().get('name', 'Staff') || n == chatProfile().get('name', 'Staff'));
+}
+match /userPrefs/{uid} {
+allow read: if isSignedIn() && me() == uid;
+allow create, update: if isSignedIn() && me() == uid
+&& nd().keys().hasOnly(['favProducts', 'updatedAt'])
+&& nd().favProducts is list && nd().favProducts.size() <= 300;
+allow delete: if isSignedIn() && me() == uid;
+}
+match /chatKeys/{uid} {
+allow read: if chatStaff();
+allow create, update: if chatStaff() && me() == uid
+&& nd().keys().hasOnly(['pub', 'fp', 'name', 'role', 'updatedAt'])
+&& nd().pub is string && nd().pub.size() <= 200
+&& nd().fp is string && nd().fp.size() <= 80
+&& chatOwnName(nd().name)
+&& nd().role in [ud().get('role', ''), chatProfile().get('role', '')]
+&& nd().updatedAt == request.time;
+allow delete: if false;
+}
+match /chatKeyBackups/{uid} {
+allow read: if chatStaff() && me() == uid;
+allow create, update: if chatStaff() && me() == uid
+&& nd().keys().hasOnly(['v', 'kdf', 'iter', 'salt', 'iv', 'ct', 'pub'])
+&& nd().iter is int && nd().iter >= 100000
+&& nd().ct is string && nd().ct.size() <= 2000;
+allow delete: if false;
+}
+match /staffDirectory/{doc} {
+allow read: if chatStaff();
+allow write: if false;
+}
+match /staffDirectoryRequests/{uid} {
+allow create, update: if chatStaff() && me() == uid
+&& nd().keys().hasOnly(['at']) && nd().at == request.time;
+allow read, delete: if false;
+}
+match /chatInvites/{id} {
+allow create, update: if chatStaff()
+&& id == me() + '_' + nd().to
+&& nd().keys().hasOnly(['from', 'fromName', 'to', 'at'])
+&& nd().from == me()
+&& nd().to is string && nd().to != me()
+&& nd().fromName is string && nd().fromName.size() <= 80
+&& nd().at == request.time
+&& (resource == null || request.time > od().at + duration.value(1, 'h'));
+allow read: if isSignedIn() && me() == id.split('_')[0];
+allow delete: if false;
+}
+match /staffChats/{chatId} {
+allow get: if chatStaff() && (resource == null || me() in od().members);
+allow list: if chatStaff() && me() in od().members;
+allow create: if chatStaff()
+&& nd().keys().hasOnly(['type', 'name', 'members', 'memberNames', 'createdBy',
+'createdAt', 'kv', 'locks', 'lastAt', 'readAt'])
+&& nd().createdBy == me()
+&& nd().members is list
+&& nd().members.size() >= 2 && nd().members.size() <= 200
+&& me() in nd().members
+&& nd().memberNames is map
+&& nd().createdAt == request.time
+&& nd().lastAt == request.time
+&& nd().kv == 1
+&& nd().locks.keys().hasOnly(['v1'])
+&& nd().readAt == {}
+&& (
+(nd().type == 'dm'
+&& nd().members.size() == 2
+&& nd().members[0] < nd().members[1]
+&& chatId == nd().members[0] + '_' + nd().members[1]
+&& !('name' in nd()))
+|| (nd().type == 'group' && chatManager()
+&& nd().name is string
+&& nd().name.size() > 0 && nd().name.size() <= 60)
+);
+allow update: if chatStaff() && me() in od().members && (
+(chg()
+.hasOnly(['lastAt', 'lastBy', 'lastByName', 'readAt', 'locks'])
+&& (!('lastAt' in chg())
+|| (nd().lastAt == request.time && nd().lastBy == me()))
+&& nd().readAt.diff(od().readAt).affectedKeys().hasOnly([me()])
+&& nd().locks.diff(od().locks).affectedKeys()
+.hasOnly(['v' + string(od().kv)]))
+|| (od().type == 'group' && chatManager()
+&& chg()
+.hasOnly(['name', 'members', 'memberNames', 'kv', 'locks'])
+&& nd().members is list && nd().members.size() <= 200
+&& nd().name is string
+&& nd().name.size() > 0 && nd().name.size() <= 60
+&& nd().kv in [od().kv, od().kv + 1]
+&& nd().locks.diff(od().locks).affectedKeys()
+.hasOnly(['v' + string(nd().kv)]))
+|| (od().type == 'group'
+&& nd().members == od().members.removeAll([me()])
+&& chg().hasOnly(['members', 'memberNames', 'kv', 'locks'])
+&& nd().kv == od().kv + 1
+&& nd().locks.diff(od().locks).affectedKeys()
+.hasOnly(['v' + string(nd().kv)]))
+);
+allow delete: if false;
+function chatDoc() { return get(/databases/$(database)/documents/staffChats/$(chatId)).data; }
+match /messages/{msgId} {
+allow read: if chatStaff() && me() in chatDoc().members;
+allow create: if chatStaff() && me() in chatDoc().members
+&& nd().keys().hasOnly(['by', 'byName', 'at', 'kv', 'iv', 'ct'])
+&& nd().by == me()
+&& nd().at == request.time
+&& nd().kv == chatDoc().kv
+&& nd().iv is string && nd().iv.size() <= 32
+&& nd().ct is string && nd().ct.size() <= 24000
+&& nd().byName is string && nd().byName.size() <= 80;
+allow update: if chatStaff() && me() in chatDoc().members
+&& !od().get('deleted', false)
+&& (
+(od().by == me()
+&& chg().hasOnly(['iv', 'ct', 'editedAt'])
+&& nd().editedAt == request.time
+&& request.time < od().at + duration.value(24, 'h')
+&& nd().iv is string && nd().iv.size() > 0 && nd().iv.size() <= 32
+&& nd().ct is string && nd().ct.size() > 0 && nd().ct.size() <= 24000)
+|| ((od().by == me() || (chatDoc().type == 'group' && chatManager()))
+&& chg().hasOnly(['iv', 'ct', 'deleted', 'deletedAt', 'deletedBy'])
+&& nd().deleted == true
+&& nd().iv == '' && nd().ct == ''
+&& nd().deletedBy == me()
+&& nd().deletedAt == request.time)
+);
+allow delete: if false;
+}
+}
+match /stsb_users/{uid} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead() || (isSignedIn() && me() == uid);
+allow create, update, delete: if isStsbERPAdmin();
+}
+match /stsb_products/{productId} {
+allow read: if isStsbStaff() || isStsbDirector() || isStsbSalesHead();
+allow create, update, delete: if isStsbERPAdmin();
+}
+function _urgentMoveOk(from, to) {
+return (to == 'quoted' && from in ['', 'requested', 'quoted', 'declined', 'withdrawn'])
+|| (to == 'withdrawn' && from in ['', 'requested', 'quoted', 'accepted'])
+|| (to == 'sent' && from == 'accepted');
+}
+function _urgentDicOk() {
+return isStsbDic() && od().get('urgent', false) == true
+&& !(od().get('status', '') in ['delivered', 'cancelled'])
+&& chg().hasOnly(['urgentState', 'urgentCharge', 'urgentTransporter', 'urgentVehicle', 'urgentCost',
+'urgentNote', 'urgentQuotedAt', 'urgentQuotedBy', 'urgentQuotedByName', 'urgentSentAt', 'urgentSentBy', 'urgentSentByName', 'urgentWithdrawnReason', 'updatedAt'])
+&& _urgentMoveOk(od().get('urgentState', ''), nd().get('urgentState', ''))
+&& (nd().urgentState != 'quoted'
+|| (nd().urgentCharge is number && nd().urgentCharge > 0 && nd().urgentCharge <= 10000
+&& nd().urgentQuotedBy == me()))
+&& (nd().urgentState != 'sent'
+|| (nd().urgentSentBy == me() && nd().urgentCost is number && nd().urgentCost >= 0
+&& nd().urgentCharge == od().urgentCharge));
+}
+match /stsb_orders/{orderId} {
+allow read: if (isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbSupport()
+|| (isSignedIn() && stsbProfile().get('role', '') == 'sales_rep' && od().repId == me())
+|| (isSignedIn() && stsbProfile().get('role', '') == 'driver' && od().get('driverId', '') == me()))
+|| isStsbDirector() || isStsbSalesHead();
+allow create: if isStsbERPAdmin();
+allow update: if isStsbERPAdmin()
+|| (isStsbStoreman()
+&& chg()
+.hasOnly(['pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'pickBatches', 'batchNos', 'updatedAt'])
+&& nd().get('pickStatus', '') in ['', 'picking', 'packed'])
+|| (isStsbDic()
+&& od().status in ['processing', 'dispatched']
+&& nd().status in ['processing', 'dispatched']
+&& chg()
+.hasOnly(['deliveryManId', 'deliveryManName', 'driverId', 'driverName', 'deliveryDate', 'deliveryStatus', 'status',
+'assignedAt', 'assignedBy', 'dispatchedAt', 'dispatchedBy', 'rescheduleReason', 'rescheduledAt', 'failureReason',
+'pickStatus', 'pickedBy', 'pickedByName', 'pickStartedAt', 'packedAt', 'pickNote', 'updatedAt',
+'stopNo', 'stopPlannedAt', 'stopPlannedBy'])
+&& nd().get('deliveryStatus', '') in ['', 'pending', 'assigned', 'in_transit', 'rescheduled']
+&& (!('stopNo' in nd()) || (nd().stopNo is int && nd().stopNo >= 1 && nd().stopNo <= 500)))
+|| _urgentDicOk()
+|| (isStsbCashier()
+&& chg().hasOnly(['collectionStatus', 'updatedAt'])
+&& nd().collectionStatus in ['collection_accepted', 'collection_rejected'])
+|| (od().get('discountStatus', '') == 'pending'
+&& ((nd().discountStatus in ['approved', 'rejected']
+&& nd().status == (nd().discountStatus == 'approved' ? 'processing' : 'discount_rejected')
+&& nd().discountReviewedBy == me()
+&& chg()
+.hasOnly(['discountStatus', 'discountComment', 'discountReviewedBy', 'discountReviewedByName', 'discountReviewedAt', 'status', 'updatedAt'])
+&& _chDecideOk('discount', od().get('discountAtRole', ''), od().get('repId', ''), od().get('discount', 0), nd().discountStatus == 'approved'))
+|| (chg().hasOnly(['discountAtRole', 'discountSteps', 'updatedAt'])
+&& _chPassOk('discount', od().get('discountAtRole', ''), od().get('repId', ''), od().get('discount', 0), od().get('discountSteps', []), nd().get('discountAtRole', ''), nd().get('discountSteps', [])))));
+allow delete: if isStsbERPAdmin();
+}
+match /stockLevels/{invId} {
+allow read: if isSignedIn() && (_isAdminOrSub(ud()) || _isFieldUser(ud()) || isStsbStaff());
+allow write: if false;
+}
+match /stsb_warehouses/{whId} {
+allow read: if isStsbStaff() || isStsbFinanceAdmin() || isStsbCashier() || isStsbDirector();
+allow create, update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& nd().keys().hasOnly(['name', 'code', 'address', 'active', 'zoneIds', 'notes', 'createdAt', 'updatedAt', 'updatedBy',
+'type', 'assignedTo', 'assignedName', 'vehicleNo'])
+&& nd().get('type', 'warehouse') in ['warehouse', 'van']
+&& nd().name is string && nd().name.size() > 0 && nd().name.size() <= 60
+&& nd().get('updatedBy', '') == me();
+allow delete: if false;
+}
+match /stsb_van_loads/{loadId} {
+allow read: if isStsbERPAdmin() || isStsbWarehouseMgr();
+allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& nd().requestedBy == me()
+&& nd().status == 'requested'
+&& nd().keys().hasOnly(['vanId', 'fromWarehouseId', 'lines', 'note', 'status', 'requestedBy', 'requestedByName', 'createdAt'])
+&& nd().lines is list && nd().lines.size() > 0 && nd().lines.size() <= 200;
+allow update, delete: if false;
+}
+match /stsb_inventory/{itemId} {
+allow read: if isStsbStaff() || isStsbDirector() || isStsbSalesHead();
+allow delete: if isStsbERPAdmin();
+allow create: if isStsbERPAdmin()
+&& nd().get('qty', 0) == 0
+&& nd().get('reservedQty', 0) == 0
+&& !('reservations' in nd())
+&& !('avgCost' in nd())
+&& !('byWarehouse' in nd());
+allow update: if isStsbERPAdmin()
+&& !chg()
+.hasAny(['qty', 'reservedQty', 'reservations', 'avgCost', 'lastMovementAt', 'byWarehouse']);
+}
+match /stsb_stock_requests/{reqId} {
+allow read: if (isStsbERPAdmin() || isStsbWarehouseMgr()
+|| (isStsbStoreman() && od().requestedBy == me()))
+|| isStsbDirector();
+allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& nd().status == 'requested'
+&& nd().requestedBy == me();
+allow create: if isStsbStoreman()
+&& nd().status == 'requested'
+&& nd().requestedBy == me()
+&& nd().requestedByRole == 'storeman'
+&& nd().type in ['receipt', 'adjust_in', 'adjust_out', 'damage', 'expiry', 'count', 'transfer_in', 'transfer_out', 'return_in', 'transfer'];
+allow update: if od().status == 'pending_approval'
+&& od().requestedBy != me()
+&& ((nd().status in ['approved', 'rejected']
+&& nd().approvedBy == me()
+&& chg()
+.hasOnly(['status', 'approvedBy', 'approvedByName', 'decidedAt', 'decisionNote'])
+&& _chDecideOk('stock', od().get('atRole', ''), od().requestedBy, od().get('estimatedValue', 0), nd().status == 'approved'))
+|| (chg().hasOnly(['atRole', 'steps'])
+&& _chPassOk('stock', od().get('atRole', ''), od().requestedBy, od().get('estimatedValue', 0), od().get('steps', []), nd().get('atRole', ''), nd().get('steps', []))));
+allow delete: if false;
+}
+match /stsb_stock_ledger/{entryId} {
+allow read: if isStsbStaff() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_stock_takes/{id} {
+allow read: if isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman() || isStsbDirector();
+allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman())
+&& nd().status == 'counting'
+&& nd().createdBy == me()
+&& nd().lines is list && nd().lines.size() > 0 && nd().lines.size() <= 1500
+&& nd().books is map && nd().costs is map
+&& nd().keys().hasOnly(['no', 'warehouseId', 'warehouseName', 'scopeLabel', 'blind', 'status', 'lines', 'books', 'costs',
+'createdBy', 'createdByName', 'createdAt', 'updatedAt']);
+allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbStoreman())
+&& od().status == 'counting'
+&& nd().status in ['counting', 'submitted', 'cancelled']
+&& nd().lines is list && nd().lines.size() == od().lines.size()
+&& chg().hasOnly(['lines', 'status', 'updatedAt', 'updatedBy', 'updatedByName',
+'submittedBy', 'submittedByName', 'submittedAt', 'cancelReason', 'cancelledBy', 'cancelledAt']);
+allow update: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& od().status == 'submitted'
+&& nd().status in ['submitted', 'counting', 'posted', 'cancelled']
+&& nd().lines.size() == od().lines.size()
+&& (nd().status != 'posted' || nd().postedBy == me())
+&& chg().hasOnly(['lines', 'status', 'updatedAt', 'updatedBy', 'updatedByName',
+'postedInvIds', 'postError', 'requestCount', 'postedBy', 'postedByName', 'postedAt', 'result',
+'cancelReason', 'cancelledBy', 'cancelledAt']);
+allow delete: if false;
+}
+match /stsb_stock_moves/{orderId} {
+allow read: if isStsbERPAdmin();
+allow write: if false;
+}
+match /stsb_returns/{retId} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow create: if isStsbERPAdmin()
+&& nd().status == 'pending_approval'
+&& nd().requestedBy == me()
+&& !('priced' in nd())
+&& !('amount' in nd());
+allow update: if isStsbERPAdmin()
+&& od().status == 'pending_approval'
+&& od().get('priced', false) == true
+&& nd().status in ['approved', 'rejected']
+&& od().requestedBy != me()
+&& nd().approvedBy == me()
+&& chg()
+.hasOnly(['status', 'approvedBy', 'approvedByName', 'decidedAt', 'decisionNote']);
+allow delete: if false;
+}
+match /stsb_credit_notes/{cnId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_invoices/{invoiceId} {
+allow read: if isStsbFinanceAdmin() || isStsbCashier() || isStsbDirector() || isStsbSalesHead();
+allow create: if isStsbERPAdmin() && _fxInvOk(nd());
+allow delete: if isStsbERPAdmin();
+allow update: if (isStsbERPAdmin() && _fxSame())
+|| (isStsbFinance() && chg().hasOnly(['cancelRequest', 'updatedAt']) && nd().cancelRequest.status == 'pending' && nd().cancelRequest.by == me())
+|| (isStsbCashier()
+&& chg().hasOnly(['status', 'paidAt', 'updatedAt'])
+&& nd().status == 'paid')
+|| (isStsbCashier()
+&& chg().hasOnly(['cancelRequest', 'updatedAt'])
+&& od().get('cancelRequest', {}).get('status', '') != 'pending'
+&& nd().cancelRequest.keys().hasOnly(['status', 'reason', 'by', 'byName', 'at'])
+&& nd().cancelRequest.status == 'pending'
+&& nd().cancelRequest.by == me()
+&& nd().cancelRequest.reason is string
+&& nd().cancelRequest.reason.size() > 0 && nd().cancelRequest.reason.size() <= 200);
+}
+function einvBuyerFields() {
+return ['invoiceNo', 'token', 'buyerType', 'buyerName', 'tin', 'idType', 'idNo', 'sstNo',
+'email', 'phone', 'addressLine', 'postcode', 'city', 'state', 'country', 'notes',
+'status', 'createdAt'];
+}
+function validEinvRequest(invNo) {
+let d = nd();
+let inv = /databases/$(database)/documents/stsb_invoices/$(invNo);
+return d.keys().hasOnly(einvBuyerFields())
+&& d.keys().hasAll(['invoiceNo', 'token', 'buyerType', 'buyerName', 'tin', 'idType', 'idNo',
+'email', 'phone', 'addressLine', 'postcode', 'city', 'state', 'status', 'createdAt'])
+&& d.invoiceNo == invNo
+&& d.status == 'pending'
+&& d.createdAt == request.time
+&& d.token is string && d.token.size() == 32
+&& exists(inv) && get(inv).data.get('einvoiceToken', '') == d.token
+&& get(inv).data.get('status', '') != 'void'
+&& d.buyerType in ['company', 'individual']
+&& d.idType in ['BRN', 'NRIC', 'PASSPORT', 'ARMY']
+&& d.buyerName is string && d.buyerName.size() > 0 && d.buyerName.size() <= 200
+&& d.tin is string && d.tin.size() >= 9 && d.tin.size() <= 20
+&& d.idNo is string && d.idNo.size() > 0 && d.idNo.size() <= 30
+&& d.email is string && d.email.size() <= 120
+&& d.phone is string && d.phone.size() <= 20
+&& d.addressLine is string && d.addressLine.size() <= 200
+&& d.postcode is string && d.postcode.size() <= 10
+&& d.city is string && d.city.size() <= 60
+&& d.state is string && d.state.size() <= 40
+&& d.get('sstNo', '') is string && d.get('sstNo', '').size() <= 40
+&& d.get('notes', '') is string && d.get('notes', '').size() <= 300
+&& d.get('country', 'MYS') == 'MYS';
+}
+match /stsb_einvoice_requests/{invNo} {
+allow read, delete: if isStsbERPAdmin();
+allow create: if validEinvRequest(invNo);
+allow update: if (od().status == 'pending' && validEinvRequest(invNo))
+|| (isStsbERPAdmin()
+&& nd().status in ['pending', 'processing', 'issued', 'rejected']
+&& chg()
+.hasOnly(['status', 'lhdnUuid', 'lhdnLongId', 'validationUrl', 'adminNote',
+'processedBy', 'processedByName', 'processedAt']));
+}
+function validAdvanceRequest() {
+let d = nd();
+return isSignedIn() && isStfmUser()
+&& d.keys().hasOnly(['uid', 'staffName', 'staffRole', 'zoneId', 'type', 'amount', 'instalments', 'reason', 'status', 'requestedAt', 'atRole', 'steps'])
+&& d.uid == me()
+&& d.status == 'pending'
+&& d.staffRole == ud().get('role', '')
+&& d.staffName is string && d.staffName.size() <= 120
+&& d.type in ['salary', 'cash', 'loan', 'other']
+&& d.amount is number && d.amount > 0 && d.amount <= 100000
+&& d.instalments is int && d.instalments >= 1 && d.instalments <= 24
+&& d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+&& d.requestedAt is string;
+}
+function _hrStart(role) {
+return {'sales_rep': 'sub_admin', 'delivery_man': 'sub_admin', 'driver': 'sub_admin', 'dic': 'sub_admin', 'cashier': 'sub_admin',
+'storeman': 'warehouse_manager', 'finance': 'head_of_accounts', 'accounts_assistant': 'head_of_accounts',
+'sub_admin': 'head_of_sales', 'hr_manager': 'director', 'director': 'super_admin'}.get(role, 'hr_manager');
+}
+function _hrNewStep(d, role) {
+return !('atRole' in d) || (d.atRole == _hrStart(role) && d.get('steps', null) == []);
+}
+function _hrMe() {
+let p = stsbProfile(); let u = ud();
+return (_isOwner(p) || (p.get('role', '') == 'super_admin' && _otpOk()) || _isAdmin(u)) ? 'super_admin'
+: (u.get('role', '') == 'sub_admin' ? 'sub_admin' : (p.get('status', 'active') == 'active' ? p.get('role', '') : ''));
+}
+function _hrMay(me, d) {
+return d.get('atRole', '') != ''
+&& (d.uid != me() || _isOwner(stsbProfile()))
+&& (me == 'super_admin' || (me != '' && me == d.atRole && (me != 'sub_admin' || ud().get('zoneId', '') == d.get('zoneId', '')))
+|| _actingIn(d.atRole, d.get('zoneId', '')));
+}
+function _hrAtMe() {
+let me = _hrMe();
+return isSignedIn() && ((me != '' && od().get('atRole', '') == me
+&& (me != 'sub_admin' || ud().get('zoneId', '') == od().get('zoneId', '')))
+|| _actingIn(od().get('atRole', ''), od().get('zoneId', '')));
+}
+function _hrCovers(kind, step, amt) {
+let key = step in ['sub_admin', 'warehouse_manager', 'head_of_accounts', 'head_of_sales'] ? 'manager' : step;
+let l = _apCfg().get(kind, {}).get('limits', {}).get(key, (kind == 'advance' && key == 'manager') ? 0 : -1);
+return step == 'super_admin' || (key in ['manager', 'hr_manager', 'director'] && (l == -1 || (l is number && l >= 0 && amt <= l)));
+}
+function _hrStepOk(kind, amt) {
+let me = _hrMe(); let o = od(); let n = nd();
+return o.get('status', '') == 'pending' && _hrMay(me, o)
+&& (
+(n.get('status', '') in ['approved', 'rejected']
+&& n.get('atRole', '') == o.atRole && n.get('steps', []) == o.get('steps', [])
+&& n.get('decidedBy', '') == me()
+&& (n.status == 'rejected' || me == 'super_admin' || _hrCovers(kind, o.atRole, amt))
+&& n.get('days', 0) <= o.get('days', 0) && n.get('approvedAmount', 0) <= o.get('amount', 0)
+&& n.diff(o).affectedKeys().hasOnly(['status', 'note', 'adminNote', 'decidedAt', 'decidedBy', 'decidedByName', 'updatedAt', 'days',
+'approvedAmount', 'startMonth', 'schedule', 'repayments', 'repaid', 'balance']))
+|| (n.get('status', '') == 'pending' && me != 'super_admin' && !_hrCovers(kind, o.atRole, amt)
+&& n.diff(o).affectedKeys().hasOnly(['atRole', 'steps', 'updatedAt'])
+&& _chPassed(kind, o.atRole, n.get('atRole', ''), o.get('steps', []), n.get('steps', [])))
+);
+}
+function _hrQuietEdit() {
+return od().get('status', '') != 'pending'
+|| !chg().hasAny(['status', 'atRole', 'steps', 'days', 'amount', 'hours',
+'decidedBy', 'decidedAt', 'decidedByName', 'approvedAmount', 'schedule', 'uid']);
+}
+function _hrUpdateOk(kind, amt) {
+return isStsbERPAdmin()
+|| (od().get('atRole', '') == '' ? isStsbHr() : (_hrStepOk(kind, amt) || (isStsbHr() && _hrQuietEdit())));
+}
+function _actOk(d, id) {
+return d.keys().hasOnly(['uid', 'name', 'role', 'zoneId', 'actingUid', 'actingName', 'startMs', 'endMs', 'from', 'to', 'reason', 'setBy', 'setByName', 'setAt'])
+&& id == d.actingUid + '_' + d.role
+&& d.uid is string && d.uid != '' && d.actingUid is string && d.actingUid != '' && d.actingUid != d.uid
+&& d.role in ['director', 'head_of_accounts', 'finance', 'head_of_sales', 'sub_admin', 'warehouse_manager', 'hr_manager']
+&& d.startMs is int && d.endMs is int && d.endMs > d.startMs && d.endMs - d.startMs <= 62 * 86400000
+&& d.endMs > request.time.toMillis()
+&& d.setBy == me()
+&& (d.role != 'sub_admin' || (d.zoneId is string && d.zoneId != ''))
+&& (isStsbHrAdmin() || (d.uid == me() && d.role == _hrMe()
+&& (d.role != 'sub_admin' || d.zoneId == ud().get('zoneId', ''))));
+}
+match /stsb_acting/{id} {
+allow read: if isSignedIn() && (od().uid == me() || od().actingUid == me()
+|| isStsbHrAdmin() || isStsbDirector());
+allow create: if isSignedIn() && _actOk(nd(), id);
+allow update: if isSignedIn() && (od().uid == me() || isStsbHrAdmin()) && _actOk(nd(), id);
+allow delete: if isSignedIn() && (od().uid == me() || isStsbHrAdmin());
+}
+match /stsb_staff_advances/{advId} {
+allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && od().uid == me()) || _hrAtMe();
+allow create: if isStsbHrAdmin() || (validAdvanceRequest() && _hrNewStep(nd(), ud().get('role', '')));
+allow update: if _hrUpdateOk('advance', od().get('amount', 0))
+|| (isSignedIn() && od().uid == me()
+&& od().status == 'pending'
+&& nd().status == 'cancelled'
+&& chg().hasOnly(['status', 'cancelledAt']));
+allow delete: if isStsbHrAdmin();
+}
+function hrNewRequest() {
+let d = nd();
+return isSignedIn() && isStfmUser()
+&& d.uid == me()
+&& d.status == 'pending'
+&& d.get('zoneId', null) == ud().get('zoneId', null)
+&& d.get('staffName', '') is string && d.get('staffName', '').size() <= 120
+&& d.get('description', '') is string && d.get('description', '').size() <= 500
+&& d.get('reason', '') is string && d.get('reason', '').size() <= 500;
+}
+function validLeaveRequest() {
+let d = nd();
+return hrNewRequest()
+&& d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'type', 'from', 'to', 'half', 'days', 'reason', 'status', 'createdAt', 'atRole', 'steps'])
+&& _hrNewStep(d, ud().get('role', ''))
+&& d.type in ['annual', 'sick', 'hospital', 'maternity', 'paternity', 'compassionate', 'replacement', 'unpaid']
+&& d.from is string && d.to is string && d.from <= d.to
+&& d.half in ['', 'am', 'pm']
+&& d.days is number && d.days > 0 && d.days <= 366;
+}
+function validClaimRequest() {
+let d = nd();
+return hrNewRequest()
+&& d.keys().hasOnly(['uid', 'staffName', 'zoneId', 'kind', 'date', 'description', 'status', 'createdAt', 'dayType', 'hours', 'claimType', 'amount', 'receiptUrl', 'atRole', 'steps'])
+&& _hrNewStep(d, ud().get('role', ''))
+&& d.date is string
+&& (d.kind == 'overtime'
+? (d.dayType in ['normal', 'rest', 'holiday'] && d.hours is number && d.hours > 0 && d.hours <= 24)
+: (d.kind == 'claim' && d.amount is number && d.amount > 0 && d.amount <= 50000
+&& d.get('claimType', '') is string && d.get('claimType', '').size() <= 60
+&& d.get('receiptUrl', '') is string && d.get('receiptUrl', '').size() <= 1000));
+}
+function hrTeamRead() {
+let u = ud();
+return isSignedIn() && _isAdminOrSub(u)
+&& (_isOwner(u) || od().get('zoneId', null) == u.get('zoneId', ''));
+}
+function hrTeamDecision() {
+return hrTeamRead() && od().get('atRole', '') == ''
+&& od().uid != me()
+&& od().status == 'pending'
+&& nd().status in ['approved', 'rejected']
+&& chg().hasOnly(['status', 'note', 'decidedAt', 'decidedBy', 'decidedByName']);
+}
+function hrOwnCancel() {
+return isSignedIn() && od().uid == me()
+&& od().status == 'pending'
+&& nd().status == 'cancelled'
+&& chg().hasOnly(['status', 'cancelledAt']);
+}
+match /stsb_hr_employees/{empId} {
+allow read: if isStsbHrAdmin() || (isSignedIn() && empId == me());
+allow create, update, delete: if isStsbHrAdmin();
+}
+match /stsb_hr_leave/{leaveId} {
+allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && od().uid == me()) || hrTeamRead() || _hrAtMe();
+allow create: if isStsbHrAdmin() || validLeaveRequest();
+allow update: if _hrUpdateOk('leave', od().get('days', 0)) || hrOwnCancel() || hrTeamDecision();
+allow delete: if isStsbHrAdmin();
+}
+match /stsb_hr_claims/{claimId} {
+allow read: if isStsbHrAdmin() || isStsbDirector() || (isSignedIn() && od().uid == me()) || hrTeamRead() || _hrAtMe();
+allow create: if isStsbHrAdmin() || validClaimRequest();
+allow update: if _hrUpdateOk(od().get('kind', '') == 'overtime' ? 'overtime' : 'claim',
+od().get('kind', '') == 'overtime' ? od().get('hours', 0) : od().get('amount', 0))
+|| hrOwnCancel() || hrTeamDecision();
+allow delete: if isStsbHrAdmin();
+}
+match /stsb_hr_payroll/{month} {
+allow read, create, update, delete: if isStsbHrAdmin();
+}
+match /stsb_hr_payslips/{slipId} {
+allow read: if isStsbHrAdmin()
+|| (isSignedIn() && od().uid == me() && od().status in ['approved', 'paid'])
+|| (isStsbCashier() && od().payMethod == 'cash' && od().status in ['approved', 'paid']);
+allow create: if isStsbHrAdmin();
+allow update: if (isStsbHrAdmin()
+&& (od().status == 'draft'
+|| chg().hasOnly(['status', 'approvedAt', 'paidAt', 'cashPaidAt', 'cashPaidBy', 'cashPaidByName'])))
+|| (isStsbCashier()
+&& od().payMethod == 'cash' && od().status in ['approved', 'paid']
+&& !('cashPaidAt' in od())
+&& chg().hasOnly(['cashPaidAt', 'cashPaidBy', 'cashPaidByName'])
+&& nd().cashPaidBy == me());
+allow delete: if isStsbHrAdmin() && od().status == 'draft';
+}
+match /stsb_suppliers/{supplierId} {
+allow read: if isStsbFinanceAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr() || isStsbDirector();
+allow create, update, delete: if isStsbERPAdmin();
+allow create, update: if isStsbPurchaseMgr();
+}
+match /stsb_transfers/{transferId} {
+allow read, create, update, delete: if isStsbERPAdmin();
+}
+match /stsb_purchase_invoices/{billId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_bill', nd().get('total', null))
+&& _booksOpen(nd().get('date', null)) && _mhCreateOk() && _fxBillOk(nd());
+allow update: if (isStsbFinanceAdmin() && _apEditOk('supplier_bill', 'total') && _pcEditOk() && _mhSame() && _fxSame())
+|| _apDecision('supplier_bill', od().get('total', 0))
+|| _mhRelease();
+allow delete: if false;
+}
+function _mhCreateOk() {
+return !('match' in nd()) && nd().get('matchHold', true) == true;
+}
+function _mhSame() {
+return nd().get('match', null) == od().get('match', null)
+&& nd().get('matchHold', false) == od().get('matchHold', false);
+}
+function _mhRelease() {
+let o = od(); let n = nd();
+return o.get('matchHold', false) == true && n.get('matchHold', true) == false
+&& _chRole() in ['head_of_accounts', 'director', 'super_admin'] && o.get('createdBy', '') != me()
+&& n.diff(o).affectedKeys().hasOnly(['match', 'matchHold', 'updatedAt'])
+&& o.get('match', null) != null && n.match.diff(o.match).affectedKeys().hasOnly(['released'])
+&& n.match.released.get('by', '') == me() && n.match.released.get('note', '') is string;
+}
+function _fxClose(a, b) { return a is number && b is number && a - b <= 0.011 && b - a <= 0.011; }
+function _fxBillOk(d) {
+return !('currency' in d)
+|| (d.currency is string && d.currency.matches('^[A-Z]{3}$')
+&& d.fxTotal is number && d.fxTotal > 0 && d.fxRate is number && d.fxRate > 0 && d.fxRate <= 1000000
+&& _fxClose(d.total, d.fxTotal * d.fxRate));
+}
+function _fxInvOk(d) {
+return !('currency' in d || 'fxTotal' in d || 'fxRate' in d)
+|| (d.currency is string && d.currency.matches('^[A-Z]{3}$')
+&& d.fxRate is number && d.fxRate > 0 && d.fxRate <= 1000000 && d.fxTotal is number && d.fxTotal > 0
+&& d.total is number && d.fxTotal * d.fxRate - d.total <= d.fxRate * 0.005 + 0.01
+&& d.total - d.fxTotal * d.fxRate <= d.fxRate * 0.005 + 0.01);
+}
+function _fxColOk(d) {
+return !('currency' in d || 'cashAmount' in d || 'fxGainLoss' in d)
+|| (d.currency is string && d.currency.matches('^[A-Z]{3}$') && d.get('invoiceId', '') != ''
+&& d.fxAmount is number && d.fxAmount > 0 && d.fxRate is number && d.fxRate > 0
+&& _fxClose(d.cashAmount, d.fxAmount * d.fxRate) && _fxClose(d.cashAmount - d.amount, d.fxGainLoss));
+}
+function _fxSame() {
+return !chg().hasAny(['currency', 'fxTotal', 'fxRate']);
+}
+function _fxPayOk(d) {
+return !('currency' in d || 'cashAmount' in d || 'fxGainLoss' in d)
+|| (d.currency is string && d.currency.matches('^[A-Z]{3}$') && d.get('billId', '') != ''
+&& d.fxAmount is number && d.fxAmount > 0 && d.fxRate is number && d.fxRate > 0
+&& _fxClose(d.cashAmount, d.fxAmount * d.fxRate) && _fxClose(d.amount - d.cashAmount, d.fxGainLoss)
+&& d.get('unapplied', 0) == 0);
+}
+match /stsb_fx_rates/{id} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, update: if isStsbFinanceAdmin()
+&& nd().keys().hasOnly(['currency', 'date', 'rate', 'by', 'byName', 'at'])
+&& nd().currency is string && nd().currency.matches('^[A-Z]{3}$')
+&& nd().date is string && nd().date.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+&& id == nd().currency + '_' + nd().date
+&& nd().rate is number && nd().rate > 0 && nd().rate <= 1000000
+&& nd().by == me();
+allow delete: if false;
+}
+match /stsb_supplier_payments/{payId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && _apCreateOk('supplier_payment', nd().get('amount', null))
+&& _booksOpen(nd().get('date', null)) && _fxPayOk(nd())
+&& (nd().get('approval', null) == null
+|| (nd().get('allocations', []).size() == 0 && nd().get('unapplied', 0) == 0));
+allow update: if _apDecision('supplier_payment', od().get('amount', 0));
+allow delete: if false;
+}
+match /stsb_pay_runs/{runId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst() && _apCreateOk('supplier_payment', nd().get('total', null))
+&& _booksOpen(nd().get('payDate', null))
+&& nd().keys().hasOnly(['no', 'payDate', 'method', 'lines', 'total', 'count', 'suppliers', 'note', 'status', 'approval', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().status == 'submitted'
+&& nd().method in ['transfer', 'cheque', 'cash']
+&& nd().payDate is string && nd().payDate.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+&& nd().lines is list && nd().lines.size() > 0 && nd().lines.size() <= 100
+&& nd().count == nd().lines.size()
+&& nd().total is number && nd().total > 0
+&& nd().createdBy == me();
+allow update: if _apDecision('supplier_payment', od().get('total', 0))
+|| (isStsbFinanceAdmin() && od().status == 'submitted'
+&& od().get('approval', null) != null && od().approval.get('status', '') == 'pending'
+&& nd().status == 'cancelled'
+&& chg().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt'])
+&& nd().cancelledBy == me());
+allow delete: if false;
+}
+match /stsb_supplier_returns/{retId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && _booksOpen(nd().get('date', null));
+allow update, delete: if false;
+}
+match /stsb_journal/{entryId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_journal_months/{monthId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_journal_requests/{reqId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin()
+&& nd().keys().hasOnly(['date', 'ref', 'memo', 'lines', 'total', 'approval', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().createdBy == me()
+&& nd().lines is list && nd().lines.size() <= 50
+&& _booksOpen(nd().get('date', null))
+&& _apCreateOk('journal', nd().get('total', null));
+allow update: if od().get('status', '') == '' && _apDecision('journal', od().get('total', 0));
+allow delete: if false;
+}
+match /stsb_expenses/{expId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && _apCreateOk('expense', nd().get('amount', null))
+&& _booksOpen(nd().get('date', null));
+allow update: if (isStsbFinanceAdmin() && _apEditOk('expense', 'amount') && _pcEditOk())
+|| _apDecision('expense', od().get('amount', 0));
+allow delete: if false;
+}
+match /stsb_day_closes/{day} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst();
+allow update, delete: if false;
+}
+match /stsb_daily_close/{date} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& nd().keys().hasOnly(['date', 'refreshAt', 'refreshBy'])
+&& nd().date == date && nd().refreshBy == me();
+allow update: if isStsbFinanceAdmin() && od().get('closedAt', '') == '' && (
+(chg().hasOnly(['refreshAt', 'refreshBy'])
+&& nd().refreshBy == me())
+|| (chg().hasOnly(['closedAt', 'closedBy', 'closedByName', 'note'])
+&& !isStsbAcctAsst()
+&& nd().closedBy == me()
+&& nd().closedAt is string && nd().closedAt.size() > 0
+&& nd().get('note', '') is string && nd().get('note', '').size() <= 300
+&& 'report' in od()));
+allow delete: if false;
+}
+match /stsb_tax_reports/{periodId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, update: if isStsbFinanceAdmin()
+&& periodId.matches('^[0-9]{4}-[0-9]{2}_[0-9]{4}-[0-9]{2}$')
+&& (resource == null
+? nd().keys().hasOnly(['period', 'refreshAt', 'refreshBy'])
+: chg().hasOnly(['refreshAt', 'refreshBy']))
+&& nd().refreshBy == me()
+&& nd().refreshAt is string;
+allow delete: if false;
+}
+match /stsb_bank_statements/{stmtId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst()
+&& nd().keys().hasOnly(['fileName', 'from', 'to', 'lineCount', 'moneyIn', 'moneyOut', 'closingBalance', 'importedBy', 'importedByName', 'importedAt'])
+&& nd().importedBy == me()
+&& nd().from is string && nd().to is string
+&& nd().lineCount is int && nd().lineCount <= 5000;
+allow update, delete: if false;
+}
+match /stsb_bank_lines/{lineId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if isStsbFinanceAdmin() && !isStsbAcctAsst()
+&& nd().keys().hasOnly(['statementId', 'date', 'desc', 'ref', 'amount', 'balance', 'status'])
+&& nd().status == 'open'
+&& nd().date is string && nd().date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& nd().amount is number
+&& exists(/databases/$(database)/documents/stsb_bank_statements/$(nd().statementId));
+allow update: if isStsbFinanceAdmin() && !isStsbAcctAsst()
+&& chg()
+.hasOnly(['status', 'entryIds', 'how', 'journalRequestId', 'note', 'matchedBy', 'matchedByName', 'matchedAt', 'paymentId', 'outletId'])
+&& nd().status in ['open', 'matched', 'posted', 'ignored']
+&& nd().get('matchedBy', '') == me()
+&& (nd().status != 'matched' || (nd().entryIds is list && nd().entryIds.size() > 0 && nd().entryIds.size() <= 10))
+&& (nd().status != 'ignored' || nd().get('note', '').size() >= 3);
+allow delete: if false;
+}
+match /stsb_bank_recon/{entryId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, delete: if isStsbFinanceAdmin() && !isStsbAcctAsst();
+allow update: if false;
+}
+function _poStatusOk(o, n) {
+return o.get('status', 'ordered') == 'cancelled' ? n.get('status', '') == 'cancelled'
+: (o.get('status', 'ordered') == 'pending_approval' ? n.get('status', '') in ['pending_approval', 'cancelled']
+: n.get('status', '') in ['ordered', 'partially_received', 'received', 'closed', 'cancelled']);
+}
+function _poPlaceOk(n) {
+return n.get('total', null) is number
+&& ((n.get('status', '') == 'draft' && n.get('approval', null) == null)
+|| (n.get('status', '') == 'ordered' && n.get('approval', null) == null && _apCreateOk('purchase_order', n.total))
+|| (n.get('status', '') == 'pending_approval' && n.get('approval', null) != null && _apCreateOk('purchase_order', n.total)));
+}
+function _poUpdateOk() {
+let o = od(); let n = nd();
+return o.get('status', 'ordered') == 'draft' ? _poPlaceOk(n)
+: (n.get('approval', null) == o.get('approval', null) && n.get('total', 0) <= o.get('total', 0) && _poStatusOk(o, n));
+}
+function _poDecision() {
+let n = nd();
+return _apDecision('purchase_order', od().get('total', 0))
+&& (n.approval.status == 'pending' ? n.get('status', '') == 'pending_approval'
+: n.get('status', '') == (n.approval.status == 'approved' ? 'ordered' : 'cancelled'));
+}
+match /stsb_hq_orders/{orderId} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr()) && _poPlaceOk(nd());
+allow update: if _poDecision();
+allow update: if (isStsbERPAdmin() && _poUpdateOk())
+|| ((isStsbWarehouseMgr() || isStsbPurchaseMgr()) && od().get('status', 'ordered') == 'draft' && _poPlaceOk(nd()))
+|| ((isStsbWarehouseMgr() || isStsbPurchaseMgr()) && od().get('status', '') == 'pending_approval' && nd().get('status', '') == 'cancelled'
+&& chg().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'updatedAt']));
+allow update: if isStsbFinance() && chg().hasOnly(['grns', 'updatedAt'])
+&& nd().grns is list && nd().grns.size() == od().get('grns', []).size();
+allow delete: if (isStsbERPAdmin() || isStsbWarehouseMgr() || isStsbPurchaseMgr()) && od().get('status', 'ordered') in ['draft', 'cancelled'];
+allow read: if isStsbWarehouseMgr() || isStsbPurchaseMgr();
+allow read: if isStsbFinance();
+allow update: if isStsbWarehouseMgr() && od().status in ['ordered', 'partially_received']
+&& chg().hasOnly(['items', 'status', 'receivedAt', 'receivedBy', 'grns', 'updatedAt'])
+&& nd().status in ['partially_received', 'received'];
+}
+match /stsb_batches/{batchId} {
+allow read: if isStsbStaff() || isStsbDirector();
+allow create: if (isStsbERPAdmin() || isStsbWarehouseMgr())
+&& nd().keys().hasOnly(['invId', 'name', 'batchNo', 'expiryDate', 'qty', 'receivedAt', 'hqOrderId', 'ref', 'supplier', 'by'])
+&& nd().invId is string && nd().invId.size() > 0
+&& nd().qty is number && nd().qty > 0
+&& nd().batchNo is string && nd().batchNo.size() <= 40
+&& nd().expiryDate is string
+&& (nd().batchNo.size() > 0 || nd().expiryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+&& nd().by == me();
+allow update, delete: if isStsbERPAdmin();
+}
+match /stsb_collections/{collectionId} {
+allow read: if isStsbFinanceAdmin() || isStsbCashier() || isStsbDic() || isStsbDirector() || isStsbSalesHead();
+allow delete: if false;
+allow create: if (isStsbFinanceAdmin() || isStsbCashier())
+&& nd().status == 'pending_erp'
+&& nd().submittedBy == me()
+&& !nd().keys().hasAny(['dupOf', 'dupWhy', 'dupCheckedAt', 'dupClearedBy', 'voidRequest', 'voidReason', 'voidedBy', 'acceptedBy', 'allocInvoiceIds', 'allocatedAt'])
+&& _fxColOk(nd());
+allow update: if (isStsbFinanceAdmin() || isStsbCashier()) && od().status == 'pending_erp' && (
+(nd().status == 'accepted'
+&& chg().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'dupClearedBy', 'dupClearedAt'])
+&& nd().acceptedBy == me()
+&& (od().get('dupOf', []).size() == 0 || nd().get('dupClearedBy', '') == me()))
+|| (nd().status == 'rejected'
+&& chg().hasOnly(['status', 'rejectedAt', 'rejectedBy', 'rejectReason'])
+&& nd().rejectedBy == me()
+&& nd().rejectReason is string
+&& nd().rejectReason.size() > 0 && nd().rejectReason.size() <= 200)
+)
+|| (isStsbFinanceAdmin() && od().status == 'accepted'
+&& nd().status == 'accepted'
+&& chg().hasOnly(['voidRequest', 'updatedAt'])
+&& _payVoidRequestOk())
+|| (isStsbERPAdmin() && od().status == 'accepted'
+&& od().get('voidRequest', {}).get('status', '') == 'pending'
+&& nd().voidRequest.decidedBy == me()
+&& nd().voidRequest.reason == od().voidRequest.reason
+&& nd().voidRequest.by == od().voidRequest.by
+&& (
+(nd().status == 'void' && nd().voidRequest.status == 'approved'
+&& nd().voidedBy == me()
+&& nd().voidReason == od().voidRequest.reason
+&& chg().hasOnly(['status', 'voidRequest', 'voidReason', 'voidedAt', 'voidedBy', 'updatedAt']))
+|| (nd().status == 'accepted' && nd().voidRequest.status == 'rejected'
+&& chg().hasOnly(['voidRequest', 'updatedAt']))
+));
+}
+function _woReasonOk(v) { return v is string && v.size() > 0 && v.size() <= 200; }
+match /stsb_writeoffs/{woId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow delete: if false;
+allow create: if isStsbFinanceAdmin()
+&& nd().keys().hasOnly(['outletId', 'customer', 'invoiceId', 'invoiceNo', 'zoneId', 'amount', 'reason', 'status', 'requestedBy', 'requestedByName', 'requestedAt', 'atRole', 'steps'])
+&& nd().status == 'pending'
+&& nd().get('atRole', '') == _chStart('write_off', _chRole())
+&& nd().get('steps', []) == []
+&& nd().requestedBy == me()
+&& nd().amount is number && nd().amount > 0
+&& _woReasonOk(nd().reason)
+&& (nd().get('outletId', '') != '' || nd().get('invoiceId', '') != '');
+allow update: if (od().status == 'pending'
+&& ((nd().status in ['approved', 'rejected']
+&& chg().hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'])
+&& nd().decidedBy == me()
+&& (nd().status == 'approved' || _woReasonOk(nd().get('decisionNote', '')))
+&& _chDecideOk('write_off', od().get('atRole', ''), od().requestedBy, od().amount, nd().status == 'approved'))
+|| (chg().hasOnly(['atRole', 'steps'])
+&& _chPassOk('write_off', od().get('atRole', ''), od().requestedBy, od().amount, od().get('steps', []), nd().get('atRole', ''), nd().get('steps', [])))))
+|| isStsbERPAdmin() && (
+(od().status == 'approved' && nd().status == 'reversed'
+&& chg().hasOnly(['status', 'reversedBy', 'reversedByName', 'reversedAt', 'reverseReason'])
+&& nd().reversedBy == me()
+&& _woReasonOk(nd().get('reverseReason', '')))
+);
+}
+function _assetFields() {
+return ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth',
+'openingDepreciation', 'fundedBy', 'notes', 'status', 'createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedAt'];
+}
+function _assetOk(d) {
+return d.name is string && d.name.size() > 0 && d.name.size() <= 120
+&& d.cost is number && d.cost > 0
+&& d.get('residual', 0) is number && d.get('residual', 0) >= 0 && d.get('residual', 0) < d.cost
+&& d.lifeMonths is int && d.lifeMonths >= 1 && d.lifeMonths <= 600
+&& d.purchaseDate is string && d.purchaseDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& d.fundedBy in ['cash', 'bank', 'supplier', 'opening'];
+}
+match /stsb_assets/{assetId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow delete: if false;
+allow create: if isStsbFinanceAdmin()
+&& nd().keys().hasOnly(_assetFields())
+&& nd().status == 'active'
+&& nd().createdBy == me()
+&& _assetOk(nd());
+allow update: if isStsbFinanceAdmin() && od().status == 'active' && (
+(nd().status == 'active'
+&& chg().hasOnly(
+od().get('lastDepMonth', '') == ''
+? ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'cost', 'residual', 'purchaseDate', 'lifeMonths', 'startMonth', 'openingDepreciation', 'fundedBy', 'notes', 'updatedBy', 'updatedAt']
+: ['assetNo', 'name', 'category', 'serialNo', 'location', 'vanId', 'heldBy', 'heldByName', 'supplier', 'notes', 'updatedBy', 'updatedAt'])
+&& nd().get('updatedBy', '') == me()
+&& _assetOk(nd()))
+|| (nd().status == 'disposed'
+&& chg().hasOnly(['status', 'disposedOn', 'disposalProceeds', 'disposalMethod', 'disposalReason', 'disposedBy', 'disposedByName', 'disposedAt'])
+&& nd().disposedBy == me()
+&& nd().disposedOn is string && nd().disposedOn >= od().purchaseDate
+&& nd().disposalProceeds is number && nd().disposalProceeds >= 0
+&& nd().disposalMethod in ['cash', 'bank']
+&& _woReasonOk(nd().get('disposalReason', '')))
+|| (nd().status == 'void' && od().get('lastDepMonth', '') == ''
+&& chg().hasOnly(['status', 'voidReason', 'voidedBy', 'voidedAt'])
+&& nd().voidedBy == me()
+&& _woReasonOk(nd().get('voidReason', '')))
+);
+}
+match /stsb_asset_depreciation/{entryId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_pos_books/{date} {
+allow read: if isStsbFinance() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_price_lists/{listId} {
+allow read: if (isStsbFinanceAdmin() || isStsbStaff() || isStsbCashier() || isStsbSupport()
+|| (isStfmUser() && (_isAdminOrSub(ud()) || _isFieldUser(ud()))))
+|| isStsbDirector();
+allow create, update: if isStsbFinanceAdmin()
+&& nd().get('updatedBy', '') == me()
+&& nd().keys().hasOnly(['name', 'active', 'outletIds', 'items', 'rules', 'notes', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+&& nd().name is string && nd().name.size() > 0 && nd().name.size() <= 80
+&& nd().outletIds is list && nd().items is map && nd().rules is list;
+allow delete: if isStsbFinanceAdmin();
+}
+match /stsb_period_close/{docId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, update: if docId == 'state'
+&& nd().keys().hasOnly(['through', 'prev', 'action', 'month', 'by', 'byName', 'byRole', 'at', 'logId', 'reason'])
+&& nd().by == me()
+&& nd().prev == (resource == null ? '' : od().get('through', ''))
+&& nd().through is string
+&& nd().logId is string
+&& existsAfter(/databases/$(database)/documents/stsb_period_close_log/$(nd().logId))
+&& getAfter(/databases/$(database)/documents/stsb_period_close_log/$(nd().logId)).data.to == nd().through
+&& (
+(nd().action == 'close' && _pcMayClose()
+&& nd().through.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+&& nd().through > nd().prev
+&& nd().through < _pcNowMonth()
+&& nd().month == nd().through)
+|| (nd().action == 'reopen' && _pcMayReopen()
+&& nd().prev != ''
+&& nd().through.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+&& nd().through < nd().month
+&& nd().month <= nd().prev
+&& nd().reason is string && nd().reason.size() >= 10)
+);
+allow delete: if false;
+}
+match /stsb_period_close_log/{logId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if nd().by == me()
+&& nd().keys().hasOnly(['action', 'month', 'from', 'to', 'by', 'byName', 'byRole', 'at', 'reason'])
+&& getAfter(_pcState()).data.logId == logId
+&& getAfter(_pcState()).data.through == nd().to
+&& getAfter(_pcState()).data.prev == nd().from
+&& getAfter(_pcState()).data.action == nd().action;
+allow update, delete: if false;
+}
+match /stsb_budgets/{year} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, update: if (isStsbERPAdmin() || stsbActive('head_of_accounts'))
+&& year.matches('^20[0-9]{2}$')
+&& nd().keys().hasOnly(['year', 'lines', 'alertAt', 'whatsapp', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().year == year
+&& nd().lines is map && nd().lines.size() <= 200
+&& nd().get('alertAt', 90) is number
+&& nd().get('alertAt', 90) >= 50 && nd().get('alertAt', 90) <= 100
+&& nd().get('whatsapp', false) is bool
+&& nd().updatedBy == me();
+allow delete: if false;
+}
+match /stsb_cash_plan/{id} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create, update: if (isStsbERPAdmin() || stsbActive('head_of_accounts'))
+&& id == 'main'
+&& nd().keys().hasOnly(['minBalance', 'payDay', 'newSales', 'newPurchases', 'items', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().minBalance is number && nd().minBalance >= 0 && nd().minBalance <= 1000000000
+&& nd().payDay is int && nd().payDay >= 1 && nd().payDay <= 31
+&& nd().newSales is bool && nd().newPurchases is bool
+&& nd().items is list && nd().items.size() <= 60
+&& nd().updatedBy == me()
+&& nd().updatedByName is string && nd().updatedByName.size() <= 80;
+allow delete: if false;
+}
+match /stsb_cash_snaps/{week} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow create: if (isStsbFinanceAdmin() || isStsbDirector())
+&& week.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+&& nd().keys().hasOnly(['weekStart', 'at', 'by', 'opening', 'weeks'])
+&& nd().weekStart == week
+&& nd().by == me()
+&& nd().opening is number
+&& nd().weeks is list && nd().weeks.size() <= 13;
+allow update, delete: if false;
+}
+match /stsb_access_review/{docId} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow create, update: if (isStsbERPAdmin() || isStsbDirector())
+&& docId == 'request'
+&& nd().keys().hasOnly(['requestedAt', 'by'])
+&& nd().by == me()
+&& nd().requestedAt is string;
+allow delete: if false;
+}
+match /stsb_access_conflicts/{id} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow create, update: if (isStsbDirector() || (isSignedIn() && _isOwner(ud())))
+&& nd().keys().hasOnly(['uid', 'rule', 'reason', 'until', 'by', 'byName', 'at'])
+&& id == nd().uid + '__' + nd().rule
+&& nd().uid != me()
+&& nd().by == me()
+&& nd().reason is string
+&& nd().reason.size() >= 5 && nd().reason.size() <= 200
+&& nd().until is string && nd().until.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+allow delete: if (isStsbDirector() || (isSignedIn() && _isOwner(ud())))
+&& od().uid != me();
+}
+function _creditDecider() { return isStsbERPAdmin() || isStsbDirector() || (isStsbFinance() && !isStsbAcctAsst()); }
+match /stsb_credit_applications/{outletId} {
+allow read: if _creditDecider() || isStsbAcctAsst() || (isSignedIn() && od().createdBy == me());
+allow create: if isSignedIn() && (_isSalesRep(ud()) || _isAdminOrSub(ud()))
+&& nd().keys().hasOnly(['outletId', 'outletName', 'company', 'regNo', 'ownerIc', 'phone', 'businessType', 'yearsTrading', 'ownership', 'bankRef',
+'requestedLimit', 'requestedTerm', 'photos', 'note', 'status', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().outletId == outletId
+&& nd().status == 'pending'
+&& nd().createdBy == me()
+&& nd().requestedLimit is number && nd().requestedLimit >= 100 && nd().requestedLimit <= 200000
+&& nd().photos is map;
+allow update: if _creditDecider() && od().status == 'pending'
+&& chg().hasOnly(['decision', 'decisionLimit', 'decisionTerm', 'decisionNote', 'decidedBy', 'decidedAt'])
+&& nd().decision in ['approve', 'cash', 'reject']
+&& nd().decidedBy == me()
+&& nd().decidedAt is string;
+allow delete: if false;
+}
+match /stsb_backup_checks/{day} {
+allow read: if isStsbERPAdmin();
+allow write: if false;
+}
+function _pricePlanner() { return isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead(); }
+match /stsb_price_changes/{id} {
+allow read: if _pricePlanner() || isStsbFinance() || (isSignedIn() && (_isSalesRep(ud()) || _isAdminOrSub(ud())));
+allow create: if _pricePlanner()
+&& nd().keys().hasOnly(['productId', 'productName', 'unit', 'oldPrice', 'newPrice', 'effectiveDate', 'notify', 'reason', 'status', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().status == 'scheduled'
+&& nd().createdBy == me()
+&& nd().newPrice is number && nd().newPrice > 0
+&& nd().effectiveDate is string && nd().effectiveDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& nd().notify is bool;
+allow update: if _pricePlanner() && od().status == 'scheduled'
+&& chg().hasOnly(['status', 'cancelledBy', 'cancelledAt'])
+&& nd().status == 'cancelled' && nd().cancelledBy == me();
+allow delete: if false;
+}
+function _offerSetter() { return isStsbERPAdmin() || isStsbDirector(); }
+function _offerApprover() { return isStsbDirector() || (isSignedIn() && _isOwner(stsbProfile())); }
+match /stsb_shop_offers/{id} {
+allow read: if _offerSetter() || isStsbSalesHead();
+allow create: if (_offerSetter() || isStsbSalesHead())
+&& nd().keys().hasOnly(['name', 'kind', 'pids', 'productNames', 'unit', 'steps', 'tiers', 'startDate', 'endDate', 'note', 'status',
+'createdBy', 'createdByName', 'createdAt', 'approvedBy', 'approvedByName', 'approvedAt'])
+&& nd().name is string && nd().name.size() > 0 && nd().name.size() <= 80
+&& nd().kind in ['single', 'mix']
+&& nd().unit in ['CTN', 'PCS']
+&& nd().pids is list && nd().pids.size() >= 1 && nd().pids.size() <= 200
+&& nd().steps is list && nd().steps.size() >= 1 && nd().steps.size() <= 5
+&& nd().get('tiers', []) is list
+&& nd().createdBy == me()
+&& ((_offerSetter() && nd().status == 'live' && nd().get('approvedBy', '') == me())
+|| (nd().status == 'pending' && !('approvedBy' in nd())));
+allow update: if (_offerApprover() && od().status == 'pending'
+&& chg().hasOnly(['status', 'approvedBy', 'approvedByName', 'approvedAt', 'rejectReason'])
+&& nd().status in ['live', 'rejected']
+&& nd().approvedBy == me())
+|| ((_offerSetter() || (isStsbSalesHead() && od().createdBy == me()))
+&& od().status in ['live', 'pending']
+&& chg().hasOnly(['status', 'endedBy', 'endedByName', 'endedAt'])
+&& nd().status == 'ended'
+&& nd().endedBy == me());
+allow delete: if false;
+}
+function _clearer() { return isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr(); }
+match /stsb_clearance/{id} {
+allow read: if _clearer();
+allow create, delete: if false;
+allow update: if _clearer()
+&& chg().hasOnly(['action', 'actionBy', 'actionAt', 'actionPct'])
+&& nd().action in ['start', 'stop', 'dismiss']
+&& nd().actionBy == me()
+&& nd().actionAt is string
+&& (!('actionPct' in nd()) || (nd().actionPct is number && nd().actionPct >= 1 && nd().actionPct <= 90));
+}
+match /stsb_leavers/{uid} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr() || _isOwner(ud());
+allow write: if false;
+}
+function _roleChanger() {
+return isStsbERPAdmin() || isStsbDirector() || isStsbHr()
+|| (isSignedIn() && (_isOwner(ud()) || (ud().get('role', '') == 'admin' && ud().get('status', 'active') == 'active')));
+}
+match /stsb_role_changes/{id} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbHr()
+|| (isSignedIn() && (_isOwner(ud()) || od().by == me()));
+allow create: if _roleChanger()
+&& nd().keys().hasOnly(['uid', 'role', 'zoneId', 'reason', 'by', 'byName', 'requestedAt'])
+&& nd().uid is string && nd().uid != me()
+&& nd().role is string && nd().role.size() <= 40
+&& nd().get('zoneId', '') is string
+&& nd().reason is string
+&& nd().reason.size() >= 5 && nd().reason.size() <= 200
+&& nd().by == me()
+&& nd().get('byName', '') is string
+&& nd().requestedAt is string;
+allow update, delete: if false;
+}
+match /stsb_access_switch/{uid} {
+allow read: if isStsbERPAdmin();
+allow create, update: if isStsbERPAdmin()
+&& uid != me()
+&& nd().keys().hasOnly(['on', 'reason', 'by', 'byName', 'requestedAt'])
+&& nd().on is bool
+&& nd().by == me()
+&& nd().get('reason', '') is string
+&& nd().get('reason', '').size() <= 200
+&& nd().get('byName', '') is string
+&& nd().requestedAt is string;
+allow delete: if false;
+}
+match /stsb_budget_alerts/{alertId} {
+allow read: if isStsbFinanceAdmin() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_promises/{promiseId} {
+function _ptpStaff() { return isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())); }
+allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+|| (isStfmUser() && _isSalesRep(ud()) && od().repId == me())
+|| isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+allow create: if (_ptpStaff() || isStsbFinanceAdmin())
+&& nd().keys().hasOnly(['outletId', 'outletName', 'amount', 'dueDate', 'note', 'madeOn', 'status', 'paid',
+'repId', 'repName', 'createdBy', 'createdByName', 'createdAt', 'from'])
+&& nd().status == 'open' && nd().paid == 0
+&& nd().createdBy == me()
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().amount is number && nd().amount > 0
+&& nd().dueDate is string && nd().dueDate.size() == 10
+&& nd().madeOn is string && nd().madeOn.size() == 10
+&& nd().dueDate >= nd().madeOn
+&& nd().note is string && nd().note.size() <= 200
+&& (!(isStfmUser() && _isSalesRep(ud())) || nd().repId == me());
+allow update: if od().status == 'open'
+&& (od().createdBy == me() || (isStfmUser() && _isAdminOrSub(ud())) || isStsbFinanceAdmin())
+&& chg().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt'])
+&& nd().status == 'cancelled' && nd().cancelledBy == me();
+allow delete: if false;
+}
+match /stsb_promise_holds/{outletId} {
+allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
+|| isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_credit_changes/{changeId} {
+allow read: if isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+allow create: if isStsbFinanceAdmin()
+&& nd().keys().hasOnly(['outletId', 'outletName', 'zoneId', 'repId', 'action', 'suggested', 'from', 'to', 'increase',
+'reasons', 'note', 'status', 'createdBy', 'createdByName', 'createdAt', 'approval'])
+&& nd().status == 'submitted' && nd().createdBy == me()
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().from is map && nd().to is map
+&& nd().to.paymentType in ['credit', 'cash']
+&& nd().to.creditLimit is number && nd().to.creditLimit >= 0
+&& exists(/databases/$(database)/documents/outlets/$(nd().outletId))
+&& nd().from.creditLimit == get(/databases/$(database)/documents/outlets/$(nd().outletId)).data.get('creditLimit', 0)
+&& nd().increase is number && nd().increase >= 0
+&& (nd().to.paymentType == 'cash'
+|| nd().increase >= nd().to.creditLimit - nd().from.creditLimit)
+&& _apCreateOk('credit_limit', nd().increase);
+allow update: if _apDecision('credit_limit', od().increase)
+|| (od().status == 'submitted' && od().get('approval', {}).get('status', '') == 'pending'
+&& (od().createdBy == me() || isStsbFinanceAdmin())
+&& chg().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'cancelledAt'])
+&& nd().status == 'cancelled' && nd().cancelledBy == me());
+allow delete: if false;
+}
+match /stsb_credit_review/{docId} {
+allow read: if isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+allow write: if docId == 'request' && isStsbFinanceAdmin()
+&& nd().keys().hasOnly(['at', 'by']) && nd().by == me();
+}
+match /stsb_quiet_outlets/{outletId} {
+allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+|| (isStfmUser() && _isSalesRep(ud()) && od().repId == me())
+|| isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_quiet_reasons/{reasonId} {
+allow read: if (isStfmUser() && _isAdminOrSub(ud()))
+|| (isStfmUser() && _isSalesRep(ud()) && od().createdBy == me())
+|| isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+allow create: if ((isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud()))) || isStsbSalesHead())
+&& nd().keys().hasOnly(['outletId', 'outletName', 'reason', 'note', 'quietDays', 'createdBy', 'createdByName', 'createdAt'])
+&& nd().createdBy == me()
+&& nd().outletId is string && nd().outletId.size() > 0
+&& nd().reason in ['closed', 'competitor', 'price', 'stock', 'service', 'owner_away', 'slow', 'other']
+&& nd().note is string && nd().note.size() <= 200;
+allow update, delete: if false;
+}
+match /stsb_quiet_wins/{winId} {
+allow read: if (isStfmUser() && _isAdminOrSub(ud())) || isStsbERPAdmin() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_pay_habits/{outletId} {
+allow read: if (isStfmUser() && (_isAdminOrSub(ud()) || _isSalesRep(ud())))
+|| isStsbERPAdmin() || isStsbFinance() || isStsbDirector() || isStsbSalesHead();
+allow write: if false;
+}
+match /stsb_group_members/{id} {
+allow read: if isStsbERPAdmin() || isStsbDirector();
+allow write: if false;
+}
+match /stsb_group_link/{id} {
+allow read, write: if false;
+}
+match /stsb_group_keys/{id} {
+allow read, write: if false;
+}
+match /stsb_user_prefs/{uid} {
+allow read: if isSignedIn() && me() == uid;
+allow create, update: if isSignedIn() && me() == uid
+&& nd().keys().hasOnly(['lang', 'updatedAt'])
+&& nd().lang is string
+&& nd().lang.matches('^[a-z]{2}$');
+allow delete: if false;
+}
+function _ssWho() { return isStsbERPAdmin() || isStsbDirector() || stsbActive('finance') || stsbActive('head_of_accounts'); }
+function _ssRead() { return _ssWho() || isStsbFinance() || isStsbSalesHead(); }
+match /stsb_supply_stops/{outletId} {
+allow read: if _ssRead();
+allow create, update: if _ssWho() && nd().outletId == outletId
+&& nd().status in ['stopped', 'released']
+&& (nd().status == 'stopped'
+? nd().reason is string && nd().reason.size() >= 3 && nd().reason.size() <= 300
+&& nd().stoppedBy == me() && nd().auto == false
+: resource != null && od().status == 'stopped'
+&& nd().releaseReason is string && nd().releaseReason.size() >= 3 && nd().releaseReason.size() <= 300
+&& nd().releasedBy == me());
+allow delete: if false;
+}
+function _dcMine(dept) {
+return (dept == 'warehouse' && isStsbWarehouseMgr())
+|| (dept == 'distribution' && isStsbDic())
+|| (dept == 'finance' && isStsbFinance())
+|| (dept == 'sales' && isStsbSalesHead());
+}
+match /stsb_delivery_feedback/{orderId} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbDic() || isStsbWarehouseMgr()
+|| isStsbFinance() || isStsbSalesHead();
+allow create, delete: if false;
+allow update: if od().get('status', '') == 'open'
+&& (isStsbERPAdmin() || isStsbDirector() || _dcMine(od().get('dept', '')))
+&& chg().hasOnly(['status', 'resolution', 'resolvedBy', 'resolvedByName', 'resolvedAt'])
+&& nd().status == 'resolved'
+&& nd().resolvedBy == me()
+&& nd().resolution is string
+&& nd().resolution.size() >= 3 && nd().resolution.size() <= 300;
+}
+match /stsb_payment_audit/{id} {
+allow read: if isStsbFinance() || isStsbDirector() || isStsbERPAdmin();
+allow write: if false;
+}
+match /stsb_supply_stop_log/{id} {
+allow read: if _ssRead();
+allow create: if _ssWho() && nd().by == me()
+&& nd().action in ['stopped', 'released']
+&& nd().reason is string && nd().reason.size() >= 3 && nd().reason.size() <= 300;
+allow update, delete: if false;
+}
+function _jobsMine(dept) {
+return stsbProfile().get('status', 'active') == 'active' && stsbProfile().get('role', '') in (
+dept == 'warehouse' ? ['warehouse_manager', 'storeman']
+: dept == 'purchasing' ? ['purchase_manager']
+: dept == 'finance' ? ['head_of_accounts', 'finance', 'accounts_assistant', 'cashier']
+: dept == 'sales' ? ['head_of_sales', 'sub_admin', 'sales_rep']
+: dept == 'distribution' ? ['dic', 'delivery_man', 'driver']
+: dept == 'hr' ? ['hr_manager']
+: []);
+}
+match /stsb_route_profit/{month} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || isStsbFinance() || isStsbDic();
+allow write: if false;
+}
+match /stsb_scorecards/{dept}/months/{month} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
+allow write: if false;
+}
+match /stsb_jobs/{dept} {
+allow read: if isStsbERPAdmin() || isStsbDirector() || (isSignedIn() && _jobsMine(dept));
+allow write: if false;
+}
+match /stsb_config/{configId} {
+allow read: if isStsbERPAdmin() || (configId == 'hr' && isStfmUser())
+|| (configId == 'company' && (isStsbStaff() || isStsbCashier() || isStsbFinance() || isStsbDirector()))
+|| (configId == 'approvals' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbPurchaseMgr()
+|| stsbActive('sub_admin') || stsbActive('admin') || isStsbStoreman()))
+|| (configId == 'ledgerRebuild' && (isStsbFinance() || isStsbDirector()))
+|| (configId == 'directorDigest' && isStsbDirector())
+|| (configId in ['latePayers', 'promises', 'creditReview'] && (isStsbFinance() || isStsbDirector() || isStsbSalesHead()))
+|| (configId == 'quietOutlets' && (isStsbDirector() || isStsbSalesHead()))
+|| (configId == 'threeWayMatch' && (isStsbFinance() || isStsbDirector() || isStsbWarehouseMgr() || isStsbPurchaseMgr()))
+|| (configId == 'groupParties' && isStsbDirector())
+|| (configId == 'customerCurrencies' && (isStsbFinance() || isStsbDirector()))
+|| (configId == 'customerLanguages' && (isStsbFinance() || isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr() || isStsbStoreman()))
+|| (configId == 'supplyStop' && (isStsbFinance() || isStsbDirector()))
+|| (configId == 'scorecard' && isStsbDirector())
+|| (configId == 'merchant' && (isStfmUser() || isStsbFinance() || isStsbDirector()))
+|| (configId == 'routeProfit' && (isStfmUser() || isStsbFinance() || isStsbDirector() || isStsbDic()))
+|| (configId == 'loadOrder' && isStsbDic())
+|| (configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr()))
+|| (configId == 'priceNotice' && (isStsbDirector() || isStsbSalesHead()));
+allow create, update, delete: if isStsbERPAdmin();
+allow create, update: if configId == 'priceNotice' && (isStsbDirector() || isStsbSalesHead())
+&& nd().keys().hasOnly(['noticeDays', 'lang', 'updatedBy', 'updatedAt'])
+&& nd().noticeDays is int && nd().noticeDays >= 0 && nd().noticeDays <= 30
+&& nd().lang in ['en', 'ms', 'both']
+&& nd().updatedBy == me();
+allow create, update: if configId == 'clearance' && (isStsbDirector() || isStsbSalesHead() || isStsbWarehouseMgr())
+&& nd().keys().hasOnly(['auto', 'tiers', 'updatedBy', 'updatedAt'])
+&& nd().auto is bool && nd().tiers is list && nd().tiers.size() <= 5
+&& nd().updatedBy == me();
+allow create, update: if configId == 'loadOrder' && isStsbDic()
+&& nd().keys().hasOnly(['depotLat', 'depotLng', 'updatedBy', 'updatedAt'])
+&& nd().depotLat is number && nd().depotLat >= -90 && nd().depotLat <= 90
+&& nd().depotLng is number && nd().depotLng >= -180 && nd().depotLng <= 180
+&& nd().updatedBy == me();
+allow create, update: if configId == 'routeProfit' && (isStsbDirector() || stsbActive('head_of_accounts'))
+&& nd().keys().hasOnly(['accounts', 'minOn', 'minOrders', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().get('accounts', []) is list && nd().get('accounts', []).size() <= 10
+&& nd().get('minOn', false) is bool
+&& nd().get('minOrders', {}) is map && nd().get('minOrders', {}).size() <= 200
+&& nd().updatedBy == me();
+allow create, update: if configId == 'merchant' && (isStsbDirector() || stsbActive('head_of_accounts'))
+&& nd().keys().hasOnly(['status', 'provider', 'merchantId', 'methods', 'qrName', 'qrImage', 'qrAccount',
+'settlementBank', 'settlementLast4', 'note', 'updatedBy', 'updatedByName', 'updatedAt'])
+&& nd().updatedBy == me()
+&& nd().get('qrImage', '') is string && nd().get('qrImage', '').size() <= 400000;
+allow create, update: if configId == 'supplyStop' && stsbActive('head_of_accounts');
+allow create, update: if configId == 'scorecard' && isStsbDirector()
+&& nd().diff(resource == null ? {} : od()).affectedKeys().hasOnly(['targets', 'updatedBy', 'updatedAt'])
+&& nd().updatedBy == me();
+allow create, update: if configId == 'threeWayMatch' && stsbActive('head_of_accounts');
+}
+match /{document=**} {
+allow read, write: if false;
+}
+}
+}
