@@ -2833,6 +2833,7 @@ async function viewOrder(docId) {
     <span class="bdg ${sBadge[o.status]||'bdg-gry'}">${escH(o.status||'')}</span>
     ${o.erpSynced?'<span class="bdg bdg-grn">✓ Synced to ERP</span>':'<span class="bdg bdg-ylw">⏳ Pending ERP sync</span>'}
     ${isAdmin()?VisitProof.badgeFor(o,{size:12}):''}
+    <span id="ordSignedSlot"></span>
     ${discountInfo&&discountInfo.status!=='approved'?`<span class="bdg ${discountInfo.status==='rejected'?'bdg-red':'bdg-ylw'}">🏷️ Discount ${fmt(discountInfo.amount)} ${escH(discountInfo.status)}</span>`:''}
   </div>${(o.requestedItems||[]).length?`<div class="oc-req-box" style="margin-bottom:10px"><div class="oc-req-head">🔔 Requested if restocked <span>not on this invoice unless the office added it</span></div>
     ${o.requestedItems.map(r=>`<div style="font-size:12px;padding:3px 0">${escH(r.name)} — ${escH(r.qtyDisplay||String(r.qty))}</div>`).join('')}</div>`:''}`;
@@ -2845,6 +2846,7 @@ async function viewOrder(docId) {
   window.__currentInvoiceOrder = o;
   openM('mOrderDetail');
   if(frBar&&typeof fieldReturnStatusFor==='function')fieldReturnStatusFor(o);
+  if(typeof signedCopySlot==='function')signedCopySlot(o._docId,'ordSignedSlot');
 }
 
 // ── Invoice print / PDF / share ─────────────────────────────────────────

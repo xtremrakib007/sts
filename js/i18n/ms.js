@@ -703,5 +703,11 @@
     'Credit balance': 'Baki kredit',
     'Amount due': 'Jumlah perlu dibayar',
     'Not available offline': 'Tidak boleh digunakan luar talian',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'Salinan bertandatangan',
+    'Signed copy': 'Salinan bertandatangan',
+    'No signed copy yet': 'Belum ada salinan bertandatangan',
+    'No signed copies yet': 'Belum ada salinan bertandatangan',
+    'Missing': 'Tiada',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

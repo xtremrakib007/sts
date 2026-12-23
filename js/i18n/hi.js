@@ -639,5 +639,11 @@
     'Credit balance': 'क्रेडिट बैलेंस',
     'Amount due': 'देय राशि',
     'Not available offline': 'ऑफ़लाइन उपलब्ध नहीं',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'हस्ताक्षरित प्रतियाँ',
+    'Signed copy': 'हस्ताक्षरित प्रति',
+    'No signed copy yet': 'अभी कोई हस्ताक्षरित प्रति नहीं',
+    'No signed copies yet': 'अभी कोई हस्ताक्षरित प्रतियाँ नहीं',
+    'Missing': 'नहीं है',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

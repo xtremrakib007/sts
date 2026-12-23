@@ -639,5 +639,11 @@
     'Credit balance': 'क्रेडिट मौज्दात',
     'Amount due': 'तिर्नुपर्ने रकम',
     'Not available offline': 'अफलाइनमा उपलब्ध छैन',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'हस्ताक्षर गरिएका प्रतिहरू',
+    'Signed copy': 'हस्ताक्षर गरिएको प्रति',
+    'No signed copy yet': 'अझै हस्ताक्षर गरिएको प्रति छैन',
+    'No signed copies yet': 'अझै कुनै हस्ताक्षर गरिएका प्रति छैनन्',
+    'Missing': 'छैन',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

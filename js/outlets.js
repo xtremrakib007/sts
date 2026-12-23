@@ -381,6 +381,7 @@ function openOutletMenu(id,btn){
     ['🔳','Outlet QR code',`viewOutletQR('${id}')`],
   ];
   if(o.phone)items.push(['📞','Call',`location.href='tel:${String(o.phone).replace(/[^0-9+]/g,'')}'`]);
+  if(typeof signedCanUse==='function'&&signedCanUse())items.push(['📄','Signed copies',`openSignedCopies('${id}')`]);
   if(isAdmin()){
     items.push(['👤','Assign sales rep',`adminAssignRep('${id}')`]);
     items.push(['🧾','Orders & invoices',`outletOrderHistory('${id}')`]);
@@ -1298,6 +1299,7 @@ async function viewOutlet(id) {
       ${typeof ofCanUse==='function'&&ofCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openOutletFeedback('${o.id}')">💬 Feedback</button>`:''}
       ${typeof fzCanUse==='function'&&fzCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreezerCheck('${o.id}')">🧊 Freezer</button>`:''}
       ${typeof fgCanUse==='function'&&fgCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openFreeGoods('${o.id}')">🎁 Free goods</button>`:''}
+      ${typeof signedCanUse==='function'&&signedCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openSignedCopies('${o.id}')">📄 Signed copies</button>`:''}
       ${stmtCanUse()?`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="closeM('mOutletDetail');openStatement('${o.id}')">📄 Statement</button>`:''}
       ${isDeliveryMan()?'':`<button class="btn btn-ghost btn-sm" style="flex:1;min-width:70px" onclick="stsbSharePortalLink('${o.id}','whatsapp')" title="Send the shop its private link to see orders and balance">🔗 Customer link</button>`}
     </div>

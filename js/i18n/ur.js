@@ -640,5 +640,11 @@
     'Credit balance': 'کریڈٹ بیلنس',
     'Amount due': 'واجب الادا رقم',
     'Not available offline': 'آف لائن دستیاب نہیں',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'دستخط شدہ کاپیاں',
+    'Signed copy': 'دستخط شدہ کاپی',
+    'No signed copy yet': 'ابھی دستخط شدہ کاپی نہیں',
+    'No signed copies yet': 'ابھی کوئی دستخط شدہ کاپیاں نہیں',
+    'Missing': 'موجود نہیں',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -639,5 +639,11 @@
     'Credit balance': 'ক্রেডিট ব্যালান্স',
     'Amount due': 'বকেয়া টাকা',
     'Not available offline': 'অফলাইনে পাওয়া যায় না',
+    // Signed copies in the Sales App (js/receipts-ui.js)
+    'Signed copies': 'স্বাক্ষরিত কপি',
+    'Signed copy': 'স্বাক্ষরিত কপি',
+    'No signed copy yet': 'এখনও স্বাক্ষরিত কপি নেই',
+    'No signed copies yet': 'এখনও কোনো স্বাক্ষরিত কপি নেই',
+    'Missing': 'নেই',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

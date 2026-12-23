@@ -1390,10 +1390,13 @@ service cloud.firestore {
     // photographs our invoice copy with the customer's chop and signature,
     // the proof to ask for payment. Kept once; when the driver could not get
     // it (missing, with a reason) the office adds the photo later. Read by
-    // the office, the driver who took it and the zone's sales reps.
+    // the office, the driver who took it, managers (Regional Manager, Head of
+    // Sales, Director), the order's sales rep and the zone's sales reps.
     function _signedReader(d) {
       return _isAdminOrSub(ud()) || _isCashier(ud()) || _isDic(ud()) || isStsbFinanceAdmin()
+        || ud().get('role', '') in ['head_of_sales', 'director', 'super_admin']
         || d.by == request.auth.uid
+        || (_isSalesRep(ud()) && d.get('repId', '') == request.auth.uid)
         || (_isSalesRep(ud()) && d.zoneId != null && d.zoneId == ud().get('zoneId', ''));
     }
     function _signedOffice() {
@@ -1410,7 +1413,8 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.orderDocId == orderDocId
         && request.resource.data.keys().hasOnly(['orderId', 'orderDocId', 'outletId', 'outletName', 'total', 'due', 'missing',
-             'reason', 'by', 'byName', 'at', 'source', 'zoneId', 'lat', 'lng'])
+             'reason', 'by', 'byName', 'at', 'source', 'zoneId', 'lat', 'lng', 'repId'])
+        && request.resource.data.get('repId', '') is string
         && request.resource.data.missing is bool
         && request.resource.data.reason is string && request.resource.data.reason.size() <= 200
         && (request.resource.data.missing
