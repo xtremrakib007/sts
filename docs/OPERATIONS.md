@@ -2030,3 +2030,11 @@ bills, less credit already used on shop orders not delivered yet
   outlet's balance already counts the credit (payments clear the oldest bills
   first), so nothing else needs entering.
 - Guests (no account) have no credit; refund them another way.
+
+## 99. Online shop: loyalty points
+
+The shop's admin switches on loyalty points in shop Admin → Settings → ⭐ Loyalty points, and sets the rates there. Customers earn points on delivered website orders and spend them at checkout. Points are kept on the shop (`loyalty/{uid}`), not in the ERP.
+
+- **On the ERP order:** points a customer used come in as part of the order's approved discount. The type is `points` (or `voucher+points`, `offer+points`, `voucher+offer+points`), and the order carries `pointsUsed` and `pointsAmount`. The notes say "Loyalty points: 500 points = -5.00". The order total, and so the invoice and the statement, is what the customer pays. No approval is needed.
+- **Earning:** points are added on the shop when the order is delivered, on the goods paid for. Delivery and what points paid don't count, and a short delivery earns less.
+- **Changing a customer's points:** only from the shop's Admin → Settings, by mobile number, with a reason. The customer sees the reason.
