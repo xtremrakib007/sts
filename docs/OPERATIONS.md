@@ -2066,3 +2066,11 @@ The shop learns how often each business orders. Once a business is late for its 
 
 - **How the WhatsApp goes out:** the shop queues `reorderNudges`. Every 2 minutes the ERP sends each one through `waOutbox` (event `shop_reorder`), with a link to the shop's Quick order with the business's last order filled in. The link uses the shop's address from the shop connection settings.
 - **When it isn't sent:** if the ERP's WhatsApp is off, or there's no phone number or shop address, the nudge is marked `skipped` with the reason and nothing is sent.
+
+## 103. Online shop: several buyers per business
+
+A business's own shop login (the outlet's account) can add up to 10 buyer logins for its staff, in My account → Buyers. Buyers order at the business's prices, and their orders are charged to the same outlet, as usual. Buyers don't see the business's balance and can't spend its credit.
+
+- **Order limit:** each buyer can have a limit. An order above it waits for the owner to approve it in My account. Once approved, the buyer can place one order, up to the approved amount, within 3 days.
+- **In the ERP:** the order's notes say "Ordered by buyer: name (number)", plus ", approved by the owner" when it needed approval.
+- **Logging in:** buyers log in with the WhatsApp login code, like any shop account.

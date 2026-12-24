@@ -460,6 +460,21 @@ function shopPayment(p) {
   return p.method === 'cod' ? 'Payment: cash on delivery' : '';
 }
 
+/**
+ * Who ordered, when a buyer of a business account placed it (the shop's
+ * functions/buyers.js): their name and number, and the owner's approval.
+ * @param {object} o shop order
+ * @return {string}
+ */
+function shopBuyerNote(o) {
+  const b = o && o.buyer;
+  if (!b || typeof b !== 'object') return '';
+  const who = String(b.name || '').slice(0, 80) || String(b.phone || '');
+  if (!who) return '';
+  const phone = b.name && b.phone ? ` (${String(b.phone).slice(0, 20)})` : '';
+  return `Ordered by buyer: ${who}${phone}${o.approvalId ? ', approved by the owner' : ''}`;
+}
+
 function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outlet = null, salesman = null}) {
   const c = o.customer || {};
   const d = o.delivery || {};
@@ -562,6 +577,7 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     status: 'Confirmed',
     notes: ['Online shop order', pickup ? `Pickup by ${d.collector || c.name || ''}${d.collectorPhone ? ' (' + d.collectorPhone + ')' : ''}` : '',
       when ? 'When: ' + when : '', d.instructions || d.notes || '', `Phone: ${c.phone || ''}`, shopPayment(o.payment),
+      shopBuyerNote(o),
       n(o.creditApplied) > 0 ? `Paid from account credit: ${r2(n(o.creditApplied)).toFixed(2)} · ${n(o.toPay) > 0 ? 'collect ' + r2(n(o.toPay)).toFixed(2) : 'nothing to collect'}` : '',
       disc ? `Voucher ${String(disc.code || '')}: -${r2(n(disc.amount)).toFixed(2)}` : '',
       offers ? `Shop offer ${offerText}: -${r2(n(offers.amount)).toFixed(2)}` : '',
@@ -665,7 +681,7 @@ module.exports = {
   DEFAULT_CONFIG, SHOP_URL, shopSku, shopPrice, memberPrice, CUSTOMER_EMAIL_DOMAIN, portalUrl, PORTAL_BASE,
   normalizePhone, customerEmail, customerUid, customerUserDoc,
   outletSalesmanId, outletPhoneIndex, matchOutletByPhone, availableStock, shopProduct, removedShopProduct, sameShopProduct,
-  pendingShopReservations, shouldImport, appOrderFromShop, shopStatusPatch, SHOP_STATUS, toMillis,
+  pendingShopReservations, shouldImport, appOrderFromShop, shopBuyerNote, shopStatusPatch, SHOP_STATUS, toMillis,
   TIERS, cartonSize, cartonOnlyFor, appCtnPrice, guestCtnPrice, memberCtnPrice, wholesalePrice, wholesaleCtnPrice,
   cleanSlabs, tierSlabs, priceListDocs, withVisitorSlabs, priceListUpdate, priceTierFor,
 };
