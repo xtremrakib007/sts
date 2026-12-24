@@ -2060,3 +2060,9 @@ When any of these applies, shop checkout hides cash on delivery, says why, and a
 
 - **Refreshing:** the standing is refreshed when orders, payments, credit notes or write-offs change, when a supply stop or a late-payer or promise hold changes, when the outlet's payment type, limit, term or approval changes, and once a day.
 - **Prepaid orders:** a shop order paid online, or in full from account credit, comes in with `prepaid: true` and is never held for credit, since nothing is owed. A QR payment is still checked by a person, so the usual hold applies.
+## 102. Online shop: reorder reminders by WhatsApp
+
+The shop learns how often each business orders. Once a business is late for its usual order, the shop sends one reminder at 10 am: a push to its phone, and, when shop Admin → Settings → Reorder reminders → "Also by WhatsApp" is on, a WhatsApp message.
+
+- **How the WhatsApp goes out:** the shop queues `reorderNudges`. Every 2 minutes the ERP sends each one through `waOutbox` (event `shop_reorder`), with a link to the shop's Quick order with the business's last order filled in. The link uses the shop's address from the shop connection settings.
+- **When it isn't sent:** if the ERP's WhatsApp is off, or there's no phone number or shop address, the nudge is marked `skipped` with the reason and nothing is sent.
