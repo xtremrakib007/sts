@@ -115,7 +115,8 @@ test('wiring: server job, rules, Sales App, ERP', () => {
   const idx = read('functions/index.js');
   assert.match(idx, /exports\.latePayersDaily = /);
   assert.match(idx, /exports\.latePayersSettings = /);
-  assert.match(idx, /pay_habits'\)\}\/\$\{order\.outletId\}/);
+  assert.match(idx, /pay_habits'\)\}\/\$\{outletId\}/);
+  assert.match(idx, /const \{ slipping, broken \} = await _payFlags\(order\.outletId\);/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_pay_habits\/\{outletId\} \{[\s\S]*?allow write: if false;/);
   assert.match(rules, /configId (?:== 'latePayers'|in \['latePayers')/);

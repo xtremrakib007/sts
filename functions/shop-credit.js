@@ -76,4 +76,56 @@ function orderMoves(before, after) {
     .some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 }
 
-module.exports = { creditOnTheWay, creditDoc, stillPending, orderMoves };
+/**
+ * Whether the shop may take orders paid later (cash on delivery) from this
+ * account, and why not: the same checks the ERP uses to hold a new order
+ * (functions/order-controls.js creditCheck, supply stop, credit not yet
+ * approved), worked out ahead so checkout can say so and ask to pay now.
+ * @param {object} p
+ * @param {object} p.outlet
+ * @param {number} p.outstanding what the outlet owes now
+ * @param {object|null} p.overdue OA.overdue()
+ * @param {object|null} p.slipping late-payer record with hold on
+ * @param {object|null} p.broken broken-promises record with hold on
+ * @param {boolean} p.stopped supply stopped by Finance
+ * @return {object} {payLater, reason, limit, outstanding, room, overdueAmount, overdueBills, oldest}
+ */
+function accountStatus({ outlet = {}, outstanding = 0, overdue = null, slipping = null, broken = null, stopped = false }) {
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const credit = outlet.paymentType === 'credit';
+  const limit = credit ? Math.max(0, Number(outlet.creditLimit) || 0) : 0;
+  const reason = stopped ? 'stopped'
+    : credit && outlet.creditStatus === 'pending' ? 'not_approved'
+    : credit && overdue ? 'overdue'
+    : credit && broken ? 'promises'
+    : credit && slipping ? 'slipping'
+    : '';
+  return {
+    payLater: !reason,
+    reason,
+    limit,
+    outstanding: r2(outstanding),
+    // How much more can go on the account (no limit: null).
+    room: limit > 0 ? Math.max(0, r2(limit - r2(outstanding))) : null,
+    ...(overdue ? { overdueAmount: r2(overdue.overdueAmount), overdueBills: Number(overdue.overdueBills) || 0, oldest: String(overdue.oldest || '') } : {}),
+  };
+}
+
+/** Whether a shop order is paid before delivery: the ERP's credit checks do not apply. */
+function prepaid(order) {
+  const p = (order && order.payment) || {};
+  return (p.method === 'online' || p.method === 'credit') && p.status === 'paid';
+}
+
+/** A late-payer or promise record whose "hold credit orders" changed. */
+function holdMoves(before, after) {
+  return ((before && before.hold === true) || false) !== ((after && after.hold === true) || false);
+}
+
+/** The outlet's credit settings changed (payment type, limit, term, approval). */
+function termsMove(before = {}, after = {}) {
+  return ['paymentType', 'creditLimit', 'creditTerm', 'creditCustomDays', 'creditStatus']
+    .some((k) => String(before[k] ?? '') !== String(after[k] ?? ''));
+}
+
+module.exports = { creditOnTheWay, creditDoc, stillPending, orderMoves, accountStatus, prepaid, holdMoves, termsMove };
