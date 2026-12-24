@@ -2390,7 +2390,7 @@ const _iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOStrin
 async function _importShopExtras(cfg) {
   const sdb = _shopDb(cfg.projectId);
   const parts = [['stock', _importShopStockRequests], ['chats', _importShopChats], ['signups', _importShopSignups], ['photos', _importShopPhotos], ['problems', _importShopProblems],
-    ['credit', _publishShopCredits]];
+    ['credit', _publishShopCredits], ['reorder', (s) => _sendShopReorderNudges(s, cfg)]];
   for (const [name, run] of parts) {
     try { await run(sdb); }
     catch (e) { console.error(`[shop ${name}]`, e.message); await _shopStatus({ ok: false, error: `Shop ${name}: ${e.message}` }).catch(() => {}); }
@@ -2504,6 +2504,34 @@ exports.shopCreditFromOrders = functions.firestore.document(`${erp.erpCol('order
   if (before && after && before.outletId && before.outletId !== after.outletId) await _markShopCredit(before.outletId, 'order');
   return null;
 });
+
+// ── Reorder reminders from the shop (functions/shop-reorder.js): WhatsApp ──
+const SRO = require('./shop-reorder');
+async function _sendShopReorderNudges(sdb, cfg) {
+  const fresh = await sdb.collection('reorderNudges').where('status', '==', 'new').limit(50).get();
+  if (fresh.empty) return;
+  const waCfg = (await db().doc(`${erp.erpCol('config')}/whatsapp`).get()).data() || {};
+  const on = waCfg.enabled && (await _waOn());
+  const erpCo = on ? await db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null) : null;
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || String(waCfg.senderName || '');
+  const shopUrl = cfg.shopUrl || (cfg.projectId === 'stfreshperak' ? shop.SHOP_URL : '');
+  const nowIso = new Date().toISOString();
+  for (const d of fresh.docs) {
+    const n = d.data();
+    const to = wa.normPhone(n.phone);
+    const link = SRO.reorderLink(shopUrl, n.path);
+    if (!on || !to || !link) {
+      await d.ref.update({ status: 'skipped', reason: !on ? 'whatsapp off' : !to ? 'no phone' : 'no shop link', at: nowIso });
+      continue;
+    }
+    await db().doc(`waOutbox/shop_reorder_${d.id}`).create({
+      to, text: SRO.reorderMessage({ name: n.name, days: n.days, link, company }), event: 'shop_reorder',
+      orderId: '', orderNo: '', outletId: '', outletName: String(n.name || '').slice(0, 120),
+      status: 'pending', attempts: 0, createdAt: nowIso,
+    }).catch((e) => { if (e.code !== 6) throw e; });
+    await d.ref.update({ status: 'queued', at: nowIso });
+  }
+}
 
 // ── Problems customers report on delivered shop orders (functions/shop-problems.js) ──
 // New reports → stsb_shop_problems (ERP → Returns); the shop copy becomes

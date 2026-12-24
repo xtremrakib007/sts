@@ -2046,3 +2046,10 @@ On the shop, a customer can share a referral link from My account → Refer a bu
 - **Sales App → Outlets → shop sign-ups:** the card shows "🤝 Referred by: …" (`shopSignups.referredByName`), so the rep knows who to thank.
 - **Points:** when the new business's first order is delivered, both get the referral points set in shop Admin → Settings → ⭐ Loyalty points, once. This happens on the shop; the ERP sees the points only when they are spent (§99).
 - **Cancelling:** an admin can cancel a referral there, with a reason, before the points are given.
+
+## 102. Online shop: reorder reminders by WhatsApp
+
+The shop learns how often each business orders. Once a business is late for its usual order, the shop sends one reminder at 10 am: a push to its phone, and, when shop Admin → Settings → Reorder reminders → "Also by WhatsApp" is on, a WhatsApp message.
+
+- **How the WhatsApp goes out:** the shop queues `reorderNudges`. Every 2 minutes the ERP sends each one through `waOutbox` (event `shop_reorder`), with a link to the shop's Quick order with the business's last order filled in. The link uses the shop's address from the shop connection settings.
+- **When it isn't sent:** if the ERP's WhatsApp is off, or there's no phone number or shop address, the nudge is marked `skipped` with the reason and nothing is sent.
