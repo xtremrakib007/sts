@@ -626,12 +626,9 @@ const ETA = require('./delivery-eta');
 async function _creditHold(order, zid) {
   const outlet = await _loadOutlet(order.outletId, zid);
   if (outlet.paymentType !== 'credit') return null;
-  // Paying later than usual, with "hold credit orders" on (late payer alert).
-  const habit = order.outletId ? await db().doc(`${erp.erpCol('pay_habits')}/${order.outletId}`).get().catch(() => null) : null;
-  const slipping = habit && habit.exists && habit.data().hold === true ? habit.data() : null;
-  // Too many broken payment promises, with "hold credit orders" on (promise to pay).
-  const ph = order.outletId ? await db().doc(`${erp.erpCol('promise_holds')}/${order.outletId}`).get().catch(() => null) : null;
-  const broken = ph && ph.exists && ph.data().hold === true ? ph.data() : null;
+  // Paid before delivery on the online shop (online or account credit): nothing owed.
+  if (order.prepaid === true) return null;
+  const { slipping, broken } = await _payFlags(order.outletId);
   if (!(_num(outlet.creditLimit) > 0) && OA.termDays(outlet) == null && !slipping && !broken && outlet.creditStatus !== 'pending') return null;
   const creator = order.createdBy ? await db().doc(`users/${order.createdBy}`).get() : null;
   const role = creator && creator.exists ? creator.data().role : '';
@@ -639,24 +636,39 @@ async function _creditHold(order, zid) {
   // Credit applied for but not decided yet (functions/onboarding.js).
   const notYet = ONB.pendingHold(outlet, order.total);
   if (notYet) return notYet;
-  const [ords, cols, cns] = await Promise.all([
-    db().collection('orders').where('outletId', '==', order.outletId).get(),
-    db().collection('collections').where('outletId', '==', order.outletId).get(),
-    db().collection(erp.erpCol('credit_notes')).where('outletId', '==', order.outletId).get(),
-  ]);
-  const outstanding = ctl.outletOutstanding({
-    orders: ords.docs.map(d => d.data()),
-    collections: cols.docs.map(d => d.data()),
-    creditNotes: cns.docs.map(d => d.data()),
-    outlet, excludeOrderId: order.id,
-  });
-  const overdue = OA.overdue({
-    orders: ords.docs.map(d => d.data()),
-    collections: cols.docs.map(d => d.data()),
-    creditNotes: cns.docs.map(d => d.data()),
-    outlet, excludeOrderId: order.id, today: LOC.dayStr(new Date()),
-  });
+  const { outstanding, overdue } = await _owing(order.outletId, outlet, order.id);
   return ctl.creditCheck({ outlet, outstanding, orderTotal: order.total, overdue, slipping, broken });
+}
+
+// Late-payer and broken-promise records with "hold credit orders" on.
+async function _payFlags(outletId) {
+  if (!outletId) return { slipping: null, broken: null };
+  const [habit, ph] = await Promise.all([
+    db().doc(`${erp.erpCol('pay_habits')}/${outletId}`).get().catch(() => null),
+    db().doc(`${erp.erpCol('promise_holds')}/${outletId}`).get().catch(() => null),
+  ]);
+  return {
+    // Paying later than usual, with "hold credit orders" on (late payer alert).
+    slipping: habit && habit.exists && habit.data().hold === true ? habit.data() : null,
+    // Too many broken payment promises, with "hold credit orders" on (promise to pay).
+    broken: ph && ph.exists && ph.data().hold === true ? ph.data() : null,
+  };
+}
+
+// What the outlet owes, and its bills past the credit term.
+async function _owing(outletId, outlet, excludeOrderId) {
+  const [ords, cols, cns] = await Promise.all([
+    db().collection('orders').where('outletId', '==', outletId).get(),
+    db().collection('collections').where('outletId', '==', outletId).get(),
+    db().collection(erp.erpCol('credit_notes')).where('outletId', '==', outletId).get(),
+  ]);
+  const p = {
+    orders: ords.docs.map(d => d.data()),
+    collections: cols.docs.map(d => d.data()),
+    creditNotes: cns.docs.map(d => d.data()),
+    outlet, excludeOrderId,
+  };
+  return { outstanding: ctl.outletOutstanding(p), overdue: OA.overdue({ ...p, today: LOC.dayStr(new Date()) }) };
 }
 
 // Prices: a salesman's new order must use the catalog prices (zone
@@ -2476,8 +2488,16 @@ async function _publishShopCredits(sdb) {
       const ref = sdb.doc(`customerCredit/${outletId}`);
       if (account.empty) { await ref.delete().catch(() => {}); await d.ref.delete(); continue; }
       const [data, outletSnap] = await Promise.all([_stmtData(outletId), db().doc(`outlets/${outletId}`).get()]);
-      const statement = STMT.build({ ...data, outlet: outletSnap.exists ? outletSnap.data() : {}, from: today, to: today });
+      const outlet = outletSnap.exists ? outletSnap.data() : {};
+      const statement = STMT.build({ ...data, outlet, from: today, to: today });
       const out = SCR.creditDoc({ statement, orders: data.orders, creditNotes: data.creditNotes, nowIso });
+      // Whether checkout may offer cash on delivery (same checks as a new order's credit hold).
+      const [owing, flags, stop] = await Promise.all([
+        _owing(outletId, outlet, ''),
+        _payFlags(outletId),
+        db().doc(`${erp.erpCol('supply_stops')}/${outletId}`).get().catch(() => null),
+      ]);
+      out.account = SCR.accountStatus({ outlet, ...owing, ...flags, stopped: !!(stop && stop.exists && SS.orderHold(stop.data(), 0)) });
       await sdb.runTransaction(async (tx) => {
         const cur = await tx.get(ref);
         tx.set(ref, { ...out, outletId, pending: SCR.stillPending(cur.exists ? cur.data().pending : {}, data.orders) });
@@ -2497,6 +2517,16 @@ exports.shopCreditFromPayments = functions.firestore.document(`${erp.erpCol('col
   _markShopCredit((ch.after.exists ? ch.after.data() : ch.before.data()).outletId, 'payment'));
 exports.shopCreditFromWriteOffs = functions.firestore.document(`${erp.erpCol('writeoffs')}/{id}`).onWrite((ch) =>
   _markShopCredit((ch.after.exists ? ch.after.data() : ch.before.data()).outletId, 'write_off'));
+// What checkout may offer (SCR.accountStatus): a supply stop, a late-payer or
+// broken-promise hold, or the outlet's credit settings changing.
+exports.shopCreditFromStops = functions.firestore.document(`${erp.erpCol('supply_stops')}/{id}`).onWrite((ch, ctx) =>
+  _markShopCredit(ctx.params.id, 'supply_stop'));
+exports.shopCreditFromPayHabits = functions.firestore.document(`${erp.erpCol('pay_habits')}/{id}`).onWrite((ch, ctx) =>
+  (SCR.holdMoves(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null) ? _markShopCredit(ctx.params.id, 'late_payer') : null));
+exports.shopCreditFromPromises = functions.firestore.document(`${erp.erpCol('promise_holds')}/{id}`).onWrite((ch, ctx) =>
+  (SCR.holdMoves(ch.before.exists ? ch.before.data() : null, ch.after.exists ? ch.after.data() : null) ? _markShopCredit(ctx.params.id, 'promises') : null));
+exports.shopCreditFromOutlets = functions.firestore.document('outlets/{id}').onUpdate((ch, ctx) =>
+  (SCR.termsMove(ch.before.data(), ch.after.data()) ? _markShopCredit(ctx.params.id, 'outlet_terms') : null));
 exports.shopCreditFromOrders = functions.firestore.document(`${erp.erpCol('orders')}/{id}`).onWrite(async (ch) => {
   const before = ch.before.exists ? ch.before.data() : null, after = ch.after.exists ? ch.after.data() : null;
   if (!SCR.orderMoves(before, after)) return null;

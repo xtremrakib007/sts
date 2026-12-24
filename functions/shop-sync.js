@@ -553,6 +553,9 @@ function appOrderFromShop({shopOrderId, order: o, shopProducts = {}, nowMs, outl
     payTerms: 'COD',
     // Paid partly or fully from account credit at the shop (functions/shop-credit.js):
     // the outlet's balance counts it, so only toPay is left to collect.
+    // Paid online, or in full from account credit, before delivery: the
+    // credit-limit and overdue checks do not hold it (functions/shop-credit.js).
+    prepaid: o.payment && (o.payment.method === 'online' || o.payment.method === 'credit') && o.payment.status === 'paid' ? true : undefined,
     creditApplied: n(o.creditApplied) > 0 ? r2(n(o.creditApplied)) : undefined,
     toPay: n(o.creditApplied) > 0 ? r2(n(o.toPay)) : undefined,
     date: myDate(created),

@@ -2046,3 +2046,17 @@ On the shop, a customer can share a referral link from My account → Refer a bu
 - **Sales App → Outlets → shop sign-ups:** the card shows "🤝 Referred by: …" (`shopSignups.referredByName`), so the rep knows who to thank.
 - **Points:** when the new business's first order is delivered, both get the referral points set in shop Admin → Settings → ⭐ Loyalty points, once. This happens on the shop; the ERP sees the points only when they are spent (§99).
 - **Cancelling:** an admin can cancel a referral there, with a reason, before the points are given.
+
+## 101. Online shop: pay now when the account is on hold
+
+For each shop account linked to an ERP outlet, the ERP also sends the account's standing (`customerCredit/{outletId}.account`, from `SCR.accountStatus`). It uses the same checks as a new order's credit hold:
+- bills past the credit term,
+- room left on the credit limit,
+- supply stopped,
+- credit not yet approved,
+- late-payer or broken-promise hold.
+
+When any of these applies, shop checkout hides cash on delivery, says why, and asks the customer to pay online or by QR.
+
+- **Refreshing:** the standing is refreshed when orders, payments, credit notes or write-offs change, when a supply stop or a late-payer or promise hold changes, when the outlet's payment type, limit, term or approval changes, and once a day.
+- **Prepaid orders:** a shop order paid online, or in full from account credit, comes in with `prepaid: true` and is never held for credit, since nothing is owed. A QR payment is still checked by a person, so the usual hold applies.
