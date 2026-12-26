@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-26T07:19:53.673Z",
+  "today": "2026-12-26",
+  "companies": [
+    {
+      "id": "sairah",
+      "name": "Sairah Trading Sdn Bhd",
+      "country": "MY",
+      "profileStatus": "active",
+      "project": "stfm-sales",
+      "error": "could not read its Firestore — give the Sairah service account \"Cloud Datastore Viewer\" on stfm-sales"
+    }
+  ]
+}
