@@ -82,7 +82,7 @@ test('Malaysia + RsPOS: one bill for both; the RsPOS shop is created on trial; p
   assert.equal(r.json.posUsername, 'kedai');
   const bill = w.calls.find((c) => c.url.includes('billplz'));
   assert.match(bill.body, new RegExp(`amount=${(prices.plans.pro.prices.MYR.month + prices.addons.pos.prices.MYR.month) * 100}`));
-  assert.match(decodeURIComponent(bill.body), /Pro plan \+ RsPOS/);
+  assert.match(decodeURIComponent(bill.body), /RsSmart Pro plan \+ POS/);
   const [mk] = w.pos();
   assert.deepEqual([mk.action, mk.platformCompany, mk.email, mk.currency, mk.plan, mk.trialEnds, mk.secret], ['create', 'kedai', 'boss@kedai.my', 'MYR', prices.addons.pos.plan, '2026-12-05', SECRET]);
   assert.equal(w.docs.get('companies/kedai').posCompanyId, 'pos-uuid-1');
@@ -125,7 +125,7 @@ test('without RsPOS, nothing is sent to RsPOS; with RsPOS not set up, adding it 
   const off = world({ env: { RSPOS_PLATFORM_SECRET: 'not-configured' } });
   const r = await off.h.signup(form, '1.2.3.4');
   assert.equal(r.status, 400);
-  assert.match(r.json.error, /RsPOS cannot be added/);
+  assert.match(r.json.error, /RsSmart POS cannot be added/);
 });
 
 test('RsPOS down: the sign-up still goes through, the error is kept for the console', async () => {

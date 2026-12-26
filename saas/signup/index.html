@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign up</title>
-<meta name="description" content="Sales App, ERP, HR, online shop and RsPOS shop tills for your company — sign up and start a free trial.">
+<title>RsSmart — Sign up</title>
+<link rel="icon" type="image/webp" href="data:image/webp;base64,UklGRkYEAABXRUJQVlA4WAoAAAAQAAAAHwAAHwAAQUxQSFIAAAABYBvJVps/xFAElUKH8l4qBPdfyksVRYSCtA2YPQedCCM2nknRYU1ntGLEDyA8eHErsvZKM1YXkJnJCF9TRtq+CtIVv58rXZ4rnkuea/4X6F8xVlA4IM4DAABQFgCdASogACAAAMASJbACdMoR1B4x+DXIGaX9sMkD57JwH4g9CXcAfqJ+tfYA9AD9Y+sA9AD9jvSt/Zn4If26/Z32e8AE2fYguNHwD67ZRN7L+Q35R+4HeD6dPxV9QH9g/Hv8nc44+O/2X8udUz/u/5VcwN3B5pf8X+Ufu5/2Pky+X/9L+XP0DfyT+Y/4H8u/7p///Dv+wHsUfrSfbOhZ5Lp8uTzGQ8YK48H31UREb/EMdJR+J/R7xYTAAP72e3Eaf7Qhe6hEHcvUyXtt/bHjuBD+QranNQtkCeYI9C57URbxYbvSEvYIOO9pknWad0G3wOIx9mB/Ev/rAszSNMW5qd6tnmaZ4FLzY3PMaEwriVv8qskh/PDZiVi/3vshX+kq5Wr8DKF05JoPsKOXjQpMxTiULQleQotoqUte9D1VfxPUZ/QwV+DCiQLDBNS9TCdNNdOe7Da/tLjwhT8ul8vAAPNyjRCb3yO4EtwHU8fqIq79Kat8NDSXjZD559IPi5jtlMOf/yb68yj13x6DMaE/oJ34L+YYj722/uYPAKyAIVnkz4mor87AuXlRDuedLqa+/+fQCqT8fv5cqFNfny0LCTY4kD623tW987pau2wKXV5R0NSSi5kg5mF57rOeT+1ctPPr17NNym1tadeQ+fQ/60BogF8G88ycawixdEfJR4ya62M6AmVQeecPK+Qzfduziyh/M65D6j/RFenQoSmyX56ErcvOP1SMIrHTXksfxdoupYmEglFuY1PW52M7zgCCRcmWWGBrez6K2bc3PBjaLSuk3EOERZMBg0v9zkP3MI0059gNIp+ux+J02I+n5YM34WCjhzHnfqHFhosKQNcgQnLgvbCOdAZaC7nSeP/zfNyprwS8pDY6oV6YdN8agi1n/jQvYY2YD6t9X2XbsSFgBRwiRGX2ymbU3fx65mZ6gvUkzG5+QcAX/4VQAubs8yhX3WKYiRSwuAjl1fjMj3NKZFewIwBqChVEChtxf5Ig99Tb+UvyUyP0WAM81T9/yAUjyST1AtzmXskeXH3kotyc4D7tuvcId9s7oSOceV0IntXBRggx1FQH9L2ta4gN+RN/6sBAadD/PYKgXC7Zf2ulde7UzyEhS8K0WMfu/9Fy8dw54g2ZnAvDpDlVtok/b4AYn3Kg/oH2fbDWVJ/R2uXjkJuypK45pe9WmDnACwfYV0lL5DwUK0ANLuKa4lSc3faYUo74odfALJLi3W/6IBoUPPuf9u3qEq+SERJfYiC2bhbi7/8+Tw0XR3KxVcZvDOjyr77Ug7VsJ47TQmQAAA==">
+<meta name="description" content="RsSmart by RS SMART SOLUTIONS: RsSmart Sales, RsSmart ERP (with HR), RsSmart POS, your own website and WhatsApp Automation — sign up and start a free trial.">
 <style>
 :root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;--red:#b91c1c;--redbg:#fde8e8}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#17201b;--tx:#e8efe9;--tx2:#b4c1b8;--tx3:#8a978e;--bdr:#29352e;--acc:#4ade80;--accbg:#173323;--red:#fca5a5;--redbg:#3b1717}}
@@ -34,15 +35,22 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
 .err{background:var(--redbg);color:var(--red);border-radius:10px;padding:10px 12px;margin-top:12px;font-weight:600}
 .note{background:var(--card);border:1px solid var(--bdr);border-radius:12px;padding:16px;margin-top:14px}
 .small{font-size:12.5px;color:var(--tx3)}
+.brand{display:flex;align-items:center;gap:10px;margin:0 0 22px}
+.brand .mark{width:44px;height:44px;border-radius:12px;display:block;flex:none;box-shadow:0 4px 14px -4px rgba(37,99,235,.55)}
+.brand b{display:block;font-size:20px;line-height:1.1;font-style:italic;font-weight:900;letter-spacing:-.3px}.brand b em{font-style:inherit;color:#65a30d}
+@media (prefers-color-scheme:dark){.brand b em{color:#a3e635}}
+.brand span{font-size:11.5px;letter-spacing:.08em;color:var(--tx3);font-weight:700}
+footer{max-width:760px;margin:0 auto;padding:0 16px 30px;font-size:12px;color:var(--tx3)}
 @media (max-width:640px){.plans{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
+  <header class="brand"><img class="mark" alt="" width="44" height="44" src="data:image/webp;base64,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"><div><b>Rs<em>Smart</em></b><span>RS SMART SOLUTIONS</span></div></header>
   <div id="done" class="note" hidden></div>
   <form id="f" novalidate>
     <h1>Your business, in one system — or just the part you need</h1>
-    <p class="sub">Pick any of five products: a Sales App for your field staff, an ERP for the office (with HR &amp; payroll), your own website, POS tills for the shop counter and WhatsApp automation. Take one, two, three or all five — the more you take, the bigger the discount. Your company's own private copy, under your registered name and logo.</p>
+    <p class="sub">Pick any of five products: <b>RsSmart Sales</b> for your field staff, <b>RsSmart ERP</b> for the office (with HR &amp; payroll), <b>RsSmart POS</b> tills for the shop counter, your own <b>website</b> and <b>WhatsApp Automation</b>. Take one, two, three or all five — the more you take, the bigger the discount. Your company's own private copy, under your registered name and logo.</p>
     <p class="sub" id="trial"></p>
 
     <h2>1. Where is your company?</h2>
@@ -93,6 +101,7 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
     <p class="small" id="payNote"></p>
   </form>
 </main>
+<footer>© RS SMART SOLUTIONS · RsSmart</footer>
 <script src="billing.js"></script>
 <script>
 'use strict';
@@ -121,7 +130,7 @@ function drawPlans() {
   drawTotal();
   if (PRICES.posSignupUrl && /^https:\/\//.test(PRICES.posSignupUrl)) {
     $('#posOnly').hidden = false;
-    $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsPOS on its own</a>.`;
+    $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsSmart POS on its own</a>.`;
   }
   const pr = SaasBilling.provider(country());
   $('#payNote').textContent = pr === 'billplz'
@@ -176,7 +185,7 @@ function showDone() {
   if (id && safe(id)) {
     el.innerHTML = `<h1>Thank you!</h1><p>We are setting up your system. It is usually ready within a day; we email you when it is.</p>
       <p>Your system will be at <b>https://${esc(safe(id))}-app.web.app</b> (the ERP and back office at <b>/portal</b>). The first person to open it sets up the owner account.</p>
-      ${p.get('pos') === '1' ? `<p><b>RsPOS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsPOS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
+      ${p.get('pos') === '1' ? `<p><b>RsSmart POS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsSmart POS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
     $('#f').hidden = true;
   } else {
     el.innerHTML = '<b>The payment was not finished.</b> You can try again below.';

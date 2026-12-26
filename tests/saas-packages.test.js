@@ -41,7 +41,7 @@ test('price: the products, less the bundle discount, plus extra staff', () => {
   assert.equal(three.list, 199 + 299 + 99);
   assert.equal(three.discountPct, 15);
   assert.equal(three.amount, Math.round((597 * 0.85) * 100) / 100);
-  assert.equal(three.name, 'Sales App + ERP + WhatsApp automation');
+  assert.equal(three.name, 'RsSmart Sales + ERP + WhatsApp Automation', 'the brand once');
   assert.deepEqual(three.modules, ['sales', 'erp', 'hr', 'whatsapp']);
   assert.equal(three.userLimit, 22, 'the staff the products include');
   const all = B.quote(prices, 'sales+erp+shop+pos+whatsapp', 'US', 'year');
@@ -101,7 +101,7 @@ test('platform: a package sign-up is billed as a package and set up with its pro
   const c = w.docs.get('companies/kedai');
   assert.deepEqual([c.plan, c.products, c.userLimit, c.amount], ['sales+whatsapp', ['sales', 'whatsapp'], 12, Math.round(298 * 0.9 * 100) / 100]);
   const bill = w.calls.find((x) => x.url.includes('billplz'));
-  assert.match(decodeURIComponent(bill.body), /Sales App \+ WhatsApp automation \(2 products, 10% off\) \(monthly\) — Kedai Maju Sdn Bhd/);
+  assert.match(decodeURIComponent(bill.body), /RsSmart Sales \+ WhatsApp Automation \(2 products, 10% off\) \(monthly\) — Kedai Maju Sdn Bhd/);
   assert.deepEqual(w.dispatched()[0].plan, 'sales+whatsapp', 'the set-up gets the package');
   assert.deepEqual(w.docs.get('brands/kedai').color, '#aa0000');
   assert.deepEqual(await w.h.brand('kedai'), { status: 200, json: { color: '#aa0000', logo: PNG, region: '' } });
@@ -171,4 +171,20 @@ test('wired in: Sales App, ERP, server, sign-up page, workflows', () => {
   assert.match(nc, /git add "saas\/tenants\/\$ID"/);
   assert.match(read('.github/workflows/saas-apk.yml'), /deployable --part apk/);
   assert.match(read('saas/deploy.js'), /has no pictures yet/);
+});
+
+test('the platform is RsSmart by RS SMART SOLUTIONS, on the sign-up page, the console and the bills', () => {
+  assert.deepEqual(prices.brand, { company: 'RS SMART SOLUTIONS', app: 'RsSmart' });
+  const names = Object.fromEntries(Object.entries(prices.products).map(([k, v]) => [k, v.name]));
+  assert.deepEqual(names, { sales: 'RsSmart Sales', erp: 'RsSmart ERP', shop: 'RsSmart Website', pos: 'RsSmart POS', whatsapp: 'WhatsApp Automation' });
+  const one = B.quotePackage(prices, 'pos', 'MY', 'month');
+  assert.equal(one.name, 'RsSmart POS');
+  const signup = read('saas/signup/index.html');
+  assert.match(signup, /<title>RsSmart — Sign up<\/title>/);
+  assert.match(signup, /<b>Rs<em>Smart<\/em><\/b><span>RS SMART SOLUTIONS<\/span>/);
+  assert.match(signup, /<img class="mark" alt="" width="44" height="44" src="data:image\/webp;base64,/, 'RsSmart logo in the header');
+  assert.match(signup, /<link rel="icon" type="image\/webp"/);
+  assert.match(read('saas/console/index.html'), /<img alt="RsSmart"[^>]+src="data:image\/webp;base64,/);
+  assert.doesNotMatch(signup, /RsPOS/, 'the POS is RsSmart POS to customers');
+  assert.match(read('saas/console/index.html'), /RsSmart POS shops/);
 });

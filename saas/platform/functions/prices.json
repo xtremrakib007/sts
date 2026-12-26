@@ -1,5 +1,9 @@
 {
-  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsPOS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsPOS's own sign-up, which takes its own payments); blank hides the link. products + bundles + seat: the package builder (pick any of the five products; 2 or more get the bundle discount in percent; staff above the products' included users cost seat each).",
+  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsSmart POS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsSmart POS's own sign-up, which takes its own payments); blank hides the link. products + bundles + seat: the package builder (pick any of the five products; 2 or more get the bundle discount in percent; staff above the products' included users cost seat each). brand: the platform's own name (RS SMART SOLUTIONS, app RsSmart), on the sign-up page, the console and the bills.",
+  "brand": {
+    "company": "RS SMART SOLUTIONS",
+    "app": "RsSmart"
+  },
   "trialDays": 14,
   "graceDays": 7,
   "plans": {
@@ -94,7 +98,7 @@
   },
   "addons": {
     "pos": {
-      "name": "RsPOS till",
+      "name": "RsSmart POS",
       "plan": "business",
       "note": "Point of sale for your shop counter: up to 5 tills, linked to the ERP stock",
       "prices": {
@@ -120,7 +124,7 @@
   "posSignupUrl": "",
   "products": {
     "sales": {
-      "name": "Sales App",
+      "name": "RsSmart Sales",
       "users": 10,
       "note": "Field sales: orders, outlets, routes, collection, deliveries, attendance — Android app with your logo",
       "prices": {
@@ -143,7 +147,7 @@
       }
     },
     "erp": {
-      "name": "ERP",
+      "name": "RsSmart ERP",
       "users": 10,
       "note": "Stock, invoices, purchasing, accounts, approvals, HR & payroll, reports",
       "prices": {
@@ -166,7 +170,7 @@
       }
     },
     "shop": {
-      "name": "Website",
+      "name": "RsSmart Website",
       "users": 3,
       "note": "Your online shop on your own domain, linked to your stock and orders",
       "prices": {
@@ -189,9 +193,9 @@
       }
     },
     "pos": {
-      "name": "POS",
+      "name": "RsSmart POS",
       "users": 5,
-      "note": "RsPOS tills for your shop counter (up to 5), linked to your stock",
+      "note": "Tills for your shop counter (up to 5), linked to your stock",
       "prices": {
         "MYR": {
           "month": 149,
@@ -212,7 +216,7 @@
       }
     },
     "whatsapp": {
-      "name": "WhatsApp automation",
+      "name": "WhatsApp Automation",
       "users": 2,
       "note": "Order updates, payment reminders, campaigns and a shared inbox on the official WhatsApp Business API",
       "prices": {
