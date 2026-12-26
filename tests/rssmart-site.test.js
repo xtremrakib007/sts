@@ -28,3 +28,14 @@ test('without a sign-up address the buttons go to the contact form; values are e
   assert.equal(out, '<a href="#contact">A&amp;B &lt;x&gt;</a>');
   assert.throws(() => site.render('{{MISSING}}', { v: {}, has: {} }), /No value/);
 });
+
+test('Cloudflare worker serves every built file', () => {
+  const { workerSource } = require('../rssmart-site/deploy-cloudflare.js');
+  const src = workerSource([
+    { rel: '/index.html', ext: '.html', mod: 'f0.txt' },
+    { rel: '/img/a.webp', ext: '.webp', mod: 'f1.bin' },
+  ]);
+  assert.match(src, /import f0 from "\.\/f0\.txt"/);
+  assert.match(src, /"\/img\/a\.webp": \[f1, "image\/webp"\]/);
+  assert.match(src, /X-Content-Type-Options/);
+});
