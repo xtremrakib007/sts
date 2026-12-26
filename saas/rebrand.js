@@ -75,6 +75,8 @@ function swaps(src, dst) {
     add(c.place, d.place);
     for (const f of ['in %s', ', %s:', 'closest to %s']) add(f.replace('%s', c.region), f.replace('%s', d.region));
   }
+  // "STSB Trading Sdn Bhd" (the ERP sign-in screen) is the legal name, not short name + "Trading".
+  if (dst.id !== src.id) add(`${c.shortName} Trading Sdn Bhd`, d.legalName);
   add(c.nameWord.toUpperCase(), d.nameWord.toUpperCase(), true);
   // An older Android package name in old files and the build guide.
   for (const old of src.android.oldAppIds || []) add(old, dst.android.appId);
@@ -200,6 +202,21 @@ function googleServices(t) {
   }, null, 2) + '\n';
 }
 
+// The live demo company only (profile "demo"): one-click demo sign-in and the
+// "Demo company" banner (saas/demo/demo-mode.js), in the Sales App and the ERP.
+const DEMO_PAGES = new Set(['index.html', 'public/portal/index.html']);
+function demoMode(rel, text, dst) {
+  if (!dst.demo || !DEMO_PAGES.has(rel) || !text.includes('</head>')) return text;
+  const { ACCOUNTS, PASSWORD } = require('./demo/data.js');
+  const cfg = {
+    password: PASSWORD, site: dst.demo.site || 'https://rssmart.org',
+    accounts: ACCOUNTS.map(({ key, email, title, what, app }) => ({ key, email, title, what, app })),
+  };
+  const js = fs.readFileSync(path.join(__dirname, 'demo', 'demo-mode.js'), 'utf8');
+  const tag = `<script>window.RS_DEMO_CONFIG=${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n<script>${js.replace(/<\/script/gi, '<\\/script')}</script>\n`;
+  return text.replace('</head>', `${tag}</head>`);
+}
+
 function walk(dir, rel = '') {
   if (!fs.existsSync(dir)) return [];
   const out = [];
@@ -265,6 +282,7 @@ function rebrand(id, outDir, opts = {}) {
     let after = swapCurrency(rel, setCompany(rel, setCountry(rel, swapText(swapAppId(rel, before, src, dst), list), dst), dst), src, dst);
     if (rel === 'js/invoice-template.js') after = invoiceDefaults(after, dst);
     if (rel === 'public/privacy-policy/index.html') after = privacyContact(after, dst);
+    after = demoMode(rel, after, dst);
     fs.writeFileSync(to, after);
     if (after !== before) result.changed++;
     for (const w of leftovers(after, src, rel, dst)) result.leftovers.push(`${rel}: ${w}`);
@@ -285,7 +303,7 @@ function rebrand(id, outDir, opts = {}) {
   return result;
 }
 
-module.exports = { setCompany, setCountry, swapCurrency, swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
+module.exports = { demoMode, setCompany, setCountry, swapCurrency, swaps, swapText, swapAppId, invoiceDefaults, googleServices, leftovers, rebrand, loadTenant };
 
 if (require.main === module) {
   const [id, out, shopRepo] = process.argv.slice(2);

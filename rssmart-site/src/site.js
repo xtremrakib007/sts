@@ -232,22 +232,53 @@
     par();
   }
 
-  // Demo request: opens WhatsApp (when set) or email with the details filled in
+  // Demo request: sent to our API (saved, and we are told at once). If the API cannot be
+  // reached, it falls back to WhatsApp or email with the details filled in.
   const form = $('#demo');
   const toast = $('.toast');
-  const wa = form?.dataset.wa || '';
-  if (!wa) $$('.wa-only').forEach((el) => el.remove());
-  form?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!form.reportValidity()) return;
-    const d = Object.fromEntries(new FormData(form));
-    const text = `Demo request for RsSmart\nName: ${d.name}\nCompany: ${d.company}\nPhone: ${d.phone}\nInterested in: ${d.interest}${d.note ? `\nNote: ${d.note}` : ''}`;
-    const url = wa
-      ? `https://wa.me/${wa}?text=${encodeURIComponent(text)}`
-      : `mailto:${form.dataset.email}?subject=${encodeURIComponent('Demo request: ' + d.company)}&body=${encodeURIComponent(text)}`;
-    window.open(url, wa ? '_blank' : '_self');
-    toast.textContent = 'Thank you! Send the message and we will reply within one working day.';
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 5000);
-  });
+  const err = $('#formErr');
+  let tsWidget = null;
+  const tell = (msg) => { toast.textContent = msg; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 5000); };
+  if (form) {
+    fetch('/api/config').then((r) => r.json()).then((c) => {
+      if (!c.turnstile) return;
+      window.onTs = () => { tsWidget = window.turnstile.render('#ts', { sitekey: c.turnstile, size: 'flexible', appearance: 'interaction-only' }); };
+      const sc = document.createElement('script');
+      sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTs&render=explicit';
+      sc.async = true; document.head.appendChild(sc);
+    }).catch(() => {});
+    const fallback = (d) => {
+      const wa = form.dataset.wa;
+      const text = `Demo request for RsSmart\nName: ${d.name}\nCompany: ${d.company}\nPhone: ${d.phone}\nInterested in: ${d.interest}${d.note ? `\nNote: ${d.note}` : ''}`;
+      window.open(wa ? `https://wa.me/${wa}?text=${encodeURIComponent(text)}`
+        : `mailto:${form.dataset.email}?subject=${encodeURIComponent('Demo request: ' + d.company)}&body=${encodeURIComponent(text)}`, wa ? '_blank' : '_self');
+    };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      if (!form.reportValidity()) return;
+      const d = Object.fromEntries(new FormData(form));
+      d.source = location.href;
+      if (tsWidget !== null && window.turnstile) d.turnstile = window.turnstile.getResponse(tsWidget) || '';
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const r = await fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) {
+          $('#doneName').textContent = d.name.split(' ')[0];
+          form.hidden = true; const done = $('#demoDone'); done.hidden = false; done.focus();
+        } else if (r.status >= 500 || r.status === 404) {
+          fallback(d); tell('Send the message and we will reply within one working day.');
+        } else {
+          err.textContent = j.error || 'Please check the form and try again.';
+          if (tsWidget !== null && window.turnstile) window.turnstile.reset(tsWidget);
+        }
+      } catch {
+        fallback(d); tell('Send the message and we will reply within one working day.');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Request a demo';
+      }
+    });
+  }
 })();

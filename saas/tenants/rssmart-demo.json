@@ -1,0 +1,68 @@
+{
+  "id": "rssmart-demo",
+  "status": "setup",
+  "company": {
+    "legalName": "Maju Jaya Distributors Sdn Bhd",
+    "name": "Maju Jaya Distributors",
+    "nameWord": "RsSmart",
+    "shortName": "RsSmart",
+    "shortAliases": [],
+    "shopName": "Maju Jaya Distributors Online",
+    "region": "Perak",
+    "place": "Ipoh, Malaysia",
+    "color": "#2563eb",
+    "logoFill": true
+  },
+  "android": {
+    "appId": "com.rssmartdemo.sales",
+    "appName": "RsSmart Demo"
+  },
+  "firebase": {
+    "app": {
+      "projectId": "rssmart-demo-app"
+    }
+  },
+  "domains": {
+    "root": "demo.rssmart.org",
+    "sales": "sales.demo.rssmart.org",
+    "erp": "erp.demo.rssmart.org",
+    "shop": "www.demo.rssmart.org",
+    "customerEmail": "customer.demo.rssmart.org"
+  },
+  "modules": [
+    "sales",
+    "erp",
+    "hr"
+  ],
+  "plan": {
+    "id": "sales+erp:30",
+    "userLimit": 30,
+    "status": "active"
+  },
+  "invoice": {
+    "name": "MAJU JAYA DISTRIBUTORS SDN BHD",
+    "branchName": "",
+    "address": "Lot 12, Kawasan Perindustrian Tasek, 31400 Ipoh",
+    "phone": "",
+    "email": "",
+    "chequePayee": "MAJU JAYA DISTRIBUTORS SDN BHD",
+    "bankAcc": "",
+    "bankName": ""
+  },
+  "contact": {
+    "email": "owner@demo.rssmart.org",
+    "address": "Tasek, 31400 Ipoh, Malaysia"
+  },
+  "locale": {
+    "country": "MY"
+  },
+  "products": [
+    "sales",
+    "erp"
+  ],
+  "dataRegion": "asia-southeast1",
+  "demo": {
+    "_note": "The RsSmart live demo (saas/demo/). Its data is wiped and written again every night by the 'SaaS: demo' workflow; the apps get one-click demo sign-in and a 'Demo company' banner. Never put real data here.",
+    "site": "https://rssmart.org"
+  }
+}

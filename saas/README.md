@@ -332,3 +332,35 @@ A company buys **any one, any mix, or all** of five products. It is always its o
 - A customer with several companies (for example one per country) buys a copy for each. Their owners then link them in ERP → 🌐 Group (docs/OPERATIONS.md §63). Nothing has to be set up on the platform.
 - The parent's server asks each subsidiary's `groupApi/figures` (`https://us-central1-<project>.cloudfunctions.net/groupApi`) with the key from its link code. The subsidiary keeps only a hash of the key.
 - Each company in a group is billed as its own company.
+
+## Live demo: try it without signing up (stage 13)
+
+A sample company anyone can open from the website: **Maju Jaya Distributors
+(Demo)**, a small FMCG distributor in Ipoh, with the RsSmart logo. It has 30
+shops on 3 routes, 20 products (generic names, no brands), a month of orders
+and payments up to today, and warehouse stock with a few items running low.
+
+- `saas/tenants/rssmart-demo.json`: the company profile. Its `"demo"` block
+  marks it as the demo; `company.logoFill` uses the RsSmart icon edge to edge.
+- `saas/demo/data.js`: the sample company, rebuilt for any day (the same
+  shops and products every time, the dates moved up to today).
+- `saas/demo/seed.js <projectId>`: wipes the demo's data and logins and writes
+  the sample company again. It refuses any company that is not marked
+  `"demo"`. It keeps `config/subscription` (the plan) and `config/rsposLink`.
+  Try it with `--dry-run`.
+- `saas/demo/demo-mode.js`: put only into the demo company's Sales App and ERP
+  (saas/rebrand.js). It adds a "Demo company" banner and a "Try the demo"
+  chooser on the sign-in screen. A link such as `/?demo=rep` or
+  `/portal/?demo=owner` signs in straight away. In the demo, the Sales App
+  skips the new-phone approval.
+- Logins (public on purpose): `owner@`, `rep@`, `driver@` and `store@demo.rssmart.org`,
+  password `RsSmartDemo1`.
+- Workflow **SaaS: demo**: resets the demo at 03:17 Malaysia time every night,
+  or when you run it by hand.
+
+To put it online:
+1. Run **SaaS: new company** with id `rssmart-demo` and merge its pull request.
+2. Run **SaaS: deploy company** for `rssmart-demo`.
+3. Run **SaaS: demo** once, to fill it with the sample data.
+4. Put the Sales App's address in `rssmart-site/site.json` → `demoUrl`.
+   The website then shows "Try the live demo".

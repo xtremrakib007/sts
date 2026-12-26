@@ -87,6 +87,8 @@ function getDeviceLabel() {
  * onAuthStateChanged(null) → showLoginPage() cycle.
  */
 async function _enforceDeviceGate(userProfile) {
+  // The live demo company (saas/demo/demo-mode.js sets this): every visitor's phone is new.
+  if (window.RS_DEMO === true) return true;
   const deviceId = getDeviceId();
   try {
     const deviceRef = window.__SF.doc(db(), `deviceApprovals/${userProfile.uid}/devices/${deviceId}`);

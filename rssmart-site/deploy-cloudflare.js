@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Puts the built website (rssmart-site/dist) online as one Cloudflare Worker:
-// every file is packed into the Worker as a module (the site is ~1 MB, well
+// every file is packed into the Worker as a module (the site is ~2 MB, well
 // under the Worker size limit), served with its content type, security
-// headers and caching. Needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and
+// headers and caching, plus the API in worker/api.js (demo requests, the
+// Demo requests page). It also makes, once, the D1 database "rssmart-site"
+// (bound as DB) and the Turnstile spam check, and keeps the Worker's secrets.
+// Optional secrets to set on a deploy (env): LEADS_PASSWORD,
+// TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. Needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and
 // CLOUDFLARE_ACCOUNT_ID. Optional: CF_WORKER_NAME (default rssmart-site),
 // CF_DOMAINS (comma-separated, e.g. "rssmart.org,www.rssmart.org": attached
 // as custom domains once the domain is on the same Cloudflare account).
@@ -15,6 +19,8 @@ const API = 'https://api.cloudflare.com/client/v4';
 const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID;
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN || 'set-by-proxy';
 const NAME = process.env.CF_WORKER_NAME || 'rssmart-site';
+const DB_NAME = process.env.CF_D1_NAME || 'rssmart-site';
+const SECRETS = ['LEADS_PASSWORD', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'NOTIFY_EMAIL'];
 const DIST = path.join(__dirname, 'dist');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
@@ -33,6 +39,7 @@ function workerSource(files) {
   const imports = files.map((f, i) => `import f${i} from "./${f.mod}";`).join('\n');
   const map = files.map((f, i) => `  ${JSON.stringify(f.rel)}: [f${i}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
   return `${imports}
+import { handleApi } from "./api.js";
 const FILES = {
 ${map}
 };
@@ -44,9 +51,11 @@ const SECURITY = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 export default {
-  async fetch(request) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname.startsWith('www.')) { url.hostname = url.hostname.slice(4); return Response.redirect(url.toString(), 301); }
+    const api = await handleApi(request, env, ctx);
+    if (api) return api;
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     let p = decodeURIComponent(url.pathname);
     if (p.endsWith('/')) p += 'index.html';
@@ -56,6 +65,7 @@ export default {
     const [body, type] = hit;
     const headers = { 'Content-Type': type, ...SECURITY };
     headers['Cache-Control'] = /\\.(webp|png|jpg|svg)$/.test(p) ? 'public, max-age=2592000' : 'public, max-age=300';
+    if (p.startsWith('/leads')) { headers['Cache-Control'] = 'no-store'; headers['X-Robots-Tag'] = 'noindex'; }
     return new Response(request.method === 'HEAD' ? null : body, { status, headers });
   },
 };
@@ -69,6 +79,46 @@ async function call(method, url, { body, headers = {} } = {}) {
   return j.result;
 }
 
+/** The D1 database for demo requests: found or made, with its tables. */
+async function database(schema) {
+  const list = await call('GET', `/accounts/${ACCOUNT}/d1/database?name=${encodeURIComponent(DB_NAME)}`);
+  let db = (list || []).find((d) => d.name === DB_NAME);
+  if (!db) db = await call('POST', `/accounts/${ACCOUNT}/d1/database`, { body: JSON.stringify({ name: DB_NAME }), headers: { 'Content-Type': 'application/json' } });
+  const id = db.uuid;
+  for (const sql of schema) {
+    await call('POST', `/accounts/${ACCOUNT}/d1/database/${id}/query`, { body: JSON.stringify({ sql }), headers: { 'Content-Type': 'application/json' } });
+  }
+  return id;
+}
+
+/** The Turnstile spam check for the demo form: found or made, kept to our hostnames. */
+async function turnstile(hosts) {
+  if (process.env.CF_TURNSTILE === '0') return null;
+  try {
+    const name = `${NAME} demo form`;
+    const list = await call('GET', `/accounts/${ACCOUNT}/challenges/widgets?per_page=50`);
+    let w = (list || []).find((x) => x.name === name);
+    const domains = [...new Set(hosts.map((h) => h.replace(/^www\./, '')))];
+    const body = JSON.stringify({ name, domains, mode: 'managed', clearance_level: 'no_clearance' });
+    if (!w) w = await call('POST', `/accounts/${ACCOUNT}/challenges/widgets`, { body, headers: { 'Content-Type': 'application/json' } });
+    else if (domains.some((d) => !w.domains.includes(d))) w = await call('PUT', `/accounts/${ACCOUNT}/challenges/widgets/${w.sitekey}`, { body, headers: { 'Content-Type': 'application/json' } });
+    if (!w.secret) w = await call('GET', `/accounts/${ACCOUNT}/challenges/widgets/${w.sitekey}`);
+    return { sitekey: w.sitekey, secret: w.secret };
+  } catch (e) {
+    console.warn('Turnstile not set up:', e.message);
+    return null;
+  }
+}
+
+/** Your Telegram chat with the bot: the latest chat that sent it a message (send it "hi" first). */
+async function telegramChat(token) {
+  const r = await fetch(`https://api.telegram.org/bot${token}/getUpdates`);
+  const j = await r.json();
+  const chat = (j.result || []).map((u) => (u.message || u.channel_post || {}).chat).filter(Boolean).pop();
+  if (!chat) throw new Error('Open your bot in Telegram and send it "hi", then deploy again (no chat found).');
+  return String(chat.id);
+}
+
 async function deploy() {
   if (!ACCOUNT) throw new Error('Set CLOUDFLARE_ACCOUNT_ID');
   if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('Build first: node rssmart-site/build.js');
@@ -76,14 +126,30 @@ async function deploy() {
     const ext = path.extname(f.rel);
     return { ...f, ext, mod: `f${i}${TEXT.has(ext) ? '.txt' : '.bin'}`, buf: fs.readFileSync(f.full) };
   });
-  const metadata = { main_module: 'worker.js', compatibility_date: '2025-01-01' };
+  const { SCHEMA } = await import('./worker/api.js');
+  const db = await database(SCHEMA);
+  const hosts = [`${NAME}.${(await call('GET', `/accounts/${ACCOUNT}/workers/subdomain`)).subdomain}.workers.dev`,
+    ...String(process.env.CF_DOMAINS || '').split(',').map((s) => s.trim()).filter(Boolean)];
+  const ts = await turnstile(hosts);
+  const bindings = [{ type: 'd1', name: 'DB', id: db }];
+  if (ts) bindings.push({ type: 'plain_text', name: 'TURNSTILE_SITEKEY', text: ts.sitekey });
+  const metadata = { main_module: 'worker.js', compatibility_date: '2025-01-01', bindings, keep_bindings: ['secret_text'] };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   form.append('worker.js', new Blob([workerSource(files)], { type: 'application/javascript+module' }), 'worker.js');
+  form.append('api.js', new Blob([fs.readFileSync(path.join(__dirname, 'worker', 'api.js'))], { type: 'application/javascript+module' }), 'api.js');
   for (const f of files) {
     form.append(f.mod, new Blob([f.buf], { type: TEXT.has(f.ext) ? 'text/plain' : 'application/octet-stream' }), f.mod);
   }
   await call('PUT', `/accounts/${ACCOUNT}/workers/scripts/${NAME}`, { body: form });
+  const secrets = {};
+  if (ts) secrets.TURNSTILE_SECRET = ts.secret;
+  for (const k of SECRETS) if (process.env[k]) secrets[k] = process.env[k];
+  if (secrets.TELEGRAM_BOT_TOKEN && !secrets.TELEGRAM_CHAT_ID) secrets.TELEGRAM_CHAT_ID = await telegramChat(secrets.TELEGRAM_BOT_TOKEN);
+  for (const [name, text] of Object.entries(secrets)) {
+    await call('PUT', `/accounts/${ACCOUNT}/workers/scripts/${NAME}/secrets`, { body: JSON.stringify({ name, text, type: 'secret_text' }), headers: { 'Content-Type': 'application/json' } });
+  }
+  const have = (await call('GET', `/accounts/${ACCOUNT}/workers/scripts/${NAME}/secrets`)).map((x) => x.name);
   await call('POST', `/accounts/${ACCOUNT}/workers/scripts/${NAME}/subdomain`, { body: JSON.stringify({ enabled: true, previews_enabled: false }), headers: { 'Content-Type': 'application/json' } });
   const sub = await call('GET', `/accounts/${ACCOUNT}/workers/subdomain`);
   const domains = [];
@@ -95,7 +161,11 @@ async function deploy() {
       domains.push(`${hostname}: attached (${zones[0].status})`);
     } catch (e) { domains.push(`${hostname}: ${e.message}`); }
   }
-  return { files: files.length, bytes: files.reduce((s, f) => s + f.buf.length, 0), url: `https://${NAME}.${sub.subdomain}.workers.dev`, domains };
+  const missing = ['LEADS_PASSWORD'].filter((k) => !have.includes(k));
+  const notify = have.includes('TELEGRAM_BOT_TOKEN') && have.includes('TELEGRAM_CHAT_ID') ? 'Telegram' : 'none yet';
+  return { files: files.length, bytes: files.reduce((s, f) => s + f.buf.length, 0), url: `https://${NAME}.${sub.subdomain}.workers.dev`, domains,
+    database: db, spamCheck: ts ? 'Turnstile' : 'honeypot + rate limit', secretsSet: have, notifications: notify,
+    ...(missing.length ? { warning: `Set ${missing.join(', ')} to open the Demo requests page (/leads).` } : {}) };
 }
 
 if (require.main === module) deploy().then((r) => console.log('✔ Online:', JSON.stringify(r, null, 2))).catch((e) => { console.error('✖', e.message); process.exit(1); });

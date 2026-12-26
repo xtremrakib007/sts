@@ -1,0 +1,54 @@
+# SaaS: reset the RsSmart live demo company (saas/tenants/rssmart-demo.json).
+# Every night at 03:17 Malaysia time, and by hand: Actions → "SaaS: demo" → Run workflow.
+# Wipes the demo's data and logins and writes the sample company again
+# (saas/demo/seed.js). It refuses any company whose profile is not a demo.
+#
+# Skips with a note until the demo company exists: its profile needs its
+# Firebase projects ("SaaS: new company", then "SaaS: deploy company").
+# Needs the repository secret SAAS_PLATFORM_SA_KEY.
+name: "SaaS: demo"
+
+on:
+  schedule:
+    - cron: "17 19 * * *" # 03:17 in Malaysia (UTC+8)
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Demo company id (saas/tenants/<id>.json)
+        default: rssmart-demo
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saas-demo
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Is the demo company set up?
+        id: check
+        env:
+          ID: ${{ inputs.id || 'rssmart-demo' }}
+          SA_KEY: ${{ secrets.SAAS_PLATFORM_SA_KEY }}
+        run: |
+          project=$(node -e "const t=require('./saas/tenants/'+process.env.ID+'.json');if(!t.demo)process.exit(2);const f=t.firebase.app;console.log(f.apiKey&&f.webAppId?f.projectId:'')")
+          if [ -z "$project" ]; then echo "::notice::The demo company $ID has no Firebase project yet: run 'SaaS: new company' and 'SaaS: deploy company' for it first."; exit 0; fi
+          if [ -z "$SA_KEY" ]; then echo "::warning::Secret SAAS_PLATFORM_SA_KEY is not set (see saas/README.md)."; exit 0; fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+      - name: Install
+        if: steps.check.outputs.project != ''
+        working-directory: functions
+        run: npm ci --omit=dev --no-audit --no-fund
+      - name: Reset the demo
+        if: steps.check.outputs.project != ''
+        run: node saas/demo/seed.js "${{ steps.check.outputs.project }}"
