@@ -8588,6 +8588,10 @@ window.directorDashPage = async function() {
     const W = DD.waiting(apr.items, Date.now());
     const ex = DD.expiring(bat.docs.map(d => d.data()), today, 30);
     const weekly = !(dg && dg.exists() && dg.data().weekly === false);
+    const dgv = dg && dg.exists() ? dg.data() : {};
+    const waOn = dgv.whatsapp !== false;
+    // For the WhatsApp preview: the same records the Monday job reads.
+    window._ddWaData = { invoices: D.invoices.map(x => x.v), collections: D.collections.map(x => x.v), inventory: D.inventory.map(x => x.v), today, wait: W, cash: money.cash + money.bank };
     const canSet = _appRole === 'erp' && ['admin', 'super_admin'].includes(_user?.role);
 
     const tile = (lbl, val, sub, color, page) => `<div class="kpi" style="--kpi-color:${color || 'var(--acc)'}${page ? ';cursor:pointer' : ''}"${page ? ` onclick="goPage('${page}')"` : ''}><div class="kpi-val" style="font-size:20px">${val}</div><div class="kpi-lbl">${lbl}</div>${sub ? `<div class="kpi-delta" style="font-size:11px">${sub}</div>` : ''}</div>`;
@@ -8706,14 +8710,42 @@ window.directorDashPage = async function() {
         ${card('🏆 Top reps this month', rows(R.top.reps, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${fmt(x.collected)} in</td></tr>`) || empty('No sales yet this month.'), 'reports')}
         ${card('🏪 Top outlets this month', rows(R.top.customers, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${x.count} inv.</td></tr>`) || empty('No sales yet this month.'), 'receivables')}
         ${card('📊 Monday summary', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Every Monday at 08:00 the Directors and the owner get a push with last week's sales, payments collected, what is overdue, cash and bank, approvals waiting and low stock.</div>
-          <div style="margin-top:8px;font-size:13px">${canSet ? `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddWeekly"${weekly ? ' checked' : ''} onchange="ddSaveWeekly(this.checked)"> Send the Monday summary</label>` : `<b>${weekly ? 'On' : 'Off'}</b> <span style="color:var(--tx3);font-size:11px">(the owner or a super admin changes it)</span>`}</div>`)}
+          <div style="margin-top:8px;font-size:13px">${canSet ? `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddWeekly"${weekly ? ' checked' : ''} onchange="ddSaveWeekly(this.checked)"> Send the Monday summary</label>` : `<b>${weekly ? 'On' : 'Off'}</b> <span style="color:var(--tx3);font-size:11px">(the owner or a super admin changes it)</span>`}</div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bdr);font-size:12px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">💬 Weekly report on WhatsApp</b><br>The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.</div>
+          ${canSet ? `<div style="margin-top:8px;display:grid;gap:8px;font-size:13px">
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddWa"${waOn ? ' checked' : ''}> Send it on WhatsApp</label>
+            <input class="finp" id="ddWaTo" placeholder="Mobile numbers, e.g. 012-345 6789, 019-876 5432" value="${_esc((dgv.waTo || []).join(', '))}">
+            <div style="font-size:11px;color:var(--tx3);margin-top:-4px">Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.</div>
+            <select class="finp" id="ddWaLang"><option value="en"${dgv.waLang === 'ms' ? '' : ' selected'}>English</option><option value="ms"${dgv.waLang === 'ms' ? ' selected' : ''}>Bahasa Melayu</option></select>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="ddSaveWa()">Save</button><button class="btn btn-ghost" style="padding:6px 14px;font-size:12px" onclick="ddPreviewWa()">👁 Preview last week's report</button></div>
+          </div>` : `<div style="margin-top:6px;font-size:13px"><b>${waOn ? 'On' : 'Off'}</b></div>`}
+          <pre id="ddWaPreview" style="display:none;margin-top:10px;white-space:pre-wrap;font:12px/1.5 inherit;background:#e7fbe0;color:#111;border-radius:10px;padding:10px 12px;max-height:340px;overflow:auto"></pre>`)}
       </div>
       ${apr.failed && apr.failed.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not counted (could not be read): ${_esc(apr.failed.join(', '))}</div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
 };
+window.ddSaveWa = async function() {
+  const waTo = (document.getElementById('ddWaTo').value || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).slice(0, 5);
+  const bad = waTo.filter(x => !/(\d\D*){8}/.test(x)); // fewer than 8 digits
+  if (bad.length) { showToast('Not a mobile number: ' + bad.join(', '), 'error'); return; }
+  try {
+    await setDoc(doc(_db, C('config'), 'directorDigest'), { whatsapp: document.getElementById('ddWa').checked, waTo, waLang: document.getElementById('ddWaLang').value === 'ms' ? 'ms' : 'en',
+      updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
+    showToast('WhatsApp report saved ✓', 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.ddPreviewWa = async function() {
+  const d = window._ddWaData, box = document.getElementById('ddWaPreview');
+  if (!d || !box) return;
+  const lang = (document.getElementById('ddWaLang') || {}).value === 'ms' ? 'ms' : 'en';
+  const co = await getDoc(doc(_db, C('config'), 'company')).catch(() => null);
+  const company = co && co.exists() ? (co.data().branchName || co.data().name || '') : '';
+  const r = window.DirectorDash.ownerReport(d, d.today, { company, lang, fmt, wait: d.wait, cash: d.cash, link: location.origin + '/portal/' });
+  box.textContent = r.text; box.style.display = 'block';
+};
 window.ddSaveWeekly = async function(on) {
   try {
-    await setDoc(doc(_db, C('config'), 'directorDigest'), { weekly: !!on, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() });
+    await setDoc(doc(_db, C('config'), 'directorDigest'), { weekly: !!on, updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
     showToast(on ? 'Monday summary on ✓' : 'Monday summary off', 'success');
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };

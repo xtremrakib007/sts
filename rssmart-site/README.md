@@ -3,10 +3,9 @@
 A static, dependency-free site for **RsSmart** (RsSmart Sales, RsSmart ERP,
 RsSmart POS, RsSmart Website, WhatsApp Automation).
 
-- `src/` — the pages (`index.html`, `privacy.html`), `style.css`, `site.js` (menu,
-  scroll reveals, counters, the live demo dashboard, the demo-request form).
-- `site.json` — contact details and the sign-up address. Blank ones are hidden.
-  Until `signupUrl` is set, the trial buttons go to the contact form.
+- `src/` — the pages (`index.html`, `signup.html`, `privacy.html`), `style.css`, `site.js` (menu,
+  scroll reveals, counters, the live demo dashboard, the demo-request form), `signup.js`.
+- `site.json` — contact details and `signupApi`, the sign-up platform. Blank ones are hidden.
 - Prices come from `saas/prices.json`, the same file as the sign-up page.
 - `src/img/` — photos from Unsplash (free licence, see `src/img/CREDITS.md`), resized to WebP.
 
@@ -14,6 +13,19 @@ Build: `node rssmart-site/build.js` → `rssmart-site/dist/` (upload that folder
 to any static host). Test: `node --test tests/rssmart-site.test.js`.
 The live dashboard in the hero is sample data, for show. Animations switch
 off for people who ask their device for reduced motion.
+
+## Sign-up (/signup/, /ms/signup/)
+
+Every "Free trial" button goes to the site's own sign-up page. The pricing examples open it with their products already picked (`/signup/?p=sales,erp,whatsapp`). On the page, the visitor:
+1. picks products and monthly or yearly, and enters the staff count; the total, the bundle discount and the extra staff update as they go;
+2. enters the company: registered name, short name, their own name, phone, email, country and the system's address (`<id>-app.web.app`, suggested from the name);
+3. picks a brand colour and a logo.
+
+The prices and rules are the platform's own: the build copies `saas/prices.json` and `saas/billing/billing.js` to `/signup/`.
+
+**Where the sign-up goes:**
+- **`signupApi` set** (the platform, `https://<platform project>.web.app`): the page posts to its `/api/signup` and sends the visitor to pay (Billplz in Malaysia, Stripe elsewhere). After paying they come back to `rssmart.org/signup/?done=<id>` (or `/ms/signup/`) and see where their system will be. The platform accepts sign-ups only from `https://rssmart.org` and `https://www.rssmart.org`. Add others, such as the workers.dev address, with `SIGNUP_ORIGINS` in the platform's `.env`.
+- **`signupApi` blank** (until the platform is online): the sign-up is saved with the demo requests (`/api/signup-request`). On the Demo requests page it shows as **"Sign-up: Sales + ERP + …"**, with the package, company id, short name, country, domain and colour in its note. You get a "✍️ New sign-up" message (Telegram or email). Set the company up by hand ("SaaS: new company"). The visitor is told you send the sign-in details within one working day. The logo is asked for later.
 
 ## 3D and the app videos
 

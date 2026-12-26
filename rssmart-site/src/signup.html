@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Start your free trial — RsSmart by RS SMART SOLUTIONS</title>
+<meta name="description" content="Build your RsSmart package: Sales, ERP, POS, your own website and WhatsApp Automation. Try it free for {{TRIAL}} days, under your own name and logo.">
+<link rel="canonical" href="https://{{DOMAIN}}{{PATH}}signup/">
+<link rel="alternate" hreflang="en" href="https://{{DOMAIN}}/signup/">
+<link rel="alternate" hreflang="ms" href="https://{{DOMAIN}}/ms/signup/">
+<meta name="robots" content="index,follow">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/img/logo-96.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#030b1f">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="su-page">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav" id="top">
+  <div class="wrap nav-in">
+    <a href="{{PATH}}" class="logo" aria-label="RsSmart home"><img class="mark" src="/img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a>
+    <nav aria-label="Main">
+      <button class="menu-btn" aria-expanded="false" aria-controls="menu"><span aria-hidden="true">☰</span> <span>Menu</span></button>
+      <ul id="menu">
+        <li><a href="{{PATH}}#products">Products</a></li>
+        <li><a href="{{PATH}}#pricing">Pricing</a></li>
+        <li><a href="{{PATH}}#faq">FAQ</a></li>
+        <li><a href="{{PATH}}#contact">Contact</a></li>
+        <li><a class="lang" href="{{ALT_HREF}}signup/" hreflang="{{ALT_LANG}}" lang="{{ALT_LANG}}" title="{{ALT_NAME}}"><span class="lang-s">{{ALT_LABEL}}</span><span class="lang-l">{{ALT_NAME}}</span></a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="su" data-api="{{SIGNUP_API}}" data-email="{{EMAIL}}" data-wa="{{WHATSAPP}}" data-trial="{{TRIAL}}">
+  <section class="su-head">
+    <div class="wrap">
+      <p class="eyebrow">Free for {{TRIAL}} days</p>
+      <h1>Build your package</h1>
+      <p class="sub">Take one product or all five. The more you take, the bigger the discount. Your own private system, under your registered name and logo.</p>
+      <ol class="su-steps" aria-label="Steps">
+        <li class="on">Products</li><li>Your company</li><li>Your brand</li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="wrap su-grid">
+    <form class="su-form" id="su" novalidate>
+      <fieldset>
+        <legend><span>1</span> Choose your products</legend>
+        <div class="su-period" role="radiogroup" aria-label="Billing period">
+          <label><input type="radio" name="period" value="month" checked><span>Monthly</span></label>
+          <label><input type="radio" name="period" value="year"><span>Yearly <em>2 months free</em></span></label>
+        </div>
+        <div class="su-products" id="products"></div>
+        <label class="su-staff">How many staff will use it?
+          <input name="staff" id="staff" type="number" min="1" max="2000" inputmode="numeric">
+          <small id="staffHint"></small>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span>2</span> Your company</legend>
+        <div class="row2">
+          <label>Company's registered name<input name="name" required minlength="3" maxlength="80" autocomplete="organization" placeholder="Kedai Maju Sdn Bhd"></label>
+          <label>Short name <small>(shown in the app)</small><input name="short" id="short" required maxlength="8" placeholder="KMSB" autocapitalize="characters"></label>
+        </div>
+        <div class="row2">
+          <label>Your name<input name="contact" required minlength="2" maxlength="80" autocomplete="name"></label>
+          <label>Phone or WhatsApp<input name="phone" required maxlength="30" autocomplete="tel" inputmode="tel" placeholder="012-345 6789"></label>
+        </div>
+        <div class="row2">
+          <label>Email<input name="email" type="email" required maxlength="120" autocomplete="email"></label>
+          <label>Country
+            <select name="country" id="country">
+              <option value="MY">Malaysia</option><option value="SG">Singapore</option><option value="BD">Bangladesh</option><option value="IN">India</option>
+              <option value="NP">Nepal</option><option value="PK">Pakistan</option><option value="TH">Thailand</option>
+            </select>
+          </label>
+        </div>
+        <label>Your system's address
+          <span class="su-addr"><span>https://</span><input name="id" id="cid" required maxlength="20" placeholder="kedaimaju" autocapitalize="off" spellcheck="false"><span>-app.web.app</span></span>
+          <small>Lower-case letters, digits or dashes. You can add your own domain later.</small>
+        </label>
+        <label>Your website domain <small>(optional)</small><input name="domain" maxlength="60" placeholder="kedaimaju.my" autocapitalize="off" spellcheck="false"></label>
+      </fieldset>
+
+      <fieldset>
+        <legend><span>3</span> Your brand</legend>
+        <p class="small">Your apps, invoices, website and Android app carry your name, logo and colour. No logo? We make one from your short name.</p>
+        <div class="row2">
+          <label id="logoWrap">Logo <small>(square PNG, up to 300 KB, optional)</small><input id="logo" type="file" accept="image/png"></label>
+          <label>Brand colour<input name="color" id="color" type="color" value="#2563eb"></label>
+        </div>
+        <div class="su-brand" id="brand" aria-hidden="true"></div>
+      </fieldset>
+
+      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+      <label class="su-agree"><input type="checkbox" id="agree" required> <span>I agree to the <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span></label>
+      <p class="form-err" id="err" role="alert"></p>
+      <button class="btn su-go" id="go" type="submit">Start my free trial</button>
+      <p class="small su-note" id="payNote"></p>
+    </form>
+
+    <aside class="su-sum" aria-live="polite">
+      <div class="su-card">
+        <p class="eyebrow">Your package</p>
+        <div id="sum"></div>
+        <ul class="ticks su-ticks">
+          <li>{{TRIAL}} days free, then pay monthly or yearly</li>
+          <li>Cancel any time</li>
+          <li>We help you load your products and customers</li>
+        </ul>
+        <p class="small">Questions? <a href="{{PATH}}#contact">Talk to us first</a>.</p>
+      </div>
+    </aside>
+  </div>
+
+  <section class="wrap su-done" id="done" hidden tabindex="-1">
+    <div class="form done">
+      <div class="tick" aria-hidden="true">✓</div>
+      <h3 id="doneTitle">Thank you!</h3>
+      <p id="doneText"></p>
+      <p><a class="btn ghost" href="{{PATH}}">Back to the home page</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p class="wrap small copy">© {{YEAR}} {{COMPANY}}. All rights reserved. · <a href="/privacy.html">Privacy</a></p>
+</footer>
+<script src="/signup/billing.js" defer></script>
+<script src="/signup.js" defer></script>
+</body>
+</html>

@@ -273,6 +273,53 @@ const TEXT = {
   'Sales, ERP, POS, online shop and WhatsApp automation for growing businesses.': 'Jualan, ERP, POS, kedai dalam talian dan automasi WhatsApp untuk perniagaan yang berkembang.',
   'Privacy': 'Privasi',
   '© {{YEAR}} {{COMPANY}}. All rights reserved.': '© {{YEAR}} {{COMPANY}}. Hak cipta terpelihara.',
+
+  // Pricing: straight to the sign-up page with the package picked
+  'Choose this': 'Pilih ini',
+
+  // Sign-up page (/ms/signup/)
+  'Start your free trial — RsSmart by RS SMART SOLUTIONS': 'Mulakan percubaan percuma anda — RsSmart oleh RS SMART SOLUTIONS',
+  'Build your RsSmart package: Sales, ERP, POS, your own website and WhatsApp Automation. Try it free for {{TRIAL}} days, under your own name and logo.': 'Bina pakej RsSmart anda: Jualan, ERP, POS, laman web anda sendiri dan Automasi WhatsApp. Cuba percuma selama {{TRIAL}} hari, dengan nama dan logo anda sendiri.',
+  'Free for {{TRIAL}} days': 'Percuma selama {{TRIAL}} hari',
+  'Take one product or all five. The more you take, the bigger the discount. Your own private system, under your registered name and logo.': 'Ambil satu produk atau kelima-limanya. Lebih banyak anda ambil, lebih besar diskaunnya. Sistem peribadi anda sendiri, dengan nama berdaftar dan logo anda.',
+  'Steps': 'Langkah',
+  'Your company': 'Syarikat anda',
+  'Your brand': 'Jenama anda',
+  'Choose your products': 'Pilih produk anda',
+  'Billing period': 'Tempoh bil',
+  'Monthly': 'Bulanan',
+  'Yearly': 'Tahunan',
+  '2 months free': '2 bulan percuma',
+  'How many staff will use it?': 'Berapa ramai kakitangan akan menggunakannya?',
+  "Company's registered name": 'Nama berdaftar syarikat',
+  'Short name': 'Nama ringkas',
+  '(shown in the app)': '(dipaparkan dalam aplikasi)',
+  'Country': 'Negara',
+  'Malaysia': 'Malaysia',
+  'Singapore': 'Singapura',
+  'Bangladesh': 'Bangladesh',
+  'India': 'India',
+  'Nepal': 'Nepal',
+  'Pakistan': 'Pakistan',
+  'Thailand': 'Thailand',
+  "Your system's address": 'Alamat sistem anda',
+  'Lower-case letters, digits or dashes. You can add your own domain later.': 'Huruf kecil, nombor atau sengkang. Anda boleh tambah domain sendiri kemudian.',
+  'Your website domain': 'Domain laman web anda',
+  'Your apps, invoices, website and Android app carry your name, logo and colour. No logo? We make one from your short name.': 'Aplikasi, invois, laman web dan aplikasi Android anda membawa nama, logo dan warna anda. Tiada logo? Kami buatkan daripada nama ringkas anda.',
+  'Logo': 'Logo',
+  '(square PNG, up to 300 KB, optional)': '(PNG segi empat sama, sehingga 300 KB, pilihan)',
+  'Brand colour': 'Warna jenama',
+  'I agree to the': 'Saya bersetuju dengan',
+  'privacy policy': 'dasar privasi',
+  'Start my free trial': 'Mulakan percubaan percuma saya',
+  'Your package': 'Pakej anda',
+  '{{TRIAL}} days free, then pay monthly or yearly': '{{TRIAL}} hari percuma, kemudian bayar bulanan atau tahunan',
+  'Cancel any time': 'Batal pada bila-bila masa',
+  'We help you load your products and customers': 'Kami bantu masukkan produk dan pelanggan anda',
+  'Questions?': 'Ada soalan?',
+  'Talk to us first': 'Bercakap dengan kami dahulu',
+  'Back to the home page': 'Kembali ke laman utama',
+  '© {{YEAR}} {{COMPANY}}. All rights reserved. ·': '© {{YEAR}} {{COMPANY}}. Hak cipta terpelihara. ·',
 };
 
 // Stays as it is in Malay: names, prices, sample codes.
@@ -280,6 +327,7 @@ const KEEP = [
   'Rs', 'Smart', 'RS SMART SOLUTIONS', 'RsSmart Sales', 'RsSmart ERP', 'RsSmart POS', 'RsSmart Website', 'WhatsApp Automation',
   'ERP', 'POS', 'WhatsApp', 'Kedai Maju', 'Mini Mart Jaya', 'Milo 1kg', 'Milo 1kg × 24', 'INV-24118 · Kedai Maju', 'RS MART · IPOH',
   '🟢 Kedai Maju', 'Sales + ERP + WhatsApp', 'INNOVATE', 'CONNECT', 'GROW',
+  'https://', '-app.web.app',
 ];
 
 module.exports = { lang: 'ms', name: 'Bahasa Melayu', label: 'BM', TEXT, KEEP };

@@ -94,12 +94,14 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   /** What the company buys, as shown on the bill: "RsSmart Sales + ERP (2 products, 10% off)" or "RsSmart Pro plan + POS". */
   const app = (prices.brand && prices.brand.app) || '';
   const label = (q) => (q.package ? `${q.name}${q.discountPct ? ` (${q.products.length} products, ${q.discountPct}% off)` : ''}${q.extraStaff ? `, ${q.userLimit} staff` : ''}` : `${app ? app + ' ' : ''}${q.name} plan${q.pos ? ' + POS' : ''}`);
-  async function stripeCheckout(s, q, trialDays) {
+  // Where the payer comes back to: the page they signed up on (rssmart.org/signup/), else the platform's own page.
+  const backTo = (back) => back || `${env.PUBLIC_URL}/`;
+  async function stripeCheckout(s, q, trialDays, back) {
     const body = form({
       mode: 'subscription',
       customer_email: s.email,
-      success_url: `${env.PUBLIC_URL}/?done=${s.id}`,
-      cancel_url: `${env.PUBLIC_URL}/?cancelled=${s.id}`,
+      success_url: `${backTo(back)}?done=${s.id}`,
+      cancel_url: `${backTo(back)}?cancelled=${s.id}`,
       line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${label(q)} — ${s.name}`.slice(0, 250) } } } },
       metadata: { company: s.id },
       subscription_data: { metadata: { company: s.id }, ...(trialDays ? { trial_period_days: trialDays } : {}) },
@@ -108,11 +110,11 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     if (r.status >= 300 || !r.json || !r.json.url) throw new Error('Stripe: ' + ((r.json && r.json.error && r.json.error.message) || r.status));
     return { url: r.json.url, session: r.json.id };
   }
-  async function billplzBill(s, q, dueAt) {
+  async function billplzBill(s, q, dueAt, back) {
     const body = form({
       collection_id: env.BILLPLZ_COLLECTION_ID, email: s.email, mobile: s.phone || '', name: s.name.slice(0, 255),
       amount: q.minor, due_at: dueAt, description: `${label(q)} (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
-      callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${env.PUBLIC_URL}/?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
+      callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${backTo(back)}?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
     });
     const r = await http(`${billplzBase()}/api/v3/bills`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env.BILLPLZ_API_KEY}:`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body });
     if (r.status >= 300 || !r.json || !r.json.url) throw new Error('Billplz: ' + ((r.json && r.json.error && JSON.stringify(r.json.error.message)) || r.status));
@@ -121,8 +123,9 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
 
   // ───────── Sign-up ─────────
   /** POST /api/signup — the form; returns where to pay and the app's address.
-   *  Abuse guard: at most SIGNUP_DAILY_LIMIT (default 10) sign-ups a day and 3 per address. */
-  async function signup(body, ip = '') {
+   *  Abuse guard: at most SIGNUP_DAILY_LIMIT (default 10) sign-ups a day and 3 per address.
+   *  back: the sign-up page to return to after paying (index.js allows only known sites). */
+  async function signup(body, ip = '', back = '') {
     const s = B.signupInput(body || {}, prices);
     const logo = String((body && body.logo) || '');
     if (logo && !(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(logo) && logo.length <= 410000)) return { status: 400, json: { error: 'Logo: a PNG file up to 300 KB' } };
@@ -142,7 +145,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const trialDays = Number(prices.trialDays) || 0;
     const trialEnd = trialDays ? B.addPeriod(day, 'day', trialDays) : '';
     const q = s.quote;
-    const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays) : await billplzBill(s, q, trialEnd || day);
+    const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays, back) : await billplzBill(s, q, trialEnd || day, back);
     const company = {
       id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount, pos: !!s.pos,
       ...(q.package ? { products: q.products, userLimit: q.userLimit } : {}),

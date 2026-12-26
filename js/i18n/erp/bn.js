@@ -2384,5 +2384,15 @@
     'Credit waiting for approval': 'ক্রেডিট অনুমোদনের অপেক্ষায়',
     'Sorted': 'সমাধান হয়েছে',
     'Send replacements': 'বদলি পাঠান',
+    // Weekly report on WhatsApp (ERP → Director Dashboard).
+    "💬 Weekly report on WhatsApp": "💬 হোয়াটসঅ্যাপে সাপ্তাহিক রিপোর্ট",
+    "The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.": "একই সোমবার সকালে হোয়াটসঅ্যাপে আরও বিস্তারিত রিপোর্ট: কোন গ্রাহকের কাছে সবচেয়ে বেশি পাওনা, সেরা রিপ্রেজেন্টেটিভ এবং কোন পণ্য কম আছে।",
+    "Send it on WhatsApp": "হোয়াটসঅ্যাপে পাঠান",
+    "Bahasa Melayu": "Bahasa Melayu",
+    "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "মোবাইল নম্বর, যেমন 012-345 6789, 019-876 5432",
+    "Not a mobile number:": "মোবাইল নম্বর নয়:",
+    "WhatsApp report saved ✓": "হোয়াটসঅ্যাপ রিপোর্ট সংরক্ষিত ✓",
+    "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "খালি রাখলে স্টাফে থাকা মালিক ও পরিচালকদের মোবাইল নম্বরে পাঠানো হবে। সর্বোচ্চ ৫টি।",
+    "👁 Preview last week's report": "👁 গত সপ্তাহের রিপোর্ট দেখুন",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

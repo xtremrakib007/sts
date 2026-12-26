@@ -1,5 +1,7 @@
 // RsSmart website API (runs in the rssmart-site Cloudflare Worker).
 //   POST /api/demo           a visitor's demo request → saved in D1, you are told
+//   POST /api/signup-request a sign-up (rssmart.org/signup/) while online payment is not set up:
+//                            saved with the demo requests as "Sign-up", you are told, you set it up
 //   POST /api/login          the demo-requests page password → session cookie
 //   POST /api/logout
 //   GET  /api/leads          the list (signed in)
@@ -41,6 +43,9 @@ export const MS_ERRORS = {
   'Please check the email address.': 'Sila semak alamat e-mel.',
   'Please wait a moment and try again.': 'Sila tunggu sebentar dan cuba lagi.',
   'We already have your request. We will be in touch soon.': 'Kami sudah menerima permintaan anda. Kami akan menghubungi anda tidak lama lagi.',
+  'Please choose at least one product.': 'Sila pilih sekurang-kurangnya satu produk.',
+  'Company id: 3–20 lower-case letters, digits or dashes, starting with a letter.': 'ID syarikat: 3–20 huruf kecil, nombor atau sengkang, bermula dengan huruf.',
+  'Short name: 2–8 letters or digits.': 'Nama ringkas: 2–8 huruf atau nombor.',
 };
 const say = (body, msg) => (body && body.lang === 'ms' && MS_ERRORS[msg]) || msg;
 
@@ -62,6 +67,42 @@ export function validateLead(body) {
   return { lead };
 }
 
+// The sign-up page's products (saas/prices.json ids) and their names on the requests page.
+export const SIGNUP_PRODUCTS = { sales: 'Sales', erp: 'ERP', pos: 'POS', shop: 'Website', whatsapp: 'WhatsApp' };
+
+/**
+ * A sign-up sent while online payment is not set up: the same checks as a
+ * demo request, plus the package. Becomes a request with interest
+ * "Sign-up: Sales + ERP" and the details in its note. Returns { lead } or { error }.
+ */
+export function validateSignup(body) {
+  if (!body || typeof body !== 'object') return { error: 'Please fill in the form.' };
+  if (body.website) return { spam: true };
+  const products = (Array.isArray(body.products) ? body.products : []).map(String).filter((p) => SIGNUP_PRODUCTS[p]);
+  const uniq = [...new Set(products)];
+  if (!uniq.length) return { error: 'Please choose at least one product.' };
+  const id = clean(body.id, 20).toLowerCase();
+  if (!/^[a-z][a-z0-9-]{2,19}$/.test(id)) return { error: 'Company id: 3–20 lower-case letters, digits or dashes, starting with a letter.' };
+  const short = clean(body.short, 8).toUpperCase();
+  if (!/^[A-Z0-9]{2,8}$/.test(short)) return { error: 'Short name: 2–8 letters or digits.' };
+  const v = validateLead({ name: body.contact, company: body.name, phone: body.phone, email: body.email, staff: body.staff, interest: 'Everything' });
+  if (v.error) return v;
+  if (!v.lead.email) return { error: 'Please check the email address.' };
+  const country = /^[A-Z]{2}$/.test(String(body.country || '')) ? body.country : '';
+  const period = body.period === 'year' ? 'yearly' : 'monthly';
+  const domain = /^[a-z0-9.-]+\.[a-z]{2,}$/.test(String(body.domain || '').toLowerCase()) ? String(body.domain).toLowerCase().slice(0, 60) : '';
+  const total = clean(body.total, 80);
+  const lead = { ...v.lead, interest: `Sign-up: ${uniq.map((p) => SIGNUP_PRODUCTS[p]).join(' + ')}`.slice(0, LIMITS.interest) };
+  lead.note = [
+    `Sign-up · ${period}${total ? ` · ${total}` : ''}`,
+    `Company id: ${id} · short name ${short}${country ? ` · ${country}` : ''}`,
+    domain ? `Domain: ${domain}` : '',
+    /^#[0-9a-f]{6}$/i.test(String(body.color || '')) ? `Colour: ${body.color}` : '',
+    body.lang === 'ms' ? 'Language: Bahasa Melayu' : '',
+  ].filter(Boolean).join('\n').slice(0, LIMITS.note);
+  return { lead, signup: { id, products: uniq } };
+}
+
 /** Malaysian numbers written locally (012-345 6789) become 60123456789 for WhatsApp links. */
 export function waNumber(phone) {
   let d = String(phone || '').replace(/\D/g, '');
@@ -70,8 +111,9 @@ export function waNumber(phone) {
 }
 
 export function leadText(l, id) {
+  const signup = /^Sign-up/.test(l.interest || '');
   return [
-    `🆕 New demo request${id ? ` #${id}` : ''}`,
+    `${signup ? '✍️ New sign-up' : '🆕 New demo request'}${id ? ` #${id}` : ''}`,
     `${l.company} — ${l.name}`,
     `📞 ${l.phone}${l.email ? `  ✉️ ${l.email}` : ''}`,
     `Interested in: ${l.interest}${l.staff ? ` · Staff: ${l.staff}` : ''}`,
@@ -138,7 +180,7 @@ async function notify(env, text) {
   if (env.EMAIL && env.NOTIFY_EMAIL && env.FROM_EMAIL) {
     const { EmailMessage } = await import('cloudflare:email');
     const subject = text.split('\n')[1] || 'New demo request';
-    const raw = [`From: RsSmart website <${env.FROM_EMAIL}>`, `To: ${env.NOTIFY_EMAIL}`, `Subject: Demo request: ${subject}`,
+    const raw = [`From: RsSmart website <${env.FROM_EMAIL}>`, `To: ${env.NOTIFY_EMAIL}`, `Subject: ${/sign-up/.test(text.split("\n")[0]) ? "Sign-up" : "Demo request"}: ${subject}`,
       'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', `Message-ID: <${crypto.randomUUID()}@${env.FROM_EMAIL.split('@')[1]}>`, '', text].join('\r\n');
     jobs.push(env.EMAIL.send(new EmailMessage(env.FROM_EMAIL, env.NOTIFY_EMAIL, raw)));
   }
@@ -146,10 +188,10 @@ async function notify(env, text) {
   return res.filter((r) => r.status === 'fulfilled').length;
 }
 
-async function submit(req, env, ctx) {
+async function submit(req, env, ctx, validate = validateLead) {
   if (!env.DB) return json({ ok: false, error: 'Not set up yet.' }, 503);
   const body = await req.json().catch(() => null);
-  const v = validateLead(body);
+  const v = validate(body);
   if (v.spam) return json({ ok: true });
   if (v.error) return json({ ok: false, error: say(body, v.error) }, 400);
   const ip = req.headers.get('CF-Connecting-IP') || '';
@@ -227,6 +269,7 @@ export async function handleApi(req, env, ctx) {
   try {
     if (p === '/api/config' && req.method === 'GET') return json({ turnstile: env.TURNSTILE_SITEKEY || '' }, 200, { 'Cache-Control': 'public, max-age=300' });
     if (p === '/api/demo' && req.method === 'POST') return await submit(req, env, ctx);
+    if (p === '/api/signup-request' && req.method === 'POST') return await submit(req, env, ctx, validateSignup);
     if (p === '/api/login' && req.method === 'POST') return await login(req, env);
     if (p === '/api/logout' && req.method === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': 'rs_leads=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
     if (p === '/api/leads' || p.startsWith('/api/leads/')) {

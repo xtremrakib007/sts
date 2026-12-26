@@ -710,5 +710,15 @@
     'Sorted': 'सुलझा दिया',
     'Turned down': 'अस्वीकृत',
     'Send replacements': 'बदले में भेजें',
+    // Weekly report on WhatsApp (ERP → Director Dashboard).
+    "💬 Weekly report on WhatsApp": "💬 व्हाट्सऐप पर साप्ताहिक रिपोर्ट",
+    "The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.": "उसी सोमवार सुबह व्हाट्सऐप पर पूरी रिपोर्ट: किन ग्राहकों पर सबसे ज़्यादा बकाया है, सबसे अच्छे सेल्स प्रतिनिधि और कौन सा सामान कम है।",
+    "Send it on WhatsApp": "व्हाट्सऐप पर भेजें",
+    "Bahasa Melayu": "Bahasa Melayu",
+    "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "मोबाइल नंबर, जैसे 012-345 6789, 019-876 5432",
+    "Not a mobile number:": "मोबाइल नंबर नहीं:",
+    "WhatsApp report saved ✓": "व्हाट्सऐप रिपोर्ट सहेजी गई ✓",
+    "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "खाली छोड़ें तो स्टाफ़ में मालिक और निदेशकों के मोबाइल नंबरों पर भेजी जाएगी। अधिकतम 5।",
+    "👁 Preview last week's report": "👁 पिछले हफ़्ते की रिपोर्ट देखें",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

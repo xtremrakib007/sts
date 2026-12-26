@@ -789,6 +789,23 @@ ERP → **🎩 Director Dashboard** (`directorDash`). It is the Director's home 
 
 **Monday summary:** every Monday at 08:00 (`directorWeeklySummary`) the Directors and the owner get a push. It covers last week's sales (Monday to Sunday) against the week before, payments collected, overdue, cash + bank, how many approvals wait (and how many over a day), and how many items are low on stock. The owner or a super admin switches it off on the dashboard (`stsb_config/directorDigest.weekly`).
 
+**Weekly report on WhatsApp:** at the same time, the owner gets a fuller report on WhatsApp, in English or Bahasa Melayu:
+- last week's sales against the week before, and payments collected;
+- what is overdue, with the three customers who owe most and how late each is;
+- cash + bank;
+- the top three reps by sales;
+- the items at or below their reorder level;
+- what waits for approval;
+- a link to the ERP.
+
+Set it up on the dashboard's **Monday summary** card (owner or super admin):
+- **Send it on WhatsApp** (`directorDigest.whatsapp`, on unless switched off). It switches separately from the push.
+- **Mobile numbers** (`waTo`, up to 5). Leave it empty to send to the mobile numbers of the owner and the Directors in Staff.
+- **Language** (`waLang`).
+- **Preview last week's report** shows the message from the figures on screen.
+
+It needs WhatsApp Automation in the plan and switched on (ERP → Settings → WhatsApp). It goes through `waOutbox` as event `ownerReport`, one message per number and week (`owner_report_<Monday>_<number>`), so a rerun never sends twice. On the official Cloud API it is sent with the approved template for `ownerReport` (or the default template) unless the owner wrote in the last 24 hours. A reply of STOP ALL stops it like any message. Built by `ownerReport()` in `functions/director-dash.js` (tests/director-dash.test.js).
+
 ## 39. Approval History
 
 ERP → Admin → **🗂️ Approval History** (`approvalHistory`; also for the Director and the finance roles). Every decision taken under the Approval Rules, newest first: supplier bills, supplier payments, expenses, journals, write-offs, discounts and stock adjustments.

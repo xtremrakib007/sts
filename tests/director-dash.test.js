@@ -87,9 +87,78 @@ test('wiring: page, Director home, sidebar, vendor copy, Monday push, rules', ()
   assert.match(read('build.js'), /'functions\/director-dash\.js': 'vendor\/director-dash\.js'/);
   const fn = read('functions/index.js');
   assert.match(fn, /exports\.directorWeeklySummary = functions\.pubsub\.schedule\('0 8 \* \* 1'\)\.timeZone\(LOC\.timeZone\)/);
-  assert.match(fn, /if \(cfg\.exists && cfg\.data\(\)\.weekly === false\) return null;/);
+  assert.match(fn, /const pushOn = dcfg\.weekly !== false;/);
   assert.match(fn, /p\.role === 'director' \|\| p\.isOwner/);
   const rules = read('firestore.rules');
   assert.match(rules, /match \/stsb_batches\/\{batchId\} \{\s*allow read: if isStsbStaff\(\) \|\| isStsbDirector\(\);/);
   assert.match(rules, /configId == 'directorDigest' && isStsbDirector\(\)/);
+});
+
+// ── The owner's weekly report on WhatsApp ──
+test('ownerReport: last week in one WhatsApp message, in English and Malay', () => {
+  const inv = [
+    { date: '2026-12-15', total: 1200, balance: 0, repName: 'Aiman', customer: 'Kedai Maju', outletId: 'o1' },
+    { date: '2026-12-16', total: 800, balance: 800, dueDate: '2026-12-01', repName: 'Ravi', customer: 'Mini Mart Jaya', outletId: 'o2' },
+    { date: '2026-11-20', total: 500, balance: 500, dueDate: '2026-11-30', repName: 'Aiman', customer: 'Mini Mart Jaya', outletId: 'o2' },
+    { date: '2026-12-09', total: 1000, balance: 300, dueDate: '2026-12-19', repName: 'Aiman', customer: 'Cafe Ipoh', outletId: 'o3' },
+    { date: '2026-12-17', total: 9999, status: 'void', repName: 'Ghost', customer: 'Void Co' },
+    { date: '2026-12-18', total: 100, balance: 100, dueDate: '2027-01-18', repName: 'Siti', customer: 'Later', outletId: 'o4' },
+  ];
+  const d = { invoices: inv, collections: [{ status: 'accepted', date: '2026-12-17', amount: 300 }, { status: 'rejected', date: '2026-12-17', amount: 999 }],
+    inventory: [{ name: 'Milo 1kg', qty: 2, minStock: 10 }, { name: 'Sugar', qty: 0, minStock: 5 }, { name: 'Rice', qty: 50, minStock: 10 }] };
+  const fmt = (n) => `RM ${Number(n).toLocaleString('en')}`;
+  const r = DD.ownerReport(d, '2026-12-21', { company: 'Demo Niaga', fmt, wait: { count: 2, overDay: 1 }, cash: 5000, link: 'https://x.web.app/portal/' });
+  assert.deepEqual(r.week, { from: '2026-12-14', to: '2026-12-20' });
+  assert.match(r.text, /^📊 \*Weekly report\* · 14–20 Dec\n\*Demo Niaga\*/);
+  assert.match(r.text, /Sales: \*RM 2,100\* ▲110% \(vs RM 1,000\)/, 'last week against the week before; void left out');
+  assert.match(r.text, /Collected: \*RM 300\*/);
+  assert.match(r.text, /Overdue: \*RM 1,600\* from 2 customers\n   1\. Mini Mart Jaya · RM 1,300 · 21 d late\n   2\. Cafe Ipoh · RM 300 · 2 d late/, 'most owed first, days from the oldest due date');
+  assert.match(r.text, /Cash \+ bank: RM 5,000/);
+  assert.match(r.text, /Top reps: Aiman RM 1,200 · Ravi RM 800 · Siti RM 100/);
+  assert.match(r.text, /Low stock \(2\): Sugar \(0 left\), Milo 1kg \(2 left\)/);
+  assert.match(r.text, /2 waiting for your approval \(1 over a day\)/);
+  assert.match(r.text, /Open the dashboard: https:\/\/x\.web\.app\/portal\//);
+  assert.match(r.text, /Reply STOP ALL/);
+  assert.doesNotMatch(r.text, /Ghost|Void Co|\n{3}/);
+  assert.equal(r.figures.overdueCustomers, 2);
+
+  const ms = DD.ownerReport(d, '2026-12-21', { lang: 'ms', fmt, wait: { count: 0 } }).text;
+  assert.match(ms, /Laporan mingguan\* · 14–20 Dis/);
+  assert.match(ms, /Jualan: \*RM 2,100\*/);
+  assert.match(ms, /Tertunggak: \*RM 1,600\* daripada 2 pelanggan/);
+  assert.match(ms, /lewat 21 hari/);
+  assert.match(ms, /Stok rendah \(2\): Sugar \(0 tinggal\)/);
+  assert.match(ms, /Tiada yang menunggu kelulusan/);
+  assert.doesNotMatch(ms, /Tunai|undefined/, 'no cash line when not given');
+
+  // a quiet week
+  const q = DD.ownerReport({ invoices: [], collections: [], inventory: [] }, '2026-12-21', {}).text;
+  assert.match(q, /Overdue: nothing overdue/);
+  assert.match(q, /Top reps: no sales last week/);
+  assert.doesNotMatch(q, /Low stock|approval/);
+  // more than three customers owe: the rest counted
+  const many = Array.from({ length: 5 }, (_, i) => ({ date: '2026-12-01', total: 10 * (i + 1), dueDate: '2026-12-02', customer: `C${i}`, outletId: `c${i}` }));
+  assert.match(DD.ownerReport({ invoices: many }, '2026-12-21', {}).text, /3\. C2 · 30\.00 · 19 d late\n   \+2 more/);
+});
+
+test('ownerReportTo: the numbers set, or else the owner and Directors; no repeats, at most 5', () => {
+  const norm = (p) => { const x = String(p || '').replace(/\D/g, ''); return x.length < 8 ? '' : x.startsWith('0') ? '6' + x : x; };
+  const heads = [{ phone: '012-345 6789' }, { mobile: '+60 19 876 5432' }, { phone: '' }, { phone: '0123456789' }];
+  assert.deepEqual(DD.ownerReportTo({}, heads, norm), ['60123456789', '60198765432']);
+  assert.deepEqual(DD.ownerReportTo({ waTo: ['011-1111 1111', 'abc'] }, heads, norm), ['601111111111']);
+  assert.equal(DD.ownerReportTo({ waTo: Array.from({ length: 9 }, (_, i) => `01${i}0000000${i}`) }, [], norm).length, 5);
+  assert.deepEqual(DD.ownerReportTo(null, null, norm), []);
+});
+
+test('Monday job: the WhatsApp report goes through waOutbox, once a week per number, with its own switch', () => {
+  const src = read('functions/index.js');
+  const job = src.slice(src.indexOf('exports.directorWeeklySummary'), src.indexOf('// SECURITY (ERP'));
+  assert.match(job, /if \(!pushOn && !waWanted\) return null;/, 'push off does not stop WhatsApp');
+  assert.match(job, /_waOut\(`owner_report_\$\{r\.week\.from\}_\$\{to\}`/, 'one id per week and number: a rerun sends nothing twice');
+  assert.match(job, /event: 'ownerReport'/);
+  assert.match(job, /if \(!wc\.enabled\)/, 'only when WhatsApp is switched on');
+  const erp = read('public/portal/index.html');
+  assert.match(erp, /id="ddWa"/); assert.match(erp, /id="ddWaTo"/); assert.match(erp, /ddPreviewWa/);
+  assert.match(erp, /'directorDigest'\), \{ whatsapp:[\s\S]{0,400}\{ merge: true \}/);
+  assert.match(erp, /'directorDigest'\), \{ weekly: !!on[^\n]*\{ merge: true \}/, 'the push switch keeps the WhatsApp settings');
 });

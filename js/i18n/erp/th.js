@@ -710,5 +710,15 @@
     'Sorted': 'แก้ไขแล้ว',
     'Turned down': 'ปฏิเสธแล้ว',
     'Send replacements': 'ส่งสินค้าทดแทน',
+    // Weekly report on WhatsApp (ERP → Director Dashboard).
+    "💬 Weekly report on WhatsApp": "💬 รายงานประจำสัปดาห์ทาง WhatsApp",
+    "The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.": "เช้าวันจันทร์เดียวกัน รายงานที่ละเอียดกว่าทาง WhatsApp: ลูกค้าที่ค้างชำระมากที่สุด พนักงานขายยอดเยี่ยม และสินค้าที่ใกล้หมด",
+    "Send it on WhatsApp": "ส่งทาง WhatsApp",
+    "Bahasa Melayu": "Bahasa Melayu",
+    "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "เบอร์มือถือ เช่น 012-345 6789, 019-876 5432",
+    "Not a mobile number:": "ไม่ใช่เบอร์มือถือ:",
+    "WhatsApp report saved ✓": "บันทึกรายงาน WhatsApp แล้ว ✓",
+    "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "เว้นว่างไว้เพื่อส่งไปยังเบอร์มือถือของเจ้าของและกรรมการในรายชื่อพนักงาน สูงสุด 5 เบอร์",
+    "👁 Preview last week's report": "👁 ดูตัวอย่างรายงานสัปดาห์ที่แล้ว",
   });
 })(typeof window !== 'undefined' ? window : globalThis);
