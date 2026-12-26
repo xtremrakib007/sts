@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RsSmart by RS SMART SOLUTIONS — Sales, ERP, POS and WhatsApp for growing businesses</title>
 <meta name="description" content="RsSmart runs your whole business: RsSmart Sales for field reps, RsSmart ERP for the office, RsSmart POS for the counter, your own online shop and WhatsApp Automation. Start a {{TRIAL}}-day free trial.">
-<link rel="canonical" href="https://{{DOMAIN}}/">
+<link rel="canonical" href="https://{{DOMAIN}}{{PATH}}">
+<link rel="alternate" hreflang="en" href="https://{{DOMAIN}}/">
+<link rel="alternate" hreflang="ms" href="https://{{DOMAIN}}/ms/">
+<link rel="alternate" hreflang="x-default" href="https://{{DOMAIN}}/">
 <meta property="og:title" content="RsSmart — one system for sales, stock, shop and WhatsApp">
 <meta property="og:description" content="Sales app, ERP, POS, online shop and WhatsApp automation, linked to one stock. By RS SMART SOLUTIONS.">
-<meta property="og:url" content="https://{{DOMAIN}}/">
+<meta property="og:url" content="https://{{DOMAIN}}{{PATH}}">
+<meta property="og:locale" content="{{LOCALE}}">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://{{DOMAIN}}/img/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -37,6 +41,7 @@
         <li><a href="#pricing">Pricing</a></li>
         <li><a href="#faq">FAQ</a></li>
         <li><a href="#contact">Contact</a></li>
+        <li><a class="lang" href="{{ALT_HREF}}" hreflang="{{ALT_LANG}}" lang="{{ALT_LANG}}" title="{{ALT_NAME}}"><span class="lang-s">{{ALT_LABEL}}</span><span class="lang-l">{{ALT_NAME}}</span></a></li>
         <li><a class="btn sm" href="{{SIGNUP}}">Free trial</a></li>
       </ul>
     </nav>
@@ -362,7 +367,7 @@
       <div class="row2">
         <label>What would you like to see?
           <select name="interest">
-            <option>Everything</option><option>RsSmart Sales</option><option>RsSmart ERP</option><option>RsSmart POS</option><option>RsSmart Website</option><option>WhatsApp Automation</option>
+            <option value="Everything">Everything</option><option>RsSmart Sales</option><option>RsSmart ERP</option><option>RsSmart POS</option><option>RsSmart Website</option><option>WhatsApp Automation</option>
           </select>
         </label>
         <label>How many staff?

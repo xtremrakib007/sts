@@ -59,6 +59,7 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     let p = decodeURIComponent(url.pathname);
     if (p.endsWith('/')) p += 'index.html';
+    if (!p.endsWith('/') && FILES[p + '/index.html']) { url.pathname = p + '/'; return Response.redirect(url.toString(), 301); }
     let hit = FILES[p] || FILES[p + '.html'];
     let status = 200;
     if (!hit) { hit = FILES['/index.html']; status = 404; }

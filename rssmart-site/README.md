@@ -15,6 +15,18 @@ to any static host). Test: `node --test tests/rssmart-site.test.js`.
 The live dashboard in the hero is sample data, for show. Animations switch
 off for people who ask their device for reduced motion.
 
+## Bahasa Melayu (/ms/)
+
+`i18n/ms.js` holds the Malay for every line on the home page. The build writes
+`dist/ms/index.html` from it, with an EN / BM switch in the menu, `hreflang`
+links for search engines and `/ms/` in the sitemap. `site.js` writes its own
+words (the rotating headline, the live feed, form messages) in Malay on that
+page, and the form server answers its errors in Malay.
+
+When you change English text on the page, add its Malay to `i18n/ms.js`
+(names, prices and samples that stay the same go in `KEEP`): the test lists
+any line that is missing. Another language: add `i18n/<code>.js` the same way.
+
 ## Online (Cloudflare)
 
 - Live now: https://rssmart-site.xtremrakib.workers.dev (Worker `rssmart-site`).

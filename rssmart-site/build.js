@@ -55,6 +55,47 @@ function render(text, { v, has }) {
   return out;
 }
 
+// ── Languages ──
+const LANGS = fs.readdirSync(path.join(ROOT, 'i18n')).filter((f) => f.endsWith('.js')).sort().map((f) => require(path.join(ROOT, 'i18n', f)));
+const tidy = (t) => t.replace(/\s+/g, ' ').trim();
+const ATTRS = /(\s(?:alt|aria-label|title)=")([^"{]*[A-Za-z][^"]*)(")/g;
+const META = /(<meta (?:name="description"|property="og:(?:title|description)") content=")([^"]*)(")/g;
+
+/** The page's text pieces: between tags (not scripts) and in alt, aria-label, title and meta text. */
+function pieces(html, fn) {
+  return html.split(/(<script[\s\S]*?<\/script>)/).map((part) => (part.startsWith('<script') ? part : part
+    .replace(/>([^<]+)</g, (m, t) => `>${fn(t)}<`)
+    .replace(ATTRS, (m, a, t, b) => a + fn(t) + b)
+    .replace(META, (m, a, t, b) => a + fn(t) + b))).join('');
+}
+/** Text a person reads: has words once {{values}} and "RM" are taken out. */
+const wordy = (t) => /[A-Za-z]{2}/.test(t.replace(/\{\{\w+\}\}/g, '').replace(/\bRM\b/g, ''));
+
+/** The page in language L: every piece of text from L.TEXT, links that work from /<lang>/. */
+function translate(html, L) {
+  const out = pieces(html, (t) => {
+    const k = tidy(t);
+    if (!k || !(k in L.TEXT)) return t;
+    return t.slice(0, t.length - t.trimStart().length) + L.TEXT[k] + t.slice(t.trimEnd().length);
+  });
+  return out
+    .replace('<html lang="en">', `<html lang="${L.lang}">`)
+    // style.css, img/…, privacy.html: from the site's root, as the page sits one folder down.
+    .replace(/(\s(?:src|href)=")(?!https?:|#|mailto:|tel:|\/|\{\{)([^"]+)"/g, '$1/$2"');
+}
+/** English text on the page that language L has no words for. */
+function untranslated(html, L) {
+  const missing = new Set();
+  const keep = new Set(L.KEEP || []);
+  pieces(html, (t) => { const k = tidy(t); if (wordy(k) && !(k in L.TEXT) && !keep.has(k)) missing.add(k); return t; });
+  return [...missing];
+}
+/** {{PATH}}, {{LOCALE}} and the language switch for English (L null) or language L. */
+function withLang(ctx, L) {
+  const other = L ? { href: '/', lang: 'en', name: 'English', label: 'EN' } : { href: `/${LANGS[0].lang}/`, lang: LANGS[0].lang, name: LANGS[0].name, label: LANGS[0].label };
+  return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label } };
+}
+
 function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   const ctx = values(site);
   fs.rmSync(outDir, { recursive: true, force: true });
@@ -62,13 +103,21 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) {
     const src = path.join(ROOT, 'src', f);
     if (fs.statSync(src).isDirectory()) { fs.cpSync(src, path.join(outDir, f), { recursive: true }); continue; }
-    if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), ctx));
+    if (f === 'index.html') {
+      const text = fs.readFileSync(src, 'utf8');
+      fs.writeFileSync(path.join(outDir, f), render(text, withLang(ctx, null)));
+      // Each language in i18n/ gets its own copy: /ms/ for Bahasa Melayu.
+      for (const L of LANGS) {
+        fs.mkdirSync(path.join(outDir, L.lang), { recursive: true });
+        fs.writeFileSync(path.join(outDir, L.lang, 'index.html'), render(translate(text, L), withLang(ctx, L)));
+      }
+    } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
-  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url><url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/</loc></url>`).join('')}<url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);
   return outDir;
 }
 
-module.exports = { build, render, values, pack };
+module.exports = { build, render, values, pack, translate, untranslated, LANGS };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));
