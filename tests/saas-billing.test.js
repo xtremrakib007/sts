@@ -278,3 +278,27 @@ test('the platform: copies in step, only on the platform project, nothing in com
   assert.ok(!fs.existsSync(path.join(ROOT, 'public/signup')), 'not in Sairah\'s hosting');
   assert.doesNotMatch(read('functions/index.js'), /stripe|billplz/i, 'Sairah\'s functions have no payment code');
 });
+
+test('sign-up from rssmart.org: the payer comes back to the page they signed up on; only known sites may post', async () => {
+  const w = world();
+  // Malaysia: the Billplz bill returns to /ms/signup/, its callback stays on the platform
+  let r = await w.h.signup({ ...form, id: 'kedaims' }, '1.2.3.4', 'https://rssmart.org/ms/signup/');
+  assert.equal(r.status, 200);
+  const bill = w.calls.find((c) => c.url.includes('billplz'));
+  assert.match(decodeURIComponent(bill.body), /redirect_url=https:\/\/rssmart\.org\/ms\/signup\/\?done=kedaims/);
+  assert.match(decodeURIComponent(bill.body), /callback_url=https:\/\/plat\.web\.app\/api\/billplz/);
+  // Elsewhere: Stripe Checkout returns to /signup/
+  r = await w.h.signup({ ...form, id: 'rahman', country: 'IN', plan: 'starter' }, '9.9.9.9', 'https://rssmart.org/signup/');
+  const cs = decodeURIComponent(w.calls.find((c) => c.url.includes('api.stripe.com')).body);
+  assert.match(cs, /success_url=https:\/\/rssmart\.org\/signup\/\?done=rahman/);
+  assert.match(cs, /cancel_url=https:\/\/rssmart\.org\/signup\/\?cancelled=rahman/);
+  // The platform's own page as before
+  const w2 = world();
+  await w2.h.signup(form, '1.2.3.4');
+  assert.match(decodeURIComponent(w2.calls.find((c) => c.url.includes('billplz')).body), /redirect_url=https:\/\/plat\.web\.app\/\?done=kedai/);
+
+  const src = fs.readFileSync(path.join(__dirname, '../saas/platform/functions/index.js'), 'utf8');
+  assert.match(src, /const SIGNUP_ORIGINS = \(\) => \['https:\/\/rssmart\.org', 'https:\/\/www\.rssmart\.org'/);
+  assert.match(src, /if \(route === '\/signup' && SIGNUP_ORIGINS\(\)\.includes\(origin\)\) \{\s*res\.set\('Access-Control-Allow-Origin', origin\)/, 'CORS only for the known sites');
+  assert.match(src, /h\.signup\(req\.body, req\.ip, backFor\(origin, \(req\.body \|\| \{\}\)\.lang\)\)/);
+});

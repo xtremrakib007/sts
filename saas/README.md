@@ -146,6 +146,7 @@ Locked and payment-due companies are listed first.
 
 ## Self sign-up and payments (stage 6)
 Companies sign up and pay by themselves on `https://<project>.web.app/` (the platform project, `saas/signup/`).
+The same sign-up is on the website, **rssmart.org/signup/** (`rssmart-site/`, set `signupApi` in its `site.json`). It posts to the platform's `/api/signup`, and the payer comes back to the website. The platform allows that from `https://rssmart.org` and `https://www.rssmart.org`, plus any site listed in `SIGNUP_ORIGINS` (`.env`, comma-separated).
 - **Malaysia** pays through **Billplz** (FPX online banking or card, in RM).
 - **Every other country** pays through **Stripe** by card, in SGD or INR where `saas/prices.json` has a price, otherwise USD.
 

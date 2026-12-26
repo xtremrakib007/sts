@@ -2384,5 +2384,15 @@
     'Credit waiting for approval': 'Kredit menunggu kelulusan',
     'Sorted': 'Selesai',
     'Send replacements': 'Hantar gantian',
+    // Weekly report on WhatsApp (ERP → Director Dashboard).
+    "💬 Weekly report on WhatsApp": "💬 Laporan mingguan di WhatsApp",
+    "The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.": "Pada pagi Isnin yang sama, laporan lebih lengkap di WhatsApp: pelanggan yang paling banyak berhutang, wakil jualan terbaik dan barang yang hampir habis.",
+    "Send it on WhatsApp": "Hantar di WhatsApp",
+    "Bahasa Melayu": "Bahasa Melayu",
+    "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "Nombor telefon bimbit, cth. 012-345 6789, 019-876 5432",
+    "Not a mobile number:": "Bukan nombor telefon bimbit:",
+    "WhatsApp report saved ✓": "Laporan WhatsApp disimpan ✓",
+    "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "Biarkan kosong untuk menghantar ke nombor telefon bimbit pemilik dan Pengarah dalam Staf. Sehingga 5.",
+    "👁 Preview last week's report": "👁 Pratonton laporan minggu lalu",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

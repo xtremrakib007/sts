@@ -150,7 +150,89 @@
     };
   }
 
-  const api = { CASH, BANK, UNSORTED, money, moneyFromMonths, waiting, ageText, expiring, weeks, weekly, weekLabel, digest, addDays };
+  /**
+   * The owner's weekly report on WhatsApp: one message, in English or Malay.
+   * d: { invoices, collections, inventory } as plain records; today: 'YYYY-MM-DD';
+   * o: { company, lang: 'en'|'ms', fmt, wait: { count, overDay }, cash, link }.
+   * Returns { week, text, figures }.
+   */
+  const OR_TEXT = {
+    en: { title: 'Weekly report', sales: 'Sales', vs: 'vs', collected: 'Collected', overdue: 'Overdue', from: (n) => `from ${n} customer${n === 1 ? '' : 's'}`,
+      none: 'nothing overdue', days: (n) => `${n} d late`, reps: 'Top reps', noSales: 'no sales last week', low: 'Low stock', left: 'left',
+      cash: 'Cash + bank', wait: (n, o) => `${n} waiting for your approval${o ? ` (${o} over a day)` : ''}`, noWait: 'Nothing waiting for approval',
+      open: 'Open the dashboard', more: (n) => `+${n} more`, stop: 'Reply STOP ALL to stop these messages.' },
+    ms: { title: 'Laporan mingguan', sales: 'Jualan', vs: 'berbanding', collected: 'Kutipan', overdue: 'Tertunggak', from: (n) => `daripada ${n} pelanggan`,
+      none: 'tiada tunggakan', days: (n) => `lewat ${n} hari`, reps: 'Wakil jualan terbaik', noSales: 'tiada jualan minggu lalu', low: 'Stok rendah', left: 'tinggal',
+      cash: 'Tunai + bank', wait: (n, o) => `${n} menunggu kelulusan anda${o ? ` (${o} lebih sehari)` : ''}`, noWait: 'Tiada yang menunggu kelulusan',
+      open: 'Buka papan pemuka', more: (n) => `+${n} lagi`, stop: 'Balas STOP ALL untuk berhenti menerima mesej ini.' },
+  };
+  const MS_MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
+  function ownerReport(d, today, o) {
+    const opt = o || {};
+    const L = opt.lang === 'ms' ? 'ms' : 'en', T = OR_TEXT[L];
+    const f = opt.fmt || ((n) => num(n).toFixed(2));
+    const w = weekly(d, today);
+    const inWeek = (v) => inRange(day(v.date), w.week);
+    // Overdue by customer, oldest due date first counts most
+    const owed = {};
+    for (const v of d.invoices || []) {
+      if (!live(v)) continue;
+      const bal = v.balance !== undefined ? num(v.balance) : v.status === 'paid' ? 0 : num(v.total);
+      const due = day(v.dueDate || v.date);
+      if (bal <= 0.005 || !due || due >= today) continue;
+      const k = v.outletId || v.customer || '?';
+      const c = owed[k] = owed[k] || { name: v.customer || v.outletName || '—', amount: 0, oldest: due };
+      c.amount = r2(c.amount + bal); if (due < c.oldest) c.oldest = due;
+    }
+    const overdue = Object.values(owed).sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, daysLate: Math.round((parse(today) - parse(c.oldest)) / 864e5) }));
+    // Reps by last week's sales
+    const reps = {};
+    for (const v of d.invoices || []) {
+      if (!live(v) || !inWeek(v)) continue;
+      const name = v.repName || v.createdByName || '';
+      if (!name) continue;
+      reps[name] = r2((reps[name] || 0) + num(v.total));
+    }
+    const topReps = Object.entries(reps).map(([name, sales]) => ({ name, sales })).sort((a, b) => b.sales - a.sales).slice(0, 3);
+    const low = (d.inventory || []).filter((v) => v && !v._deleted && num(v.minStock) > 0 && num(v.qty) <= num(v.minStock))
+      .map((v) => ({ name: v.name || v.sku || '—', qty: num(v.qty) })).sort((a, b) => a.qty - b.qty || a.name.localeCompare(b.name));
+    const M = L === 'ms' ? MS_MONTHS : null;
+    const label = M ? weekLabel(w.week).replace(/[A-Z][a-z]{2}/g, (m) => M[['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(m)] || m) : weekLabel(w.week);
+    const arrow = w.growth === null ? '' : ` ${w.growth >= 0 ? '▲' : '▼'}${Math.abs(w.growth).toFixed(0)}%`;
+    const lines = [
+      `📊 *${T.title}* · ${label}`,
+      opt.company ? `*${String(opt.company).slice(0, 80)}*` : '',
+      '',
+      `💰 ${T.sales}: *${f(w.sales)}*${arrow}${w.salesBefore ? ` (${T.vs} ${f(w.salesBefore)})` : ''}`,
+      `💵 ${T.collected}: *${f(w.collected)}*`,
+      opt.cash != null ? `🏦 ${T.cash}: ${f(opt.cash)}` : '',
+      overdue.length ? `⏰ ${T.overdue}: *${f(w.overdue)}* ${T.from(overdue.length)}` : `⏰ ${T.overdue}: ${T.none}`,
+      ...overdue.slice(0, 3).map((c, i) => `   ${i + 1}. ${c.name} · ${f(c.amount)} · ${T.days(c.daysLate)}`),
+      overdue.length > 3 ? `   ${T.more(overdue.length - 3)}` : '',
+      '',
+      topReps.length ? `🏆 ${T.reps}: ${topReps.map((r) => `${r.name} ${f(r.sales)}`).join(' · ')}` : `🏆 ${T.reps}: ${T.noSales}`,
+      low.length ? `📦 ${T.low} (${low.length}): ${low.slice(0, 4).map((x) => `${x.name} (${x.qty} ${T.left})`).join(', ')}${low.length > 4 ? `, ${T.more(low.length - 4)}` : ''}` : '',
+      opt.wait ? (opt.wait.count ? `⏳ ${T.wait(opt.wait.count, opt.wait.overDay)}` : `✅ ${T.noWait}`) : '',
+      opt.link ? `\n👉 ${T.open}: ${opt.link}` : '',
+      '',
+      `_${T.stop}_`,
+    ];
+    const text = lines.filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return { week: w.week, text: text.slice(0, 4000), figures: { ...w, overdueCustomers: overdue.length, topReps, low: low.length } };
+  }
+
+  /**
+   * Who gets the WhatsApp report: the numbers set on the Director Dashboard
+   * (cfg.waTo), or else the mobile numbers of the owner and the Directors.
+   * norm: the country's phone normaliser (digits with country code, or '').
+   */
+  function ownerReportTo(cfg, heads, norm) {
+    const n = norm || ((p) => String(p || '').replace(/\D/g, ''));
+    const set = Array.isArray(cfg && cfg.waTo) && cfg.waTo.length ? cfg.waTo : (heads || []).map((p) => p.phone || p.mobile || '');
+    return [...new Set(set.map((p) => n(p)).filter(Boolean))].slice(0, 5);
+  }
+
+  const api = { CASH, BANK, UNSORTED, money, moneyFromMonths, waiting, ageText, expiring, weeks, weekly, weekLabel, digest, ownerReport, ownerReportTo, addDays };
   root.DirectorDash = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

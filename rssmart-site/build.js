@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds the RS SMART SOLUTIONS website (rssmart-site/) into rssmart-site/dist.
 // Prices come from saas/prices.json, so the site and the sign-up page agree;
-// contact details and the sign-up address from rssmart-site/site.json.
+// contact details and the sign-up platform's address from rssmart-site/site.json.
+// Pages: index.html (/ and /<lang>/) and signup.html (/signup/ and /<lang>/signup/).
 //   node rssmart-site/build.js
 'use strict';
 const fs = require('fs');
@@ -31,7 +32,9 @@ function values(site = SITE) {
   const v = {
     COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email,
     WHATSAPP: wa, PHONE: site.phone, ADDRESS: site.address,
-    SIGNUP: safeUrl(site.signupUrl) || '#contact',
+    // The sign-up page on this site; the platform it sends sign-ups to (blank: saved here as requests).
+    SIGNUP: '/signup/',
+    SIGNUP_API: (safeUrl(site.signupApi) || '').replace(/\/+$/, ''),
     DEMO: (safeUrl(site.demoUrl) || '').replace(/\/+$/, ''),
     TRIAL: Number(prices.trialDays) || 14,
     SEAT: num(Number(((prices.seat || {}).MYR || {}).month) || 0),
@@ -93,8 +96,11 @@ function untranslated(html, L) {
 /** {{PATH}}, {{LOCALE}} and the language switch for English (L null) or language L. */
 function withLang(ctx, L) {
   const other = L ? { href: '/', lang: 'en', name: 'English', label: 'EN' } : { href: `/${LANGS[0].lang}/`, lang: LANGS[0].lang, name: LANGS[0].name, label: LANGS[0].label };
-  return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label, VLANG: L && fs.existsSync(path.join(ROOT, 'src', 'video', `erp-${L.lang}.mp4`)) ? L.lang : 'en' } };
+  return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', SIGNUP: L ? `/${L.lang}/signup/` : '/signup/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label, VLANG: L && fs.existsSync(path.join(ROOT, 'src', 'video', `erp-${L.lang}.mp4`)) ? L.lang : 'en' } };
 }
+
+/** Pages made in every language: file → folder ('' for the home page). */
+const PAGES = { 'index.html': '', 'signup.html': 'signup' };
 
 function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   const ctx = values(site);
@@ -103,21 +109,22 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) {
     const src = path.join(ROOT, 'src', f);
     if (fs.statSync(src).isDirectory()) { fs.cpSync(src, path.join(outDir, f), { recursive: true }); continue; }
-    if (f === 'index.html') {
+    if (PAGES[f] !== undefined) {
       const text = fs.readFileSync(src, 'utf8');
-      fs.writeFileSync(path.join(outDir, f), render(text, withLang(ctx, null)));
-      // Each language in i18n/ gets its own copy: /ms/ for Bahasa Melayu.
-      for (const L of LANGS) {
-        fs.mkdirSync(path.join(outDir, L.lang), { recursive: true });
-        fs.writeFileSync(path.join(outDir, L.lang, 'index.html'), render(translate(text, L), withLang(ctx, L)));
-      }
+      const at = (...p) => { const d = path.join(outDir, ...p, PAGES[f]); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'index.html'); };
+      fs.writeFileSync(at(), render(text, withLang(ctx, null)));
+      // Each language in i18n/ gets its own copy: /ms/ and /ms/signup/ for Bahasa Melayu.
+      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), withLang(ctx, L)));
     } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
+  // The sign-up page's prices and rules: the platform's own (one source for both).
+  fs.copyFileSync(path.join(ROOT, '..', 'saas', 'billing', 'billing.js'), path.join(outDir, 'signup', 'billing.js'));
+  fs.writeFileSync(path.join(outDir, 'signup', 'prices.json'), JSON.stringify(prices));
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
-  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/</loc></url>`).join('')}<url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/</loc></url>`).join('')}<url><loc>https://${site.domain}/signup/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/signup/</loc></url>`).join('')}<url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);
   return outDir;
 }
 
-module.exports = { build, render, values, pack, translate, untranslated, LANGS };
+module.exports = { build, render, values, pack, translate, untranslated, LANGS, PAGES };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));

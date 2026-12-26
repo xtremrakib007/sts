@@ -21,9 +21,11 @@ test('the website builds with every placeholder filled and the sign-up prices', 
   assert.equal(all5.net, all5.list * (1 - prices.bundles['5'] / 100), 'bundle discount as on the sign-up page');
 });
 
-test('without a sign-up address the buttons go to the contact form; values are escaped', () => {
+test('the sign-up buttons go to the site\'s own sign-up page; values are escaped', () => {
   const ctx = site.values();
-  assert.ok(ctx.v.SIGNUP === '#contact' || /^https:\/\//.test(ctx.v.SIGNUP));
+  assert.equal(ctx.v.SIGNUP, '/signup/');
+  assert.equal(site.values({ ...JSON.parse(fs.readFileSync(path.join(__dirname, '../rssmart-site/site.json'), 'utf8')), signupApi: 'https://saas-control.web.app/' }).v.SIGNUP_API, 'https://saas-control.web.app');
+  assert.equal(site.values({ signupApi: 'javascript:alert(1)' }).v.SIGNUP_API, '', 'only an https address');
   const out = site.render('<a href="{{SIGNUP}}">{{COMPANY}}</a><!--if:nope-->x<!--/if-->', { v: { SIGNUP: '#contact', COMPANY: 'A&B <x>' }, has: {} });
   assert.equal(out, '<a href="#contact">A&amp;B &lt;x&gt;</a>');
   assert.throws(() => site.render('{{MISSING}}', { v: {}, has: {} }), /No value/);
@@ -170,10 +172,12 @@ test('demo request: when the spam check cannot load, the request is kept but mar
 
 // ── Bahasa Melayu (/ms/) ──
 test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is built from them', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/index.html'), 'utf8');
   const ms = site.LANGS.find((L) => L.lang === 'ms');
   assert.ok(ms, 'rssmart-site/i18n/ms.js');
-  assert.deepEqual(site.untranslated(src, ms), [], 'add these to rssmart-site/i18n/ms.js (TEXT, or KEEP for names)');
+  for (const f of Object.keys(site.PAGES)) {
+    const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8');
+    assert.deepEqual(site.untranslated(src, ms), [], `${f}: add these to rssmart-site/i18n/ms.js (TEXT, or KEEP for names)`);
+  }
   for (const [k, v] of Object.entries(ms.TEXT)) {
     assert.ok(v.trim(), `empty Malay for "${k}"`);
     const parts = (s) => (s.match(/\{\{\w+\}\}/g) || []).sort().join();
@@ -235,4 +239,62 @@ test('app videos: every video the page plays exists for English and Malay, as MP
   // every scene the recorder knows is drawn by scenes.html
   const scenes = fs.readFileSync(path.join(__dirname, '../rssmart-site/video/scenes.html'), 'utf8');
   for (const sc of ['erp', 'sales', 'pos', 'shop', 'wa']) assert.match(scenes, new RegExp(`function ${sc}\\(\\)`));
+});
+
+
+// ── Sign-up on rssmart.org (/signup/) ──
+test('sign-up page: built in English and Malay, with the platform\'s prices and rules, linked from the home page', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-su-')));
+  const en = fs.readFileSync(path.join(out, 'signup', 'index.html'), 'utf8');
+  const bm = fs.readFileSync(path.join(out, 'ms', 'signup', 'index.html'), 'utf8');
+  for (const page of [en, bm]) {
+    assert.doesNotMatch(page, /\{\{\w+\}\}|<!--if:/);
+    assert.match(page, /<script src="\/signup\/billing\.js" defer><\/script>/);
+    assert.match(page, /<script src="\/signup\.js" defer><\/script>/);
+    assert.match(page, /data-api=""/, 'no platform yet: sign-ups are saved as requests');
+    assert.doesNotMatch(page, /\s(?:src|href)="(?!https?:|#|mailto:|tel:|\/)[^"]/);
+  }
+  assert.match(bm, /<html lang="ms">/);
+  assert.match(bm, /<h1>Bina pakej anda<\/h1>/);
+  assert.match(bm, /<a class="lang" href="\/signup\/" hreflang="en"/);
+  assert.match(en, /<a class="lang" href="\/ms\/signup\/" hreflang="ms"/);
+  assert.match(en, /<link rel="canonical" href="https:\/\/[^"]+\/signup\/">/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'signup', 'prices.json'), 'utf8')), prices, 'the same prices as the platform');
+  assert.equal(fs.readFileSync(path.join(out, 'signup', 'billing.js'), 'utf8'), fs.readFileSync(path.join(__dirname, '../saas/billing/billing.js'), 'utf8'));
+  const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  assert.match(home, /href="\/signup\/">Free trial</);
+  assert.match(home, /href="\/signup\/\?p=sales,erp,whatsapp"/);
+  assert.match(fs.readFileSync(path.join(out, 'ms', 'index.html'), 'utf8'), /href="\/ms\/signup\/\?p=sales,erp,pos,shop,whatsapp"/);
+  assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/signup\/<\/loc>.*\/ms\/signup\/<\/loc>/);
+  const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/signup.js'), 'utf8');
+  assert.match(js, /fetch\(`\$\{API\}\/api\/signup`/, 'with a platform: its sign-up, then payment');
+  assert.match(js, /fetch\('\/api\/signup-request'/, 'without: a request saved here');
+  assert.match(js, /\/\^https:\\\/\\\/\/\.test\(j\.payUrl/, 'only an https payment page');
+});
+
+test('sign-up request: checked, saved with the demo requests as "Sign-up", you are told, Malay errors', async () => {
+  const { api, call } = await apiEnv();
+  const good = { contact: 'Aiman', name: 'Kedai Maju Sdn Bhd', short: 'kmsb', id: 'kedaimaju', phone: '012-345 6789', email: 'aiman@example.com',
+    country: 'MY', period: 'year', products: ['sales', 'erp', 'whatsapp', 'bogus', 'sales'], staff: '30', color: '#2563eb', domain: 'kedaimaju.my', total: 'RM 6,274.50 / year' };
+  const v = api.validateSignup(good);
+  assert.equal(v.lead.interest, 'Sign-up: Sales + ERP + WhatsApp');
+  assert.equal(v.lead.company, 'Kedai Maju Sdn Bhd');
+  assert.equal(v.lead.name, 'Aiman');
+  assert.match(v.lead.note, /^Sign-up · yearly · RM 6,274\.50 \/ year\nCompany id: kedaimaju · short name KMSB · MY\nDomain: kedaimaju\.my\nColour: #2563eb$/);
+  assert.match(api.leadText(v.lead, 9), /^✍️ New sign-up #9\nKedai Maju Sdn Bhd — Aiman/);
+  assert.equal(api.validateSignup({ ...good, products: [] }).error, 'Please choose at least one product.');
+  assert.match(api.validateSignup({ ...good, id: '9lives' }).error, /^Company id/);
+  assert.match(api.validateSignup({ ...good, short: 'X' }).error, /^Short name/);
+  assert.equal(api.validateSignup({ ...good, email: '' }).error, 'Please check the email address.', 'an email is needed to send the sign-in');
+  assert.ok(api.validateSignup({ ...good, website: 'x' }).spam);
+
+  let r = await call('/api/signup-request', { method: 'POST', body: good });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).ok, true);
+  r = await call('/api/signup-request', { method: 'POST', body: { ...good, products: [], lang: 'ms' } });
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error, 'Sila pilih sekurang-kurangnya satu produk.');
+  const cookie = (await call('/api/login', { method: 'POST', body: { password: 'open sesame' } })).headers.get('Set-Cookie').split(';')[0];
+  const d = await (await call('/api/leads', { cookie })).json();
+  assert.equal(d.leads[0].interest, 'Sign-up: Sales + ERP + WhatsApp');
 });

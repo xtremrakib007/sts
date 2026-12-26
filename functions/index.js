@@ -5956,7 +5956,10 @@ async function _ddMoney() {
 
 exports.directorWeeklySummary = functions.pubsub.schedule('0 8 * * 1').timeZone(LOC.timeZone).onRun(async () => {
   const cfg = await db().doc(`${erp.erpCol('config')}/directorDigest`).get();
-  if (cfg.exists && cfg.data().weekly === false) return null;
+  const dcfg = cfg.exists ? cfg.data() : {};
+  const pushOn = dcfg.weekly !== false;
+  const waWanted = dcfg.whatsapp !== false;
+  if (!pushOn && !waWanted) return null;
   const today = _todayLocal();
   const W = DD.weeks(today);
   const [inv, col, money, waits, stock, staff] = await Promise.all([
@@ -5975,12 +5978,37 @@ exports.directorWeeklySummary = functions.pubsub.schedule('0 8 * * 1').timeZone(
   const wait = ADL.digestLine(waits.docs.map((d) => d.data()), done.docs.map((d) => d.data()), now);
   const low = stock.docs.filter((d) => { const v = d.data(); return Number(v.minStock) > 0 && Number(v.qty) <= Number(v.minStock); }).length;
   const msg = DD.digest(w, money, wait, low, _aaMoney);
-  const to = staff.filter((p) => (p.role === 'director' || p.isOwner) && (!p.status || p.status === 'active')).map((p) => p.uid);
-  if (!to.length) return null;
-  await _sendPush(await _aaTokens(to), msg.title, msg.body, msg.data);
-  console.log(`[director] weekly summary to ${to.length}: ${msg.body}`);
+  const heads = staff.filter((p) => (p.role === 'director' || p.isOwner) && (!p.status || p.status === 'active'));
+  const to = heads.map((p) => p.uid);
+  if (pushOn && to.length) {
+    await _sendPush(await _aaTokens(to), msg.title, msg.body, msg.data);
+    console.log(`[director] weekly summary to ${to.length}: ${msg.body}`);
+  }
+  if (waWanted) await _ownerReportWa(dcfg, heads, { invoices: inv.docs.map((d) => d.data()), collections: col.docs.map((d) => d.data()), inventory: stock.docs.map((d) => d.data()) }, today, money, wait)
+    .catch((e) => console.error('[owner report] WhatsApp', e.message));
   return null;
 });
+
+// The owner's weekly report on WhatsApp (ERP → Director Dashboard → Monday summary):
+// one message to each number in config/directorDigest.waTo, or else to the
+// owner's and the Directors' mobile numbers. Needs WhatsApp in the plan and
+// switched on (ERP → Settings → WhatsApp); sent through waOutbox like every message.
+async function _ownerReportWa(dcfg, heads, data, today, money, wait) {
+  const waCfg = await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null);
+  const wc = { ...wa.DEFAULT_CONFIG, ...(waCfg && waCfg.exists ? waCfg.data() : {}) };
+  if (!wc.enabled) { console.log('[owner report] WhatsApp is off (ERP → Settings → WhatsApp)'); return 0; }
+  const phones = DD.ownerReportTo(dcfg, heads, wa.normPhone);
+  if (!phones.length) { console.log('[owner report] no mobile number for the owner or a Director'); return 0; }
+  const erpCo = await db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null);
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || wc.senderName || '';
+  let link = '';
+  try { link = new URL(wc.portalBase).origin + '/portal/'; } catch (e) { /* no link */ }
+  const r = DD.ownerReport(data, today, { company, lang: dcfg.waLang || wc.lang || 'en', fmt: _aaMoney, wait, cash: money.cash + money.bank, link });
+  let n = 0;
+  for (const to of phones) if (await _waOut(`owner_report_${r.week.from}_${to}`, { to, text: r.text, event: 'ownerReport', outletName: 'Weekly report' })) n++;
+  console.log(`[owner report] queued ${n} of ${phones.length} for ${r.week.from}`);
+  return n;
+}
 
 // ─────────────────────────────────────────────────────────────
 // SECURITY (ERP → 🔒 Security; functions/security.js = js/security.js)
