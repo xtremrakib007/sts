@@ -51,3 +51,11 @@ off for people who ask their device for reduced motion.
   `FROM_EMAIL`.
 - To change the password: deploy with `LEADS_PASSWORD=<new>` (or set the
   repository secret `RSSMART_LEADS_PASSWORD`).
+
+## Live demo
+
+When `site.json` has `demoUrl` (the demo company's Sales App, e.g.
+`https://rssmart-demo-app.web.app`), the site shows a "Try the live demo"
+button and a section with four ways in: owner, sales rep, driver and
+storekeeper. Each link signs the visitor straight in. See saas/README.md,
+stage 13.

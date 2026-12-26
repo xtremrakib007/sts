@@ -1,5 +1,5 @@
 {
-  "_note": "The RS SMART SOLUTIONS website (rssmart-site/). Fill these in; blank ones are hidden. signupUrl: the platform's sign-up page (saas/signup/, https://<platform project>.web.app/); blank sends the buttons to the contact form. whatsapp: digits with country code, e.g. 60123456789.",
+  "_note": "The RS SMART SOLUTIONS website (rssmart-site/). Fill these in; blank ones are hidden. signupUrl: the platform's sign-up page (saas/signup/, https://<platform project>.web.app/); blank sends the buttons to the contact form. whatsapp: digits with country code, e.g. 60123456789. demoUrl: the live demo company's Sales App address (https://rssmart-demo-app.web.app or https://sales.demo.rssmart.org); blank hides the 'Try the live demo' section.",
   "company": "RS SMART SOLUTIONS",
   "app": "RsSmart",
   "domain": "rssmart.org",
@@ -7,5 +7,6 @@
   "email": "hello@rssmart.org",
   "whatsapp": "",
   "phone": "",
-  "address": "Malaysia"
+  "address": "Malaysia",
+  "demoUrl": ""
 }

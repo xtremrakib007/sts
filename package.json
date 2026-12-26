@@ -97,7 +97,7 @@
     "test:approval-delays": "node --test tests/approval-delays.test.js",
     "test:three-way-match": "node --test tests/three-way-match.test.js",
     "test:quick-approve": "node --test tests/quick-approve.test.js",
-    "test:saas-packages": "node --test tests/saas-packages.test.js",
+    "test:saas-packages": "node --test tests/saas-packages.test.js tests/saas-demo.test.js",
     "test:security-hardening": "node --test tests/security.test.js",
     "test:fx": "node --test tests/fx.test.js",
     "test:group": "node --test tests/group.test.js",

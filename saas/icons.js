@@ -16,7 +16,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 // Pictures to make: Sairah's files (any size) at these paths.
 const PICTURES = [
-  'icon-192.png', 'icon-512.png', 'favicon.png', 'assets/st-logo-source.png',
+  'logo.png', 'icon-192.png', 'icon-512.png', 'favicon.png', 'assets/st-logo-source.png',
   ...['hdpi', 'mdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'].flatMap((d) => [
     `android/app/src/main/res/mipmap-${d}/ic_launcher.png`,
     `android/app/src/main/res/mipmap-${d}/ic_launcher_round.png`,
@@ -39,6 +39,7 @@ function kindOf(rel) {
   if (/splash/.test(rel)) return 'splash';
   if (/_round/.test(rel)) return 'round';
   if (/_foreground/.test(rel)) return 'foreground';
+  if (rel === 'logo.png') return 'logo'; // the sign-in and splash screens' picture
   return 'icon';
 }
 
@@ -46,11 +47,15 @@ const page = (t, logo, kind, w, h) => {
   const color = (t.company && t.company.color) || '#16a34a';
   const text = String(t.company.shortName || t.company.name || '?').slice(0, 4);
   const m = Math.min(w, h);
+  // company.logoFill: the logo is already a finished square app icon, so the
+  // icons use it edge to edge (rounded) instead of small on a white tile.
+  const fill = !!(logo && t.company.logoFill && kind !== 'splash');
+  const size = kind === 'splash' ? 40 : fill || kind === 'logo' ? 100 : 70;
   const mark = logo
-    ? `<img src="${logo}" style="max-width:${kind === 'splash' ? 40 : 70}%;max-height:${kind === 'splash' ? 40 : 70}%;object-fit:contain">`
+    ? `<img src="${logo}" style="${fill ? 'width:100%;height:100%;object-fit:cover' : `max-width:${size}%;max-height:${size}%;object-fit:contain`}">`
     : `<div style="font:800 ${Math.round(m * (kind === 'splash' ? 0.12 : text.length > 3 ? 0.26 : 0.32))}px/1 Arial,Helvetica,sans-serif;color:${kind === 'splash' || logo ? color : '#fff'};letter-spacing:-.02em">${text.replace(/[<&>]/g, '')}</div>`;
-  const bg = kind === 'splash' ? '#ffffff' : kind === 'foreground' ? 'transparent' : (logo ? '#ffffff' : color);
-  const shape = kind === 'round' ? 'border-radius:50%;' : kind === 'icon' ? `border-radius:${Math.round(m * 0.18)}px;` : '';
+  const bg = kind === 'splash' ? '#ffffff' : kind === 'foreground' || (logo && (fill || kind === 'logo')) ? 'transparent' : (logo ? '#ffffff' : color);
+  const shape = kind === 'round' ? 'border-radius:50%;' : kind === 'icon' || (kind === 'logo' && !logo) || (fill && kind === 'logo') ? `border-radius:${Math.round(m * 0.18)}px;` : '';
   // Android adaptive icon foreground: keep the mark inside the middle 66%.
   const pad = kind === 'foreground' ? `padding:${Math.round(m * 0.17)}px;box-sizing:border-box;` : '';
   return `<!doctype html><html><body style="margin:0;background:transparent">
