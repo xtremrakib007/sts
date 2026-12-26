@@ -206,8 +206,12 @@
         '<div style="width:121pt;border-top:1pt solid #111;text-align:center;padding-top:3pt">' + T('Received by') + '</div>' +
         '<div style="width:121pt;border-top:1pt solid #111;text-align:center;padding-top:3pt">' + T('Authorized by') + '</div>' +
       '</div>' +
+      POWERED +
     '</div>';
   }
+
+  // The platform's line at the foot of every printed invoice (every company's copy).
+  var POWERED = '<div style="margin-top:14pt;text-align:center;font-size:6.5pt;color:#777">Powered by RsSmart · rssmart.org</div>';
 
   // Small receipt for a portable thermal printer (58 mm or 80 mm roll).
   // Same invoice data as renderSalesInvoice; black text only, no logo,
@@ -272,6 +276,7 @@
         (inv.qrSvg && LOC.eInvoice ? '<div style="text-align:center"><div style="width:' + (mm === 80 ? 30 : 24) + 'mm;margin:0 auto">' + inv.qrSvg + '</div><div style="font-size:' + (fs - 1.5) + 'px">' + T('Scan for E-Invoice') + '</div></div>' + line : '') +
         '<div style="text-align:center">' + esc(T(c.terms || '')) + '</div>' +
         '<div style="text-align:center;margin-top:4px;font-weight:700">' + T('Thank you!') + '</div>' +
+        '<div style="text-align:center;margin-top:2px;font-size:0.8em">Powered by RsSmart · rssmart.org</div>' +
         '<div style="margin-top:16px;border-top:1px solid #000;text-align:center;padding-top:2px">' + T('Received by') + '</div>' +
       '</div>';
   }

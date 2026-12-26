@@ -718,6 +718,7 @@
     "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "मोबाइल नंबर, जैसे 012-345 6789, 019-876 5432",
     "Not a mobile number:": "मोबाइल नंबर नहीं:",
     "WhatsApp report saved ✓": "व्हाट्सऐप रिपोर्ट सहेजी गई ✓",
+    "Powered by RsSmart": "RsSmart द्वारा संचालित",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "खाली छोड़ें तो स्टाफ़ में मालिक और निदेशकों के मोबाइल नंबरों पर भेजी जाएगी। अधिकतम 5।",
     "👁 Preview last week's report": "👁 पिछले हफ़्ते की रिपोर्ट देखें",
   });

@@ -718,6 +718,7 @@
     "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "เบอร์มือถือ เช่น 012-345 6789, 019-876 5432",
     "Not a mobile number:": "ไม่ใช่เบอร์มือถือ:",
     "WhatsApp report saved ✓": "บันทึกรายงาน WhatsApp แล้ว ✓",
+    "Powered by RsSmart": "ขับเคลื่อนโดย RsSmart",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "เว้นว่างไว้เพื่อส่งไปยังเบอร์มือถือของเจ้าของและกรรมการในรายชื่อพนักงาน สูงสุด 5 เบอร์",
     "👁 Preview last week's report": "👁 ดูตัวอย่างรายงานสัปดาห์ที่แล้ว",
   });
