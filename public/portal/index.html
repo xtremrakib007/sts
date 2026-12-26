@@ -1272,6 +1272,11 @@ async function showApp() {
   if (await _applyPlan()) return;
   _fillErpLang();
   goPage(MODE_HOME[_appRole] || (_appRole === 'erp' ? 'dashboard' : 'salesDashboard'));
+  // A link from the Sales App's Getting started list (?go=settings, ?go=inventory): that page.
+  try {
+    const go = new URLSearchParams(location.search).get('go');
+    if (go) { history.replaceState(null, '', location.pathname); if (pageConfig[go]) window.goPage(go); }
+  } catch (e) { /* bad link */ }
   setTimeout(() => window._hideSplash && window._hideSplash(), 300);
   updateBadges();
   startRealtimeSync();

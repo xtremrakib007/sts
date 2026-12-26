@@ -429,6 +429,7 @@
                             <div style="font-size:11px;color:var(--tx3)" id="dashSub">Sales overview & performance</div>
                         </div>
                     </div>
+                    <div id="dashSetup"></div>
                     <div class="sgrid" id="dashStats"></div>
                     <div id="dashSalesBody">
                     <div class="g2">
@@ -662,7 +663,7 @@
                             <div style="font-family:Syne,sans-serif;font-size:19px;font-weight:700">🏪 Outlets</div>
                             <div style="font-size:11px;color:var(--tx3)">Manage customer outlets. Opening balance requires admin approval.</div>
                         </div>
-                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm admin-only" onclick="openDuplicateOutlets()" style="display:none" title="Outlets added more than once">🔍 Duplicates</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openBulkAssign()" style="display:none" title="Move many outlets to another rep or route at once">🔄 Bulk Assign</button> <button class="btn btn-ghost btn-sm" onclick="exportOutlets()" id="exportOutletsBtn" style="display:none">📥 Export CSV</button> <button class="btn btn-primary btn-sm" id="addOutletBtn" onclick="openNewOutlet()">+ Add Outlet</button></div>
+                        <div style="display:flex;gap:7px;flex-shrink:0"><button class="btn btn-ghost btn-sm admin-only" onclick="openDuplicateOutlets()" style="display:none" title="Outlets added more than once">🔍 Duplicates</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openBulkAssign()" style="display:none" title="Move many outlets to another rep or route at once">🔄 Bulk Assign</button> <button class="btn btn-ghost btn-sm admin-only" onclick="openOutletImport()" style="display:none" title="Add many shops from an Excel sheet (CSV)">📂 Import</button> <button class="btn btn-ghost btn-sm" onclick="exportOutlets()" id="exportOutletsBtn" style="display:none">📥 Export CSV</button> <button class="btn btn-primary btn-sm" id="addOutletBtn" onclick="openNewOutlet()">+ Add Outlet</button></div>
                     </div>
                     <div id="shopSignupsSection" style="display:none;margin-bottom:18px"><div class="sec-title" style="font-size:14px;font-weight:700;margin-bottom:8px">🆕 Shop sign-ups — new businesses waiting for approval</div><div id="shopSignupsList"></div></div>
                     <div id="pendingBalancesSection" style="display:none;margin-bottom:18px">
@@ -2623,6 +2624,9 @@
     <script src="js/reports.js"></script>
     <script src="js/user-import.js"></script>
     <script src="js/users.js"></script>
+    <script src="js/outlet-import.js"></script>
+    <script src="js/setup-guide.js"></script>
+    <script src="js/setup-guide-ui.js"></script>
     <script src="js/delete.js"></script>
     <script src="js/broadcast.js"></script>
     <script src="js/misc.js"></script>

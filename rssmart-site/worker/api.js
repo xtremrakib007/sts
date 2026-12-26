@@ -32,6 +32,18 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
 });
 
+// The form's messages in Bahasa Melayu, for requests from /ms/ (body.lang 'ms').
+export const MS_ERRORS = {
+  'Please fill in the form.': 'Sila isi borang.',
+  'Please enter your name.': 'Sila masukkan nama anda.',
+  'Please enter your company name.': 'Sila masukkan nama syarikat anda.',
+  'Please enter a phone or WhatsApp number.': 'Sila masukkan nombor telefon atau WhatsApp.',
+  'Please check the email address.': 'Sila semak alamat e-mel.',
+  'Please wait a moment and try again.': 'Sila tunggu sebentar dan cuba lagi.',
+  'We already have your request. We will be in touch soon.': 'Kami sudah menerima permintaan anda. Kami akan menghubungi anda tidak lama lagi.',
+};
+const say = (body, msg) => (body && body.lang === 'ms' && MS_ERRORS[msg]) || msg;
+
 const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, max);
 
 /** Checks and tidies a demo request. Returns { lead } or { error }. */
@@ -139,14 +151,14 @@ async function submit(req, env, ctx) {
   const body = await req.json().catch(() => null);
   const v = validateLead(body);
   if (v.spam) return json({ ok: true });
-  if (v.error) return json({ ok: false, error: v.error }, 400);
+  if (v.error) return json({ ok: false, error: say(body, v.error) }, 400);
   const ip = req.headers.get('CF-Connecting-IP') || '';
   const check = await verifyTurnstile(env, body.turnstile, ip);
-  if (check === false) return json({ ok: false, error: 'Please wait a moment and try again.' }, 400);
+  if (check === false) return json({ ok: false, error: say(body, 'Please wait a moment and try again.') }, 400);
   const ipHash = (await sha256(`${ip}|rssmart`)).slice(0, 24);
   const hourAgo = new Date(Date.now() - 3600e3).toISOString();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM leads WHERE ip_hash = ? AND created_at > ?').bind(ipHash, hourAgo).first();
-  if ((recent?.n || 0) >= (check === null ? 2 : 5)) return json({ ok: false, error: 'We already have your request. We will be in touch soon.' }, 429);
+  if ((recent?.n || 0) >= (check === null ? 2 : 5)) return json({ ok: false, error: say(body, 'We already have your request. We will be in touch soon.') }, 429);
   const l = v.lead;
   const now = new Date().toISOString();
   const source = clean(body.source || req.headers.get('Referer') || '', 200);

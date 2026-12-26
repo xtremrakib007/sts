@@ -139,3 +139,48 @@ test('demo request: when the spam check cannot load, the request is kept but mar
   const d = await (await call('/api/leads', { cookie })).json();
   assert.equal(d.leads[0].verified, 0);
 });
+
+// ── Bahasa Melayu (/ms/) ──
+test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is built from them', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/index.html'), 'utf8');
+  const ms = site.LANGS.find((L) => L.lang === 'ms');
+  assert.ok(ms, 'rssmart-site/i18n/ms.js');
+  assert.deepEqual(site.untranslated(src, ms), [], 'add these to rssmart-site/i18n/ms.js (TEXT, or KEEP for names)');
+  for (const [k, v] of Object.entries(ms.TEXT)) {
+    assert.ok(v.trim(), `empty Malay for "${k}"`);
+    const parts = (s) => (s.match(/\{\{\w+\}\}/g) || []).sort().join();
+    assert.equal(parts(v), parts(k), `"${k}" keeps its {{values}}`);
+  }
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-ms-')));
+  const en = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  const bm = fs.readFileSync(path.join(out, 'ms', 'index.html'), 'utf8');
+  assert.match(bm, /<html lang="ms">/);
+  assert.match(bm, /<title>RsSmart oleh RS SMART SOLUTIONS/);
+  assert.match(bm, /Mulakan percubaan percuma \d+ hari/);
+  assert.match(bm, /<link rel="canonical" href="https:\/\/[^"]+\/ms\/">/);
+  assert.match(bm, /<a class="lang" href="\/" hreflang="en"[^>]*><span class="lang-s">EN<\/span><span class="lang-l">English<\/span><\/a>/);
+  assert.match(en, /<a class="lang" href="\/ms\/" hreflang="ms"[^>]*><span class="lang-s">BM<\/span><span class="lang-l">Bahasa Melayu<\/span><\/a>/);
+  for (const page of [en, bm]) assert.match(page, /<link rel="alternate" hreflang="ms" href="https:\/\/[^"]+\/ms\/">/);
+  assert.doesNotMatch(bm, /\{\{\w+\}\}/, 'every value filled');
+  // From /ms/ the files load from the site's root
+  assert.match(bm, /href="\/style\.css"/);
+  assert.match(bm, /src="\/site\.js"/);
+  assert.match(bm, /src="\/img\/hero-warehouse\.webp"/);
+  assert.doesNotMatch(bm, /\s(?:src|href)="(?!https?:|#|mailto:|tel:|\/)[^"]/);
+  // The form still sends the English product name the server knows
+  assert.match(bm, /<option value="Everything">Semua<\/option>/);
+  assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/ms\/<\/loc>/);
+});
+
+test('Bahasa Melayu: the form and its server answer in Malay; /ms goes to /ms/', async () => {
+  const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8');
+  assert.match(js, /document\.documentElement\.lang === 'ms'/);
+  assert.match(js, /d\.lang = MS \? 'ms' : 'en'/);
+  const { call } = await apiEnv();
+  let r = await call('/api/demo', { method: 'POST', body: { name: 'A', company: 'Kedai', phone: '0123456789', lang: 'ms' } });
+  assert.equal((await r.json()).error, 'Sila masukkan nama anda.');
+  r = await call('/api/demo', { method: 'POST', body: { name: 'A', company: 'Kedai', phone: '0123456789' } });
+  assert.equal((await r.json()).error, 'Please enter your name.');
+  const { workerSource } = require('../rssmart-site/deploy-cloudflare.js');
+  assert.match(workerSource([{ rel: '/ms/index.html', ext: '.html', mod: 'f0.txt' }]), /FILES\[p \+ '\/index\.html'\]\) \{ url\.pathname = p \+ '\/'; return Response\.redirect/);
+});

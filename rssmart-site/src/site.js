@@ -4,6 +4,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The page's language (/ms/ is Bahasa Melayu): words this script writes itself.
+  const MS = document.documentElement.lang === 'ms';
+  const T = (en, ms) => (MS ? ms : en);
 
   // Mobile menu
   const btn = $('.menu-btn');
@@ -14,7 +17,7 @@
   function setMenu(open) {
     menu.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
-    btn.innerHTML = open ? '<span aria-hidden="true">✕</span> <span>Close</span>' : '<span aria-hidden="true">☰</span> <span>Menu</span>';
+    btn.innerHTML = open ? `<span aria-hidden="true">✕</span> <span>${T('Close', 'Tutup')}</span>` : `<span aria-hidden="true">☰</span> <span>${T('Menu', 'Menu')}</span>`;
   }
   $$('#menu a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu?.classList.contains('open')) setMenu(false); });
@@ -69,10 +72,16 @@
   if (feed && !calm) {
     const shops = ['Kedai Maju', 'Mini Mart Jaya', 'Restoran Selera', 'Cafe Ipoh Lama', 'Pasar Mini Aman', 'Kedai Runcit Ali', 'Warung Pak Din'];
     const reps = ['Aiman', 'Farah', 'Hafiz', 'Siti', 'Ravi', 'Mei Ling'];
-    const items = ['Milo 1kg', 'Gardenia bread', 'Cooking oil 5L', 'Sugar 1kg', 'Mineral water 1.5L'];
+    const items = MS ? ['Milo 1kg', 'Roti Gardenia', 'Minyak masak 5L', 'Gula 1kg', 'Air mineral 1.5L'] : ['Milo 1kg', 'Gardenia bread', 'Cooking oil 5L', 'Sugar 1kg', 'Mineral water 1.5L'];
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const rm = (n) => 'RM ' + n.toLocaleString('en-MY');
-    const events = [
+    const events = MS ? [
+      () => `<em class="g">●</em> Pesanan baharu dari <b>${pick(shops)}</b> melalui WhatsApp`,
+      () => `<em class="b">●</em> Wakil ${pick(reps)} mengutip <b>${rm(200 + Math.round(Math.random() * 2400))}</b> di ${pick(shops)}`,
+      () => `<em class="a">●</em> POS Ipoh: stok rendah bagi <b>${pick(items)}</b>`,
+      () => `<em class="g">●</em> <b>${pick(shops)}</b> membuat pesanan di laman web`,
+      () => `<em class="b">●</em> Invois ditandatangani dan dihantar kepada <b>${pick(shops)}</b>`,
+    ] : [
       () => `<em class="g">●</em> New order from <b>${pick(shops)}</b> via WhatsApp`,
       () => `<em class="b">●</em> Rep ${pick(reps)} collected <b>${rm(200 + Math.round(Math.random() * 2400))}</b> at ${pick(shops)}`,
       () => `<em class="a">●</em> POS Ipoh: low stock on <b>${pick(items)}</b>`,
@@ -105,7 +114,7 @@
   // Headline word that changes
   const rot = $('.rot-w');
   if (rot && !calm) {
-    const words = ['one system', 'one stock', 'one app', 'one bill'];
+    const words = MS ? ['satu sistem', 'satu stok', 'satu aplikasi', 'satu bil'] : ['one system', 'one stock', 'one app', 'one bill'];
     let wi = 0;
     setInterval(() => {
       if (document.hidden) return;
@@ -249,9 +258,11 @@
     }).catch(() => {});
     const fallback = (d) => {
       const wa = form.dataset.wa;
-      const text = `Demo request for RsSmart\nName: ${d.name}\nCompany: ${d.company}\nPhone: ${d.phone}\nInterested in: ${d.interest}${d.note ? `\nNote: ${d.note}` : ''}`;
+      const text = MS
+        ? `Permintaan demo RsSmart\nNama: ${d.name}\nSyarikat: ${d.company}\nTelefon: ${d.phone}\nMinat: ${d.interest}${d.note ? `\nNota: ${d.note}` : ''}`
+        : `Demo request for RsSmart\nName: ${d.name}\nCompany: ${d.company}\nPhone: ${d.phone}\nInterested in: ${d.interest}${d.note ? `\nNote: ${d.note}` : ''}`;
       window.open(wa ? `https://wa.me/${wa}?text=${encodeURIComponent(text)}`
-        : `mailto:${form.dataset.email}?subject=${encodeURIComponent('Demo request: ' + d.company)}&body=${encodeURIComponent(text)}`, wa ? '_blank' : '_self');
+        : `mailto:${form.dataset.email}?subject=${encodeURIComponent(T('Demo request: ', 'Permintaan demo: ') + d.company)}&body=${encodeURIComponent(text)}`, wa ? '_blank' : '_self');
     };
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -259,9 +270,10 @@
       if (!form.reportValidity()) return;
       const d = Object.fromEntries(new FormData(form));
       d.source = location.href;
+      d.lang = MS ? 'ms' : 'en';
       if (tsWidget !== null && window.turnstile) d.turnstile = window.turnstile.getResponse(tsWidget) || '';
       const btn = form.querySelector('button[type=submit]');
-      btn.disabled = true; btn.textContent = 'Sending…';
+      btn.disabled = true; btn.textContent = T('Sending…', 'Menghantar…');
       try {
         const r = await fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
         const j = await r.json().catch(() => ({}));
@@ -269,15 +281,15 @@
           $('#doneName').textContent = d.name.split(' ')[0];
           form.hidden = true; const done = $('#demoDone'); done.hidden = false; done.focus();
         } else if (r.status >= 500 || r.status === 404) {
-          fallback(d); tell('Send the message and we will reply within one working day.');
+          fallback(d); tell(T('Send the message and we will reply within one working day.', 'Hantar mesej itu dan kami akan membalas dalam satu hari bekerja.'));
         } else {
-          err.textContent = j.error || 'Please check the form and try again.';
+          err.textContent = j.error || T('Please check the form and try again.', 'Sila semak borang dan cuba lagi.');
           if (tsWidget !== null && window.turnstile) window.turnstile.reset(tsWidget);
         }
       } catch {
-        fallback(d); tell('Send the message and we will reply within one working day.');
+        fallback(d); tell(T('Send the message and we will reply within one working day.', 'Hantar mesej itu dan kami akan membalas dalam satu hari bekerja.'));
       } finally {
-        btn.disabled = false; btn.textContent = 'Request a demo';
+        btn.disabled = false; btn.textContent = T('Request a demo', 'Minta demo');
       }
     });
   }
