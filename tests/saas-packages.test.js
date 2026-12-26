@@ -181,7 +181,10 @@ test('the platform is RsSmart by RS SMART SOLUTIONS, on the sign-up page, the co
   assert.equal(one.name, 'RsSmart POS');
   const signup = read('saas/signup/index.html');
   assert.match(signup, /<title>RsSmart — Sign up<\/title>/);
-  assert.match(signup, /<b>RsSmart<\/b><span>RS SMART SOLUTIONS<\/span>/);
+  assert.match(signup, /<b>Rs<em>Smart<\/em><\/b><span>RS SMART SOLUTIONS<\/span>/);
+  assert.match(signup, /<img class="mark" alt="" width="44" height="44" src="data:image\/webp;base64,/, 'RsSmart logo in the header');
+  assert.match(signup, /<link rel="icon" type="image\/webp"/);
+  assert.match(read('saas/console/index.html'), /<img alt="RsSmart"[^>]+src="data:image\/webp;base64,/);
   assert.doesNotMatch(signup, /RsPOS/, 'the POS is RsSmart POS to customers');
   assert.match(read('saas/console/index.html'), /RsSmart POS shops/);
 });
