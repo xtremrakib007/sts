@@ -91,8 +91,9 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
   });
 
   // ───────── Payment links ─────────
-  /** What the company buys, as shown on the bill: "Sales App + ERP (2 products, 10% off)" or "Pro plan + RsPOS". */
-  const label = (q) => (q.package ? `${q.name}${q.discountPct ? ` (${q.products.length} products, ${q.discountPct}% off)` : ''}${q.extraStaff ? `, ${q.userLimit} staff` : ''}` : `${q.name} plan${q.pos ? ' + RsPOS' : ''}`);
+  /** What the company buys, as shown on the bill: "RsSmart Sales + ERP (2 products, 10% off)" or "RsSmart Pro plan + POS". */
+  const app = (prices.brand && prices.brand.app) || '';
+  const label = (q) => (q.package ? `${q.name}${q.discountPct ? ` (${q.products.length} products, ${q.discountPct}% off)` : ''}${q.extraStaff ? `, ${q.userLimit} staff` : ''}` : `${app ? app + ' ' : ''}${q.name} plan${q.pos ? ' + POS' : ''}`);
   async function stripeCheckout(s, q, trialDays) {
     const body = form({
       mode: 'subscription',
@@ -127,7 +128,7 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     if (logo && !(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(logo) && logo.length <= 410000)) return { status: 400, json: { error: 'Logo: a PNG file up to 300 KB' } };
     const key = s.quote.provider === 'stripe' ? env.STRIPE_SECRET_KEY : env.BILLPLZ_API_KEY;
     if (!key) return { status: 400, json: { error: 'Online sign-up is not open for this country yet — please contact us' } };
-    if (s.pos && !posReady()) return { status: 400, json: { error: 'RsPOS cannot be added online yet — sign up without it, or contact us' } };
+    if (s.pos && !posReady()) return { status: 400, json: { error: 'RsSmart POS cannot be added online yet — sign up without it, or contact us' } };
     const reserved = new Set(['sairah', 'demo', 'admin', 'www', 'api', 'test', ...String(env.RESERVED_IDS || '').split(',').map((x) => x.trim()).filter(Boolean)]);
     if (reserved.has(s.id)) return { status: 409, json: { error: 'That company id is taken — choose another' } };
     const [taken, takenSignup] = await Promise.all([db.get(`companies/${s.id}`), db.get(`signups/${s.id}`)]);

@@ -23,7 +23,19 @@
     'australia-southeast1': 'Australia (Sydney)', 'me-central2': 'Saudi Arabia (Dammam)', 'asia-northeast1': 'Japan (Tokyo)',
   };
 
-  /** The currency an RsPOS shop keeps its books in (RsPOS: MYR, SGD, IDR or USD). */
+  /** "RsSmart Sales + ERP + WhatsApp Automation": the brand once, not on every product. */
+  function packageName(names, app) {
+    const pre = app ? `${app} ` : '';
+    let seen = false;
+    return names.map((n) => {
+      if (!pre || !n.startsWith(pre)) return n;
+      if (seen) return n.slice(pre.length);
+      seen = true;
+      return n;
+    }).join(' + ');
+  }
+
+  /** The currency an RsSmart POS shop keeps its books in (RsPOS: MYR, SGD, IDR or USD). */
   const posCurrency = (currency) => (['MYR', 'SGD', 'IDR', 'USD'].includes(currency) ? currency : 'USD');
 
   /** Which payment provider a country uses. */
@@ -86,7 +98,7 @@
     const pos = p.products.includes('pos') ? { name: all.pos.name, plan: ((prices.addons || {}).pos || {}).plan || 'business', amount: lines.find((l) => l.product === 'pos').amount, currency: posCurrency(currency) } : null;
     return {
       planId: p.id + (extra > 0 ? `:${userLimit}` : ''), package: true, products: p.products,
-      name: lines.map((l) => l.name).join(' + '),
+      name: packageName(lines.map((l) => l.name), (prices.brand || {}).app),
       modules: [...new Set(p.products.flatMap((x) => PRODUCT_MODULES[x]))],
       userLimit, included, extraStaff: extra, seat, seats, lines, list, discountPct, discount,
       currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos,

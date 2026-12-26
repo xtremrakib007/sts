@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign up</title>
-<meta name="description" content="Sales App, ERP, HR, online shop and RsPOS shop tills for your company — sign up and start a free trial.">
+<title>RsSmart — Sign up</title>
+<meta name="description" content="RsSmart by RS SMART SOLUTIONS: RsSmart Sales, RsSmart ERP (with HR), RsSmart POS, your own website and WhatsApp Automation — sign up and start a free trial.">
 <style>
 :root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;--red:#b91c1c;--redbg:#fde8e8}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#17201b;--tx:#e8efe9;--tx2:#b4c1b8;--tx3:#8a978e;--bdr:#29352e;--acc:#4ade80;--accbg:#173323;--red:#fca5a5;--redbg:#3b1717}}
@@ -34,15 +34,21 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
 .err{background:var(--redbg);color:var(--red);border-radius:10px;padding:10px 12px;margin-top:12px;font-weight:600}
 .note{background:var(--card);border:1px solid var(--bdr);border-radius:12px;padding:16px;margin-top:14px}
 .small{font-size:12.5px;color:var(--tx3)}
+.brand{display:flex;align-items:center;gap:10px;margin:0 0 22px}
+.brand .mark{width:40px;height:40px;border-radius:11px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:900;font-size:17px;letter-spacing:-.5px}
+@media (prefers-color-scheme:dark){.brand .mark{color:#0f1512}}
+.brand b{display:block;font-size:19px;line-height:1.1}.brand span{font-size:11.5px;letter-spacing:.08em;color:var(--tx3);font-weight:700}
+footer{max-width:760px;margin:0 auto;padding:0 16px 30px;font-size:12px;color:var(--tx3)}
 @media (max-width:640px){.plans{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
+  <header class="brand"><div class="mark" aria-hidden="true">Rs</div><div><b>RsSmart</b><span>RS SMART SOLUTIONS</span></div></header>
   <div id="done" class="note" hidden></div>
   <form id="f" novalidate>
     <h1>Your business, in one system — or just the part you need</h1>
-    <p class="sub">Pick any of five products: a Sales App for your field staff, an ERP for the office (with HR &amp; payroll), your own website, POS tills for the shop counter and WhatsApp automation. Take one, two, three or all five — the more you take, the bigger the discount. Your company's own private copy, under your registered name and logo.</p>
+    <p class="sub">Pick any of five products: <b>RsSmart Sales</b> for your field staff, <b>RsSmart ERP</b> for the office (with HR &amp; payroll), <b>RsSmart POS</b> tills for the shop counter, your own <b>website</b> and <b>WhatsApp Automation</b>. Take one, two, three or all five — the more you take, the bigger the discount. Your company's own private copy, under your registered name and logo.</p>
     <p class="sub" id="trial"></p>
 
     <h2>1. Where is your company?</h2>
@@ -93,6 +99,7 @@ label.f input,label.f select{display:block;width:100%;margin-top:4px;padding:9px
     <p class="small" id="payNote"></p>
   </form>
 </main>
+<footer>© RS SMART SOLUTIONS · RsSmart</footer>
 <script src="billing.js"></script>
 <script>
 'use strict';
@@ -121,7 +128,7 @@ function drawPlans() {
   drawTotal();
   if (PRICES.posSignupUrl && /^https:\/\//.test(PRICES.posSignupUrl)) {
     $('#posOnly').hidden = false;
-    $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsPOS on its own</a>.`;
+    $('#posOnly').innerHTML = `Only need a till for one shop? <a href="${esc(PRICES.posSignupUrl)}">Sign up for RsSmart POS on its own</a>.`;
   }
   const pr = SaasBilling.provider(country());
   $('#payNote').textContent = pr === 'billplz'
@@ -176,7 +183,7 @@ function showDone() {
   if (id && safe(id)) {
     el.innerHTML = `<h1>Thank you!</h1><p>We are setting up your system. It is usually ready within a day; we email you when it is.</p>
       <p>Your system will be at <b>https://${esc(safe(id))}-app.web.app</b> (the ERP and back office at <b>/portal</b>). The first person to open it sets up the owner account.</p>
-      ${p.get('pos') === '1' ? `<p><b>RsPOS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsPOS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
+      ${p.get('pos') === '1' ? `<p><b>RsSmart POS:</b> sign in with the username <b>${esc(safe(id))}</b>. The first time, press <i>Forgot password</i> on the RsSmart POS sign-in page and enter the email you signed up with to set your password.</p>` : ''}`;
     $('#f').hidden = true;
   } else {
     el.innerHTML = '<b>The payment was not finished.</b> You can try again below.';

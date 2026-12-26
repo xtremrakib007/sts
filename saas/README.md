@@ -5,6 +5,16 @@ the Sales App + ERP, one for its online shop) and its own branded Android app.
 The code in this repository is **Sairah Trading's copy (company #1)**, so
 Sairah's build is exactly what it always was.
 
+## The platform's brand: RsSmart by RS SMART SOLUTIONS
+
+What we sell is **RsSmart**, by **RS SMART SOLUTIONS**. Its products are
+**RsSmart Sales** (the Sales App), **RsSmart ERP**, **RsSmart POS** (RsPOS, the
+`rspos` repository), **RsSmart Website** (the online shop) and **WhatsApp
+Automation**. The names live in `saas/prices.json` (`brand`, and each product's
+`name`), so the sign-up page, the owner console and the bills say the same.
+A package bill names the brand once: "RsSmart Sales + ERP + WhatsApp Automation".
+Each customer company's own apps still carry **its** name and logo, not ours.
+
 ## Company profiles: `saas/tenants/<id>.json`
 
 | Field | What it is |

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Companies — Owner console</title>
+<title>Companies — RsSmart owner console</title>
 <meta name="robots" content="noindex">
 <style>
 :root{--bg:#f5f6f4;--card:#fff;--tx:#14201a;--tx2:#4b5a52;--tx3:#7a877f;--bdr:#e1e6e2;--acc:#15803d;--accbg:#e7f5ec;
@@ -44,7 +44,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
 </style>
 </head>
 <body>
-<header><h1>🏢 Companies</h1><button class="btn" id="newBtn" hidden>＋ New company</button><button class="btn" id="outBtn" hidden title="Forget the token on this device">Sign out</button></header>
+<header><h1><span style="color:var(--tx3);font-weight:800">RsSmart</span> · 🏢 Companies</h1><button class="btn" id="newBtn" hidden>＋ New company</button><button class="btn" id="outBtn" hidden title="Forget the token on this device">Sign out</button></header>
 <main>
   <section id="login" class="card" hidden>
     <h2 style="font-size:16px;margin:0 0 6px">Owner console</h2>
@@ -58,7 +58,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     <div class="row" style="justify-content:space-between;margin-bottom:4px"><div class="muted" id="asOf"></div><button class="btn" id="refreshBtn">↻ Refresh numbers</button></div>
     <div class="tabs" id="tabs"></div>
     <div id="list"></div>
-    <h2 id="posHead" hidden style="font-size:16px;margin:18px 0 8px">🧾 RsPOS shops</h2>
+    <h2 id="posHead" hidden style="font-size:16px;margin:18px 0 8px">🧾 RsSmart POS shops</h2>
     <div id="posList"></div>
     <div class="card"><div class="row" style="justify-content:space-between"><b>Recent work</b><button class="btn" id="runsBtn">↻</button></div><ul class="runs" id="runs" style="padding-left:18px;margin:8px 0 0"></ul></div>
   </section>
@@ -145,7 +145,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
   function renderPos() {
     const shown = pos.filter((r) => tab === 'all' || (tab === 'due' ? C.posBadge(r).tone === 'amber' : C.posBadge(r).tone === 'red'));
     $('posHead').hidden = !pos.length && !posError;
-    $('posList').innerHTML = (posError ? `<div class="note">⚠️ RsPOS: ${esc(posError)}</div>` : '') + shown.map((r) => { const b = C.posBadge(r); return `<div class="card co">
+    $('posList').innerHTML = (posError ? `<div class="note">⚠️ RsSmart POS: ${esc(posError)}</div>` : '') + shown.map((r) => { const b = C.posBadge(r); return `<div class="card co">
       <div class="row" style="justify-content:space-between"><h2>${esc(r.name)}</h2><span class="badge t-${b.tone}">${esc(b.text)}</span></div>
       <div class="muted">${esc(r.plan || 'no plan')} · ${esc(r.currency)}${r.billedBy === 'platform' ? ` · billed with ${esc(r.platformCompany)}'s plan` : ''}${r.username ? ` · owner signs in as ${esc(r.username)}` : ''}${r.closure ? ' · closure requested' : ''}</div>
       <div class="muted" style="font-size:11px;margin-bottom:8px">${esc(r.id)}</div>
