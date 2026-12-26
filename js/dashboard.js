@@ -34,6 +34,8 @@ function _renderDashboard(ordDocs, colDocs, attDocs) {
   const todayAtt=myAttDocs.map(d=>d.data()).find(a=>a.date===t&&a.userId===CU.uid);
   const daysPresent=myAttDocs.filter(d=>d.data().month===m&&(isAdmin()?true:d.data().userId===CU.uid)).length;
 
+  // A new company's owner: the setup list on top (js/setup-guide-ui.js).
+  if(typeof renderSetupGuide==='function') renderSetupGuide(ordDocs).catch(e=>console.warn('[setup]',e.message));
   const ds=document.getElementById('dashStats');
   if(ds) ds.innerHTML=
     statC('💵','Today Sales',fmt(todaySales),'Today\'s orders','#22c55e',"goPage('orders')")+

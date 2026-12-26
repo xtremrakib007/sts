@@ -99,6 +99,9 @@ const JS_FILES = [
   'js/reports.js',
   'js/user-import.js',                     // Users bulk import (tests/user-import.test.js)
   'js/users.js',
+  'js/outlet-import.js',                   // Shops bulk import (tests/outlet-import.test.js)
+  'js/setup-guide.js',                     // Getting started list for a new company (tests/setup-guide.test.js)
+  'js/setup-guide-ui.js',
   'js/delete.js',
   'js/broadcast.js',
   'js/misc.js',
@@ -280,7 +283,7 @@ async function build() {
   let html = fs.readFileSync('index.html', 'utf8');
 
   // Replace individual script tags with single minified script bundle
-  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|receipts|receipts-ui|collect|statement|followup|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|security|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
+  const scriptRegex = /<script\s+src=["']js\/(invoice-template|core|ui|auth|fcm|tracking|dashboard|attendance|orders|outlets|products|collections|routes|deliveries|reports|users|outlet-import|setup-guide|setup-guide-ui|delete|broadcast|misc|advance-core|advances|boot|payslip|rep-reports|user-import|hr-statutory|hr-rules|hr-payroll|earnings|hr-leave|my-hr|shop-chats|staff-chat-crypto|staff-chat-core|staff-chat|staff-chat-app|roles|admin-otp|visit-proof|outlet-visits|order-gate|promotions|promo-admin|field-returns|field-return-ui|van-stock|van-ui|shelf-check|shelf-check-ui|feature-access|cold-chain|cold-chain-ui|free-goods|free-goods-ui|outlet-feedback|outlet-feedback-ui|freezers|freezers-ui|cash-handover|cash-handover-ui|receipts|receipts-ui|collect|statement|followup|suggested-order|order-sheet|order-draft|must-sell|must-sell-ui|route-access|route-access-ui|day-summary|push-devices|product-storage|countries|plan|security|i18n|i18n\/[a-z]{2})\.js["']><\/script>\s*/gi;
   html = html.replace(scriptRegex, '');
 
   // Version = hash of the shipped JS + CSS. It goes into the asset URLs so

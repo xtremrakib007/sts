@@ -7,6 +7,8 @@
 // Generic product names only: no real brands.
 'use strict';
 
+const { categoryOf } = require('../../js/outlet-import.js');
+
 const ZONE = { id: 'ipoh', name: 'Ipoh' };
 
 /** The logins shown on the website's demo page. Passwords are public on purpose. */
@@ -142,7 +144,7 @@ function buildDemo({ today }) {
 
   const COLORS = ['#22c55e', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
   const outlets = OUTLETS.map(([name, category, area, route, lat, lng, pay], i) => ({
-    id: `o${String(i + 1).padStart(2, '0')}`, name, category, categoryOthers: '', type: category,
+    id: `o${String(i + 1).padStart(2, '0')}`, name, category: categoryOf(category), categoryOthers: '', type: categoryOf(category),
     paymentType: pay, creditTerm: pay === 'credit' ? '30' : '', creditLimit: pay === 'credit' ? 3000 + 500 * (i % 5) : 0, creditCustomDays: 0,
     creditStatus: pay === 'credit' ? 'approved' : 'none', creditApprovedBy: pay === 'credit' ? 'demo-owner' : undefined,
     area, routeId: route, route: routeName[route],
