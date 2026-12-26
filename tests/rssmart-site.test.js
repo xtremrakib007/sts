@@ -29,15 +29,43 @@ test('without a sign-up address the buttons go to the contact form; values are e
   assert.throws(() => site.render('{{MISSING}}', { v: {}, has: {} }), /No value/);
 });
 
-test('Cloudflare worker serves every built file', () => {
+test('Cloudflare worker: pages from its modules, videos from KV with byte ranges, API first; /ms goes to /ms/', async () => {
   const { workerSource } = require('../rssmart-site/deploy-cloudflare.js');
-  const src = workerSource([
-    { rel: '/index.html', ext: '.html', mod: 'f0.txt' },
-    { rel: '/img/a.webp', ext: '.webp', mod: 'f1.bin' },
-  ]);
-  assert.match(src, /import f0 from "\.\/f0\.txt"/);
-  assert.match(src, /"\/img\/a\.webp": \[f1, "image\/webp"\]/);
-  assert.match(src, /X-Content-Type-Options/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-worker-'));
+  const files = [{ rel: '/index.html', ext: '.html', mod: 'f0.txt', body: 'home' }, { rel: '/ms/index.html', ext: '.html', mod: 'f1.txt', body: 'malay' }, { rel: '/img/a.webp', ext: '.webp', mod: 'f2.bin', body: 'IMG' }];
+  const media = [{ rel: '/video/a.mp4', ext: '.mp4', key: 'v:/video/a.mp4:abc' }];
+  let src = workerSource(files, media);
+  assert.match(src, /"\/img\/a\.webp": \[f2, "image\/webp"\]/);
+  assert.doesNotMatch(src, /import f\d+ from "\.\/f\d+\.bin";\n.*mp4/, 'videos are not packed into the Worker');
+  for (const f of files) { src = src.replace(`"./${f.mod}"`, `"./${f.mod}.mjs"`); fs.writeFileSync(path.join(dir, `${f.mod}.mjs`), `export default ${JSON.stringify(f.body)};`); }
+  fs.writeFileSync(path.join(dir, 'worker.mjs'), src.replace('"./api.js"', '"./api.mjs"'));
+  fs.writeFileSync(path.join(dir, 'api.mjs'), "export async function handleApi(req) { return new URL(req.url).pathname === '/api/x' ? new Response('api') : null; }");
+  const worker = (await import(path.join(dir, 'worker.mjs'))).default;
+  const video = new TextEncoder().encode('0123456789').buffer;
+  const env = { MEDIA: { get: async (k, o) => (k === 'v:/video/a.mp4:abc' && o.type === 'arrayBuffer' ? video : null) } };
+  const go = (p, init) => worker.fetch(new Request(`https://rssmart.org${p}`, init), env, {});
+  assert.equal(await (await go('/api/x')).text(), 'api');
+  let r = await go('/');
+  assert.equal(r.status, 200); assert.equal(await r.text(), 'home');
+  assert.equal(r.headers.get('X-Frame-Options'), 'DENY');
+  r = await go('/ms');
+  assert.equal(r.status, 301); assert.equal(r.headers.get('Location'), 'https://rssmart.org/ms/');
+  assert.equal(await (await go('/ms/')).text(), 'malay');
+  // the whole video, then the ranges Safari asks for
+  r = await go('/video/a.mp4');
+  assert.equal(r.status, 200); assert.equal(r.headers.get('Content-Type'), 'video/mp4'); assert.equal(r.headers.get('Accept-Ranges'), 'bytes');
+  assert.equal(await r.text(), '0123456789');
+  r = await go('/video/a.mp4', { headers: { Range: 'bytes=0-1' } });
+  assert.equal(r.status, 206); assert.equal(r.headers.get('Content-Range'), 'bytes 0-1/10'); assert.equal(await r.text(), '01');
+  r = await go('/video/a.mp4', { headers: { Range: 'bytes=7-' } });
+  assert.equal(await r.text(), '789'); assert.equal(r.headers.get('Content-Range'), 'bytes 7-9/10');
+  r = await go('/video/a.mp4', { headers: { Range: 'bytes=-3' } });
+  assert.equal(await r.text(), '789');
+  assert.equal((await go('/video/a.mp4', { headers: { Range: 'bytes=20-' } })).status, 416);
+  assert.equal(r.headers.get('Cache-Control'), 'public, max-age=2592000');
+  // a page that is not there: the home page, as a 404
+  r = await go('/nope.html');
+  assert.equal(r.status, 404); assert.equal(await r.text(), 'home');
 });
 
 // ── Demo requests API (rssmart-site/worker/api.js), run against SQLite standing in for D1 ──
@@ -172,7 +200,7 @@ test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is
   assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/ms\/<\/loc>/);
 });
 
-test('Bahasa Melayu: the form and its server answer in Malay; /ms goes to /ms/', async () => {
+test('Bahasa Melayu: the form and its server answer in Malay', async () => {
   const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8');
   assert.match(js, /document\.documentElement\.lang === 'ms'/);
   assert.match(js, /d\.lang = MS \? 'ms' : 'en'/);
@@ -181,6 +209,30 @@ test('Bahasa Melayu: the form and its server answer in Malay; /ms goes to /ms/',
   assert.equal((await r.json()).error, 'Sila masukkan nama anda.');
   r = await call('/api/demo', { method: 'POST', body: { name: 'A', company: 'Kedai', phone: '0123456789' } });
   assert.equal((await r.json()).error, 'Please enter your name.');
-  const { workerSource } = require('../rssmart-site/deploy-cloudflare.js');
-  assert.match(workerSource([{ rel: '/ms/index.html', ext: '.html', mod: 'f0.txt' }]), /FILES\[p \+ '\/index\.html'\]\) \{ url\.pathname = p \+ '\/'; return Response\.redirect/);
+});
+
+// ── App videos in 3D devices (rssmart-site/video/) ──
+test('app videos: every video the page plays exists for English and Malay, as MP4, WebM and a still', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-vid-')));
+  for (const [page, lang] of [['index.html', 'en'], [path.join('ms', 'index.html'), 'ms']]) {
+    const html = fs.readFileSync(path.join(out, page), 'utf8');
+    const vids = [...html.matchAll(/<video ([^>]*)>/g)].map((m) => m[1]);
+    assert.ok(vids.length >= 7, `${page}: hero laptop + phone and five products`);
+    for (const attrs of vids) {
+      assert.match(attrs, /\bmuted\b/); assert.match(attrs, /\bplaysinline\b/); assert.match(attrs, /preload="none"/);
+      const src = attrs.match(/data-src="\/video\/([a-z]+)-([a-z]+)\.mp4"/);
+      assert.ok(src, attrs);
+      assert.equal(src[2], lang, `${page} plays the ${lang} video`);
+      for (const ext of ['mp4', 'webm', 'webp']) assert.ok(fs.existsSync(path.join(out, 'video', `${src[1]}-${lang}.${ext}`)), `${src[1]}-${lang}.${ext}`);
+      assert.match(attrs, new RegExp(`poster="/video/${src[1]}-${lang}\\.webp"`));
+    }
+  }
+  const total = fs.readdirSync(path.join(out, 'video')).reduce((s, f) => s + fs.statSync(path.join(out, 'video', f)).size, 0);
+  assert.ok(total < 8 * 1024 * 1024, `videos stay small (${Math.round(total / 1024)} kB)`);
+  const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8');
+  assert.match(js, /canPlayType\('video\/mp4/, 'WebM where MP4 cannot play');
+  assert.match(js, /IntersectionObserver[\s\S]{0,300}v\.pause\(\)/, 'videos pause off screen');
+  // every scene the recorder knows is drawn by scenes.html
+  const scenes = fs.readFileSync(path.join(__dirname, '../rssmart-site/video/scenes.html'), 'utf8');
+  for (const sc of ['erp', 'sales', 'pos', 'shop', 'wa']) assert.match(scenes, new RegExp(`function ${sc}\\(\\)`));
 });

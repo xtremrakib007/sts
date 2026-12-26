@@ -1,0 +1,559 @@
+<!doctype html>
+<!--
+  The app screens in the website's videos (rssmart-site/video/record.js).
+  ?scene=erp|sales|pos|shop|wa&lang=en|ms. window.frame(t) draws the screen at
+  t milliseconds, so every frame is exact. Sample data, for show.
+-->
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#app{position:absolute;inset:0;overflow:hidden}
+.cur{position:absolute;width:22px;height:22px;z-index:50;pointer-events:none}
+.cur svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.tap{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.7);z-index:50;pointer-events:none;opacity:0}
+.tap.dark{background:rgba(37,99,235,.18);border-color:rgba(37,99,235,.55)}
+.ripple{position:absolute;border-radius:50%;border:2px solid #2563eb;pointer-events:none;z-index:49;opacity:0}
+
+/* ── ERP (laptop) ── */
+.erp{display:flex;height:100%;background:#f4f6fb;color:#0f172a;font-size:14px}
+.erp aside{width:232px;background:#0b1530;color:#cbd5e1;padding:22px 16px;display:flex;flex-direction:column;gap:4px}
+.erp .brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;color:#fff;font-weight:800;font-size:18px}
+.erp .brand img{width:34px;height:34px;border-radius:9px}
+.erp .brand em{color:#a3e635;font-style:normal}
+.erp nav p{padding:10px 12px;border-radius:10px;display:flex;gap:10px;align-items:center;font-weight:500}
+.erp nav p.on{background:linear-gradient(90deg,rgba(163,230,53,.18),rgba(37,99,235,.12));color:#fff;font-weight:700}
+.erp main{flex:1;padding:22px 26px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.erp header{display:flex;align-items:center;gap:16px}
+.erp header h1{font-size:22px;font-weight:800}
+.erp header small{color:#64748b;font-size:13px}
+.erp .search{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:9px 14px;width:260px;color:#94a3b8}
+.erp .av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#2563eb,#a3e635);color:#fff;display:grid;place-items:center;font-weight:800}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.kpi{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px -12px rgba(15,23,42,.12)}
+.kpi small{color:#64748b;font-weight:600;font-size:12.5px}
+.kpi b{display:block;font-size:24px;font-weight:800;margin-top:6px;letter-spacing:-.02em}
+.kpi i{font-style:normal;font-size:12px;font-weight:700;color:#16a34a}
+.kpi i.r{color:#dc2626}
+.g2{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
+.box{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px -12px rgba(15,23,42,.12)}
+.box h3{font-size:14.5px;font-weight:800;margin-bottom:12px;display:flex;justify-content:space-between}
+.box h3 span{color:#64748b;font-weight:600;font-size:12.5px}
+.bars{display:flex;align-items:flex-end;gap:12px;height:150px;position:relative;padding-bottom:20px}
+.bars i{flex:1;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,#84cc16,#2563eb);position:relative}
+.bars i::after{content:attr(data-d);position:absolute;bottom:-20px;left:0;right:0;text-align:center;font-style:normal;font-size:11px;color:#94a3b8}
+.bars svg{position:absolute;inset:0 0 20px 0;width:100%;height:130px;overflow:visible}
+.appr p{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9}
+.appr p:last-child{border:0}
+.appr p span{flex:1;min-width:0}
+.appr p b{display:block;font-size:13.5px}
+.appr p small{color:#64748b;font-size:12px}
+.btn-a{background:#2563eb;color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;font-size:12.5px;white-space:nowrap}
+.chip{border-radius:999px;padding:4px 10px;font-weight:700;font-size:11.5px;white-space:nowrap}
+.chip.ok{background:#dcfce7;color:#15803d}.chip.wait{background:#fef3c7;color:#b45309}.chip.new{background:#dbeafe;color:#1d4ed8}.chip.go{background:#ede9fe;color:#6d28d9}
+.tbl .row{display:grid;grid-template-columns:110px 1.4fr 1fr 110px 120px;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #f1f5f9;font-size:13px}
+.tbl .row.h{color:#64748b;font-weight:700;font-size:12px}
+.tbl .row b{font-weight:700}
+.toast{position:absolute;right:28px;bottom:26px;background:#0b1530;color:#fff;border-radius:12px;padding:13px 18px;font-weight:700;display:flex;gap:10px;align-items:center;box-shadow:0 18px 40px -12px rgba(0,0,0,.45)}
+.toast i{font-style:normal;background:#a3e635;color:#0b1530;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;font-size:13px}
+
+/* ── Phones (Sales, Shop, WhatsApp) ── */
+.ph{position:absolute;inset:0;font-size:15px}
+.sb{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-weight:700;font-size:15px}
+.sb span{letter-spacing:.06em;font-size:12px}
+.scr{position:absolute;left:0;right:0;top:44px;bottom:0;overflow:hidden}
+
+.sales{background:#07111f;color:#e8eefc}
+.sales .top{display:flex;align-items:center;gap:10px;padding:8px 18px 12px}
+.sales .top img{width:34px;height:34px;border-radius:9px}
+.sales .top b{font-size:18px}.sales .top b em{color:#a3e635;font-style:normal}
+.sales .top .av{margin-left:auto;width:34px;height:34px;border-radius:50%;background:#1e293b;display:grid;place-items:center;font-weight:800;color:#a3e635}
+.rcard{margin:0 16px;border-radius:18px;background:linear-gradient(140deg,#0f2a1f,#0c1d3d);border:1px solid rgba(163,230,53,.25);padding:14px}
+.rcard h4{font-size:16px}.rcard small{color:#94a3b8;font-size:12.5px}
+.prog{height:7px;border-radius:9px;background:rgba(255,255,255,.1);margin:10px 0 12px;overflow:hidden}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,#a3e635,#22c55e);border-radius:9px}
+.map{height:150px;border-radius:12px;background:#0b1a2e;position:relative;overflow:hidden}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#1e293b;border:2px solid #64748b;color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.pin.done{background:#16a34a;border-color:#86efac}.pin.next{background:#2563eb;border-color:#93c5fd}
+.olist{padding:12px 16px;display:flex;flex-direction:column;gap:9px}
+.oi{display:flex;align-items:center;gap:12px;background:#0d1a2d;border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:12px}
+.oi .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:#1e293b;flex:none}
+.oi .n.done{background:#16a34a}.oi .n.next{background:#2563eb}
+.oi span{flex:1;min-width:0}.oi b{display:block;font-size:15px}.oi small{color:#94a3b8;font-size:12.5px}
+.oi em{font-style:normal;font-size:12px;font-weight:800;color:#a3e635}
+.oi.hl{border-color:#2563eb;background:#0f2148}
+.pane{position:absolute;inset:0;background:#07111f}
+.ohead{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-bottom:1px solid rgba(255,255,255,.07)}
+.ohead b{font-size:18px;display:block}.ohead small{color:#86efac;font-size:12.5px;font-weight:600}
+.prod{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.05)}
+.prod .e{width:46px;height:46px;border-radius:12px;background:#13233b;display:grid;place-items:center;font-size:26px;flex:none}
+.prod span{flex:1;min-width:0}.prod b{display:block;font-size:15px}.prod small{color:#94a3b8;font-size:12.5px}
+.step{display:flex;align-items:center;border-radius:10px;overflow:hidden;background:#13233b}
+.step i{width:32px;height:32px;display:grid;place-items:center;font-style:normal;font-weight:800;color:#a3e635;font-size:18px}
+.step b{min-width:34px;text-align:center;font-size:15px}
+.step.on{background:#1a3a24}
+.obar{position:absolute;left:12px;right:12px;bottom:18px;border-radius:16px;background:linear-gradient(90deg,#65a30d,#16a34a);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-weight:800;color:#fff;box-shadow:0 14px 30px -10px rgba(22,163,74,.6)}
+.obar small{display:block;font-weight:600;opacity:.85;font-size:12px}
+.done-s{position:absolute;inset:0;background:radial-gradient(circle at 50% 35%,#0f2a1f,#07111f 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:30px}
+.ck{width:96px;height:96px;border-radius:50%;background:#16a34a;display:grid;place-items:center;font-size:52px;color:#fff;box-shadow:0 0 0 12px rgba(22,163,74,.18),0 0 0 26px rgba(22,163,74,.08)}
+.done-s h2{font-size:24px;margin-top:18px}.done-s .amt{font-size:30px;font-weight:800;color:#a3e635}
+.done-s p{color:#cbd5e1;font-size:14px;display:flex;gap:8px;align-items:center}
+.done-s p i{font-style:normal;color:#22c55e}
+
+.shop{background:#f6f7fb;color:#0f172a}
+.shop .top{display:flex;align-items:center;gap:10px;padding:6px 16px 10px}
+.shop .lg{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#f97316,#ef4444);display:grid;place-items:center;color:#fff;font-weight:900}
+.shop .top b{font-size:18px}
+.shop .cart{margin-left:auto;position:relative;font-size:24px}
+.shop .cart u{position:absolute;top:-6px;right:-9px;background:#ef4444;color:#fff;border-radius:999px;font-size:11px;font-weight:800;padding:2px 6px;text-decoration:none}
+.shop .sr{margin:0 16px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:11px 14px;color:#94a3b8;font-size:14px}
+.biz{margin:10px 16px 0;border-radius:12px;background:linear-gradient(90deg,#1e3a8a,#2563eb);color:#fff;padding:10px 14px;font-size:13px;font-weight:600;display:flex;justify-content:space-between}
+.chips{display:flex;gap:8px;padding:12px 16px 4px}
+.chips span{background:#fff;border:1px solid #e2e8f0;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.chips span.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 16px}
+.pc{background:#fff;border-radius:14px;padding:10px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 6px 16px -10px rgba(15,23,42,.18)}
+.pc .e{height:74px;border-radius:10px;background:#f1f5f9;display:grid;place-items:center;font-size:40px}
+.pc b{display:block;font-size:13.5px;margin-top:7px}
+.pc .pr{display:flex;align-items:center;justify-content:space-between;margin-top:5px}
+.pc .pr s{color:#94a3b8;font-size:11px}
+.pc .pr strong{font-size:14px;color:#16a34a}
+.add{background:#16a34a;color:#fff;border-radius:9px;padding:6px 12px;font-weight:800;font-size:12.5px}
+.add.in{background:#0f172a}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:16px 18px 22px;box-shadow:0 -20px 50px -10px rgba(0,0,0,.3)}
+.sheet h3{font-size:18px;margin-bottom:8px}
+.sheet .li{display:flex;justify-content:space-between;padding:7px 0;font-size:14px;border-bottom:1px solid #f1f5f9}
+.slots{display:flex;gap:8px;margin:12px 0}
+.slots span{flex:1;border:1.5px solid #e2e8f0;border-radius:12px;padding:9px;font-size:12.5px;font-weight:600;text-align:center}
+.slots span.on{border-color:#16a34a;background:#f0fdf4;color:#15803d}
+.pts{background:#fef9c3;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:600;color:#854d0e;display:flex;justify-content:space-between}
+.tot{display:flex;justify-content:space-between;font-weight:800;font-size:17px;margin:12px 0}
+.place{background:#16a34a;color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:800;font-size:16px}
+.dim{position:absolute;inset:0;background:rgba(15,23,42,.45)}
+.fly{position:absolute;width:14px;height:14px;border-radius:50%;background:#16a34a;z-index:40;opacity:0}
+.shop .done-s{background:radial-gradient(circle at 50% 35%,#ecfdf5,#f6f7fb 70%)}
+.shop .done-s p{color:#475569}.shop .done-s .amt{color:#16a34a}
+
+.wa{background:#0b141a;color:#e9edef}
+.wa .wh{display:flex;align-items:center;gap:10px;padding:6px 14px 10px;background:#1f2c34}
+.wa .wh img{width:38px;height:38px;border-radius:50%;background:#fff}
+.wa .wh b{display:block;font-size:16px}.wa .wh small{color:#8696a0;font-size:12px}
+.wa .bg{position:absolute;top:54px;left:0;right:0;bottom:62px;overflow:hidden;background:#0b141a radial-gradient(circle at 20% 20%,rgba(255,255,255,.025) 0 2px,transparent 3px) 0 0/26px 26px}
+.msgs{position:absolute;left:0;right:0;bottom:6px;display:flex;flex-direction:column;gap:6px;padding:0 12px}
+.m{max-width:82%;border-radius:10px;padding:7px 10px 6px;font-size:14.5px;line-height:1.38;position:relative;overflow:hidden}
+.m.in{background:#202c33;align-self:flex-start;border-top-left-radius:2px}
+.m.out{background:#005c4b;align-self:flex-end;border-top-right-radius:2px}
+.m sub{display:block;text-align:right;font-size:10.5px;color:#a7bdb6;margin-top:2px}
+.m sub i{font-style:normal;color:#53bdeb}
+.m .doc{display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.18);border-radius:8px;padding:10px;margin-bottom:4px}
+.m .doc u{text-decoration:none;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border-radius:5px;padding:7px 6px}
+.m .wbtn{display:block;text-align:center;color:#53bdeb;font-weight:700;border-top:1px solid rgba(255,255,255,.1);margin:7px -10px -6px;padding:9px}
+.typing{align-self:flex-end;background:#005c4b;border-radius:10px;padding:10px 12px;display:flex;gap:4px}
+.typing i{width:7px;height:7px;border-radius:50%;background:#a7bdb6}
+.wa .inp{position:absolute;left:8px;right:8px;bottom:12px;display:flex;gap:8px;align-items:center}
+.wa .inp span{flex:1;background:#1f2c34;border-radius:24px;padding:12px 16px;color:#8696a0}
+.wa .inp i{width:44px;height:44px;border-radius:50%;background:#00a884;display:grid;place-items:center;font-style:normal}
+.day{align-self:center;background:#182229;color:#8696a0;font-size:12px;border-radius:8px;padding:5px 10px;margin-bottom:4px}
+
+/* ── POS (tablet) ── */
+.pos{display:flex;height:100%;background:#eef1f6;color:#0f172a}
+.pos .left{flex:1.5;padding:20px;display:flex;flex-direction:column;gap:14px}
+.pos .scan{background:#fff;border-radius:14px;padding:14px 18px;display:flex;gap:12px;align-items:center;color:#94a3b8;font-size:15px;position:relative;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.06)}
+.pos .scan b{color:#0f172a;font-weight:800}
+.laser{position:absolute;left:0;right:0;top:50%;height:2px;background:#ef4444;box-shadow:0 0 12px 3px rgba(239,68,68,.6);opacity:0}
+.pos .cats{display:flex;gap:8px}
+.pos .cats span{background:#fff;border-radius:999px;padding:8px 16px;font-weight:700;font-size:13px}
+.pos .cats span.on{background:#0b1530;color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tile{background:#fff;border-radius:14px;padding:12px;box-shadow:0 1px 2px rgba(15,23,42,.06);position:relative}
+.tile .e{height:78px;border-radius:10px;background:#f1f5f9;display:grid;place-items:center;font-size:42px}
+.tile b{display:block;font-size:13.5px;margin-top:8px}.tile small{color:#16a34a;font-weight:800}
+.tile .fl{position:absolute;inset:0;border-radius:14px;border:3px solid #22c55e;opacity:0}
+.pos .right{flex:1;background:#fff;display:flex;flex-direction:column;padding:20px;position:relative}
+.pos .right h3{font-size:18px;display:flex;justify-content:space-between}
+.pos .right h3 small{color:#64748b;font-size:13px}
+.lines{flex:1;margin-top:12px}
+.ln{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px dashed #e2e8f0;font-size:15px}
+.ln small{display:block;color:#64748b;font-size:12px}
+.sum{border-top:2px solid #0f172a;padding-top:12px}
+.sum p{display:flex;justify-content:space-between;color:#64748b;font-size:14px;margin-bottom:4px}
+.sum .big{font-size:30px;font-weight:900;color:#0f172a}
+.pay{margin-top:12px;background:#2563eb;color:#fff;border-radius:14px;padding:16px;text-align:center;font-weight:800;font-size:18px}
+.modal{position:absolute;inset:0;background:rgba(11,21,48,.55);display:grid;place-items:center}
+.mbox{width:470px;background:#fff;border-radius:22px;padding:24px;text-align:center;box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}
+.mbox h3{font-size:20px}
+.mopts{display:flex;gap:10px;margin:16px 0}
+.mopts span{flex:1;border:2px solid #e2e8f0;border-radius:12px;padding:12px 6px;font-weight:700;font-size:14px}
+.mopts span.on{border-color:#db2777;background:#fdf2f8;color:#be185d}
+.qr{width:170px;height:170px;margin:0 auto;border-radius:12px;border:6px solid #db2777;padding:8px;background:#fff;position:relative}
+.qr svg{width:100%;height:100%}
+.paid{position:absolute;inset:0;background:rgba(255,255,255,.94);display:grid;place-items:center;color:#16a34a;font-weight:900;font-size:22px;border-radius:6px}
+.mbox .st{margin-top:12px;font-weight:700;color:#64748b}
+.receipt{position:absolute;right:40px;top:50px;width:300px;background:#fffdf7;box-shadow:0 20px 40px -12px rgba(0,0,0,.35);padding:16px 18px 22px;font-family:'JetBrains Mono',monospace;font-size:14px;color:#334155;z-index:30;clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}
+.receipt b{display:block;text-align:center;font-size:13px;color:#0f172a}
+.receipt p{display:flex;justify-content:space-between;margin-top:5px}
+.receipt .c{text-align:center;display:block;margin-top:8px}
+</style></head>
+<body><div id="app"></div>
+<script>
+(() => {
+const q = new URLSearchParams(location.search);
+const SCENE = q.get('scene') || 'erp';
+const LANG = q.get('lang') || 'en';
+const MS = {
+  'Dashboard': 'Papan pemuka', 'Orders': 'Pesanan', 'Invoices': 'Invois', 'Stock': 'Stok', 'Customers': 'Pelanggan', 'Accounts': 'Akaun', 'Reports': 'Laporan', 'Staff & payroll': 'Kakitangan & gaji',
+  'Friday, 26 December': 'Jumaat, 26 Disember', 'Search orders, shops, products…': 'Cari pesanan, kedai, produk…',
+  'Sales today': 'Jualan hari ini', 'Collected': 'Dikutip', 'Overdue': 'Tertunggak', 'vs last Friday': 'berbanding Jumaat lalu', '3 shops': '3 kedai',
+  'Sales this week': 'Jualan minggu ini', 'Waiting for approval': 'Menunggu kelulusan', 'Approve': 'Lulus', 'Approved': 'Diluluskan',
+  'Discount 8% · RM 2,450': 'Diskaun 8% · RM 2,450', 'Credit limit RM 5,000 → 8,000': 'Had kredit RM 5,000 → 8,000', 'Write-off RM 120.00': 'Hapus kira RM 120.00',
+  'Latest orders': 'Pesanan terkini', 'Order': 'Pesanan', 'Shop': 'Kedai', 'From': 'Dari', 'Total': 'Jumlah', 'Status': 'Status',
+  'Rep app': 'Aplikasi wakil', 'Website': 'Laman web', 'Delivered': 'Dihantar', 'On the way': 'Dalam perjalanan', 'Approved ': 'Diluluskan', 'New': 'Baharu', 'Waiting': 'Menunggu',
+  'Discount approved · Kedai Maju': 'Diskaun diluluskan · Kedai Maju', 'Mon': 'Isn', 'Tue': 'Sel', 'Wed': 'Rab', 'Thu': 'Kha', 'Fri': 'Jum', 'Sat': 'Sab', 'Sun': 'Ahd', 'all live': 'langsung',
+  "Today's route": 'Laluan hari ini', 'Route Ipoh A · 12 shops': 'Laluan Ipoh A · 12 kedai', '{n} of 12 visited': '{n} daripada 12 dilawati',
+  'Visited · RM 820.00': 'Dilawati · RM 820.00', 'Next · 1.2 km': 'Seterusnya · 1.2 km', '2.8 km': '2.8 km', 'NEXT': 'SETERUSNYA', 'Order RM 1,053.00': 'Pesanan RM 1,053.00',
+  'Checked in 10:42 · GPS ✓': 'Daftar masuk 10:42 · GPS ✓', 'Your price RM 22.00': 'Harga anda RM 22.00', 'Your price RM 28.90': 'Harga anda RM 28.90', 'Your price RM 2.80': 'Harga anda RM 2.80', 'Your price RM 3.20': 'Harga anda RM 3.20',
+  'Cooking oil 5L': 'Minyak masak 5L', 'Sugar 1kg': 'Gula 1kg', 'Mineral water 1.5L': 'Air mineral 1.5L', '{n} items': '{n} barang', 'Send order': 'Hantar pesanan',
+  'Order sent': 'Pesanan dihantar', 'Invoice sent on WhatsApp': 'Invois dihantar melalui WhatsApp', 'Stock reserved in the van': 'Stok ditempah dalam van', 'Next: Restoran Selera': 'Seterusnya: Restoran Selera',
+  'Scan or search a product': 'Imbas atau cari produk', 'All': 'Semua', 'Drinks': 'Minuman', 'Bakery': 'Roti', 'Fresh': 'Segar', 'Sale #8841': 'Jualan #8841', 'Counter 1': 'Kaunter 1',
+  'Gardenia bread': 'Roti Gardenia', 'Eggs 30': 'Telur 30', 'Subtotal': 'Jumlah kecil', 'Pay': 'Bayar', 'Payment': 'Bayaran', 'Cash': 'Tunai', 'Card': 'Kad',
+  'Waiting for payment…': 'Menunggu bayaran…', 'Paid ✓': 'Dibayar ✓', 'Printing receipt…': 'Mencetak resit…', 'Thank you!': 'Terima kasih!', 'Points earned: 41': 'Mata diperoleh: 41', 'Scanned': 'Diimbas',
+  'Search 1,200 products': 'Cari 1,200 produk', 'Your business prices are on ✓': 'Harga perniagaan anda aktif ✓', 'Credit RM 8,000': 'Kredit RM 8,000', 'Popular': 'Popular', 'Groceries': 'Barangan runcit',
+  'Add': 'Tambah', 'Your cart': 'Troli anda', 'Delivery slot': 'Slot penghantaran', 'Today 4–6pm': 'Hari ini 4–6ptg', 'Tomorrow 10–12': 'Esok 10–12', 'Sat 2–4pm': 'Sab 2–4ptg',
+  'Use 120 points': 'Guna 120 mata', 'Place order': 'Buat pesanan', 'Order #W-5521 placed': 'Pesanan #W-5521 dibuat', 'Arriving tomorrow 10am–12pm': 'Tiba esok 10pg–12tgh',
+  "We'll update you on WhatsApp": 'Kami akan maklumkan melalui WhatsApp', 'Rice 10kg': 'Beras 10kg',
+  'Business account': 'Akaun perniagaan', 'TODAY': 'HARI INI', 'Message': 'Mesej',
+  'Boss, need 2 ctn Milo + 1 ctn oil tomorrow': 'Boss, nak 2 ktn Milo + 1 ktn minyak esok',
+  '✅ Order #24118 confirmed': '✅ Pesanan #24118 disahkan', '2 ctn Milo 1kg, 1 ctn cooking oil 5L': '2 ktn Milo 1kg, 1 ktn minyak masak 5L', 'Delivery tomorrow 10am–12pm': 'Penghantaran esok 10pg–12tgh',
+  'Signed invoice': 'Invois bertandatangan', '🚚 On the way! Driver Hafiz, arriving about 11:20': '🚚 Dalam perjalanan! Pemandu Hafiz, tiba kira-kira 11:20', 'Track delivery': 'Jejak penghantaran',
+  '🧾 December statement: RM 1,053.00 due 31 Dec': '🧾 Penyata Disember: RM 1,053.00 perlu dibayar 31 Dis', 'Pay with DuitNow': 'Bayar dengan DuitNow',
+  'Paid, thanks 👍': 'Dah bayar, terima kasih 👍', '🙏 Payment received: RM 1,053.00. Thank you!': '🙏 Bayaran diterima: RM 1,053.00. Terima kasih!',
+};
+const T = (s, n) => { let o = LANG === 'ms' ? (MS[s] || s) : s; return n == null ? o : o.replace('{n}', n); };
+const LOGO = '../src/img/logo-96.png';
+const app = document.getElementById('app');
+const D = 10000;
+
+// helpers
+const cl = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const P = (t, a, b) => ease(cl((t - a) / (b - a)));
+const L = (t, a, b) => cl((t - a) / (b - a));
+const $ = (s) => app.querySelector(s);
+const $$ = (s) => [...app.querySelectorAll(s)];
+const rm = (n) => 'RM ' + n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rm0 = (n) => 'RM ' + Math.round(n).toLocaleString('en-MY');
+const show = (el, p, dy = 14, dx = 0) => { if (!el) return; el.style.opacity = p; el.style.transform = `translate(${(1 - p) * dx}px,${(1 - p) * dy}px)`; };
+const lerp = (a, b, k) => a + (b - a) * k;
+/** A pointer that moves through [t, x, y] points; taps at the listed times. */
+function pointer(t, path, taps, { finger = false, dark = false } = {}) {
+  let el = $('.cur, .tap.f');
+  if (!el) {
+    el = document.createElement('div');
+    if (finger) { el.className = 'tap f' + (dark ? ' dark' : ''); } else { el.className = 'cur'; el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l7 19 2.6-7.6L20 11z" fill="#fff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/></svg>'; }
+    app.appendChild(el);
+    const r = document.createElement('div'); r.className = 'ripple'; app.appendChild(r);
+  }
+  let x = path[0][1], y = path[0][2];
+  for (let i = 0; i < path.length - 1; i++) {
+    const [t0, x0, y0] = path[i], [t1, x1, y1] = path[i + 1];
+    if (t >= t0 && t <= t1) { const k = ease(L(t, t0, t1)); x = lerp(x0, x1, k); y = lerp(y0, y1, k); }
+    if (t > t1) { x = x1; y = y1; }
+  }
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  const r = $('.ripple');
+  let rp = 0;
+  for (const tt of taps) { const k = L(t, tt, tt + 450); if (k > 0 && k < 1) rp = k; }
+  r.style.left = x - 30 * rp + 'px'; r.style.top = y - 30 * rp + 'px'; r.style.width = r.style.height = 60 * rp + 'px'; r.style.opacity = rp ? 1 - rp : 0;
+  if (finger) {
+    let vis = 0;
+    for (const tt of taps) vis = Math.max(vis, P(t, tt - 350, tt - 120) * (1 - P(t, tt + 200, tt + 450)));
+    el.style.opacity = vis * 0.9;
+    let press = 0; for (const tt of taps) press = Math.max(press, 1 - Math.abs(t - tt) / 160);
+    el.style.transform = `scale(${1 - 0.25 * cl(press)})`;
+  } else {
+    el.style.opacity = P(t, path[0][0] - 300, path[0][0]) * (1 - P(t, D - 900, D - 500));
+    let press = 0; for (const tt of taps) press = Math.max(press, 1 - Math.abs(t - tt) / 140);
+    el.style.transform = `scale(${1 - 0.18 * cl(press)})`;
+  }
+}
+const statusBar = (light) => `<div class="sb" style="color:${light ? '#0f172a' : '#fff'}">9:41<span>●●●● 5G ▮</span></div>`;
+
+// ── ERP ──
+function erp() {
+  document.body.style.background = '#f4f6fb';
+  const nav = [['📊', 'Dashboard', 1], ['🧾', 'Orders'], ['📄', 'Invoices'], ['📦', 'Stock'], ['🏪', 'Customers'], ['💰', 'Accounts'], ['📈', 'Reports'], ['👥', 'Staff & payroll']];
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const H = [52, 64, 58, 76, 88, 70, 40];
+  const rows = [
+    ['#24119', 'Restoran Selera', 'WhatsApp', 640.5, 'new', 'New'],
+    ['#24118', 'Mini Mart Jaya', 'Rep app', 1053, 'ok', 'Approved '],
+    ['#24117', 'Kedai Maju', 'Website', 2450, 'wait', 'Waiting'],
+    ['#24116', 'Cafe Ipoh Lama', 'Rep app', 386.2, 'go', 'On the way'],
+    ['#24115', 'Pasar Mini Aman', 'WhatsApp', 912.8, 'ok', 'Delivered'],
+    ['#24114', 'Kedai Runcit Ali', 'Rep app', 228.4, 'ok', 'Delivered'],
+  ];
+  app.innerHTML = `<div class="erp">
+    <aside><div class="brand"><img src="${LOGO}">Rs<em>Smart</em>&nbsp;ERP</div><nav>${nav.map(([i, n, on]) => `<p class="${on ? 'on' : ''}">${i} ${T(n)}</p>`).join('')}</nav></aside>
+    <main>
+      <header><div><h1>${T('Dashboard')}</h1><small>${T('Friday, 26 December')}</small></div><div class="search">🔍 ${T('Search orders, shops, products…')}</div><div class="av">MJ</div></header>
+      <div class="kpis">
+        <div class="kpi"><small>${T('Sales today')}</small><b id="k1">RM 0</b><i>▲ 12% ${T('vs last Friday')}</i></div>
+        <div class="kpi"><small>${T('Orders')}</small><b id="k2">0</b><i>▲ 9</i></div>
+        <div class="kpi"><small>${T('Collected')}</small><b id="k3">RM 0</b><i>▲ 6%</i></div>
+        <div class="kpi"><small>${T('Overdue')}</small><b id="k4">RM 0</b><i class="r">${T('3 shops')}</i></div>
+      </div>
+      <div class="g2">
+        <div class="box"><h3>${T('Sales this week')}<span>● ${T('all live')}</span></h3><div class="bars">${days.map((d) => `<i data-d="${T(d)}"></i>`).join('')}
+          <svg viewBox="0 0 700 130" preserveAspectRatio="none"><path id="ln" d="M40 80 C 120 60, 160 70, 240 64 S 380 30, 450 36 S 560 22, 660 60" fill="none" stroke="#0b1530" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 0"/></svg></div></div>
+        <div class="box appr"><h3>${T('Waiting for approval')}<span>3</span></h3>
+          <p id="a1"><span><b>Kedai Maju</b><small>${T('Discount 8% · RM 2,450')}</small></span><em class="btn-a" id="ab">${T('Approve')}</em></p>
+          <p><span><b>Mini Mart Jaya</b><small>${T('Credit limit RM 5,000 → 8,000')}</small></span><em class="btn-a">${T('Approve')}</em></p>
+          <p><span><b>Cafe Ipoh Lama</b><small>${T('Write-off RM 120.00')}</small></span><em class="btn-a">${T('Approve')}</em></p>
+        </div>
+      </div>
+      <div class="box tbl"><h3>${T('Latest orders')}<span>${T('all live')}</span></h3>
+        <div class="row h"><span>${T('Order')}</span><span>${T('Shop')}</span><span>${T('From')}</span><span>${T('Total')}</span><span>${T('Status')}</span></div>
+        ${rows.map((r, i) => `<div class="row" id="r${i}"><b>${r[0]}</b><span>${r[1]}</span><span>${T(r[2])}</span><b>${rm(r[3])}</b><span><em class="chip ${r[4]}" ${i === 2 ? 'id="c2"' : ''}>${T(r[5])}</em></span></div>`).join('')}
+      </div>
+    </main>
+    <div class="toast" id="toast"><i>✓</i>${T('Discount approved · Kedai Maju')}</div>
+  </div>`;
+  const ln = $('#ln'); const len = ln.getTotalLength(); ln.style.strokeDasharray = `${len}`;
+  window.frame = (t) => {
+    const k = P(t, 300, 2300);
+    const newOrder = P(t, 7000, 7500);
+    $('#k1').textContent = rm0(48210 * k + 640 * newOrder);
+    $('#k2').textContent = String(Math.round(125 * k + newOrder));
+    $('#k3').textContent = rm0(31540 * k);
+    $('#k4').textContent = rm0(8920 * k);
+    $$('.bars i').forEach((b, i) => { b.style.height = `${H[i] * P(t, 500 + i * 90, 1700 + i * 90) + (i === 4 ? 6 * newOrder : 0)}%`; });
+    ln.style.strokeDashoffset = `${len * (1 - P(t, 1400, 3200))}`;
+    $$('.appr p').forEach((p, i) => show(p, P(t, 1600 + i * 200, 2200 + i * 200), 10));
+    // rows: the newest (#24119) comes in at 7s; the others from 2s
+    rows.forEach((_, i) => {
+      const el = $(`#r${i}`);
+      if (i === 0) { el.style.display = t < 7000 ? 'none' : ''; el.style.background = `rgba(163,230,53,${0.35 * (1 - P(t, 7600, 9300))})`; show(el, newOrder, -10); return; }
+      el.style.display = i === rows.length - 1 && t >= 7000 ? 'none' : '';
+      show(el, P(t, 2000 + i * 220, 2500 + i * 220), 10);
+    });
+    const ok = t >= 5450;
+    const ab = $('#ab'); ab.textContent = T(ok ? 'Approved' : 'Approve'); ab.className = ok ? 'chip ok' : 'btn-a';
+    $('#a1').style.background = ok ? `rgba(220,252,231,${0.9 * (1 - P(t, 6000, 8500))})` : '';
+    const c2 = $('#c2'); c2.className = `chip ${ok ? 'ok' : 'wait'}`; c2.textContent = T(ok ? 'Approved ' : 'Waiting');
+    show($('#toast'), P(t, 5600, 6000) * (1 - P(t, 8300, 8700)), 20);
+    const ab0 = { x: 1196, y: 281 };
+    pointer(t, [[3300, 980, 760], [5200, ab0.x, ab0.y], [6400, ab0.x - 6, ab0.y + 4], [7600, 860, 520]], [5400]);
+  };
+}
+
+// ── Sales (phone) ──
+function sales() {
+  document.body.style.background = '#07111f';
+  const shops = [['Kedai Maju', 'Visited · RM 820.00', 'done'], ['Mini Mart Jaya', 'Next · 1.2 km', 'next'], ['Restoran Selera', '2.8 km', ''], ['Cafe Ipoh Lama', '3.5 km', ''], ['Pasar Mini Aman', '4.1 km', '']];
+  const prods = [['🥫', 'Milo 1kg', 'Your price RM 22.00', 24, 22], ['🛢️', 'Cooking oil 5L', 'Your price RM 28.90', 10, 28.9], ['🍚', 'Sugar 1kg', 'Your price RM 2.80', 50, 2.8], ['💧', 'Mineral water 1.5L', 'Your price RM 3.20', 30, 3.2]];
+  const PINS = [[12, 80, 'done'], [34, 62, 'done'], [52, 70, 'done'], [64, 44, 'done'], [80, 30, 'next'], [90, 14, '']];
+  app.innerHTML = `<div class="ph sales">${statusBar()}<div class="scr">
+    <div id="s1" class="pane">
+      <div class="top"><img src="${LOGO}"><b>Rs<em>Smart</em> Sales</b><div class="av">AZ</div></div>
+      <div class="rcard"><h4>${T("Today's route")}</h4><small>${T('Route Ipoh A · 12 shops')}</small><div class="prog"><i id="pg"></i></div>
+        <div class="map"><svg viewBox="0 0 330 150"><path d="M0 45 H330 M0 108 H330 M79 0 V150 M231 0 V150" stroke="#14263f" stroke-width="6"/><path id="rt" d="${PINS.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * 3.3).toFixed(1)} ${(y * 1.5).toFixed(1)}`).join(' ')}" fill="none" stroke="#a3e635" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        ${PINS.map(([x, y, c], i) => `<span class="pin ${c}" style="left:${x}%;top:${y}%">${i + 1}</span>`).join('')}</div>
+        <small id="vis" style="display:block;margin-top:9px"></small></div>
+      <div class="olist">${shops.map(([n, s, c], i) => `<div class="oi ${c === 'next' ? 'hl' : ''}" id="o${i}"><div class="n ${c}">${c === 'done' ? '✓' : i + 4}</div><span><b>${n}</b><small id="os${i}">${T(s)}</small></span>${c === 'next' ? `<em id="ne">${T('NEXT')}</em>` : ''}</div>`).join('')}</div>
+    </div>
+    <div id="s2" class="pane">
+      <div class="ohead"><b style="font-size:22px">‹</b><div><b>Mini Mart Jaya</b><small>${T('Checked in 10:42 · GPS ✓')}</small></div></div>
+      ${prods.map(([e, n, p], i) => `<div class="prod"><div class="e">${e}</div><span><b>${T(n)}</b><small>${T(p)}</small></span><div class="step" id="st${i}"><i>−</i><b id="q${i}">0</b><i>+</i></div></div>`).join('')}
+      <div class="obar"><div><small id="ni">${T('{n} items', 0)}</small><span id="tt">RM 0.00</span></div><span>${T('Send order')} →</span></div>
+    </div>
+    <div id="s3" class="done-s"><div class="ck" id="ck">✓</div><h2>${T('Order sent')}</h2><div class="amt">RM 1,053.00</div>
+      <p id="d1"><i>✓</i>${T('Invoice sent on WhatsApp')}</p><p id="d2"><i>✓</i>${T('Stock reserved in the van')}</p><p id="d3" style="color:#a3e635;font-weight:700">→ ${T('Next: Restoran Selera')}</p></div>
+  </div></div>`;
+  const rt = $('#rt'); const len = rt.getTotalLength(); rt.style.strokeDasharray = len;
+  window.frame = (t) => {
+    rt.style.strokeDashoffset = len * (1 - P(t, 300, 1700));
+    $$('.pin').forEach((p, i) => { p.style.transform = `scale(${P(t, 300 + i * 220, 600 + i * 220)})`; });
+    const after = t >= 8500;
+    const vis = after ? 5 : 4;
+    $('#pg').style.width = `${(vis / 12) * 100 * P(t, 200, 1200)}%`;
+    $('#vis').textContent = T('{n} of 12 visited', vis);
+    shops.forEach((_, i) => show($(`#o${i}`), P(t, 500 + i * 150, 1000 + i * 150), 12));
+    const o1 = $('#o1');
+    o1.classList.toggle('hl', !after); o1.querySelector('.n').className = `n ${after ? 'done' : 'next'}`; o1.querySelector('.n').textContent = after ? '✓' : '5';
+    $('#os1').textContent = T(after ? 'Order RM 1,053.00' : 'Next · 1.2 km'); $('#ne').style.display = after ? 'none' : '';
+    o1.style.boxShadow = after ? `0 0 0 ${3 * (1 - P(t, 8800, 9600))}px rgba(163,230,53,.6)` : '';
+    // order screen
+    const in2 = P(t, 2150, 2550) * (1 - P(t, 8350, 8750));
+    $('#s2').style.transform = `translateX(${(1 - in2) * 100}%)`;
+    const T0 = [2900, 3700, 4400, 5100];
+    let total = 0, items = 0;
+    prods.forEach((p, i) => {
+      const q = Math.round(p[3] * P(t, T0[i], T0[i] + 500));
+      $(`#q${i}`).textContent = q; $(`#st${i}`).classList.toggle('on', q > 0);
+      total += q * p[4]; if (q) items++;
+    });
+    $('#tt').textContent = rm(total); $('#ni').textContent = T('{n} items', items);
+    const in3 = P(t, 6100, 6500) * (1 - P(t, 8200, 8600));
+    const s3 = $('#s3'); s3.style.opacity = in3; s3.style.transform = `scale(${0.96 + 0.04 * in3})`;
+    $('#ck').style.transform = `scale(${P(t, 6250, 6700) * (1 + 0.12 * Math.sin(cl((t - 6250) / 600) * Math.PI))})`;
+    ['#d1', '#d2', '#d3'].forEach((s, i) => show($(s), P(t, 6800 + i * 250, 7200 + i * 250), 10));
+    pointer(t, [[1700, 200, 488], [2000, 200, 488], [2800, 360, 141], [3600, 360, 212], [4300, 360, 283], [5000, 360, 354], [5900, 320, 790], [8400, 320, 790]], [1950, 2900, 3700, 4400, 5100, 5900], { finger: true });
+  };
+}
+
+// ── POS (tablet) ──
+function pos() {
+  document.body.style.background = '#eef1f6';
+  const tiles = [['🥫', 'Milo 1kg', 21.9], ['🍞', 'Gardenia bread', 4.5], ['🥚', 'Eggs 30', 14.8], ['🧃', 'Drinks', 3.5], ['🍚', 'Rice 10kg', 34], ['🛢️', 'Cooking oil 5L', 28.9], ['🧴', 'Sugar 1kg', 2.8], ['💧', 'Mineral water 1.5L', 2.2]];
+  const scans = [[1000, 0], [2000, 1], [3000, 2]];
+  app.innerHTML = `<div class="pos">
+    <div class="left">
+      <div class="scan">▮▯▮▮▯▮ <span id="sc">${T('Scan or search a product')}</span><i class="laser" id="lz"></i></div>
+      <div class="cats"><span class="on">${T('All')}</span><span>${T('Drinks')}</span><span>${T('Bakery')}</span><span>${T('Fresh')}</span><span>${T('Groceries')}</span></div>
+      <div class="tiles">${tiles.map(([e, n, p], i) => `<div class="tile"><div class="e">${e}</div><b>${T(n)}</b><small>${rm(p)}</small><i class="fl" id="fl${i}"></i></div>`).join('')}</div>
+    </div>
+    <div class="right">
+      <h3>${T('Sale #8841')}<small>${T('Counter 1')} · 10:58</small></h3>
+      <div class="lines">${scans.map(([, i], j) => `<div class="ln" id="l${j}"><span>${T(tiles[i][1])}<small>1 × ${rm(tiles[i][2])}</small></span><b>${rm(tiles[i][2])}</b></div>`).join('')}</div>
+      <div class="sum"><p><span>${T('Subtotal')}</span><span id="sub">RM 0.00</span></p><p><span>SST</span><span>RM 0.00</span></p><div style="display:flex;justify-content:space-between;align-items:baseline"><b>${T('Total')}</b><span class="big" id="tot">RM 0.00</span></div></div>
+      <div class="pay" id="pay">${T('Pay')} →</div>
+      <div class="receipt" id="rc"><b>RS MART · IPOH</b><span class="c">${T('Sale #8841')}</span>${scans.map(([, i]) => `<p><span>${T(tiles[i][1])}</span><span>${tiles[i][2].toFixed(2)}</span></p>`).join('')}<p style="border-top:1px dashed #94a3b8;padding-top:5px;font-weight:700"><span>${T('Total').toUpperCase()}</span><span>41.20</span></p><span class="c">DuitNow QR ✓</span><span class="c">${T('Points earned: 41')}</span><span class="c">${T('Thank you!')}</span></div>
+    </div>
+    <div class="modal" id="md"><div class="mbox"><h3>${T('Payment')} · RM 41.20</h3>
+      <div class="mopts"><span>💵 ${T('Cash')}</span><span>💳 ${T('Card')}</span><span id="dn">📱 DuitNow QR</span></div>
+      <div class="qr"><svg viewBox="0 0 21 21" id="qrs"></svg><div class="paid" id="pd">✓ ${T('Paid ✓').replace(' ✓', '')}</div></div>
+      <p class="st" id="st">${T('Waiting for payment…')}</p></div></div>
+  </div>`;
+  // a QR-looking pattern
+  let cells = ''; let s = 7;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);
+    const on = f ? (x % 6 === 0 || y % 6 === 0 || (x % 14 >= 2 && x % 14 <= 4 && y % 14 >= 2 && y % 14 <= 4)) && !(x === 6 && y > 6) : rnd() > 0.52;
+    if (on && !(f && ((x > 0 && x < 6 && (y === 1 || y === 5)) || (y > 0 && y < 6 && (x === 1 || x === 5) && x < 7) || (x > 14 && x < 20 && (y === 1 || y === 5)) || (y > 14 && y < 20 && (x === 1 || x === 5))))) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  }
+  $('#qrs').innerHTML = cells;
+  window.frame = (t) => {
+    let sub = 0;
+    scans.forEach(([tt, i], j) => {
+      show($(`#l${j}`), P(t, tt + 100, tt + 400), 0, 30);
+      if (t >= tt + 100) sub += tiles[i][2];
+      $(`#fl${i}`).style.opacity = 1 - P(t, tt, tt + 700) || 0;
+      if (t < tt) $(`#fl${i}`).style.opacity = 0;
+    });
+    let lz = 0; scans.forEach(([tt]) => { lz = Math.max(lz, L(t, tt - 300, tt) * (1 - L(t, tt, tt + 150))); });
+    $('#lz').style.opacity = lz;
+    const lastScan = scans.filter(([tt]) => t >= tt).pop();
+    $('#sc').innerHTML = lastScan ? `${T('Scanned')}: <b>${T(tiles[lastScan[1]][1])}</b>` : T('Scan or search a product');
+    $('#sub').textContent = rm(sub); $('#tot').textContent = rm(sub);
+    const md = P(t, 4500, 4800) * (1 - P(t, 7400, 7700));
+    $('#md').style.opacity = md; $('#md').style.visibility = md ? 'visible' : 'hidden';
+    $('.mbox').style.transform = `scale(${0.92 + 0.08 * md})`;
+    $('#dn').classList.toggle('on', t >= 5200);
+    $('.qr').style.opacity = P(t, 5200, 5500);
+    const paid = P(t, 6600, 6900); $('#pd').style.opacity = paid; $('#pd').style.transform = `scale(${0.8 + 0.2 * paid})`;
+    $('#st').textContent = t >= 6600 ? T('Printing receipt…') : T('Waiting for payment…');
+    $('#st').style.color = t >= 6600 ? '#16a34a' : '';
+    const rc = P(t, 7600, 8800);
+    $('#rc').style.clipPath = `polygon(0 0,100% 0,100% ${rc * 100}%,0 ${rc * 100}%)`;
+    $('#rc').style.transform = `translateY(${-20 + rc * 40}px)`;
+    $('#pay').style.transform = `scale(${1 - 0.04 * cl(1 - Math.abs(t - 4350) / 150)})`;
+    pointer(t, [[3600, 600, 700], [4300, 1050, 745], [4800, 1050, 745], [5150, 784, 310], [5700, 800, 420], [7400, 760, 600]], [4350, 5150]);
+  };
+}
+
+// ── Shop (phone) ──
+function shop() {
+  document.body.style.background = '#f6f7fb';
+  const items = [['🥫', 'Milo 1kg', 23.5, 22], ['🍚', 'Rice 10kg', 36, 34], ['🛢️', 'Cooking oil 5L', 30.5, 28.9], ['🍞', 'Gardenia bread', 4.8, 4.5], ['🥚', 'Eggs 30', 15.9, 14.8], ['💧', 'Mineral water 1.5L', 2.5, 2.2]];
+  const adds = [[1500, 0], [2300, 2], [3000, 4]];
+  app.innerHTML = `<div class="ph shop">${statusBar(true)}<div class="scr">
+    <div class="top"><div class="lg">M</div><b>Maju Mart</b><div class="cart" id="ct">🛒<u id="cb">0</u></div></div>
+    <div class="sr">🔍 ${T('Search 1,200 products')}</div>
+    <div class="biz"><span>${T('Your business prices are on ✓')}</span><span>${T('Credit RM 8,000')}</span></div>
+    <div class="chips"><span class="on">${T('Popular')}</span><span>${T('Drinks')}</span><span>${T('Groceries')}</span><span>${T('Fresh')}</span></div>
+    <div class="pgrid">${items.map(([e, n, o, p], i) => `<div class="pc" id="pc${i}"><div class="e">${e}</div><b>${T(n)}</b><div class="pr"><span><s>${rm(o)}</s><br><strong>${rm(p)}</strong></span><em class="add" id="ad${i}">${T('Add')}</em></div></div>`).join('')}</div>
+    <div class="dim" id="dm"></div>
+    <div class="sheet" id="sh"><h3>${T('Your cart')}</h3>${adds.map(([, i]) => `<div class="li"><span>${items[i][0]} ${T(items[i][1])} × 1</span><b>${rm(items[i][3])}</b></div>`).join('')}
+      <p style="font-weight:700;margin-top:12px;font-size:14px">${T('Delivery slot')}</p>
+      <div class="slots"><span>${T('Today 4–6pm')}</span><span id="sl">${T('Tomorrow 10–12')}</span><span>${T('Sat 2–4pm')}</span></div>
+      <div class="pts"><span>⭐ ${T('Use 120 points')}</span><span id="pt">−RM 1.20</span></div>
+      <div class="tot"><span>${T('Total')}</span><span id="tt">RM 65.70</span></div>
+      <div class="place" id="pl">${T('Place order')}</div></div>
+    <div class="done-s" id="dn"><div class="ck" id="ck">✓</div><h2>${T('Order #W-5521 placed')}</h2><div class="amt">RM 64.50</div><p id="p1">🚚 ${T('Arriving tomorrow 10am–12pm')}</p><p id="p2">💬 ${T("We'll update you on WhatsApp")}</p></div>
+  </div><i class="fly" id="fly"></i></div>`;
+  window.frame = (t) => {
+    items.forEach((_, i) => show($(`#pc${i}`), P(t, 200 + i * 120, 700 + i * 120), 16));
+    let n = 0;
+    adds.forEach(([tt, i]) => { const on = t >= tt + 100; if (on) n++; const a = $(`#ad${i}`); a.className = on ? 'add in' : 'add'; a.textContent = on ? '✓ 1' : T('Add'); });
+    $('#cb').textContent = n;
+    let bump = 0; adds.forEach(([tt]) => { bump = Math.max(bump, 1 - Math.abs(t - tt - 650) / 200); });
+    $('#ct').style.transform = `scale(${1 + 0.3 * cl(bump)})`;
+    // the dot that flies to the cart
+    const fly = $('#fly'); fly.style.opacity = 0;
+    adds.forEach(([tt, i]) => {
+      const k = L(t, tt + 50, tt + 650); if (k <= 0 || k >= 1) return;
+      const a = $(`#ad${i}`).getBoundingClientRect(); const c = $('#ct').getBoundingClientRect();
+      const e = ease(k);
+      fly.style.opacity = 1; fly.style.left = lerp(a.left + a.width / 2, c.left + 12, e) - 7 + 'px'; fly.style.top = lerp(a.top, c.top + 10, e) - 7 - Math.sin(k * Math.PI) * 60 + 'px';
+    });
+    const sh = P(t, 4100, 4550) * (1 - P(t, 7000, 7300));
+    $('#sh').style.transform = `translateY(${(1 - sh) * 105}%)`; $('#dm').style.opacity = sh;
+    $('#sl').classList.toggle('on', t >= 5300);
+    const usePts = t >= 6000; $('#pt').style.textDecoration = usePts ? '' : 'line-through'; $('#pt').style.opacity = usePts ? 1 : 0.5;
+    $('#tt').textContent = usePts ? 'RM 64.50' : 'RM 65.70';
+    $('#pl').style.transform = `scale(${1 - 0.04 * cl(1 - Math.abs(t - 6700) / 150)})`;
+    const dn = P(t, 6950, 7350); $('#dn').style.opacity = dn; $('#dn').style.visibility = dn ? 'visible' : 'hidden';
+    $('#ck').style.transform = `scale(${P(t, 7100, 7600)})`;
+    show($('#p1'), P(t, 7600, 8000), 10); show($('#p2'), P(t, 7850, 8250), 10);
+    const a0 = $('#ad0').getBoundingClientRect(), a2 = $('#ad2').getBoundingClientRect(), a4 = $('#ad4').getBoundingClientRect(), c = $('#ct').getBoundingClientRect();
+    pointer(t, [[1000, a0.left + 20, a0.top + 12], [2200, a2.left + 20, a2.top + 12], [2900, a4.left + 20, a4.top + 12], [3800, c.left + 14, c.top + 16], [5200, 195, 660], [5900, 330, 713], [6600, 195, 798]], [1500, 2300, 3000, 3900, 5300, 6000, 6700], { finger: true, dark: true });
+  };
+}
+
+// ── WhatsApp (phone) ──
+function wa() {
+  document.body.style.background = '#0b141a';
+  const M = [
+    [600, 'in', `${T('Boss, need 2 ctn Milo + 1 ctn oil tomorrow')}`, '10:31'],
+    [2000, 'out', `<b>${T('✅ Order #24118 confirmed')}</b><br>${T('2 ctn Milo 1kg, 1 ctn cooking oil 5L')}<br>RM 1,053.00 · ${T('Delivery tomorrow 10am–12pm')}`, '10:31'],
+    [3300, 'out', `<div class="doc"><u>PDF</u><span><b>INV-24118.pdf</b><br><small style="color:#a7bdb6">${T('Signed invoice')} · 82 kB</small></span></div>`, '11:02'],
+    [4500, 'out', `${T('🚚 On the way! Driver Hafiz, arriving about 11:20')}<span class="wbtn">📍 ${T('Track delivery')}</span>`, '11:05'],
+    [5900, 'out', `${T('🧾 December statement: RM 1,053.00 due 31 Dec')}<span class="wbtn">💳 ${T('Pay with DuitNow')}</span>`, '11:40'],
+    [7100, 'in', T('Paid, thanks 👍'), '11:43'],
+    [7900, 'out', T('🙏 Payment received: RM 1,053.00. Thank you!'), '11:43'],
+  ];
+  app.innerHTML = `<div class="ph wa">${statusBar()}<div class="scr">
+    <div class="wh"><b style="font-size:22px;color:#8696a0">‹</b><img src="${LOGO}"><div><b>Maju Jaya Distributors ✅</b><small>${T('Business account')}</small></div></div>
+    <div class="bg"><div class="msgs" id="ms"><span class="day">${T('TODAY')}</span>
+      ${M.map(([, w, h, tm], i) => `<div class="m ${w}" id="m${i}">${h}<sub>${tm}${w === 'out' ? ' <i>✓✓</i>' : ''}</sub></div>`).join('')}
+      <div class="typing" id="ty"><i></i><i></i><i></i></div></div></div>
+    <div class="inp"><span>${T('Message')}</span><i>🎤</i></div>
+  </div></div>`;
+  const hs = M.map((_, i) => $(`#m${i}`).offsetHeight);
+  window.frame = (t) => {
+    M.forEach(([tt], i) => {
+      const el = $(`#m${i}`); const k = P(t, tt, tt + 350);
+      el.style.maxHeight = `${hs[i] * k}px`; el.style.opacity = k; el.style.marginBottom = `${(k - 1) * 6}px`;
+      el.style.transform = `scale(${0.9 + 0.1 * k})`; el.style.transformOrigin = M[i][1] === 'out' ? '100% 100%' : '0 100%';
+      el.style.padding = k ? '' : '0 10px';
+    });
+    // typing before each reply
+    let ty = 0; M.forEach(([tt, w]) => { if (w === 'out') ty = Math.max(ty, L(t, tt - 700, tt - 600) * (1 - L(t, tt - 60, tt))); });
+    const tyEl = $('#ty'); tyEl.style.display = ty > 0 ? 'flex' : 'none'; tyEl.style.opacity = ty;
+    $$('#ty i').forEach((d, i) => { d.style.transform = `translateY(${-3 * Math.max(0, Math.sin(t / 130 - i * 0.9))}px)`; });
+    const last = M.filter(([tt]) => t >= tt).length; $$('.m sub i').forEach((x, j) => { x.style.color = '#53bdeb'; });
+    pointer(t, [[4700, 270, 680], [5700, 270, 690]], [], { finger: true });
+  };
+}
+
+({ erp, sales, pos, shop, wa })[SCENE]();
+// Fade in at the start and out at the end, so the loop is smooth.
+const f0 = window.frame;
+window.frame = (t) => { f0(t); app.style.opacity = Math.min(P(t, 0, 350), 1 - P(t, D - 450, D)); };
+window.SCENE_MS = D;
+window.frame(0);
+document.fonts.ready.then(() => { document.body.dataset.ready = 1; });
+})();
+</script></body></html>
