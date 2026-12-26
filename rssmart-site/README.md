@@ -31,3 +31,23 @@ off for people who ask their device for reduced motion.
   the domain registrar to the two Cloudflare gives, then run the deploy with
   `CF_DOMAINS=rssmart.org,www.rssmart.org`: it attaches both names to the
   Worker and Cloudflare issues the HTTPS certificate.
+
+## Demo requests
+
+- The contact form posts to `/api/demo` (code: `worker/api.js`). Each request is
+  saved in the Cloudflare D1 database **rssmart-site** (table `leads`).
+- **Spam:** a hidden honeypot field, Cloudflare Turnstile (invisible for most
+  people), and at most 5 requests an hour from one address. If Turnstile cannot
+  load in a visitor's browser, the request is still saved (at most 2 an hour)
+  and marked **Not verified**.
+- **Your list:** `/leads` (password = the Worker secret `LEADS_PASSWORD`). Each
+  request has WhatsApp and Call buttons, a status (New, Contacted, Demo booked,
+  Signed up, Not interested) and your notes.
+- **Telegram alert (optional):** make a bot with @BotFather, send your bot
+  "hi", then deploy with `TELEGRAM_BOT_TOKEN=<token>` (or the repository secret
+  `RSSMART_TELEGRAM_BOT_TOKEN`): the deploy finds your chat and saves both.
+- **Email alert (later):** once rssmart.org is on Cloudflare with Email
+  Routing, add a `send_email` binding `EMAIL` and the secrets `NOTIFY_EMAIL`,
+  `FROM_EMAIL`.
+- To change the password: deploy with `LEADS_PASSWORD=<new>` (or set the
+  repository secret `RSSMART_LEADS_PASSWORD`).

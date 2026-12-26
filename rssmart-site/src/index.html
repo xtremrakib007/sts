@@ -334,19 +334,38 @@
         <!--if:address--><li><span>Based in</span>{{ADDRESS}}</li><!--/if-->
       </ul>
     </div>
-    <form class="form" id="demo" data-email="{{EMAIL}}" data-wa="{{WHATSAPP}}">
-      <label>Your name<input name="name" required maxlength="80" autocomplete="name"></label>
-      <label>Company<input name="company" required maxlength="100" autocomplete="organization"></label>
-      <label>Phone or WhatsApp<input name="phone" required maxlength="30" autocomplete="tel" inputmode="tel"></label>
-      <label>What would you like to see?
-        <select name="interest">
-          <option>Everything</option><option>RsSmart Sales</option><option>RsSmart ERP</option><option>RsSmart POS</option><option>RsSmart Website</option><option>WhatsApp Automation</option>
-        </select>
-      </label>
+    <form class="form" id="demo" data-email="{{EMAIL}}" data-wa="{{WHATSAPP}}" novalidate>
+      <div class="row2">
+        <label>Your name<input name="name" required minlength="2" maxlength="80" autocomplete="name"></label>
+        <label>Company<input name="company" required minlength="2" maxlength="100" autocomplete="organization"></label>
+      </div>
+      <div class="row2">
+        <label>Phone or WhatsApp<input name="phone" required maxlength="30" autocomplete="tel" inputmode="tel" placeholder="012-345 6789"></label>
+        <label>Email <small>(optional)</small><input name="email" type="email" maxlength="120" autocomplete="email"></label>
+      </div>
+      <div class="row2">
+        <label>What would you like to see?
+          <select name="interest">
+            <option>Everything</option><option>RsSmart Sales</option><option>RsSmart ERP</option><option>RsSmart POS</option><option>RsSmart Website</option><option>WhatsApp Automation</option>
+          </select>
+        </label>
+        <label>How many staff?
+          <select name="staff"><option value="">Choose</option><option>1–5</option><option>6–20</option><option>21–50</option><option>51–200</option><option>200+</option></select>
+        </label>
+      </div>
       <label>Anything else? <small>(optional)</small><textarea name="note" rows="3" maxlength="500"></textarea></label>
+      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+      <div class="ts" id="ts"></div>
+      <p class="form-err" id="formErr" role="alert"></p>
       <button class="btn" type="submit">Request a demo</button>
-      <p class="small" id="formNote">This opens your email<span class="wa-only"> or WhatsApp</span> with your details filled in.</p>
+      <p class="small" id="formNote">We reply within one working day, usually on WhatsApp.</p>
     </form>
+    <div class="form done" id="demoDone" hidden tabindex="-1">
+      <div class="tick" aria-hidden="true">✓</div>
+      <h3>Thank you, <span id="doneName"></span>!</h3>
+      <p>Your request is in. We will WhatsApp or call you within one working day to set up your demo.</p>
+      <!--if:whatsapp--><a class="btn" href="https://wa.me/{{WHATSAPP}}" target="_blank" rel="noopener">Chat with us now on WhatsApp</a><!--/if-->
+    </div>
   </div>
 </section>
 </main>

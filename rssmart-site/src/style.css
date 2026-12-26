@@ -470,3 +470,17 @@ details p{color:var(--ink2);margin:0 0 16px}
   .menu-btn[aria-expanded="true"]{background:rgba(163,230,53,.15)}
 }
 @keyframes menuIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+/* Demo request form */
+.form .row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.form .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.form-err{color:#dc2626;font-size:14px;font-weight:600;margin:0;min-height:0}
+.form-err:empty{display:none}
+.form button[disabled]{opacity:.7;cursor:wait}
+.form .ts:empty{display:none}
+.form.done{text-align:center;place-items:center;padding:40px 28px;outline:none}
+.form.done .tick{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:32px;font-weight:900;color:#fff;background:linear-gradient(135deg,#84cc16,#0ea5e9);box-shadow:0 10px 30px -8px rgba(132,204,22,.6);animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.form.done h3{margin:6px 0 0;font-size:22px}.form.done p{margin:0;color:var(--ink2)}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
+@media (max-width:560px){.form .row2{grid-template-columns:1fr}}
+.form[hidden]{display:none}
