@@ -16,7 +16,7 @@ test('the website builds with every placeholder filled and the sign-up prices', 
     assert.match(html, new RegExp(`RM ${prices.products[id].prices.MYR.month}<`), id);
   }
   assert.match(html, /RS SMART SOLUTIONS/);
-  for (const f of ['style.css', 'site.js', 'favicon.svg', 'privacy.html', 'robots.txt', 'sitemap.xml']) assert.ok(fs.existsSync(path.join(out, f)), f);
+  for (const f of ['style.css', 'site.js', 'favicon.ico', 'apple-touch-icon.png', 'img/logo-96.png', 'img/og.jpg', 'privacy.html', 'robots.txt', 'sitemap.xml']) assert.ok(fs.existsSync(path.join(out, f)), f);
   const all5 = site.pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']);
   assert.equal(all5.net, all5.list * (1 - prices.bundles['5'] / 100), 'bundle discount as on the sign-up page');
 });
