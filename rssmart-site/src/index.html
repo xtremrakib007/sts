@@ -68,22 +68,17 @@
         <li>Take one product or all five</li>
       </ul>
     </div>
-    <div class="mock" aria-hidden="true">
-      <div class="mock-bar"><i></i><i></i><i></i><span>RsSmart ERP · Today</span><span class="live">Live</span></div>
-      <div class="mock-body">
-        <div class="kpis">
-          <div><b data-live="sales">RM 48,210</b><small>Sales today</small></div>
-          <div><b data-live="orders">126</b><small>Orders</small></div>
-          <div><b data-live="ontime">98%</b><small>Delivered on time</small></div>
-        </div>
-        <div class="chart"><span style="--h:42%"></span><span style="--h:58%"></span><span style="--h:51%"></span><span style="--h:73%"></span><span style="--h:66%"></span><span style="--h:88%"></span><span style="--h:79%"></span></div>
+    <div class="dev3d" aria-hidden="true">
+      <canvas class="globe"></canvas>
+      <div class="d3">
+        <div class="laptop"><div class="lid"><i class="cam"></i><video muted playsinline loop preload="none" poster="/video/erp-{{VLANG}}.webp" data-src="/video/erp-{{VLANG}}.mp4"></video><i class="glare"></i></div><div class="base"><i></i></div></div>
+        <div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/sales-{{VLANG}}.webp" data-src="/video/sales-{{VLANG}}.mp4"></video><i class="glare"></i></div>
         <div class="feed" id="feed">
           <p><em class="g">●</em> New order from <b>Kedai Maju</b> via WhatsApp</p>
           <p><em class="b">●</em> Rep Aiman collected <b>RM 1,250</b> at Mini Mart Jaya</p>
           <p><em class="a">●</em> POS Ipoh: low stock on <b>Milo 1kg</b></p>
         </div>
       </div>
-      <div class="phone"><div class="ph-top">RsSmart Sales</div><div class="ph-row"><b>Today's route</b><small>12 outlets</small></div><div class="ph-row"><b>Orders</b><small>9 taken</small></div><div class="ph-row"><b>Collected</b><small>RM 3,480</small></div><div class="ph-btn">＋ New order</div></div>
     </div>
   </div>
 </section>
@@ -119,49 +114,23 @@
     <div class="stage">
       <div class="scene active" id="sc-sales" role="tabpanel" aria-labelledby="tb-sales">
         <div class="scene-text"><h3>RsSmart Sales</h3><p>Today's route on the map. The rep checks in at each outlet, takes the order at that customer's prices, collects payment and moves on — even without signal.</p><ul><li>GPS check-in with photo</li><li>Orders and collections in seconds</li><li>Syncs when back online</li></ul></div>
-        <div class="scene-art map" aria-hidden="true">
-          <svg viewBox="0 0 400 260" class="roads" preserveAspectRatio="none"><path d="M0 70 H400 M0 190 H400 M90 0 V260 M300 0 V260 M0 260 L400 0" /></svg>
-          <svg viewBox="0 0 400 260" class="route" preserveAspectRatio="none"><path id="routePath" d="M40 220 C 90 220, 90 190, 140 180 S 210 120, 250 120 S 330 80, 350 40" /></svg>
-          <span class="pin" style="left:10%;top:84.6%">1</span><span class="pin" style="left:35%;top:69%">2</span><span class="pin" style="left:62.5%;top:46%">3</span><span class="pin" style="left:87.5%;top:15%">4</span>
-          <span class="van">🚚</span>
-          <div class="map-card"><b>Mini Mart Jaya</b><small>Order RM 1,250 · Collected ✓</small></div>
-        </div>
+        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/sales-{{VLANG}}.webp" data-src="/video/sales-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
       </div>
       <div class="scene" id="sc-erp" role="tabpanel" aria-labelledby="tb-erp" hidden>
         <div class="scene-text"><h3>RsSmart ERP</h3><p>Orders become invoices with the right prices, credit is checked, and big discounts wait for a manager's approval — all logged.</p><ul><li>Credit control and approvals</li><li>Stock by warehouse, batch and expiry</li><li>Accounts and month-end close</li></ul></div>
-        <div class="scene-art invoice" aria-hidden="true">
-          <div class="inv"><div class="inv-h"><b>INVOICE</b><small>INV-24118 · Kedai Maju</small></div>
-            <p class="ln"><span>Milo 1kg × 24</span><b>RM 528.00</b></p><p class="ln"><span>Cooking oil 5L × 10</span><b>RM 289.00</b></p><p class="ln"><span>Sugar 1kg × 50</span><b>RM 140.00</b></p><p class="ln"><span>Mineral water × 30</span><b>RM 96.00</b></p>
-            <p class="tot"><span>Total</span><b>RM 1,053.00</b></p><span class="stamp">APPROVED</span></div>
-          <div class="stock"><small>Stock · Ipoh warehouse</small><p><span>Milo 1kg</span><i style="--w:72%"></i></p><p><span>Cooking oil</span><i style="--w:38%"></i></p><p><span>Sugar 1kg</span><i style="--w:88%"></i></p></div>
-        </div>
+        <div class="scene-art dev laptop-art" aria-hidden="true"><div class="d3"><div class="laptop"><div class="lid"><i class="cam"></i><video muted playsinline loop preload="none" poster="/video/erp-{{VLANG}}.webp" data-src="/video/erp-{{VLANG}}.mp4"></video><i class="glare"></i></div><div class="base"><i></i></div></div></div></div>
       </div>
       <div class="scene" id="sc-pos" role="tabpanel" aria-labelledby="tb-pos" hidden>
         <div class="scene-text"><h3>RsSmart POS</h3><p>Scan, pay, print. The counter sells from the same stock as your warehouse and vans, so nothing is sold twice.</p><ul><li>Barcode scanner and receipt printer</li><li>Cash, card, DuitNow QR, store credit</li><li>Loyalty points and layby</li></ul></div>
-        <div class="scene-art pos" aria-hidden="true">
-          <div class="scanner"><div class="code"></div><i class="laser"></i></div>
-          <div class="receipt"><div class="paper"><b>RS MART · IPOH</b><small>Receipt #8841</small><p><span>Milo 1kg</span><span>21.90</span></p><p><span>Bread</span><span>4.50</span></p><p><span>Eggs 30</span><span>14.80</span></p><p class="rt"><span>TOTAL</span><span>RM 41.20</span></p><small>Paid · DuitNow QR ✓</small><small>Thank you!</small></div></div>
-        </div>
+        <div class="scene-art dev tablet-art" aria-hidden="true"><div class="d3"><div class="tablet"><video muted playsinline loop preload="none" poster="/video/pos-{{VLANG}}.webp" data-src="/video/pos-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
       </div>
       <div class="scene" id="sc-shop" role="tabpanel" aria-labelledby="tb-shop" hidden>
         <div class="scene-text"><h3>RsSmart Website</h3><p>Your customers order from your own online shop, on your domain, at their own prices. Orders land straight in the ERP.</p><ul><li>Quick reorder and order by photo</li><li>Delivery slots and vouchers</li><li>Business credit and statements</li></ul></div>
-        <div class="scene-art shop" aria-hidden="true">
-          <div class="browser"><div class="b-bar"><i></i><i></i><i></i><span>yourshop.com</span><em class="cart">🛒<b>0</b></em></div>
-            <div class="grid4"><div class="prod"><span>🥫</span><b>RM 21.90</b></div><div class="prod hot"><span>🧃</span><b>RM 12.50</b></div><div class="prod"><span>🍚</span><b>RM 34.00</b></div><div class="prod hot2"><span>🧴</span><b>RM 28.90</b></div></div>
-            <span class="fly">●</span><span class="fly f2">●</span></div>
-        </div>
+        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/shop-{{VLANG}}.webp" data-src="/video/shop-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
       </div>
       <div class="scene" id="sc-wa" role="tabpanel" aria-labelledby="tb-wa" hidden>
         <div class="scene-text"><h3>WhatsApp Automation</h3><p>Customers get confirmations, delivery updates, statements and gentle payment reminders on WhatsApp — automatically, from your business number.</p><ul><li>Order and delivery updates</li><li>Payment reminders and statements</li><li>One shared inbox for your team</li></ul></div>
-        <div class="scene-art wa" aria-hidden="true">
-          <div class="chat"><div class="c-top">🟢 Kedai Maju</div>
-            <p class="msg in">Boss, need 2 ctn Milo tomorrow</p>
-            <p class="msg out">✅ Order #24118 confirmed. Delivery tomorrow 10am–12pm.</p>
-            <p class="msg out">🚚 Your order is on the way. Driver: Hafiz.</p>
-            <p class="msg out">🧾 Signed invoice INV-24118 attached.</p>
-            <p class="msg in">Thanks! 👍</p>
-            <p class="typing"><i></i><i></i><i></i></p></div>
-        </div>
+        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/wa-{{VLANG}}.webp" data-src="/video/wa-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
       </div>
     </div>
   </div>

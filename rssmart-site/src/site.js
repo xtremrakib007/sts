@@ -88,26 +88,12 @@
       () => `<em class="g">●</em> <b>${pick(shops)}</b> ordered on the website`,
       () => `<em class="b">●</em> Invoice signed and sent to <b>${pick(shops)}</b>`,
     ];
-    const kSales = $('[data-live="sales"]');
-    const kOrders = $('[data-live="orders"]');
-    let sales = 48210;
-    let orders = 126;
-    const bars = $$('.chart span');
-    const bump = (el) => { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); };
     setInterval(() => {
       if (document.hidden) return;
       const p = document.createElement('p');
       p.innerHTML = pick(events)();
       feed.prepend(p);
       while (feed.children.length > 3) feed.lastElementChild.remove();
-      sales += 80 + Math.round(Math.random() * 900);
-      orders += 1;
-      kSales.textContent = rm(sales);
-      kOrders.textContent = String(orders);
-      bump(kSales); bump(kOrders);
-      const last = bars[bars.length - 1];
-      last.style.setProperty('--h', `${Math.min(96, parseFloat(getComputedStyle(last).getPropertyValue('--h')) + 2 + Math.random() * 4)}%`);
-      if (parseFloat(last.style.getPropertyValue('--h')) > 94) bars.forEach((b, i) => b.style.setProperty('--h', `${35 + Math.random() * 45 + i * 3}%`));
     }, 2600);
   }
 
@@ -129,36 +115,89 @@
     }, 3200);
   }
 
+  // ── App videos: load when near the screen, play only while seen ──
+  const vids = $$('video[data-src]');
+  // MP4 (H.264) where the browser plays it, else the WebM copy (Chromium on Linux)
+  const mp4 = document.createElement('video').canPlayType('video/mp4; codecs="avc1.4d401f"') !== '';
+  const load = (v) => { if (!v.getAttribute('src')) v.src = mp4 ? v.dataset.src : v.dataset.src.replace(/\.mp4$/, '.webm'); };
+  const playFrom = (box) => { if (calm) return; $$('video', box).forEach((v) => { load(v); try { v.currentTime = 0; } catch { /* not loaded yet */ } v.play().catch(() => {}); }); };
+  if (!calm && 'IntersectionObserver' in window) {
+    const vo = new IntersectionObserver((es) => es.forEach((e) => {
+      const v = e.target;
+      if (e.isIntersecting && !document.hidden) { load(v); v.play().catch(() => {}); } else v.pause();
+    }), { rootMargin: '150px 0px' });
+    vids.forEach((v) => vo.observe(v));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) vids.forEach((v) => v.pause()); });
+  }
+
+  // ── 3D: devices tilt toward the pointer and turn as the page scrolls ──
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const tilt3d = (zone, target, max = 10) => {
+    if (!zone || !target || calm) return;
+    let rx = 0, ry = 0, sx = 0, raf = 0;
+    const apply = () => { raf = 0; target.style.setProperty('--rx', `${(rx + sx).toFixed(2)}deg`); target.style.setProperty('--ry', `${ry.toFixed(2)}deg`); target.style.setProperty('--gx', `${(ry * 3).toFixed(1)}`); };
+    const ask = () => { if (!raf) raf = requestAnimationFrame(apply); };
+    if (fine) {
+      zone.addEventListener('pointermove', (e) => { const r = zone.getBoundingClientRect(); ry = ((e.clientX - r.left) / r.width - 0.5) * max * 1.6; rx = -((e.clientY - r.top) / r.height - 0.5) * max; ask(); });
+      zone.addEventListener('pointerleave', () => { rx = 0; ry = 0; ask(); });
+    }
+    addEventListener('scroll', () => { const r = zone.getBoundingClientRect(); sx = Math.max(-1, Math.min(1, (r.top + r.height / 2 - innerHeight / 2) / innerHeight)) * -8; ask(); }, { passive: true });
+  };
+  tilt3d($('.hero'), $('.dev3d .d3'), 9);
+  tilt3d($('.stage'), $('.stage'), 7);
+
+  // ── A globe of dots behind the hero devices: the business, connected ──
+  const globe = $('.globe');
+  if (globe && globe.getContext) {
+    const g = globe.getContext('2d');
+    const N = 700, pts = [];
+    for (let i = 0; i < N; i++) { const y = 1 - (i / (N - 1)) * 2; const r = Math.sqrt(1 - y * y); const th = i * 2.399963; pts.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
+    const arcs = Array.from({ length: 7 }, (_, i) => ({ a: (i * 97) % N, b: (i * 211 + 350) % N, t0: i * 900 }));
+    let W = 0, H = 0, R = 0, seen = true;
+    const size = () => { const d = Math.min(devicePixelRatio || 1, 2); W = globe.clientWidth; H = globe.clientHeight; globe.width = W * d; globe.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); R = Math.min(W, H) * 0.42; };
+    const proj = ([x, y, z], rot) => { const c = Math.cos(rot), s2 = Math.sin(rot); const X = x * c - z * s2, Z = x * s2 + z * c; const tl = 0.35, Y = y * Math.cos(tl) - Z * Math.sin(tl), Z2 = y * Math.sin(tl) + Z * Math.cos(tl); return [W * 0.56 + X * R, H * 0.5 + Y * R, Z2]; };
+    const draw = (now) => {
+      const rot = now / 9000;
+      g.clearRect(0, 0, W, H);
+      for (const p of pts) { const [x, y, z] = proj(p, rot); if (z < -0.15) continue; const k = (z + 0.15) / 1.15; g.fillStyle = `rgba(${z > 0.55 ? '190,242,100' : '125,211,252'},${0.12 + k * 0.55})`; g.beginPath(); g.arc(x, y, 0.6 + k * 1.3, 0, 6.283); g.fill(); }
+      // orders travelling between places
+      for (const a of arcs) {
+        const k = ((now + a.t0) % 6300) / 6300; const pa = proj(pts[a.a], rot), pb = proj(pts[a.b], rot);
+        if (pa[2] < 0 || pb[2] < 0) continue;
+        const mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2 - R * 0.35;
+        g.strokeStyle = 'rgba(163,230,53,.35)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(pa[0], pa[1]); g.quadraticCurveTo(mx, my, pb[0], pb[1]); g.stroke();
+        const u = Math.min(1, k * 1.4), x = (1 - u) * (1 - u) * pa[0] + 2 * (1 - u) * u * mx + u * u * pb[0], y = (1 - u) * (1 - u) * pa[1] + 2 * (1 - u) * u * my + u * u * pb[1];
+        g.fillStyle = '#d9f99d'; g.shadowColor = '#a3e635'; g.shadowBlur = 12; g.beginPath(); g.arc(x, y, 2.6, 0, 6.283); g.fill(); g.shadowBlur = 0;
+      }
+    };
+    size(); addEventListener('resize', size);
+    if (calm) draw(0); else {
+      new IntersectionObserver((es) => { seen = es[0].isIntersecting; }).observe(globe);
+      const loopG = (now) => { if (seen && !document.hidden) draw(now); requestAnimationFrame(loopG); };
+      requestAnimationFrame(loopG);
+    }
+  }
+
+  // ── Photos: 3D tilt and a light that follows the pointer ──
+  if (!calm && fine) {
+    $$('.ph').forEach((ph) => {
+      ph.classList.add('tilt3d');
+      const sh = document.createElement('i'); sh.className = 'shine'; ph.appendChild(sh);
+      ph.addEventListener('pointermove', (e) => {
+        const r = ph.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+        ph.style.transform = `perspective(900px) rotateX(${(-y * 8).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) translateZ(10px)`;
+        ph.style.setProperty('--mx', `${(x + 0.5) * 100}%`); ph.style.setProperty('--my', `${(y + 0.5) * 100}%`);
+      });
+      ph.addEventListener('pointerleave', () => { ph.style.transform = ''; });
+    });
+  }
+
   // See it in action: tabs that move on by themselves
   const tabs = $$('.tabs [role=tab]');
   const tabBar = $('.tabs');
-  const DUR = 6500;
+  const DUR = 10000; // one loop of a product's video
   let current = 0;
   let timer = null;
-  let vanAnim = 0;
-  const runVan = (scene) => {
-    const path = $('#routePath', scene);
-    const van = $('.van', scene);
-    if (!path || !van) return;
-    cancelAnimationFrame(vanAnim);
-    const len = path.getTotalLength();
-    const t0 = performance.now();
-    const step = (t) => {
-      const k = Math.min(1, (t - t0) / 4500);
-      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      const pt = path.getPointAtLength(e * len);
-      van.style.left = `${(pt.x / 400) * 100}%`;
-      van.style.top = `${(pt.y / 260) * 100}%`;
-      if (k < 1) vanAnim = requestAnimationFrame(step);
-    };
-    vanAnim = requestAnimationFrame(step);
-  };
-  const cartCount = (scene) => {
-    const b = $('.cart b', scene);
-    if (!b) return;
-    b.textContent = '0';
-    [2200, 3600].forEach((ms, i) => setTimeout(() => { if (scene.classList.contains('active')) { b.textContent = String(i + 1); const c = b.parentElement; c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); } }, ms));
-  };
   const show = (i, focus) => {
     current = (i + tabs.length) % tabs.length;
     tabs.forEach((t, j) => {
@@ -167,12 +206,12 @@
       t.tabIndex = on ? 0 : -1;
       const sc = document.getElementById(t.getAttribute('aria-controls'));
       sc.hidden = !on;
+      if (!on) $$('video', sc).forEach((v) => v.pause());
       sc.classList.remove('active');
       if (on) {
         void sc.offsetWidth;
         sc.classList.add('active');
-        if (t.dataset.scene === 'sales') runVan(sc);
-        if (t.dataset.scene === 'shop') cartCount(sc);
+        playFrom(sc);
         // restart the tab's progress bar
         const bar = $('i', t); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
       }

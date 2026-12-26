@@ -15,6 +15,31 @@ to any static host). Test: `node --test tests/rssmart-site.test.js`.
 The live dashboard in the hero is sample data, for show. Animations switch
 off for people who ask their device for reduced motion.
 
+## 3D and the app videos
+
+The hero shows a laptop and a phone in 3D playing short app videos. They tilt
+toward the pointer and turn as you scroll. Floating notifications sit in front,
+and a globe of dots turns behind them. "See it in action" plays each product's
+video in its device (laptop, tablet or phone). The photos zoom and pan slowly
+and tilt under the pointer, and sections tip into place as they appear. All
+motion stops for people whose device asks for reduced motion.
+
+The videos are made, not filmed: `video/scenes.html` draws each app screen
+(ERP, Sales, POS, online shop, WhatsApp) at any moment, and
+`node rssmart-site/video/record.js` records it frame by frame (30 fps,
+10 s loops). For each scene, in English and Malay, it writes to
+`src/video/` an MP4 (H.264), a WebM (VP9, for browsers without H.264) and a
+still image shown before playing. In total they take about 5 MB, about
+250 kB per video. The page loads a video only when it comes near the screen
+and pauses it when it leaves. Change a screen in `scenes.html`, then run the
+recorder again.
+
+On Cloudflare the videos are kept in a Workers KV store
+(`rssmart-site-media`) rather than inside the Worker, so the Worker stays
+under its size limit. They are served with byte ranges, which Safari needs.
+The API token needs **Workers KV Storage: Edit** as well as Workers Scripts
+and D1.
+
 ## Bahasa Melayu (/ms/)
 
 `i18n/ms.js` holds the Malay for every line on the home page. The build writes

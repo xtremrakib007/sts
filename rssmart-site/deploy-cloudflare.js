@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Puts the built website (rssmart-site/dist) online as one Cloudflare Worker:
-// every file is packed into the Worker as a module (the site is ~2 MB, well
-// under the Worker size limit), served with its content type, security
-// headers and caching, plus the API in worker/api.js (demo requests, the
-// Demo requests page). It also makes, once, the D1 database "rssmart-site"
+// pages, styles and photos are packed into the Worker as modules (~2 MB, under
+// the Worker size limit); the app videos (/video/*.mp4, .webm) go to a Workers
+// KV store ("rssmart-site-media", only new ones are uploaded) and are served
+// with byte ranges, which Safari needs to play them. Everything gets its
+// content type, security headers and caching, plus the API in worker/api.js
+// (demo requests, the Demo requests page). It also makes, once, the D1 database "rssmart-site"
 // (bound as DB) and the Turnstile spam check, and keeps the Worker's secrets.
 // Optional secrets to set on a deploy (env): LEADS_PASSWORD,
 // TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. Needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and
@@ -14,16 +16,20 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const API = 'https://api.cloudflare.com/client/v4';
 const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID;
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN || 'set-by-proxy';
 const NAME = process.env.CF_WORKER_NAME || 'rssmart-site';
 const DB_NAME = process.env.CF_D1_NAME || 'rssmart-site';
+const KV_NAME = process.env.CF_KV_NAME || 'rssmart-site-media';
+/** Served from the KV store, not packed into the Worker: the videos. */
+const IN_KV = (rel) => /^\/video\/.+\.(mp4|webm)$/.test(rel);
 const SECRETS = ['LEADS_PASSWORD', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'NOTIFY_EMAIL'];
 const DIST = path.join(__dirname, 'dist');
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const TEXT = new Set(['.html', '.css', '.js', '.svg', '.txt', '.xml', '.md']);
 
 function walk(dir, base = '') {
@@ -35,13 +41,18 @@ function walk(dir, base = '') {
 }
 
 /** The Worker: a path → module map, plus headers. */
-function workerSource(files) {
+function workerSource(files, media = []) {
   const imports = files.map((f, i) => `import f${i} from "./${f.mod}";`).join('\n');
   const map = files.map((f, i) => `  ${JSON.stringify(f.rel)}: [f${i}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
+  const big = media.map((f) => `  ${JSON.stringify(f.rel)}: [${JSON.stringify(f.key)}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
   return `${imports}
 import { handleApi } from "./api.js";
 const FILES = {
 ${map}
+};
+// The videos, in the KV store (MEDIA): path → [key, type]
+const MEDIA = {
+${big}
 };
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
@@ -50,6 +61,21 @@ const SECURITY = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Strict-Transport-Security': 'max-age=31536000',
 };
+/** A video from the KV store, whole or the byte range asked for. */
+async function media(request, env, [key, type]) {
+  const buf = env.MEDIA && await env.MEDIA.get(key, { type: 'arrayBuffer', cacheTtl: 86400 });
+  if (!buf) return new Response('Not found', { status: 404 });
+  const size = buf.byteLength;
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=2592000', ...SECURITY };
+  const m = /^bytes=(\\d*)-(\\d*)$/.exec(request.headers.get('Range') || '');
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': \`bytes */\${size}\` } });
+    return new Response(request.method === 'HEAD' ? null : buf.slice(start, end + 1), { status: 206, headers: { ...headers, 'Content-Range': \`bytes \${start}-\${end}/\${size}\`, 'Content-Length': String(end - start + 1) } });
+  }
+  return new Response(request.method === 'HEAD' ? null : buf, { headers: { ...headers, 'Content-Length': String(size) } });
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -58,6 +84,7 @@ export default {
     if (api) return api;
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     let p = decodeURIComponent(url.pathname);
+    if (MEDIA[p]) return media(request, env, MEDIA[p]);
     if (p.endsWith('/')) p += 'index.html';
     if (!p.endsWith('/') && FILES[p + '/index.html']) { url.pathname = p + '/'; return Response.redirect(url.toString(), 301); }
     let hit = FILES[p] || FILES[p + '.html'];
@@ -92,6 +119,25 @@ async function database(schema) {
   return id;
 }
 
+/** The KV store for the videos: found or made; uploads the new ones and drops ones no longer used. */
+async function mediaStore(media) {
+  const list = await call('GET', `/accounts/${ACCOUNT}/storage/kv/namespaces?per_page=100`);
+  let ns = (list || []).find((n) => n.title === KV_NAME);
+  if (!ns) ns = await call('POST', `/accounts/${ACCOUNT}/storage/kv/namespaces`, { body: JSON.stringify({ title: KV_NAME }), headers: { 'Content-Type': 'application/json' } });
+  const base = `/accounts/${ACCOUNT}/storage/kv/namespaces/${ns.id}`;
+  const have = new Set(((await call('GET', `${base}/keys?limit=1000`)) || []).map((k) => k.name));
+  let sent = 0;
+  for (const f of media) {
+    if (have.has(f.key)) continue;
+    await call('PUT', `${base}/values/${encodeURIComponent(f.key)}`, { body: f.buf, headers: { 'Content-Type': 'application/octet-stream' } });
+    sent++;
+  }
+  const keep = new Set(media.map((f) => f.key));
+  const old = [...have].filter((k) => !keep.has(k));
+  if (old.length) await call('POST', `${base}/bulk/delete`, { body: JSON.stringify(old), headers: { 'Content-Type': 'application/json' } }).catch((e) => console.warn('Old videos not removed:', e.message));
+  return { id: ns.id, sent, removed: old.length };
+}
+
 /** The Turnstile spam check for the demo form: found or made, kept to our hostnames. */
 async function turnstile(hosts) {
   if (process.env.CF_TURNSTILE === '0') return null;
@@ -123,21 +169,26 @@ async function telegramChat(token) {
 async function deploy() {
   if (!ACCOUNT) throw new Error('Set CLOUDFLARE_ACCOUNT_ID');
   if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('Build first: node rssmart-site/build.js');
-  const files = walk(DIST).map((f, i) => {
+  const all = walk(DIST).map((f, i) => {
     const ext = path.extname(f.rel);
-    return { ...f, ext, mod: `f${i}${TEXT.has(ext) ? '.txt' : '.bin'}`, buf: fs.readFileSync(f.full) };
+    const buf = fs.readFileSync(f.full);
+    return { ...f, ext, buf, mod: `f${i}${TEXT.has(ext) ? '.txt' : '.bin'}`, key: `v:${f.rel}:${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16)}` };
   });
+  const files = all.filter((f) => !IN_KV(f.rel));
+  const media = all.filter((f) => IN_KV(f.rel));
   const { SCHEMA } = await import('./worker/api.js');
   const db = await database(SCHEMA);
   const hosts = [`${NAME}.${(await call('GET', `/accounts/${ACCOUNT}/workers/subdomain`)).subdomain}.workers.dev`,
     ...String(process.env.CF_DOMAINS || '').split(',').map((s) => s.trim()).filter(Boolean)];
   const ts = await turnstile(hosts);
+  const store = media.length ? await mediaStore(media) : null;
   const bindings = [{ type: 'd1', name: 'DB', id: db }];
+  if (store) bindings.push({ type: 'kv_namespace', name: 'MEDIA', namespace_id: store.id });
   if (ts) bindings.push({ type: 'plain_text', name: 'TURNSTILE_SITEKEY', text: ts.sitekey });
   const metadata = { main_module: 'worker.js', compatibility_date: '2025-01-01', bindings, keep_bindings: ['secret_text'] };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('worker.js', new Blob([workerSource(files)], { type: 'application/javascript+module' }), 'worker.js');
+  form.append('worker.js', new Blob([workerSource(files, media)], { type: 'application/javascript+module' }), 'worker.js');
   form.append('api.js', new Blob([fs.readFileSync(path.join(__dirname, 'worker', 'api.js'))], { type: 'application/javascript+module' }), 'api.js');
   for (const f of files) {
     form.append(f.mod, new Blob([f.buf], { type: TEXT.has(f.ext) ? 'text/plain' : 'application/octet-stream' }), f.mod);
@@ -164,7 +215,7 @@ async function deploy() {
   }
   const missing = ['LEADS_PASSWORD'].filter((k) => !have.includes(k));
   const notify = have.includes('TELEGRAM_BOT_TOKEN') && have.includes('TELEGRAM_CHAT_ID') ? 'Telegram' : 'none yet';
-  return { files: files.length, bytes: files.reduce((s, f) => s + f.buf.length, 0), url: `https://${NAME}.${sub.subdomain}.workers.dev`, domains,
+  return { files: files.length, videos: media.length, videosUploaded: store ? store.sent : 0, bytes: files.reduce((s, f) => s + f.buf.length, 0), url: `https://${NAME}.${sub.subdomain}.workers.dev`, domains,
     database: db, spamCheck: ts ? 'Turnstile' : 'honeypot + rate limit', secretsSet: have, notifications: notify,
     ...(missing.length ? { warning: `Set ${missing.join(', ')} to open the Demo requests page (/leads).` } : {}) };
 }

@@ -93,7 +93,7 @@ function untranslated(html, L) {
 /** {{PATH}}, {{LOCALE}} and the language switch for English (L null) or language L. */
 function withLang(ctx, L) {
   const other = L ? { href: '/', lang: 'en', name: 'English', label: 'EN' } : { href: `/${LANGS[0].lang}/`, lang: LANGS[0].lang, name: LANGS[0].name, label: LANGS[0].label };
-  return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label } };
+  return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label, VLANG: L && fs.existsSync(path.join(ROOT, 'src', 'video', `erp-${L.lang}.mp4`)) ? L.lang : 'en' } };
 }
 
 function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
