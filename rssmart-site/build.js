@@ -60,8 +60,9 @@ function build(outDir = path.join(ROOT, 'dist')) {
   fs.mkdirSync(outDir, { recursive: true });
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) {
     const src = path.join(ROOT, 'src', f);
-    const text = fs.readFileSync(src, 'utf8');
-    fs.writeFileSync(path.join(outDir, f), f.endsWith('.html') ? render(text, ctx) : text);
+    if (fs.statSync(src).isDirectory()) { fs.cpSync(src, path.join(outDir, f), { recursive: true }); continue; }
+    if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), ctx));
+    else fs.copyFileSync(src, path.join(outDir, f));
   }
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: https://${site.domain}/sitemap.xml\n`);
   fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url><url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);

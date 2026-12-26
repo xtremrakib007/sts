@@ -8,6 +8,7 @@ RsSmart POS, RsSmart Website, WhatsApp Automation).
 - `site.json` — contact details and the sign-up address. Blank ones are hidden.
   Until `signupUrl` is set, the trial buttons go to the contact form.
 - Prices come from `saas/prices.json`, the same file as the sign-up page.
+- `src/img/` — photos from Unsplash (free licence, see `src/img/CREDITS.md`), resized to WebP.
 
 Build: `node rssmart-site/build.js` → `rssmart-site/dist/` (upload that folder
 to any static host). Test: `node --test tests/rssmart-site.test.js`.

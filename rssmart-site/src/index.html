@@ -24,6 +24,7 @@
     <nav aria-label="Main">
       <button class="menu-btn" aria-expanded="false" aria-controls="menu">Menu</button>
       <ul id="menu">
+        <li><a href="#action">See it live</a></li>
         <li><a href="#products">Products</a></li>
         <li><a href="#how">How it works</a></li>
         <li><a href="#pricing">Pricing</a></li>
@@ -37,11 +38,12 @@
 
 <main id="main">
 <section class="hero">
+  <div class="slides" aria-hidden="true"><img src="img/hero-warehouse.webp" alt="" class="on" fetchpriority="high"><img src="img/hero-store.webp" alt="" loading="lazy"><img src="img/hero-truck.webp" alt="" loading="lazy"></div>
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="wrap hero-in">
     <div>
       <p class="eyebrow">For distributors, wholesalers and retailers</p>
-      <h1>Run sales, stock, your shop and WhatsApp from <span>one system</span>.</h1>
+      <h1>Run sales, stock, your shop and WhatsApp from <span class="rot" aria-live="off"><span class="rot-w">one system</span></span>.</h1>
       <p class="lead">RsSmart connects your field reps, office, shop counter and online store to the same stock and the same customers. Orders flow in, invoices go out, and nothing is typed twice.</p>
       <div class="cta">
         <a class="btn" href="{{SIGNUP}}">Start your {{TRIAL}}-day free trial</a>
@@ -86,6 +88,86 @@
     <div class="stat"><b data-count="{{TRIAL}}">{{TRIAL}}</b><small>days free to try</small></div>
     <div class="stat"><b data-count="{{B5}}" data-suffix="%">{{B5}}%</b><small>off when you take all five</small></div>
     <div class="stat"><b data-count="24" data-suffix="/7">24/7</b><small>in the cloud, on any device</small></div>
+  </div>
+</section>
+
+<section id="action" class="sec showcase">
+  <div class="wrap">
+    <p class="eyebrow center">See it in action</p>
+    <h2 class="center">Watch a day in your business</h2>
+    <p class="sub center">Every part moves together. Tap a product to see it work.</p>
+    <div class="tabs" role="tablist" aria-label="Products in action">
+      <button role="tab" aria-selected="true" aria-controls="sc-sales" id="tb-sales" data-scene="sales"><span>📱</span>Sales<i></i></button>
+      <button role="tab" aria-selected="false" aria-controls="sc-erp" id="tb-erp" data-scene="erp" tabindex="-1"><span>🏢</span>ERP<i></i></button>
+      <button role="tab" aria-selected="false" aria-controls="sc-pos" id="tb-pos" data-scene="pos" tabindex="-1"><span>🧾</span>POS<i></i></button>
+      <button role="tab" aria-selected="false" aria-controls="sc-shop" id="tb-shop" data-scene="shop" tabindex="-1"><span>🛒</span>Website<i></i></button>
+      <button role="tab" aria-selected="false" aria-controls="sc-wa" id="tb-wa" data-scene="wa" tabindex="-1"><span>💬</span>WhatsApp<i></i></button>
+    </div>
+    <div class="stage">
+      <div class="scene active" id="sc-sales" role="tabpanel" aria-labelledby="tb-sales">
+        <div class="scene-text"><h3>RsSmart Sales</h3><p>Today's route on the map. The rep checks in at each outlet, takes the order at that customer's prices, collects payment and moves on — even without signal.</p><ul><li>GPS check-in with photo</li><li>Orders and collections in seconds</li><li>Syncs when back online</li></ul></div>
+        <div class="scene-art map" aria-hidden="true">
+          <svg viewBox="0 0 400 260" class="roads" preserveAspectRatio="none"><path d="M0 70 H400 M0 190 H400 M90 0 V260 M300 0 V260 M0 260 L400 0" /></svg>
+          <svg viewBox="0 0 400 260" class="route" preserveAspectRatio="none"><path id="routePath" d="M40 220 C 90 220, 90 190, 140 180 S 210 120, 250 120 S 330 80, 350 40" /></svg>
+          <span class="pin" style="left:10%;top:84.6%">1</span><span class="pin" style="left:35%;top:69%">2</span><span class="pin" style="left:62.5%;top:46%">3</span><span class="pin" style="left:87.5%;top:15%">4</span>
+          <span class="van">🚚</span>
+          <div class="map-card"><b>Mini Mart Jaya</b><small>Order RM 1,250 · Collected ✓</small></div>
+        </div>
+      </div>
+      <div class="scene" id="sc-erp" role="tabpanel" aria-labelledby="tb-erp" hidden>
+        <div class="scene-text"><h3>RsSmart ERP</h3><p>Orders become invoices with the right prices, credit is checked, and big discounts wait for a manager's approval — all logged.</p><ul><li>Credit control and approvals</li><li>Stock by warehouse, batch and expiry</li><li>Accounts and month-end close</li></ul></div>
+        <div class="scene-art invoice" aria-hidden="true">
+          <div class="inv"><div class="inv-h"><b>INVOICE</b><small>INV-24118 · Kedai Maju</small></div>
+            <p class="ln"><span>Milo 1kg × 24</span><b>RM 528.00</b></p><p class="ln"><span>Cooking oil 5L × 10</span><b>RM 289.00</b></p><p class="ln"><span>Sugar 1kg × 50</span><b>RM 140.00</b></p><p class="ln"><span>Mineral water × 30</span><b>RM 96.00</b></p>
+            <p class="tot"><span>Total</span><b>RM 1,053.00</b></p><span class="stamp">APPROVED</span></div>
+          <div class="stock"><small>Stock · Ipoh warehouse</small><p><span>Milo 1kg</span><i style="--w:72%"></i></p><p><span>Cooking oil</span><i style="--w:38%"></i></p><p><span>Sugar 1kg</span><i style="--w:88%"></i></p></div>
+        </div>
+      </div>
+      <div class="scene" id="sc-pos" role="tabpanel" aria-labelledby="tb-pos" hidden>
+        <div class="scene-text"><h3>RsSmart POS</h3><p>Scan, pay, print. The counter sells from the same stock as your warehouse and vans, so nothing is sold twice.</p><ul><li>Barcode scanner and receipt printer</li><li>Cash, card, DuitNow QR, store credit</li><li>Loyalty points and layby</li></ul></div>
+        <div class="scene-art pos" aria-hidden="true">
+          <div class="scanner"><div class="code"></div><i class="laser"></i></div>
+          <div class="receipt"><div class="paper"><b>RS MART · IPOH</b><small>Receipt #8841</small><p><span>Milo 1kg</span><span>21.90</span></p><p><span>Bread</span><span>4.50</span></p><p><span>Eggs 30</span><span>14.80</span></p><p class="rt"><span>TOTAL</span><span>RM 41.20</span></p><small>Paid · DuitNow QR ✓</small><small>Thank you!</small></div></div>
+        </div>
+      </div>
+      <div class="scene" id="sc-shop" role="tabpanel" aria-labelledby="tb-shop" hidden>
+        <div class="scene-text"><h3>RsSmart Website</h3><p>Your customers order from your own online shop, on your domain, at their own prices. Orders land straight in the ERP.</p><ul><li>Quick reorder and order by photo</li><li>Delivery slots and vouchers</li><li>Business credit and statements</li></ul></div>
+        <div class="scene-art shop" aria-hidden="true">
+          <div class="browser"><div class="b-bar"><i></i><i></i><i></i><span>yourshop.com</span><em class="cart">🛒<b>0</b></em></div>
+            <div class="grid4"><div class="prod"><span>🥫</span><b>RM 21.90</b></div><div class="prod hot"><span>🧃</span><b>RM 12.50</b></div><div class="prod"><span>🍚</span><b>RM 34.00</b></div><div class="prod hot2"><span>🧴</span><b>RM 28.90</b></div></div>
+            <span class="fly">●</span><span class="fly f2">●</span></div>
+        </div>
+      </div>
+      <div class="scene" id="sc-wa" role="tabpanel" aria-labelledby="tb-wa" hidden>
+        <div class="scene-text"><h3>WhatsApp Automation</h3><p>Customers get confirmations, delivery updates, statements and gentle payment reminders on WhatsApp — automatically, from your business number.</p><ul><li>Order and delivery updates</li><li>Payment reminders and statements</li><li>One shared inbox for your team</li></ul></div>
+        <div class="scene-art wa" aria-hidden="true">
+          <div class="chat"><div class="c-top">🟢 Kedai Maju</div>
+            <p class="msg in">Boss, need 2 ctn Milo tomorrow</p>
+            <p class="msg out">✅ Order #24118 confirmed. Delivery tomorrow 10am–12pm.</p>
+            <p class="msg out">🚚 Your order is on the way. Driver: Hafiz.</p>
+            <p class="msg out">🧾 Signed invoice INV-24118 attached.</p>
+            <p class="msg in">Thanks! 👍</p>
+            <p class="typing"><i></i><i></i><i></i></p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="where" class="sec photos">
+  <div class="wrap">
+    <p class="eyebrow center">Where RsSmart works</p>
+    <h2 class="center">Made for every part of your business</h2>
+    <p class="sub center">From the warehouse floor to the customer's door, everyone works on the same live numbers.</p>
+    <div class="bento">
+      <a href="#products" class="ph big"><img src="img/warehouse.webp" alt="A busy warehouse with stacked boxes on shelves" loading="lazy"><span><small>RsSmart ERP</small>Warehouse and stock</span></a>
+      <a href="#products" class="ph"><img src="img/road.webp" alt="A delivery rider on the road at night" loading="lazy"><span><small>RsSmart Sales</small>Deliveries on time</span></a>
+      <a href="#products" class="ph"><img src="img/counter.webp" alt="A customer paying at a shop counter with a tablet till" loading="lazy"><span><small>RsSmart POS</small>Fast at the counter</span></a>
+      <a href="#products" class="ph"><img src="img/retail.webp" alt="Supermarket aisles full of products" loading="lazy"><span><small>RsSmart Website</small>Shelves always stocked</span></a>
+      <a href="#products" class="ph"><img src="img/parcels.webp" alt="Parcels ready to ship" loading="lazy"><span><small>WhatsApp Automation</small>Customers kept informed</span></a>
+      <a href="#products" class="ph wide"><img src="img/hero-truck.webp" alt="A lorry on a country road" loading="lazy"><span><small>RsSmart Sales</small>Van stock on the road</span></a>
+      <a href="#contact" class="ph wide"><img src="img/office.webp" alt="Two colleagues celebrating at an office desk" loading="lazy"><span><small>Management</small>Decisions with live numbers</span></a>
+    </div>
   </div>
 </section>
 
