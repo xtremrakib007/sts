@@ -9,10 +9,15 @@
   const btn = $('.menu-btn');
   const menu = $('#menu');
   btn?.addEventListener('click', () => {
-    const open = menu.classList.toggle('open');
-    btn.setAttribute('aria-expanded', String(open));
+    setMenu(!menu.classList.contains('open'));
   });
-  $$('#menu a').forEach((a) => a.addEventListener('click', () => { menu.classList.remove('open'); btn?.setAttribute('aria-expanded', 'false'); }));
+  function setMenu(open) {
+    menu.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.innerHTML = open ? '<span aria-hidden="true">✕</span> <span>Close</span>' : '<span aria-hidden="true">☰</span> <span>Menu</span>';
+  }
+  $$('#menu a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu?.classList.contains('open')) setMenu(false); });
 
   // Header shadow and reading progress
   const nav = $('.nav');
