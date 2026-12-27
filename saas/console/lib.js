@@ -60,6 +60,9 @@
         warning: s.warning || '',
         // A failed subscription payment, as the company's admins see it (the platform's note).
         payNote: (s.plan && s.plan.message) || '',
+        // For the welcome and payment messages (welcome, reminder).
+        email: (t.contact || {}).email || '', phone: (t.contact || {}).phone || '', payUrl: plan.payUrl || '',
+        tenant: own ? t : { ...t, plan: { ...plan, ...(s.plan && s.plan.dueDate ? { dueDate: s.plan.dueDate } : {}) } },
       };
     }).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
   }
@@ -160,6 +163,8 @@
       }
       const email = String(v.email || '').trim();
       if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Check the email address'); out.email = email; }
+      const phone = String(v.phone || '').trim();
+      if (phone) { if (!/^\+?[\d\s()-]{8,20}$/.test(phone)) throw new Error('Mobile like 012-345 6789'); out.phone = phone; }
       if (v.due) { if (!DATE.test(v.due)) throw new Error('First payment due like 2027-01-10'); out.due = v.due; }
       return out;
     }
@@ -193,10 +198,110 @@
     if (!m) return null;
     const q = new URLSearchParams((m[1] || '').replace(/\+/g, '%2B'));
     const out = {};
-    for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'due']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
+    for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'phone', 'due']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
     const lead = Number(q.get('lead'));
     if (Number.isInteger(lead) && lead > 0) out.lead = lead;
     return out;
+  }
+
+  // ───────── Messages to a company's owner: welcome, and before a payment ─────────
+  // Written here, sent by you: the console opens WhatsApp or your email with the
+  // text filled in (waLink, mailLink). English or Bahasa Melayu.
+  const COUNTRY_CODE = { MY: '6', BD: '88', IN: '91', SG: '65', NP: '977', PK: '92', TH: '66' };
+  const MS_MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+  const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const longDate = (d, lang) => { if (!DATE.test(d || '')) return d || ''; const [y, m, day] = d.split('-').map(Number); return `${day} ${(lang === 'ms' ? MS_MONTHS : EN_MONTHS)[m - 1]} ${y}`; };
+  const daysTo = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5);
+  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  /** A company's Sales App address (its own Firebase Hosting). */
+  const appUrl = (t) => { const pid = ((t.firebase || {}).app || {}).projectId; return pid ? `https://${pid}.web.app` : ''; };
+  const langOf = (t, lang) => (lang === 'ms' || lang === 'en' ? lang : (t.locale || {}).language === 'ms' ? 'ms' : 'en');
+
+  /** The welcome message, once its system is ready. o: { lang, apkUrl, helpUrl } → { subject, text } */
+  function welcome(t, o = {}) {
+    const lang = langOf(t, o.lang);
+    const c = t.company || {};
+    const url = appUrl(t);
+    const due = (t.plan || {}).dueDate || '';
+    const help = o.helpUrl || 'https://rssmart.org/help/';
+    if (lang === 'ms') {
+      return { subject: `Selamat datang ke RsSmart, ${c.legalName || c.name || ''}`, text: [
+        `Selamat datang ke RsSmart, ${c.legalName || c.name || ''}! 🎉`, 'Sistem anda sudah sedia.', '',
+        url ? `📱 Aplikasi Jualan: ${url}` : '', url ? `🏢 ERP: ${url}/portal/` : '', o.apkUrl ? `🤖 Aplikasi Android: ${o.apkUrl}` : '', '',
+        'Langkah pertama:',
+        '1. Buka Aplikasi Jualan dan cipta akaun pemilik (orang pertama yang membukanya menjadi pemilik).',
+        '2. Dalam ERP, tambah kakitangan, produk dan pelanggan anda. Senarai semak "Getting started" di skrin utama menunjukkan caranya.',
+        '3. Pasang aplikasi pada telefon wakil jualan anda.', '',
+        `Bantuan: ${help}`,
+        due ? `Percubaan percuma anda sehingga ${longDate(due, 'ms')}.` : '',
+        'Ada soalan? Balas sahaja mesej ini, atau e-mel support@rssmart.org.', '— RsSmart oleh RS SMART SOLUTIONS',
+      ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && i > 0)).join('\n').replace(/\n{3,}/g, '\n\n') };
+    }
+    return { subject: `Welcome to RsSmart, ${c.legalName || c.name || ''}`, text: [
+      `Welcome to RsSmart, ${c.legalName || c.name || ''}! 🎉`, 'Your system is ready.', '',
+      url ? `📱 Sales App: ${url}` : '', url ? `🏢 ERP: ${url}/portal/` : '', o.apkUrl ? `🤖 Android app: ${o.apkUrl}` : '', '',
+      'First steps:',
+      '1. Open the Sales App and create the owner account (the first person to open it becomes the owner).',
+      '2. In the ERP, add your staff, products and customers. The "Getting started" checklist on the home screen shows the way.',
+      '3. Install the app on your reps\' phones.', '',
+      `Help: ${help}`,
+      due ? `Your free trial runs until ${longDate(due, 'en')}.` : '',
+      'Questions? Just reply to this message, or email support@rssmart.org.', '— RsSmart by RS SMART SOLUTIONS',
+    ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && i > 0)).join('\n').replace(/\n{3,}/g, '\n\n') };
+  }
+
+  /**
+   * Before (or after) a payment date. o: { lang, today, kind: 'trial'|'payment', amount, payUrl }
+   * → { subject, text, days } (days: until the due date; below 0 when it has passed).
+   */
+  function reminder(t, o = {}) {
+    const lang = langOf(t, o.lang);
+    const p = t.plan || {};
+    const due = p.dueDate || '';
+    const today = o.today || new Date().toISOString().slice(0, 10);
+    const days = DATE.test(due) ? daysTo(today, due) : null;
+    const grace = Number.isFinite(Number(p.graceDays)) ? Number(p.graceDays) : 7;
+    const lock = DATE.test(due) ? addDays(due, grace) : '';
+    const name = (t.company || {}).shortName || (t.company || {}).legalName || '';
+    const payUrl = /^https:\/\/\S+$/.test(String(o.payUrl || p.payUrl || '')) ? (o.payUrl || p.payUrl) : '';
+    const amount = String(o.amount || '').trim();
+    const trial = o.kind !== 'payment';
+    if (lang === 'ms') {
+      const when = days == null ? '' : days > 1 ? ` (dalam ${days} hari)` : days === 1 ? ' (esok)' : days === 0 ? ' (hari ini)' : '';
+      const head = days != null && days < 0
+        ? `Bayaran RsSmart anda perlu dibuat pada ${longDate(due, 'ms')}. Aplikasi akan dikunci pada ${longDate(lock, 'ms')} jika belum dibayar.`
+        : trial ? `Percubaan percuma RsSmart anda tamat pada ${longDate(due, 'ms')}${when}.` : `Bayaran RsSmart anda yang seterusnya perlu dibuat pada ${longDate(due, 'ms')}${when}.`;
+      return { days, subject: trial && !(days < 0) ? 'Percubaan RsSmart anda akan tamat' : 'Bayaran RsSmart anda', text: [
+        `Hai pasukan ${name} 👋`, head,
+        `Untuk terus menggunakannya tanpa gangguan${amount ? ` (pelan anda: ${amount})` : ''}: ${payUrl ? `bayar di sini ${payUrl}` : 'balas mesej ini dan kami akan menghantar bil anda'}.`,
+        'Data anda kekal seperti biasa. Ada soalan? Balas sahaja, atau e-mel support@rssmart.org.', '— RsSmart',
+      ].join('\n') };
+    }
+    const when = days == null ? '' : days > 1 ? ` (in ${days} days)` : days === 1 ? ' (tomorrow)' : days === 0 ? ' (today)' : '';
+    const head = days != null && days < 0
+      ? `Your RsSmart payment was due on ${longDate(due, 'en')}. The app locks on ${longDate(lock, 'en')} if it is not paid.`
+      : trial ? `Your RsSmart free trial ends on ${longDate(due, 'en')}${when}.` : `Your next RsSmart payment is due on ${longDate(due, 'en')}${when}.`;
+    return { days, subject: trial && !(days < 0) ? 'Your RsSmart trial is ending' : 'Your RsSmart payment', text: [
+      `Hi ${name} team 👋`, head,
+      `To keep using it without a break${amount ? ` (your plan: ${amount})` : ''}: ${payUrl ? `pay here ${payUrl}` : 'reply to this message and we will send your bill'}.`,
+      'Your data stays as it is. Questions? Just reply, or email support@rssmart.org.', '— RsSmart',
+    ].join('\n') };
+  }
+
+  /** wa.me link to a mobile number written the local way (012-345 6789 in Malaysia → 60123456789). */
+  function waLink(phone, text, country) {
+    let d = String(phone || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.startsWith('0')) d = country === 'MY' ? '6' + d : country === 'BD' ? '88' + d : (COUNTRY_CODE[country] || '') + d.slice(1);
+    return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+  }
+  /** mailto: link with the subject and text filled in. */
+  const mailLink = (email, m) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '')) ? `mailto:${email}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.text)}` : '');
+  /** The newest Android app release for a company (GitHub releases "apk-<id>-…"): its .apk download, or ''. */
+  function apkUrl(releases, id) {
+    const r = (releases || []).filter((x) => String(x.tag_name || '').startsWith(`apk-${id}-`)).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    const a = r && (r.assets || []).find((x) => /\.apk$/.test(x.name || ''));
+    return a ? a.browser_download_url : '';
   }
 
   /** The GitHub API call that starts a workflow. */
@@ -215,7 +320,7 @@
       .map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, at: r.created_at, url: r.html_url }));
   }
 
-  const api = { WORKFLOWS, MODULES, PRODUCTS, PLANS, prefill, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
+  const api = { WORKFLOWS, MODULES, PRODUCTS, PLANS, prefill, welcome, reminder, waLink, mailLink, apkUrl, appUrl, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
   root.SaasConsole = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

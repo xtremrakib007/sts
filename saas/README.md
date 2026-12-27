@@ -144,6 +144,10 @@ Locked and payment-due companies are listed first.
 
 **On the website:** every website build copies it to **https://rssmart.org/console/** (`rssmart-site/`), so it opens from your phone today. On the Demo requests page, a sign-up's **⚙️ Set up this company** opens the New company form here filled in (`#new?id=…&plan=…&lead=…`, `prefill()` in `lib.js`); after Create, the request is marked Signed up.
 
+**Messages to the owner.** Each company card has **👋 Welcome** and **⏰ Payment reminder** (`welcome()`, `reminder()` in `lib.js`). Welcome: its Sales App and ERP addresses, the newest Android app from Releases, the first steps, the help centre and the trial's end. Payment reminder: the trial ending or the next payment, the days left (or when it locks, once overdue), the price you type and the payment link. English or Bahasa Melayu; edit the text, then **WhatsApp** (to the profile's `contact.phone`), **Email** (`contact.email`) or **Copy** — they open on your own device, nothing is sent by the server. New companies take a contact mobile (console form, sign-up, `--phone`, the workflow's `phone`).
+
+**In the app:** a week before the due date (`config/subscription` `dueDate`), admins see "Your plan renews in N days" with **Pay now** (`Plan.notice` kind `soon`); on the due date it becomes the payment-due notice, and 7 days later the app locks.
+
 **New company** takes the package too (`sales+erp+whatsapp:30`, products and staff, or a plan id), the contact email and the first payment date.
 
 **On the platform project (later):** add the repository variable **`SAAS_CONSOLE_PROJECT`** = your platform project id, e.g. `saas-control`. Give the platform service account **Firebase Hosting Admin** on that project. **"SaaS: platform"** then deploys the page to `https://<project>.web.app/console/` whenever it changes. It is never put on Sairah's or a company's site. Until then you can open `saas/console/index.html` from a computer.

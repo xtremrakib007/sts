@@ -32,7 +32,7 @@ function values(site = SITE) {
   const ex3 = pack(['sales', 'erp', 'whatsapp']);
   const ex5 = pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']);
   const v = {
-    COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email, REGNO: String(site.regNo || '').trim(),
+    COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email, SUPPORT: site.supportEmail || site.email, REGNO: String(site.regNo || '').trim(),
     WHATSAPP: wa, PHONE: site.phone, ADDRESS: site.address,
     // The sign-up page on this site; the platform it sends sign-ups to (blank: saved here as requests).
     SIGNUP: '/signup/',
@@ -102,7 +102,7 @@ function withLang(ctx, L) {
 }
 
 /** Pages made in every language: file → folder ('' for the home page). */
-const PAGES = { 'index.html': '', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund' };
+const PAGES = { 'index.html': '', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };
 /** Pages listed in the sitemap, in every language. */
 const LISTED = Object.values(PAGES);
 

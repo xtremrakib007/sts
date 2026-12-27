@@ -93,6 +93,15 @@ any line that is missing. Another language: add `i18n/<code>.js` the same way.
   - liability capped at 12 months' fees; Malaysian law and courts.
 - When you change one, change the date in "Last updated" and its Malay line too.
 
+## Help centre (/help/, /ms/help/)
+
+`src/help.html`: short how-tos for a new company's first week — first steps,
+staff, products and shops, the first invoice, installing the app, printers,
+WhatsApp, the reps' end of day, and plan and payment. Malay in `i18n/ms.js`;
+button and screen names stay as the app shows them (KEEP). Linked from every
+footer and the sitemap, and from the welcome message the owner console writes.
+Keep it in step with the app when a screen changes.
+
 ## Owner console (/console/)
 
 The owner console (`saas/console/`, see `saas/README.md` stage 5) is copied to **/console/** on every build, so you can open it from your phone. It has no secrets: it works only with the GitHub token you give it, which stays in that browser. The page is kept out of search, isn't cached, and may only talk to GitHub and this site.

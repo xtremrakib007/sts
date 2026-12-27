@@ -772,10 +772,11 @@ function _planBlocked() {
     return true;
   }
   // A small notice over the top of the app (admins only), closed with ✕ for this session.
-  try { if (sessionStorage.getItem('stfm_plan_notice') === (window.__PLAN.dueDate || 'due')) return false; } catch (e) { /* ignore */ }
+  const seen = `${n.kind}:${window.__PLAN.dueDate || ''}`;
+  try { if (sessionStorage.getItem('stfm_plan_notice') === seen) return false; } catch (e) { /* ignore */ }
   el.style.cssText = 'position:fixed;top:8px;left:8px;right:8px;z-index:9000;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:9px 34px 9px 12px;font-size:12.5px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.12)';
   el.innerHTML = `💳 ${escH(n.title)}: ${escH(n.text)}${n.payUrl ? ` <a href="${escH(n.payUrl)}" target="_blank" rel="noopener" style="color:#92400e;text-decoration:underline;font-weight:800;white-space:nowrap">Pay now →</a>` : ''}<button aria-label="Close" style="position:absolute;top:6px;right:8px;background:none;border:0;font-size:16px;color:#92400e;cursor:pointer">✕</button>`;
-  el.querySelector('button').onclick = () => { el.remove(); try { sessionStorage.setItem('stfm_plan_notice', window.__PLAN.dueDate || 'due'); } catch (e) { /* ignore */ } };
+  el.querySelector('button').onclick = () => { el.remove(); try { sessionStorage.setItem('stfm_plan_notice', seen); } catch (e) { /* ignore */ } };
   document.body.appendChild(el);
   return false;
 }

@@ -299,7 +299,7 @@ test('sign-up request: checked, saved with the demo requests as "Sign-up", you a
   assert.equal(d.leads[0].interest, 'Sign-up: Sales + ERP + WhatsApp');
   // "Set up this company": the console's New company form, read back from the request.
   const su = d.leads[0].setup;
-  assert.deepEqual({ ...su, due: undefined }, { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', domain: 'kedaimaju.my', plan: 'sales+erp+whatsapp:30', email: 'aiman@example.com', due: undefined });
+  assert.deepEqual({ ...su, due: undefined }, { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', domain: 'kedaimaju.my', plan: 'sales+erp+whatsapp:30', email: 'aiman@example.com', phone: '012-345 6789', due: undefined });
   assert.match(su.due, /^\d{4}-\d{2}-\d{2}$/);
 });
 
@@ -350,4 +350,33 @@ test('owner console at /console/: copied from saas/console, kept out of search, 
   const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/deploy-cloudflare.js'), 'utf8');
   assert.match(src, /p\.startsWith\('\/console\/'\)[^\n]*connect-src 'self' https:\/\/api\.github\.com/);
   assert.match(src, /name: 'TRIAL_DAYS'/);
+});
+
+test('help centre: one page of how-tos in English and Malay, linked from every page footer and the sitemap', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  const en = fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8');
+  const ms = fs.readFileSync(path.join(out, 'ms', 'help', 'index.html'), 'utf8');
+  for (const id of ['start', 'staff', 'products', 'invoice', 'app', 'printer', 'whatsapp', 'day', 'pay']) {
+    assert.match(en, new RegExp(`<section id="${id}">`), id);
+    assert.match(en, new RegExp(`href="#${id}"`), `${id} in the topics`);
+  }
+  assert.match(en, /<h1>Help centre<\/h1>/);
+  assert.match(ms, /<h1>Pusat bantuan<\/h1>/);
+  assert.match(ms, /<html lang="ms"/);
+  assert.match(ms, /href="\/ms\/terms\/"/, 'Malay links stay in Malay');
+  for (const html of [en, ms]) assert.doesNotMatch(html, /\{\{|<!--if:/);
+  assert.match(en, new RegExp(`free trial lasts ${prices.trialDays} days`));
+  assert.deepEqual(site.untranslated(fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/src/help.html'), 'utf8'), site.LANGS[0]), []);
+  for (const p of ['index.html', 'privacy/index.html', 'terms/index.html', 'refund/index.html', 'signup/index.html']) {
+    assert.match(fs.readFileSync(path.join(out, p), 'utf8'), /href="\/help\/"/, p);
+  }
+  assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/help\/<\/loc>.*\/ms\/help\/<\/loc>/s);
+});
+
+test('contact emails: info@ for enquiries, support@ in the help centre and the owner messages', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  assert.match(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /mailto:info@rssmart\.org/);
+  assert.match(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /mailto:support@rssmart\.org/);
+  const C = require('../saas/console/lib.js');
+  assert.match(C.welcome({ company: { legalName: 'X' }, plan: {} }).text, /email support@rssmart\.org/);
 });

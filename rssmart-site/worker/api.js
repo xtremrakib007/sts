@@ -126,7 +126,7 @@ export function signupSetup(l, trialDays = 14) {
   return {
     id: m[1], name: l.company, short: m[2], country: m[3] || 'MY', domain,
     plan: products.length ? products.join('+') + (staff > 0 ? `:${staff}` : '') : '',
-    email: l.email || '', due: due.toISOString().slice(0, 10),
+    email: l.email || '', phone: l.phone || '', due: due.toISOString().slice(0, 10),
   };
 }
 

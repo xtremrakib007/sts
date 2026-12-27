@@ -719,6 +719,11 @@
     "Not a mobile number:": "ไม่ใช่เบอร์มือถือ:",
     "WhatsApp report saved ✓": "บันทึกรายงาน WhatsApp แล้ว ✓",
     "Powered by RsSmart": "ขับเคลื่อนโดย RsSmart",
+    "Send the reps' end of day": "ส่งสรุปสิ้นวันของพนักงานขาย",
+    "Send at": "ส่งเวลา",
+    "🌙 Reps' end of day": "🌙 สิ้นวันของพนักงานขาย",
+    "Every evening, one WhatsApp: which sales reps closed their day, with their orders, collections, cash and outlets; who is still checked in; who did not check in; and the totals.": "ทุกเย็น ส่ง WhatsApp หนึ่งข้อความ: พนักงานขายคนใดปิดวันแล้ว พร้อมคำสั่งซื้อ ยอดเก็บเงิน เงินสด และร้านค้า; ใครยังเช็คอินอยู่; ใครไม่ได้เช็คอิน; และยอดรวม",
+    "Reps' end of day saved ✓": "บันทึกสิ้นวันของพนักงานขายแล้ว ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "เว้นว่างไว้เพื่อส่งไปยังเบอร์มือถือของเจ้าของและกรรมการในรายชื่อพนักงาน สูงสุด 5 เบอร์",
     "👁 Preview last week's report": "👁 ดูตัวอย่างรายงานสัปดาห์ที่แล้ว",
   });

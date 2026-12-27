@@ -115,6 +115,7 @@
 
   /** The notice to show, or null. Payment notices go to admins only until the app locks.
    *  payUrl (admins only, when the plan has one): where the "Pay now" button goes. */
+  const SOON_DAYS = 7;
   function notice(plan, today, isAdmin) {
     const s = standing(plan, today);
     const p = plan || of(null);
@@ -124,6 +125,14 @@
     }
     if (s.state === 'due' && isAdmin) {
       return { kind: 'due', title: 'Subscription payment due', text: `Payment is due${p.dueDate ? ' on ' + p.dueDate : ''}. The app locks after ${s.lastDay || 'the grace period'} if it is not paid.${p.message ? ' ' + p.message : ''}`, ...pay };
+    }
+    // A week before the due date (the end of a free trial, or the next payment): admins only.
+    if (s.state === 'active' && isAdmin && p.dueDate && today < p.dueDate) {
+      const days = Math.round((Date.parse(p.dueDate + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5);
+      if (days <= SOON_DAYS) {
+        return { kind: 'soon', days, title: days === 1 ? 'Your plan renews tomorrow' : `Your plan renews in ${days} days`,
+          text: `Payment is due on ${p.dueDate}. Pay before then to keep the app running without a break.${p.message ? ' ' + p.message : ''}`, ...pay };
+      }
     }
     return null;
   }

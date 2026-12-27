@@ -2393,6 +2393,11 @@
     "Not a mobile number:": "মোবাইল নম্বর নয়:",
     "WhatsApp report saved ✓": "হোয়াটসঅ্যাপ রিপোর্ট সংরক্ষিত ✓",
     "Powered by RsSmart": "RsSmart দ্বারা চালিত",
+    "Send the reps' end of day": "রিপ্রেজেন্টেটিভদের দিনশেষের সারাংশ পাঠান",
+    "Send at": "পাঠানোর সময়",
+    "🌙 Reps' end of day": "🌙 রিপ্রেজেন্টেটিভদের দিনশেষ",
+    "Every evening, one WhatsApp: which sales reps closed their day, with their orders, collections, cash and outlets; who is still checked in; who did not check in; and the totals.": "প্রতি সন্ধ্যায় একটি হোয়াটসঅ্যাপ: কোন সেলস রিপ্রেজেন্টেটিভ দিন শেষ করেছেন, তাদের অর্ডার, কালেকশন, নগদ ও আউটলেটসহ; কে এখনও চেক-ইন অবস্থায় আছেন; কে চেক-ইন করেননি; এবং মোট হিসাব।",
+    "Reps' end of day saved ✓": "রিপ্রেজেন্টেটিভদের দিনশেষ সংরক্ষিত ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "খালি রাখলে স্টাফে থাকা মালিক ও পরিচালকদের মোবাইল নম্বরে পাঠানো হবে। সর্বোচ্চ ৫টি।",
     "👁 Preview last week's report": "👁 গত সপ্তাহের রিপোর্ট দেখুন",
   });

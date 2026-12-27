@@ -139,3 +139,48 @@ test('new company: package, email and first payment date checked; a link from th
   assert.match(page, /fetch\(`\/api\/leads\/\$\{fromLead\}`[^\n]*status: 'won'/, 'the request is marked Signed up');
   assert.match(page, /function show\(\) \{[^\n]*fromLink\(\)/, 'the form opens after signing in');
 });
+
+test('welcome and payment reminder: texts from the profile, WhatsApp and email links, the newest Android app', () => {
+  const co = t('kedaimaju', { company: { legalName: 'Kedai Maju Sdn Bhd', shortName: 'KMSB' }, locale: { country: 'MY', language: 'en' },
+    firebase: { app: { projectId: 'kedaimaju-app' } }, plan: { status: 'active', dueDate: '2027-01-10', graceDays: 7, payUrl: 'https://pay.rssmart.org/k' },
+    contact: { email: 'aiman@kedaimaju.my', phone: '012-345 6789' } });
+  const w = C.welcome(co, { apkUrl: 'https://github.com/o/r/releases/download/x/app.apk' });
+  assert.equal(w.subject, 'Welcome to RsSmart, Kedai Maju Sdn Bhd');
+  assert.match(w.text, /📱 Sales App: https:\/\/kedaimaju-app\.web\.app\n🏢 ERP: https:\/\/kedaimaju-app\.web\.app\/portal\/\n🤖 Android app: https:\/\/github\.com/);
+  assert.match(w.text, /first person to open it becomes the owner/);
+  assert.match(w.text, /Your free trial runs until 10 January 2027\./);
+  assert.match(C.welcome(co, { lang: 'ms' }).text, /Percubaan percuma anda sehingga 10 Januari 2027\./);
+  assert.ok(!/\n\n\n/.test(C.welcome(co).text), 'no app link: no empty gap');
+
+  const r = C.reminder(co, { today: '2027-01-07', amount: 'RM 448.20 a month' });
+  assert.equal(r.days, 3);
+  assert.match(r.text, /^Hi KMSB team 👋\nYour RsSmart free trial ends on 10 January 2027 \(in 3 days\)\.\nTo keep using it without a break \(your plan: RM 448\.20 a month\): pay here https:\/\/pay\.rssmart\.org\/k\./);
+  assert.match(C.reminder(co, { today: '2027-01-10', kind: 'payment' }).text, /next RsSmart payment is due on 10 January 2027 \(today\)/);
+  assert.match(C.reminder(co, { today: '2027-01-12' }).text, /was due on 10 January 2027\. The app locks on 17 January 2027/);
+  assert.match(C.reminder(co, { today: '2027-01-07', lang: 'ms' }).text, /tamat pada 10 Januari 2027 \(dalam 3 hari\)/);
+  assert.match(C.reminder({ ...co, plan: { dueDate: '2027-01-10' } }, { today: '2027-01-09' }).text, /reply to this message and we will send your bill/);
+
+  assert.equal(C.waLink('012-345 6789', 'hi there', 'MY'), 'https://wa.me/60123456789?text=hi%20there');
+  assert.equal(C.waLink('01712 345678', 'x', 'BD'), 'https://wa.me/8801712345678?text=x');
+  assert.equal(C.waLink('+65 9123 4567', 'x', 'SG'), 'https://wa.me/6591234567?text=x');
+  assert.equal(C.waLink('', 'x', 'MY'), '');
+  assert.match(C.mailLink('a@b.my', { subject: 'S 1', text: 'T\n2' }), /^mailto:a@b\.my\?subject=S%201&body=T%0A2$/);
+  assert.equal(C.mailLink('nope', { subject: '', text: '' }), '');
+  const rel = [
+    { tag_name: 'apk-kedaimaju-v1-3', created_at: '2027-01-02', assets: [{ name: 'k.apk', browser_download_url: 'https://dl/new.apk' }] },
+    { tag_name: 'apk-kedaimaju-v1-2', created_at: '2027-01-01', assets: [{ name: 'k.apk', browser_download_url: 'https://dl/old.apk' }] },
+    { tag_name: 'apk-other-v1-9', created_at: '2027-02-01', assets: [{ name: 'o.apk', browser_download_url: 'https://dl/other.apk' }] },
+  ];
+  assert.equal(C.apkUrl(rel, 'kedaimaju'), 'https://dl/new.apk');
+  assert.equal(C.apkUrl(rel, 'none'), '');
+
+  assert.equal(C.inputs('create', { id: 'kedaimaju', name: 'K', short: 'km', country: 'MY', phone: '012-345 6789' }).phone, '012-345 6789');
+  assert.throws(() => C.inputs('create', { id: 'kedaimaju', name: 'K', short: 'km', country: 'MY', phone: 'call me' }), /Mobile/);
+  const row = C.rows([co], { companies: [{ id: 'kedaimaju', plan: { dueDate: '2027-02-10' } }] })[0];
+  assert.deepEqual([row.phone, row.email, row.tenant.plan.dueDate], ['012-345 6789', 'aiman@kedaimaju.my', '2027-02-10'], 'the live due date');
+  const page = fs.readFileSync(path.join(ROOT, 'saas/console/index.html'), 'utf8');
+  assert.match(page, /data-act="welcome"/);
+  assert.match(page, /data-act="remind"/);
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/saas-new-company.yml'), 'utf8');
+  assert.match(wf, /\[ -n "\$PHONE" \] && args\+=\(--phone "\$PHONE"\)/);
+});

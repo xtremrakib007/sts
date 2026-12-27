@@ -2393,6 +2393,11 @@
     "Not a mobile number:": "Bukan nombor telefon bimbit:",
     "WhatsApp report saved ✓": "Laporan WhatsApp disimpan ✓",
     "Powered by RsSmart": "Dikuasakan oleh RsSmart",
+    "Send the reps' end of day": "Hantar ringkasan akhir hari wakil jualan",
+    "Send at": "Hantar pada",
+    "🌙 Reps' end of day": "🌙 Akhir hari wakil jualan",
+    "Every evening, one WhatsApp: which sales reps closed their day, with their orders, collections, cash and outlets; who is still checked in; who did not check in; and the totals.": "Setiap petang, satu WhatsApp: wakil jualan yang sudah menutup hari, dengan pesanan, kutipan, tunai dan kedai mereka; siapa yang masih mendaftar masuk; siapa yang tidak mendaftar masuk; dan jumlahnya.",
+    "Reps' end of day saved ✓": "Akhir hari wakil jualan disimpan ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "Biarkan kosong untuk menghantar ke nombor telefon bimbit pemilik dan Pengarah dalam Staf. Sehingga 5.",
     "👁 Preview last week's report": "👁 Pratonton laporan minggu lalu",
   });

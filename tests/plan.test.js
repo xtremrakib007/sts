@@ -109,3 +109,15 @@ test('admin sign-in codes: off unless the platform turns them on for a company',
   assert.throws(() => SP.change(t, { adminOtp: 'maybe' }), /on or off/);
   assert.deepEqual(SP.toFields({ adminOtp: true }), { adminOtp: { booleanValue: true } });
 });
+
+test('a week before the due date, admins see "renews soon" (staff see nothing)', () => {
+  const p = Plan.of({ status: 'active', dueDate: '2027-01-10', payUrl: 'https://pay.example/x' });
+  assert.equal(Plan.notice(p, '2027-01-02', true), null, 'not yet: 8 days before');
+  const n = Plan.notice(p, '2027-01-03', true);
+  assert.deepEqual([n.kind, n.days, n.title, n.payUrl], ['soon', 7, 'Your plan renews in 7 days', 'https://pay.example/x']);
+  assert.match(n.text, /due on 2027-01-10/);
+  assert.equal(Plan.notice(p, '2027-01-09', true).title, 'Your plan renews tomorrow');
+  assert.equal(Plan.notice(p, '2027-01-05', false), null);
+  assert.equal(Plan.notice(p, '2027-01-10', true).kind, 'due', 'on the day it is due');
+  assert.match(read('public/portal/index.html'), /n\.kind === 'due' \|\| n\.kind === 'soon'/, 'the ERP shows it as a bar');
+});

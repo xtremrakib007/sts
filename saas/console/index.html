@@ -87,10 +87,21 @@ dialog h3{margin:0 0 4px;font-size:16px}
   <label for="nPlan">Package</label><input class="inp" id="nPlan" placeholder="sales+erp+whatsapp:30" autocomplete="off">
   <p class="muted" style="margin:4px 0 0">Products joined by +, staff after the colon: sales, erp, pos, shop, whatsapp. Blank: the "pro" plan.</p>
   <div class="row"><div style="flex:1.4"><label for="nEmail">Contact email (optional)</label><input class="inp" id="nEmail" type="email" placeholder="owner@rahman.com.bd"></div>
-    <div style="flex:1"><label for="nDue">First payment due (optional)</label><input class="inp" id="nDue" type="date"></div></div>
+    <div style="flex:1"><label for="nPhone">Contact mobile (optional)</label><input class="inp" id="nPhone" type="tel" placeholder="012-345 6789"></div></div>
+  <label for="nDue">First payment due (optional)</label><input class="inp" id="nDue" type="date">
   <p class="note" id="nFrom" hidden style="margin-top:10px"></p>
   <div class="err" id="newErr"></div>
   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="newGo" value="ok">Create</button></div>
+</form></dialog>
+
+<dialog id="msgDlg"><form method="dialog">
+  <h3 id="msgTitle"></h3><p class="muted" style="margin:0" id="msgTo"></p>
+  <div class="row" style="margin-top:8px"><div style="flex:1"><label for="msgLang">Language</label><select class="inp" id="msgLang"><option value="en">English</option><option value="ms">Bahasa Melayu</option></select></div>
+    <div style="flex:1" class="msgPay"><label for="msgKind">About</label><select class="inp" id="msgKind"><option value="trial">The free trial ending</option><option value="payment">The next payment</option></select></div></div>
+  <div class="msgPay"><label for="msgAmt">Price on the message (optional)</label><input class="inp" id="msgAmt" placeholder="RM 448.20 a month"></div>
+  <label for="msgText">Message</label><textarea class="inp" id="msgText" rows="14" style="font:13px/1.5 inherit;resize:vertical"></textarea>
+  <p class="muted" style="margin:4px 0 0">Change it as you like before sending. WhatsApp and email open on your device with the text filled in.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel" formnovalidate>Close</button><button class="btn" type="button" id="msgCopy">Copy</button><a class="btn" id="msgMail" target="_blank" rel="noopener">✉️ Email</a><a class="btn primary" id="msgWa" target="_blank" rel="noopener">💬 WhatsApp</a></div>
 </form></dialog>
 
 <div id="toast"></div>
@@ -140,7 +151,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
       ${r.payNote ? `<div class="note" style="margin-bottom:10px">💳 ${esc(r.payNote)}</div>` : ''}
       ${r.own
         ? `<div class="row"><button class="btn" data-act="sairahSite" data-id="${esc(r.id)}">Deploy site</button><button class="btn" data-act="sairahBackend" data-id="${esc(r.id)}">Deploy backend</button><button class="btn" data-act="sairahApk" data-id="${esc(r.id)}">Android app</button></div>`
-        : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button></div>`}
+        : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button><button class="btn" data-act="welcome" data-id="${esc(r.id)}">👋 Welcome</button><button class="btn" data-act="remind" data-id="${esc(r.id)}">⏰ Payment reminder</button></div>`}
     </div>`; }).join('') || `<div class="card muted">${all.length ? 'Nothing here.' : 'No companies yet. Press "＋ New company".'}</div>`;
     renderPos();
   }
@@ -199,7 +210,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     e.preventDefault();
     try {
       $('newGo').disabled = true;
-      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim(), plan: $('nPlan').value, email: $('nEmail').value, due: $('nDue').value }, 'Setting the company up — a pull request appears when it is done');
+      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim(), plan: $('nPlan').value, email: $('nEmail').value, phone: $('nPhone').value, due: $('nDue').value }, 'Setting the company up — a pull request appears when it is done');
       $('newDlg').close();
       // Started from a sign-up on the website's Demo requests page: mark it "Signed up" there.
       if (fromLead) {
@@ -209,6 +220,43 @@ dialog h3{margin:0 0 4px;font-size:16px}
       }
     } catch (err) { $('newErr').textContent = err.message; } finally { $('newGo').disabled = false; }
   };
+  // 👋 Welcome / ⏰ Payment reminder: the text from lib.js, sent by you on WhatsApp or email.
+  let msg = null;
+  async function openMsg(r, kind) {
+    let apk = '';
+    if (kind === 'welcome') { try { apk = C.apkUrl(await gh(`/repos/${repo}/releases?per_page=100`), r.id); } catch (e) { /* no app link */ } }
+    msg = { r, kind, apk };
+    $('msgTitle').textContent = (kind === 'welcome' ? '👋 Welcome — ' : '⏰ Payment reminder — ') + r.name;
+    $('msgLang').value = (r.tenant.locale || {}).language === 'ms' || r.country === 'MY' ? 'ms' : 'en';
+    document.querySelectorAll('.msgPay').forEach((x) => { x.hidden = kind === 'welcome'; });
+    $('msgAmt').value = '';
+    $('msgKind').value = r.payment === 'due' ? 'payment' : 'trial';
+    fillMsg();
+    $('msgDlg').showModal();
+  }
+  function fillMsg() {
+    if (!msg) return;
+    const { r, kind, apk } = msg, lang = $('msgLang').value;
+    const m = kind === 'welcome' ? C.welcome(r.tenant, { lang, apkUrl: apk, helpUrl: `https://rssmart.org/${lang === 'ms' ? 'ms/' : ''}help/` })
+      : C.reminder(r.tenant, { lang, amount: $('msgAmt').value, kind: $('msgKind').value });
+    msg.subject = m.subject;
+    $('msgText').value = m.text;
+    $('msgTo').textContent = [r.phone, r.email].filter(Boolean).join(' · ') || 'No mobile or email on the profile: copy the text.';
+    links();
+  }
+  function links() {
+    const m = { subject: msg.subject, text: $('msgText').value };
+    const wa = C.waLink(msg.r.phone, m.text, msg.r.country) || `https://wa.me/?text=${encodeURIComponent(m.text)}`;
+    const mail = C.mailLink(msg.r.email, m);
+    $('msgWa').href = wa;
+    $('msgMail').hidden = !mail; if (mail) $('msgMail').href = mail;
+  }
+  $('msgLang').addEventListener('change', fillMsg);
+  $('msgKind').addEventListener('change', fillMsg);
+  $('msgAmt').addEventListener('input', fillMsg);
+  $('msgText').addEventListener('input', links);
+  $('msgCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('msgText').value); toast('Copied'); } catch (e) { $('msgText').select(); } });
+
   document.addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab],[data-act],[data-pos]'); if (!t) return;
     if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
@@ -230,6 +278,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     const r = all.find((x) => x.id === t.dataset.id); if (!r) return;
     try {
       if (t.dataset.act === 'plan') openPlan(r);
+      if (t.dataset.act === 'welcome' || t.dataset.act === 'remind') await openMsg(r, t.dataset.act);
       if (t.dataset.act === 'deploy' && confirm(`Deploy ${r.name}'s app and shop now?`)) await start('deploy', { id: r.id, part: 'all' }, `Deploying ${r.name}…`);
       if (t.dataset.act === 'apk' && confirm(`Build ${r.name}'s Android app?`)) await start('apk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
       if (t.dataset.act === 'sairahSite' && confirm(`Deploy ${r.name}'s Sales App and ERP site now (from main)?`)) await start('sairahSite', { id: r.id }, `Deploying ${r.name}'s site…`);
@@ -243,7 +292,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     $('newErr').textContent = '';
     $('nId').value = v.id || ''; $('nName').value = v.name || ''; $('nShort').value = v.short || ''; $('nDomain').value = v.domain || '';
     $('nCountry').value = [...$('nCountry').options].some((o) => o.value === v.country) ? v.country : (v.country ? 'XX' : 'MY');
-    $('nPlan').value = v.plan || ''; $('nEmail').value = v.email || ''; $('nDue').value = v.due || '';
+    $('nPlan').value = v.plan || ''; $('nEmail').value = v.email || ''; $('nPhone').value = v.phone || ''; $('nDue').value = v.due || '';
     fromLead = v.lead || 0;
     $('nFrom').hidden = !fromLead;
     $('nFrom').textContent = fromLead ? `Filled in from sign-up request #${fromLead}. Check it, then press Create.` : '';
