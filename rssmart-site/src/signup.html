@@ -97,7 +97,7 @@
       </fieldset>
 
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
-      <label class="su-agree"><input type="checkbox" id="agree" required> <span>I agree to the <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span></label>
+      <label class="su-agree"><input type="checkbox" id="agree" required> <span>I agree to the <a href="{{PATH}}terms/" target="_blank" rel="noopener">terms of service</a>, the <a href="{{PATH}}refund/" target="_blank" rel="noopener">refund policy</a> and the <a href="{{PATH}}privacy/" target="_blank" rel="noopener">privacy notice</a>.</span></label>
       <p class="form-err" id="err" role="alert"></p>
       <button class="btn su-go" id="go" type="submit">Start my free trial</button>
       <p class="small su-note" id="payNote"></p>
@@ -128,7 +128,7 @@
 </main>
 
 <footer class="foot">
-  <p class="wrap small copy">© {{YEAR}} {{COMPANY}}. All rights reserved. · <a href="/privacy.html">Privacy</a></p>
+  <p class="wrap small copy">© {{YEAR}} {{COMPANY}}. All rights reserved. · <a href="{{PATH}}privacy/">Privacy</a> · <a href="{{PATH}}terms/">Terms</a> · <a href="{{PATH}}refund/">Refunds</a></p>
 </footer>
 <script src="/signup/billing.js" defer></script>
 <script src="/signup.js" defer></script>

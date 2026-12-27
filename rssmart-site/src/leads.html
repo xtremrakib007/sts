@@ -29,7 +29,7 @@ body{background:#f1f5fb}
 .lead .note{grid-column:1/-1;background:#f8fafc;border-radius:10px;padding:8px 12px;font-size:14px;white-space:pre-wrap}
 .acts{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
 .acts a{font-size:14px;padding:8px 12px;border-radius:10px;text-decoration:none;font-weight:700}
-.wa{background:#22c55e;color:#fff}.tel{background:#e0ecff;color:var(--brand)}
+.wa{background:#22c55e;color:#fff}.setup{background:var(--brand2);color:#fff}.tel{background:#e0ecff;color:var(--brand)}
 .lead select{padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);font:inherit;font-weight:700}
 .lead textarea{grid-column:1/-1;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;min-height:40px;resize:vertical}
 .pill{display:inline-block;font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:2px}
@@ -63,6 +63,8 @@ body{background:#f1f5fb}
   let filter = '';
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  // "Set up this company": the owner console's New company form, filled in from the sign-up.
+  const setupLink = (l) => `/console/#new?${Object.entries({ ...l.setup, lead: l.id }).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
   const when = (iso) => new Date(iso).toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
   async function load() {
@@ -82,7 +84,8 @@ body{background:#f1f5fb}
           <div class="meta">#${l.id} · ${when(l.created_at)} · ${esc(l.interest)}${l.staff ? ` · ${esc(l.staff)} staff` : ''}</div>
         </div>
         <div class="acts">
-          <a class="wa" target="_blank" rel="noopener" href="https://wa.me/${l.wa}?text=${encodeURIComponent(`Hi ${l.name}, thank you for your interest in RsSmart! When is a good time for a short demo for ${l.company}?`)}">WhatsApp</a>
+          ${l.setup ? `<a class="setup" target="_blank" rel="noopener" href="${esc(setupLink(l))}" title="Opens the owner console with this company filled in">⚙️ Set up this company</a>` : ''}
+          <a class="wa" target="_blank" rel="noopener" href="https://wa.me/${l.wa}?text=${encodeURIComponent(l.setup ? `Hi ${l.name}, thank you for signing ${l.company} up for RsSmart! We are setting up your system now and will send your sign-in details shortly.` : `Hi ${l.name}, thank you for your interest in RsSmart! When is a good time for a short demo for ${l.company}?`)}">WhatsApp</a>
           <a class="tel" href="tel:${esc(l.phone)}">Call</a>
           <select aria-label="Status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === l.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
         </div>

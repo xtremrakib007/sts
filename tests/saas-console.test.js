@@ -117,3 +117,25 @@ test('the console is served only from the platform project, never with Sairah\'s
   assert.match(fs.readFileSync(path.join(ROOT, 'saas/rebrand.js'), 'utf8'), /'saas'/, 'saas/ is left out of company copies');
   assert.ok(!fs.existsSync(path.join(ROOT, 'public/saas')), 'not in Sairah\'s hosting');
 });
+
+test('new company: package, email and first payment date checked; a link from the Demo requests page fills the form', () => {
+  const base = { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'kmsb', country: 'MY' };
+  const out = C.inputs('create', { ...base, plan: 'Sales+ERP+WhatsApp:30', email: 'a@b.my', due: '2027-01-10' });
+  assert.deepEqual(out, { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', plan: 'sales+erp+whatsapp:30', email: 'a@b.my', due: '2027-01-10' });
+  assert.equal(C.inputs('create', { ...base, plan: 'pro' }).plan, 'pro');
+  assert.equal(C.inputs('create', base).plan, undefined, 'blank: the workflow default');
+  for (const plan of ['sales+bogus', 'pro+sales', 'sales:0', 'sales:abc']) assert.throws(() => C.inputs('create', { ...base, plan }), /Package/, plan);
+  assert.throws(() => C.inputs('create', { ...base, email: 'nope' }), /email/);
+  assert.throws(() => C.inputs('create', { ...base, due: '10/01/2027' }), /First payment/);
+  assert.equal(C.dispatch('o/r', 'create', { ...base, plan: 'sales' }).body.inputs.plan, 'sales');
+
+  const link = '#new?id=kedaimaju&name=' + encodeURIComponent('Kedai Maju Sdn Bhd') + '&short=KMSB&country=MY&plan=' + encodeURIComponent('sales+erp:20') + '&due=2027-01-10&lead=12&evil=1';
+  assert.deepEqual(C.prefill(link), { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', plan: 'sales+erp:20', due: '2027-01-10', lead: 12 });
+  assert.equal(C.prefill('#new?plan=sales+erp').plan, 'sales+erp', 'a + typed into the address stays a +');
+  assert.deepEqual(C.prefill('#new'), {});
+  assert.equal(C.prefill('#other'), null);
+  assert.equal(C.prefill('#new?lead=abc').lead, undefined);
+  const page = fs.readFileSync(path.join(ROOT, 'saas/console/index.html'), 'utf8');
+  assert.match(page, /fetch\(`\/api\/leads\/\$\{fromLead\}`[^\n]*status: 'won'/, 'the request is marked Signed up');
+  assert.match(page, /function show\(\) \{[^\n]*fromLink\(\)/, 'the form opens after signing in');
+});

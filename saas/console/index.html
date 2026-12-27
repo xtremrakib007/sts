@@ -84,6 +84,11 @@ dialog h3{margin:0 0 4px;font-size:16px}
   <div class="row"><div style="flex:1"><label for="nShort">Short name</label><input class="inp" id="nShort" placeholder="RTL"></div>
     <div style="flex:1"><label for="nCountry">Country</label><select class="inp" id="nCountry"><option>MY</option><option>BD</option><option>IN</option><option>SG</option><option>NP</option><option>PK</option><option>TH</option><option value="XX">Other</option></select></div></div>
   <label for="nDomain">Web domain (optional)</label><input class="inp" id="nDomain" placeholder="rahman.com.bd">
+  <label for="nPlan">Package</label><input class="inp" id="nPlan" placeholder="sales+erp+whatsapp:30" autocomplete="off">
+  <p class="muted" style="margin:4px 0 0">Products joined by +, staff after the colon: sales, erp, pos, shop, whatsapp. Blank: the "pro" plan.</p>
+  <div class="row"><div style="flex:1.4"><label for="nEmail">Contact email (optional)</label><input class="inp" id="nEmail" type="email" placeholder="owner@rahman.com.bd"></div>
+    <div style="flex:1"><label for="nDue">First payment due (optional)</label><input class="inp" id="nDue" type="date"></div></div>
+  <p class="note" id="nFrom" hidden style="margin-top:10px"></p>
   <div class="err" id="newErr"></div>
   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="newGo" value="ok">Create</button></div>
 </form></dialog>
@@ -194,8 +199,14 @@ dialog h3{margin:0 0 4px;font-size:16px}
     e.preventDefault();
     try {
       $('newGo').disabled = true;
-      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim() }, 'Setting the company up — a pull request appears when it is done');
+      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim(), plan: $('nPlan').value, email: $('nEmail').value, due: $('nDue').value }, 'Setting the company up — a pull request appears when it is done');
       $('newDlg').close();
+      // Started from a sign-up on the website's Demo requests page: mark it "Signed up" there.
+      if (fromLead) {
+        fetch(`/api/leads/${fromLead}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'won' }) }).catch(() => {});
+        fromLead = 0;
+        history.replaceState(null, '', location.pathname);
+      }
     } catch (err) { $('newErr').textContent = err.message; } finally { $('newGo').disabled = false; }
   };
   document.addEventListener('click', async (e) => {
@@ -226,7 +237,22 @@ dialog h3{margin:0 0 4px;font-size:16px}
       if (t.dataset.act === 'sairahApk' && confirm(`Build ${r.name}'s Android app?`)) await start('sairahApk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
     } catch (err) { toast(err.message); }
   });
-  $('newBtn').onclick = () => { $('newErr').textContent = ''; $('newDlg').showModal(); };
+  let fromLead = 0;
+  function openNew(v) {
+    v = v || {};
+    $('newErr').textContent = '';
+    $('nId').value = v.id || ''; $('nName').value = v.name || ''; $('nShort').value = v.short || ''; $('nDomain').value = v.domain || '';
+    $('nCountry').value = [...$('nCountry').options].some((o) => o.value === v.country) ? v.country : (v.country ? 'XX' : 'MY');
+    $('nPlan').value = v.plan || ''; $('nEmail').value = v.email || ''; $('nDue').value = v.due || '';
+    fromLead = v.lead || 0;
+    $('nFrom').hidden = !fromLead;
+    $('nFrom').textContent = fromLead ? `Filled in from sign-up request #${fromLead}. Check it, then press Create.` : '';
+    $('newDlg').showModal();
+  }
+  $('newBtn').onclick = () => openNew();
+  // A link from the Demo requests page ("Set up this company") opens the form filled in.
+  function fromLink() { const v = C.prefill(location.hash); if (v) openNew(v); }
+  window.addEventListener('hashchange', () => { if (!$('app').hidden) fromLink(); });
   $('refreshBtn').onclick = async () => { try { await start('status', {}, 'Collecting the numbers — press ↻ again in about a minute'); } catch (err) { toast(err.message); } };
   $('runsBtn').onclick = () => { runs(); load(); };
   $('outBtn').onclick = () => { store.set('saas_token', ''); location.reload(); };
@@ -236,7 +262,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     try { await gh(`/repos/${repo}`); store.set('saas_repo', repo); store.set('saas_token', token); show(); }
     catch (err) { $('loginErr').textContent = err.message; }
   };
-  function show() { $('login').hidden = true; $('app').hidden = false; $('newBtn').hidden = false; $('outBtn').hidden = false; load().catch((err) => toast(err.message)); }
+  function show() { $('login').hidden = true; $('app').hidden = false; $('newBtn').hidden = false; $('outBtn').hidden = false; load().catch((err) => toast(err.message)); fromLink(); }
   if (token) show(); else { $('login').hidden = false; $('repo').value = repo; }
 })();
 </script>

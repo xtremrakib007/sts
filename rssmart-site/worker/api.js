@@ -96,11 +96,38 @@ export function validateSignup(body) {
   lead.note = [
     `Sign-up · ${period}${total ? ` · ${total}` : ''}`,
     `Company id: ${id} · short name ${short}${country ? ` · ${country}` : ''}`,
+    `Products: ${uniq.join('+')}`,
     domain ? `Domain: ${domain}` : '',
     /^#[0-9a-f]{6}$/i.test(String(body.color || '')) ? `Colour: ${body.color}` : '',
     body.lang === 'ms' ? 'Language: Bahasa Melayu' : '',
   ].filter(Boolean).join('\n').slice(0, LIMITS.note);
   return { lead, signup: { id, products: uniq } };
+}
+
+/**
+ * A sign-up request → what the owner console's "New company" form needs
+ * (saas/console prefill): id, name, short, country, domain, plan, email, due.
+ * Read back from the request's note and fields; null for a demo request.
+ */
+export function signupSetup(l, trialDays = 14) {
+  if (!/^Sign-up/.test(l.interest || '')) return null;
+  const note = String(l.note || '');
+  const m = /Company id: ([a-z][a-z0-9-]{2,19}) · short name ([A-Z0-9]{2,8})(?: · ([A-Z]{2}))?/.exec(note);
+  if (!m) return null;
+  // Products: the note's own line (newer sign-ups), else the names in "Sign-up: Sales + ERP".
+  const byName = Object.fromEntries(Object.entries(SIGNUP_PRODUCTS).map(([k, v]) => [v.toLowerCase(), k]));
+  const line = /^Products: ([a-z+]+)$/m.exec(note);
+  const products = (line ? line[1].split('+') : String(l.interest).replace(/^Sign-up:\s*/, '').split(/\s*\+\s*/).map((n) => byName[n.trim().toLowerCase()]))
+    .filter((p) => SIGNUP_PRODUCTS[p]);
+  const staff = parseInt(String(l.staff || '').replace(/\D/g, ''), 10);
+  const domain = (/^Domain: ([a-z0-9.-]+\.[a-z]{2,})$/m.exec(note) || [])[1] || '';
+  const due = new Date(Date.parse(l.created_at) || Date.now());
+  due.setUTCDate(due.getUTCDate() + trialDays);
+  return {
+    id: m[1], name: l.company, short: m[2], country: m[3] || 'MY', domain,
+    plan: products.length ? products.join('+') + (staff > 0 ? `:${staff}` : '') : '',
+    email: l.email || '', due: due.toISOString().slice(0, 10),
+  };
 }
 
 /** Malaysian numbers written locally (012-345 6789) become 60123456789 for WhatsApp links. */
@@ -234,7 +261,7 @@ async function list(env, url) {
   const week = await env.DB.prepare('SELECT COUNT(*) AS n FROM leads WHERE created_at > ?').bind(new Date(Date.now() - 7 * 864e5).toISOString()).first();
   return json({
     ok: true,
-    leads: results.map(({ ip_hash, ...l }) => ({ ...l, wa: waNumber(l.phone) })),
+    leads: results.map(({ ip_hash, ...l }) => ({ ...l, wa: waNumber(l.phone), setup: signupSetup(l, Number(env.TRIAL_DAYS) || 14) })),
     counts: Object.fromEntries(counts.results.map((c) => [c.status, c.n])),
     thisWeek: week?.n || 0,
   });

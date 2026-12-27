@@ -94,6 +94,8 @@ export default {
     const headers = { 'Content-Type': type, ...SECURITY };
     headers['Cache-Control'] = /\\.(webp|png|jpg|svg)$/.test(p) ? 'public, max-age=2592000' : 'public, max-age=300';
     if (p.startsWith('/leads')) { headers['Cache-Control'] = 'no-store'; headers['X-Robots-Tag'] = 'noindex'; }
+    // The owner console keeps your GitHub token in the browser: only this site's own code may run, and it may talk only to GitHub and this site.
+    if (p.startsWith('/console/')) { headers['Cache-Control'] = 'no-store'; headers['X-Robots-Tag'] = 'noindex'; headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"; }
     return new Response(request.method === 'HEAD' ? null : body, { status, headers });
   },
 };
@@ -185,6 +187,8 @@ async function deploy() {
   const bindings = [{ type: 'd1', name: 'DB', id: db }];
   if (store) bindings.push({ type: 'kv_namespace', name: 'MEDIA', namespace_id: store.id });
   if (ts) bindings.push({ type: 'plain_text', name: 'TURNSTILE_SITEKEY', text: ts.sitekey });
+  // The free trial's length (saas/prices.json): the first payment date the console is given for a sign-up.
+  bindings.push({ type: 'plain_text', name: 'TRIAL_DAYS', text: String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'saas', 'prices.json'), 'utf8')).trialDays || 14) });
   const metadata = { main_module: 'worker.js', compatibility_date: '2025-01-01', bindings, keep_bindings: ['secret_text'] };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));

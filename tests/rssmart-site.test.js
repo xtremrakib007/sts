@@ -16,7 +16,7 @@ test('the website builds with every placeholder filled and the sign-up prices', 
     assert.match(html, new RegExp(`RM ${prices.products[id].prices.MYR.month}<`), id);
   }
   assert.match(html, /RS SMART SOLUTIONS/);
-  for (const f of ['style.css', 'site.js', 'favicon.ico', 'apple-touch-icon.png', 'img/logo-96.png', 'img/og.jpg', 'privacy.html', 'robots.txt', 'sitemap.xml']) assert.ok(fs.existsSync(path.join(out, f)), f);
+  for (const f of ['style.css', 'site.js', 'favicon.ico', 'apple-touch-icon.png', 'img/logo-96.png', 'img/og.jpg', 'privacy.html', 'privacy/index.html', 'terms/index.html', 'refund/index.html', 'console/index.html', 'robots.txt', 'sitemap.xml']) assert.ok(fs.existsSync(path.join(out, f)), f);
   const all5 = site.pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']);
   assert.equal(all5.net, all5.list * (1 - prices.bundles['5'] / 100), 'bundle discount as on the sign-up page');
 });
@@ -280,7 +280,7 @@ test('sign-up request: checked, saved with the demo requests as "Sign-up", you a
   assert.equal(v.lead.interest, 'Sign-up: Sales + ERP + WhatsApp');
   assert.equal(v.lead.company, 'Kedai Maju Sdn Bhd');
   assert.equal(v.lead.name, 'Aiman');
-  assert.match(v.lead.note, /^Sign-up · yearly · RM 6,274\.50 \/ year\nCompany id: kedaimaju · short name KMSB · MY\nDomain: kedaimaju\.my\nColour: #2563eb$/);
+  assert.match(v.lead.note, /^Sign-up · yearly · RM 6,274\.50 \/ year\nCompany id: kedaimaju · short name KMSB · MY\nProducts: sales\+erp\+whatsapp\nDomain: kedaimaju\.my\nColour: #2563eb$/);
   assert.match(api.leadText(v.lead, 9), /^✍️ New sign-up #9\nKedai Maju Sdn Bhd — Aiman/);
   assert.equal(api.validateSignup({ ...good, products: [] }).error, 'Please choose at least one product.');
   assert.match(api.validateSignup({ ...good, id: '9lives' }).error, /^Company id/);
@@ -297,4 +297,57 @@ test('sign-up request: checked, saved with the demo requests as "Sign-up", you a
   const cookie = (await call('/api/login', { method: 'POST', body: { password: 'open sesame' } })).headers.get('Set-Cookie').split(';')[0];
   const d = await (await call('/api/leads', { cookie })).json();
   assert.equal(d.leads[0].interest, 'Sign-up: Sales + ERP + WhatsApp');
+  // "Set up this company": the console's New company form, read back from the request.
+  const su = d.leads[0].setup;
+  assert.deepEqual({ ...su, due: undefined }, { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', domain: 'kedaimaju.my', plan: 'sales+erp+whatsapp:30', email: 'aiman@example.com', due: undefined });
+  assert.match(su.due, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('set-up details: from a sign-up request (old ones too), none for a demo request; the requests page links to the console', async () => {
+  const { api } = await apiEnv();
+  const base = { interest: 'Sign-up: Sales + ERP + POS + Website + Wh', company: 'Kedai Maju Sdn Bhd', email: 'a@b.my', staff: '25', created_at: '2026-12-01T03:00:00Z' };
+  // A newer note names the products, even when the interest was cut short at 40 characters.
+  let su = api.signupSetup({ ...base, note: 'Sign-up · monthly\nCompany id: kedaimaju · short name KMSB · MY\nProducts: sales+erp+pos+shop+whatsapp' }, 14);
+  assert.equal(su.plan, 'sales+erp+pos+shop+whatsapp:25');
+  assert.equal(su.due, '2026-12-15', 'first payment when the free trial ends');
+  // An older note: products from the interest.
+  su = api.signupSetup({ ...base, interest: 'Sign-up: Sales + WhatsApp', staff: '', note: 'Sign-up · monthly\nCompany id: kedaimaju · short name KMSB' });
+  assert.equal(su.plan, 'sales+whatsapp');
+  assert.equal(su.country, 'MY');
+  assert.equal(api.signupSetup({ interest: 'Everything', note: 'Company id: x' }), null, 'a demo request');
+  const page = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/leads.html'), 'utf8');
+  assert.match(page, /\/console\/#new\?/);
+  assert.match(page, /encodeURIComponent\(v\)/);
+});
+
+test('legal pages: privacy, terms and refund in English and Malay, linked from the home and sign-up pages; old privacy address forwards', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  for (const p of ['privacy', 'terms', 'refund']) {
+    for (const [dir, words] of [['', /Last updated: /], ['ms/', /Kemas kini terakhir: /]]) {
+      const html = fs.readFileSync(path.join(out, dir, p, 'index.html'), 'utf8');
+      assert.match(html, words, `${dir}${p}`);
+      assert.doesNotMatch(html, /\{\{|<!--if:/, `${dir}${p}: nothing left unfilled`);
+      assert.match(html, new RegExp(`href="/${dir}terms/"`), `${dir}${p}: links in its own language`);
+    }
+  }
+  assert.match(fs.readFileSync(path.join(out, 'terms/index.html'), 'utf8'), /laws of Malaysia/);
+  assert.match(fs.readFileSync(path.join(out, 'refund/index.html'), 'utf8'), /14 days of your first yearly payment/);
+  assert.match(fs.readFileSync(path.join(out, 'privacy.html'), 'utf8'), /url=\/privacy\//);
+  assert.match(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /href="\/terms\/"/);
+  assert.match(fs.readFileSync(path.join(out, 'ms/signup/index.html'), 'utf8'), /href="\/ms\/refund\/"[^>]*>dasar bayaran balik/);
+  const map = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
+  for (const u of ['/terms/', '/ms/refund/', '/privacy/']) assert.ok(map.includes(`https://rssmart.org${u}`), u);
+  // The registration number shows only when set.
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'terms/index.html'), 'utf8'), /\(\)/);
+  const withReg = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')), { ...JSON.parse(fs.readFileSync(path.join(__dirname, '../rssmart-site/site.json'), 'utf8')), regNo: '202601012345 (1234567-X)' });
+  assert.match(fs.readFileSync(path.join(withReg, 'terms/index.html'), 'utf8'), /RS SMART SOLUTIONS \(202601012345 \(1234567-X\)\)/);
+});
+
+test('owner console at /console/: copied from saas/console, kept out of search, locked down', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  for (const f of ['index.html', 'lib.js']) assert.equal(fs.readFileSync(path.join(out, 'console', f), 'utf8'), fs.readFileSync(path.join(__dirname, '../saas/console', f), 'utf8'), f);
+  assert.match(fs.readFileSync(path.join(out, 'robots.txt'), 'utf8'), /Disallow: \/console\//);
+  const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/deploy-cloudflare.js'), 'utf8');
+  assert.match(src, /p\.startsWith\('\/console\/'\)[^\n]*connect-src 'self' https:\/\/api\.github\.com/);
+  assert.match(src, /name: 'TRIAL_DAYS'/);
 });
