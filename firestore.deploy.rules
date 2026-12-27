@@ -272,7 +272,7 @@ _isAdminOrSub(ud())
 || (od().userId == me()
 && nd().userId == od().userId
 && chg()
-.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
+.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy', 'daySummary']))
 );
 allow delete: if isSignedIn() && _isAdmin(ud()) && _inZone(ud(), zoneId);
 }
@@ -679,7 +679,7 @@ _isAdminOrSub(ud())
 || (od().userId == me()
 && nd().userId == od().userId
 && chg()
-.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy']))
+.hasOnly(['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy', 'daySummary']))
 );
 allow delete: if isSignedIn() && _isAdmin(ud());
 }

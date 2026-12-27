@@ -57,7 +57,7 @@ test('staff can check out on their own attendance record only', () => {
   assert.equal(blocks.length, 2, 'zone and root attendance rules');
   for (const b of blocks) {
     assert.match(b, /resource\.data\.userId == request\.auth\.uid\s*&& request\.resource\.data\.userId == resource\.data\.userId/);
-    assert.match(b, /affectedKeys\(\)\s*\.hasOnly\(\['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy'\]\)/);
+    assert.match(b, /affectedKeys\(\)\s*\.hasOnly\(\['checkOutTime', 'checkOutPhoto', 'checkOutTimestamp', 'checkOutPhotoPath', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy', 'daySummary'\]\)/);
   }
 });
 

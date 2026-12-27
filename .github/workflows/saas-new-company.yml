@@ -42,6 +42,9 @@ on:
       email:
         description: The company's contact email (only for a new profile)
         required: false
+      phone:
+        description: The contact person's mobile, for the welcome message (only for a new profile; optional)
+        required: false
       due:
         description: First payment due date, YYYY-MM-DD (e.g. the end of the free trial; optional)
         required: false
@@ -79,6 +82,7 @@ jobs:
           DOMAIN: ${{ inputs.domain }}
           PLAN: ${{ inputs.plan }}
           EMAIL: ${{ inputs.email }}
+          PHONE: ${{ inputs.phone }}
           DUE: ${{ inputs.due }}
           PAY_URL: ${{ inputs.pay_url }}
           RSPOS: ${{ inputs.rspos }}
@@ -88,6 +92,7 @@ jobs:
             [ -n "$DOMAIN" ] && args+=(--domain "$DOMAIN")
             [ -n "$PLAN" ] && args+=(--plan "$PLAN")
             [ -n "$EMAIL" ] && args+=(--email "$EMAIL")
+            [ -n "$PHONE" ] && args+=(--phone "$PHONE")
             [ -n "$DUE" ] && args+=(--due "$DUE")
             [ -n "$PAY_URL" ] && args+=("--pay-url=$PAY_URL")
             [ -n "$RSPOS" ] && args+=(--rspos "$RSPOS")

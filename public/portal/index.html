@@ -1341,7 +1341,8 @@ async function _applyPlan() {
   if (n && n.kind === 'suspended') return block(n.title, n.text, payBtn);
   // Without the ERP it still opens as the back office of the website, POS or WhatsApp (Plan.ERP_CORE).
   if (!window.Plan.erpOpens(plan)) return block('The ERP is not in your plan', 'Your company\'s plan includes the Sales App only. Ask your system provider to add the ERP.');
-  if (n && n.kind === 'due') {
+  // 'soon': a week before the due date (admins only).
+  if (n && (n.kind === 'due' || n.kind === 'soon')) {
     const bar = document.createElement('div');
     bar.id = 'planNotice';
     bar.style.cssText = 'background:#fef3c7;color:#92400e;border-bottom:1px solid #fcd34d;padding:8px 14px;font-size:12.5px;font-weight:600;text-align:center';
@@ -8722,6 +8723,15 @@ window.directorDashPage = async function() {
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="ddSaveWa()">Save</button><button class="btn btn-ghost" style="padding:6px 14px;font-size:12px" onclick="ddPreviewWa()">👁 Preview last week's report</button></div>
           </div>` : `<div style="margin-top:6px;font-size:13px"><b>${waOn ? 'On' : 'Off'}</b></div>`}
           <pre id="ddWaPreview" style="display:none;margin-top:10px;white-space:pre-wrap;font:12px/1.5 inherit;background:#e7fbe0;color:#111;border-radius:10px;padding:10px 12px;max-height:340px;overflow:auto"></pre>`)}
+        ${card('🌙 Reps\' end of day', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Every evening, one WhatsApp: which sales reps closed their day, with their orders, collections, cash and outlets; who is still checked in; who did not check in; and the totals.</div>
+          ${canSet ? `<div style="margin-top:8px;display:grid;gap:8px;font-size:13px">
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddEod"${dgv.eod === true ? ' checked' : ''}> Send the reps' end of day</label>
+            <label style="display:flex;align-items:center;gap:6px">Send at <select class="finp" id="ddEodHour" style="width:auto">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${(Number.isInteger(dgv.eodHour) ? dgv.eodHour : 20) === h ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label>
+            <input class="finp" id="ddEodTo" placeholder="Mobile numbers, e.g. 012-345 6789, 019-876 5432" value="${_esc((dgv.eodTo || []).join(', '))}">
+            <div style="font-size:11px;color:var(--tx3);margin-top:-4px">Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.</div>
+            <select class="finp" id="ddEodLang"><option value="en"${dgv.eodLang === 'ms' ? '' : ' selected'}>English</option><option value="ms"${dgv.eodLang === 'ms' ? ' selected' : ''}>Bahasa Melayu</option></select>
+            <div><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="ddSaveEod()">Save</button></div>
+          </div>` : `<div style="margin-top:6px;font-size:13px"><b>${dgv.eod === true ? 'On' : 'Off'}</b></div>`}`)}
       </div>
       ${apr.failed && apr.failed.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not counted (could not be read): ${_esc(apr.failed.join(', '))}</div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
@@ -8734,6 +8744,16 @@ window.ddSaveWa = async function() {
     await setDoc(doc(_db, C('config'), 'directorDigest'), { whatsapp: document.getElementById('ddWa').checked, waTo, waLang: document.getElementById('ddWaLang').value === 'ms' ? 'ms' : 'en',
       updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
     showToast('WhatsApp report saved ✓', 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+window.ddSaveEod = async function() {
+  const eodTo = (document.getElementById('ddEodTo').value || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).slice(0, 5);
+  const bad = eodTo.filter(x => !/(\d\D*){8}/.test(x)); // fewer than 8 digits
+  if (bad.length) { showToast('Not a mobile number: ' + bad.join(', '), 'error'); return; }
+  try {
+    await setDoc(doc(_db, C('config'), 'directorDigest'), { eod: document.getElementById('ddEod').checked, eodTo, eodHour: Number(document.getElementById('ddEodHour').value),
+      eodLang: document.getElementById('ddEodLang').value === 'ms' ? 'ms' : 'en', updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
+    showToast("Reps' end of day saved ✓", 'success');
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 window.ddPreviewWa = async function() {

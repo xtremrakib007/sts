@@ -719,6 +719,11 @@
     "Not a mobile number:": "موبائل نمبر نہیں:",
     "WhatsApp report saved ✓": "واٹس ایپ رپورٹ محفوظ ہو گئی ✓",
     "Powered by RsSmart": "RsSmart کے ذریعے چلتا ہے",
+    "Send the reps' end of day": "نمائندوں کا دن کے اختتام کا خلاصہ بھیجیں",
+    "Send at": "بھیجنے کا وقت",
+    "🌙 Reps' end of day": "🌙 نمائندوں کا دن کا اختتام",
+    "Every evening, one WhatsApp: which sales reps closed their day, with their orders, collections, cash and outlets; who is still checked in; who did not check in; and the totals.": "ہر شام ایک واٹس ایپ: کن سیلز نمائندوں نے اپنا دن بند کیا، ان کے آرڈرز، وصولیوں، نقد اور آؤٹ لیٹس کے ساتھ؛ کون ابھی تک چیک اِن ہے؛ کس نے چیک اِن نہیں کیا؛ اور کل۔",
+    "Reps' end of day saved ✓": "نمائندوں کا دن کا اختتام محفوظ ہو گیا ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "خالی چھوڑیں تو اسٹاف میں مالک اور ڈائریکٹرز کے موبائل نمبروں پر بھیجی جائے گی۔ زیادہ سے زیادہ 5۔",
     "👁 Preview last week's report": "👁 پچھلے ہفتے کی رپورٹ دیکھیں",
   });

@@ -494,6 +494,20 @@ day**:
 the summary as text (WhatsApp) to a manager. The **📋 My day** home tile shows
 the same for today or any earlier day. Logic: `js/day-summary.js`.
 
+**Reps' end of day on WhatsApp (ERP → Director Dashboard → 🌙 Reps' end of
+day).** Off until switched on. Pick the hour (20:00 by default), the mobile
+numbers (empty: the owner's and the Directors' mobiles in Staff, up to 5) and
+the language. At that hour one WhatsApp lists the sales reps who **closed their
+day** (checked out), with orders, value, collected, cash, outlets (strike rate)
+and the route plan they saw; those **checked in but not closed** (and whether
+still at an outlet); those with **no check-in**; and the totals. The figures are
+worked out again from each rep's own orders, payments and visits (rejected
+payments and cancelled orders do not count), so a rep who never closed is
+still counted. Needs WhatsApp on (Settings → WhatsApp). Server: `repDayReport`
+(hourly, `functions/rep-day.js`); check-out keeps "Your day" on the
+attendance record (`daySummary`). A new scheduled function: deploy the
+backend once.
+
 ## 28. WhatsApp payment reminders to customers (overdue bills)
 
 ERP → Settings → **🔔 Dues reminder** has a second card, **💳 WhatsApp payment

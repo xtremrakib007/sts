@@ -81,7 +81,7 @@ function newTenant(id, o) {
     modules: ['sales', 'erp', 'hr', 'shop'],
     plan: { id: o.plan || 'pro', userLimit: Number(o.users) || 30 },
     invoice: { name: name.toUpperCase(), branchName: '', address: '', phone: '', email: '', chequePayee: name.toUpperCase(), bankAcc: '', bankName: '' },
-    contact: { email: o.email || `admin@${domain}`, address: o.address || '' },
+    contact: { email: o.email || `admin@${domain}`, address: o.address || '', ...(/^\+?[\d\s()-]{8,20}$/.test(String(o.phone || '')) ? { phone: String(o.phone).trim() } : {}) },
     locale: { country: (o.country || 'MY').toUpperCase(), ...(o.language ? { language: String(o.language) } : {}) },
   };
   // A plan from saas/prices.json sets the modules and staff limit (stage 6 sign-ups).
@@ -280,7 +280,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--phone 012-345 6789] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

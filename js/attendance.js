@@ -245,6 +245,9 @@ async function doCheckOut() {
   await sfUpdate('attendance',docId,{
     checkOutTime:timeStr,checkOutPhoto:photo.url,checkOutPhotoPath:photo.path,checkOutTimestamp:now.toISOString(),
     checkOutLat:loc.lat??null,checkOutLng:loc.lng??null,checkOutAccuracy:loc.accuracy??null,
+    // "Your day", as the rep saw it: the route plan is worked out only on the phone (functions/rep-day.js reads it).
+    ...(_myDaySum&&_myDaySum.date===t?{daySummary:{orders:_myDaySum.orders.count,value:_myDaySum.orders.value,collected:_myDaySum.collections.total,
+      ...(_myDaySum.plan?{plan:{planned:_myDaySum.plan.planned,visited:_myDaySum.plan.visited,pct:_myDaySum.plan.pct}}:{})}}:{}),
   });
   document.getElementById('aOut').textContent=timeStr;
   document.getElementById('btnCheckOut').style.display='none';

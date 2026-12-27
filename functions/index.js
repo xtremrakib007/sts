@@ -6011,6 +6011,59 @@ async function _ownerReportWa(dcfg, heads, data, today, money, wait) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// REPS' END OF DAY (ERP → Director Dashboard → 🌙 Reps' end of day;
+// functions/rep-day.js). Every hour it checks the company's chosen hour
+// (config/directorDigest eodHour, 20:00 by default); then one WhatsApp to the
+// numbers set there (else the owner's and the Directors' mobiles): who closed
+// their day, with orders, collections, cash and outlets; who is still checked
+// in; who did not check in; and the totals. Off until switched on.
+// ─────────────────────────────────────────────────────────────
+const RD = require('./rep-day');
+/** One day's records of a Sales App collection: the top level and every zone's. */
+async function _readDay(name, date) {
+  const rows = [];
+  const add = (snap, zoneId) => snap.docs.forEach((d) => rows.push({ id: d.id, ...(zoneId ? { _zoneId: zoneId } : {}), ...d.data() }));
+  add(await db().collection(name).where('date', '==', date).get().catch(() => ({ docs: [] })));
+  const zones = await db().collection('zones').get().catch(() => ({ docs: [] }));
+  for (const z of zones.docs) add(await db().collection(`zones/${z.id}/${name}`).where('date', '==', date).get().catch(() => ({ docs: [] })), z.id);
+  return rows;
+}
+async function _repDayRun(dcfg, date, force) {
+  const set = RD.settings(dcfg);
+  if (!force && !set.on) return { sent: 0, why: 'off' };
+  const waCfg = await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null);
+  const wc = { ...wa.DEFAULT_CONFIG, ...(waCfg && waCfg.exists ? waCfg.data() : {}) };
+  if (!wc.enabled) return { sent: 0, why: 'WhatsApp is off (ERP → Settings → WhatsApp)' };
+  const [users, zones, attendance, orders, collections, visits, checkins, staff] = await Promise.all([
+    db().collection('users').get(), db().collection('zones').get().catch(() => ({ docs: [] })),
+    _readDay('attendance', date), _readDay('orders', date), _readDay('collections', date), _readDay('visits', date), _readDay('outletVisits', date), _aaStaff(),
+  ]);
+  const heads = staff.filter((p) => (p.role === 'director' || p.isOwner) && (!p.status || p.status === 'active'));
+  const phones = DD.ownerReportTo({ waTo: set.waTo }, heads, wa.normPhone);
+  if (!phones.length) return { sent: 0, why: 'no mobile number to send to' };
+  const erpCo = await db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null);
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || wc.senderName || '';
+  let link = '';
+  try { link = new URL(wc.portalBase).origin + '/portal/'; } catch (e) { /* no link */ }
+  const r = RD.report({ date, users: users.docs.map((d) => ({ uid: d.id, ...d.data() })), zones: zones.docs.map((d) => ({ id: d.id, ...d.data() })),
+    attendance, orders, collections, visits, checkins }, { company, lang: set.lang, fmt: _aaMoney, link });
+  let sent = 0;
+  for (const to of phones) if (await _waOut(`rep_day_${date}_${to}`, { to, text: r.text, event: 'repDay', outletName: "Reps' day" })) sent++;
+  return { sent, of: phones.length, text: r.text };
+}
+exports.repDayReport = functions.pubsub.schedule('0 * * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = await db().doc(`${erp.erpCol('config')}/directorDigest`).get();
+  const dcfg = cfg.exists ? cfg.data() : {};
+  const set = RD.settings(dcfg);
+  if (!set.on) return null;
+  const { day, hour } = dues.localParts(new Date());
+  if (hour !== set.hour) return null;
+  const r = await _repDayRun(dcfg, day, false);
+  console.log(`[reps' day] ${day}: ${r.sent ? `queued ${r.sent} of ${r.of}` : r.why || 'nothing sent'}`);
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // SECURITY (ERP → 🔒 Security; functions/security.js = js/security.js)
 // config/security: the company's policy (idle sign-out, sign-in codes,
 // password length, office addresses for the ERP).
