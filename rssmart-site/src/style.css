@@ -538,3 +538,22 @@ main{perspective:1600px}
 .help-toc a:hover{background:var(--brand2);color:#fff}
 .help section{border-top:1px solid #e4e9f2;padding-top:8px;margin-top:22px;scroll-margin-top:90px}
 .help ol{padding-left:22px}.help ol li{margin:6px 0;line-height:1.6}
+
+/* Customer stories (site.json testimonials, caseStudies) */
+.quotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:26px}
+.quote{margin:0;background:#fff;border:1px solid #e4e9f2;border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(3,11,31,.06)}
+.quote img{height:32px;width:auto;margin-bottom:12px}
+.quote blockquote{margin:0 0 14px;font-size:16px;line-height:1.6;color:var(--ink)}
+.quote figcaption b{display:block}.quote figcaption span{font-size:13px;color:var(--ink2)}
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:22px}
+.case{background:linear-gradient(160deg,#0b1a3d,#030b1f);color:#fff;border-radius:18px;padding:24px}
+.case-co{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:0 0 6px}
+.case h3{margin:0 0 8px;font-size:19px}.case-res{font-weight:800;color:var(--brand2);margin:0 0 8px}
+.case p{line-height:1.6}
+.help-search{width:100%;margin:16px 0 0;padding:13px 16px;font-size:16px;border:1px solid #d6deea;border-radius:14px;background:#fff}
+.help-search:focus{outline:2px solid var(--brand2);border-color:transparent}
+.help-none{margin:14px 0 0;color:var(--ink2)}
+/* The one-line footer of the help and legal pages: links in a row, not the home page's columns. */
+.legal-page .foot{padding:26px 0}
+.legal-page .foot .copy{max-width:none;text-align:center}
+.legal-page .foot .copy a{display:inline;margin:0;font-size:inherit}

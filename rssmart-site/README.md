@@ -102,6 +102,16 @@ button and screen names stay as the app shows them (KEEP). Linked from every
 footer and the sitemap, and from the welcome message the owner console writes.
 Keep it in step with the app when a screen changes.
 
+## Customer stories
+
+`site.json` → `testimonials` (quote, quote_ms, name, role, company, logo) and
+`caseStudies` (company, title, result, text, each with an optional `_ms`). They
+appear above the prices, in place of `<!--stories-->` (`stories()` in
+`build.js`); with none, nothing is shown. Add only what customers agreed to
+share. The help centre has a search box (`src/help.js`), and ❓ Help in the
+Sales App and the ERP opens the topic for the page (`js/setup-guide.js`
+`HELP_TOPICS`).
+
 ## Owner console (/console/)
 
 The owner console (`saas/console/`, see `saas/README.md` stage 5) is copied to **/console/** on every build, so you can open it from your phone. It has no secrets: it works only with the GitHub token you give it, which stays in that browser. The page is kept out of search, isn't cached, and may only talk to GitHub and this site.

@@ -56,6 +56,8 @@
         lockDay: s.lockDay || '',
         staff: s.staff == null ? null : s.staff,
         orders: s.orders == null ? null : s.orders,
+        // Is it being used? (saas/status.js)
+        ordersWeek: s.ordersWeek == null ? null : s.ordersWeek, lastSignin: s.lastSignin || '', setup: s.setup || null,
         error: s.error || '',
         warning: s.warning || '',
         // A failed subscription payment, as the company's admins see it (the platform's note).
@@ -70,6 +72,47 @@
   const order = (r) => (r.own ? -1 : r.standing === 'suspended' || r.payment === 'suspended' ? 0 : r.standing === 'due' || r.payment === 'due' ? 1 : r.profile === 'setup' ? 3 : 2);
 
   /** The coloured label on a company. */
+  /**
+   * How a company is doing, for a call before it slips away. today: YYYY-MM-DD.
+   * → { flags: [text], call (bool), daysToDue (null when no date) }
+   * Flags: no sign-in for 7+ days, no orders in the last 7 days, "Getting started"
+   * under half done. A call is needed when a trial or a payment is 14 days away
+   * or less (or already due) and there is a flag; or on any company that has not
+   * signed in for 14 days.
+   */
+  function health(r, today) {
+    if (r.own || r.error || r.profile === 'closed' || r.profile === 'setup') return { flags: [], call: false, daysToDue: null };
+    const days = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+    const due = (r.tenant && r.tenant.plan && r.tenant.plan.dueDate) || r.dueDate || '';
+    const daysToDue = DATE.test(due) ? days(today, due) : null;
+    const since = r.lastSignin ? days(String(r.lastSignin).slice(0, 10), today) : null;
+    const flags = [];
+    if (since == null) flags.push('Never signed in'); else if (since >= 7) flags.push(`No sign-in for ${since} days`);
+    if (r.ordersWeek === 0) flags.push('No orders this week');
+    if (r.setup && r.setup.total && r.setup.pct < 50) flags.push(`Getting started ${r.setup.pct}%`);
+    const near = daysToDue != null && daysToDue <= 14;
+    const call = (near && flags.length > 0) || (since != null && since >= 14) || (since == null && near);
+    return { flags, call, daysToDue };
+  }
+  // ───────── Referrals: "Refer a business" in each company's ERP ─────────
+  /** A company's referral code (its link: rssmart.org/signup/?ref=<code>): its Firebase project without "-app". */
+  const refCode = (t) => String((((t || {}).firebase || {}).app || {}).projectId || (t || {}).id || '').replace(/-app$/, '');
+  /** The company a code belongs to, or null. */
+  const referrer = (rows, code) => (rows || []).find((r) => r.tenant && (refCode(r.tenant) === code || r.id === code)) || null;
+  /** The plan change for a free month: 30 days onto the due date (or onto today, if that is later). */
+  function freeMonth(r, today) {
+    const due = (r.tenant && r.tenant.plan && r.tenant.plan.dueDate) || r.dueDate || '';
+    const from = DATE.test(due) && due > today ? due : today;
+    return { id: r.id, status: 'keep', due: new Date(Date.parse(from + 'T00:00:00Z') + 30 * 864e5).toISOString().slice(0, 10) };
+  }
+
+  /** Companies whose trial or payment falls in the next 7 days (or is due now, not yet locked), soonest first. */
+  function dueSoon(rows, today) {
+    return (rows || []).map((r) => ({ r, h: health(r, today) }))
+      .filter(({ r, h }) => h.daysToDue != null && h.daysToDue <= 7 && h.daysToDue >= -14 && r.standing !== 'suspended' && r.payment !== 'suspended')
+      .sort((a, b) => a.h.daysToDue - b.h.daysToDue);
+  }
+
   function badge(r) {
     if (r.own) return { text: 'Company #1 · everything included', tone: 'green' };
     if (r.profile === 'setup') return { text: 'Being set up', tone: 'grey' };
@@ -198,7 +241,7 @@
     if (!m) return null;
     const q = new URLSearchParams((m[1] || '').replace(/\+/g, '%2B'));
     const out = {};
-    for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'phone', 'due']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
+    for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'phone', 'due', 'ref']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
     const lead = Number(q.get('lead'));
     if (Number.isInteger(lead) && lead > 0) out.lead = lead;
     return out;
@@ -320,7 +363,7 @@
       .map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, at: r.created_at, url: r.html_url }));
   }
 
-  const api = { WORKFLOWS, MODULES, PRODUCTS, PLANS, prefill, welcome, reminder, waLink, mailLink, apkUrl, appUrl, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
+  const api = { WORKFLOWS, MODULES, PRODUCTS, PLANS, prefill, refCode, referrer, freeMonth, health, dueSoon, welcome, reminder, waLink, mailLink, apkUrl, appUrl, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
   root.SaasConsole = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

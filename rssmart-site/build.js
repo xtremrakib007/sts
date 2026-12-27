@@ -49,6 +49,23 @@ function values(site = SITE) {
   return { v, has: { whatsapp: !!wa, phone: !!site.phone, address: !!site.address, demo: !!v.DEMO, regno: !!v.REGNO } };
 }
 
+/**
+ * "What our customers say": real quotes and stories from site.json (testimonials,
+ * caseStudies), in place of <!--stories--> on the home page. Nothing when there are none.
+ */
+function stories(site, lang) {
+  const ms = lang === 'ms';
+  const pick = (o, k) => String((ms && o[`${k}_ms`]) || o[k] || '').trim();
+  const img = (u) => (/^(https:\/\/|\/img\/)[^\s"'<>]+$/.test(String(u || '')) ? u : '');
+  const quotes = (Array.isArray(site.testimonials) ? site.testimonials : []).filter((t) => t && pick(t, 'quote') && t.name).slice(0, 6);
+  const cases = (Array.isArray(site.caseStudies) ? site.caseStudies : []).filter((c) => c && c.company && pick(c, 'title')).slice(0, 3);
+  if (!quotes.length && !cases.length) return '';
+  const q = quotes.map((t) => `<figure class="quote reveal">${img(t.logo) ? `<img src="${esc(img(t.logo))}" alt="${esc(t.company || '')}" loading="lazy" height="32">` : ''}<blockquote>“${esc(pick(t, 'quote'))}”</blockquote><figcaption><b>${esc(t.name)}</b>${t.role || t.company ? `<span>${esc([pick(t, 'role'), t.company].filter(Boolean).join(', '))}</span>` : ''}</figcaption></figure>`).join('');
+  const c = cases.map((x) => `<article class="case reveal"><p class="case-co">${esc(x.company)}</p><h3>${esc(pick(x, 'title'))}</h3>${pick(x, 'result') ? `<p class="case-res">${esc(pick(x, 'result'))}</p>` : ''}${pick(x, 'text') ? `<p>${esc(pick(x, 'text'))}</p>` : ''}</article>`).join('');
+  return `<section id="stories" class="sec alt"><div class="wrap"><div class="head reveal"><p class="eyebrow">${ms ? 'Kisah pelanggan' : 'Customer stories'}</p><h2>${ms ? 'Apa kata pelanggan kami' : 'What our customers say'}</h2></div>`
+    + (q ? `<div class="quotes">${q}</div>` : '') + (c ? `<div class="cases">${c}</div>` : '') + '</div></section>';
+}
+
 /** Fill {{NAME}} and keep <!--if:x-->…<!--/if--> only when x is set. */
 function render(text, { v, has }) {
   const out = text
@@ -116,9 +133,9 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
     if (PAGES[f] !== undefined) {
       const text = fs.readFileSync(src, 'utf8');
       const at = (...p) => { const d = path.join(outDir, ...p, PAGES[f]); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'index.html'); };
-      fs.writeFileSync(at(), render(text, withLang(ctx, null)));
+      fs.writeFileSync(at(), render(text, withLang(ctx, null)).replace('<!--stories-->', () => stories(site, 'en')));
       // Each language in i18n/ gets its own copy: /ms/ and /ms/signup/ for Bahasa Melayu.
-      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), withLang(ctx, L)));
+      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), withLang(ctx, L)).replace('<!--stories-->', () => stories(site, L.lang)));
     } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
@@ -137,5 +154,5 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   return outDir;
 }
 
-module.exports = { build, render, values, pack, translate, untranslated, LANGS, PAGES };
+module.exports = { build, render, values, pack, translate, untranslated, stories, LANGS, PAGES };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));

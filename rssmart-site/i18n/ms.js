@@ -410,6 +410,7 @@ const TEXT = {
   "How to ask for a refund": "Cara meminta bayaran balik",
   "Email or WhatsApp us with your company name and the bill number. We reply within 3 working days. An approved refund goes back to the card or bank account you paid with, within 7–14 working days.": "E-mel atau WhatsApp kami dengan nama syarikat anda dan nombor bil. Kami membalas dalam tempoh 3 hari bekerja. Bayaran balik yang diluluskan dikembalikan ke kad atau akaun bank yang anda gunakan untuk membayar, dalam tempoh 7–14 hari bekerja.",
   // Help centre
+  "Search the help": "Cari bantuan",
   "Help centre — RsSmart by RS SMART SOLUTIONS": "Pusat bantuan — RsSmart oleh RS SMART SOLUTIONS",
   "How to start with RsSmart: first steps, staff and products, your first invoice, the app, printers, WhatsApp and payment.": "Cara bermula dengan RsSmart: langkah pertama, kakitangan dan produk, invois pertama anda, aplikasi, pencetak, WhatsApp dan bayaran.",
   "Help centre": "Pusat bantuan",

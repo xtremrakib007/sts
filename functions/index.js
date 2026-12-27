@@ -6064,6 +6064,85 @@ exports.repDayReport = functions.pubsub.schedule('0 * * * *').timeZone(LOC.timeZ
 });
 
 // ─────────────────────────────────────────────────────────────
+// REPS' MONDAY LEADERBOARD (functions/rep-board.js; ERP → Director Dashboard →
+// 🏆 Reps' leaderboard). Monday 08:30: each active sales rep with a mobile gets
+// their place last week, the top three and this month's target so far.
+// Off until switched on; needs WhatsApp on.
+// ─────────────────────────────────────────────────────────────
+const RB = require('./rep-board');
+/** Records of a Sales App collection on or after a date: the top level and every zone's. */
+async function _readFrom(name, from) {
+  const rows = [];
+  const add = (snap) => snap.docs.forEach((d) => rows.push({ id: d.id, ...d.data() }));
+  add(await db().collection(name).where('date', '>=', from).get().catch(() => ({ docs: [] })));
+  const zones = await db().collection('zones').get().catch(() => ({ docs: [] }));
+  for (const z of zones.docs) add(await db().collection(`zones/${z.id}/${name}`).where('date', '>=', from).get().catch(() => ({ docs: [] })));
+  return rows;
+}
+async function _repBoardRun(dcfg, today, force) {
+  const set = RB.settings(dcfg);
+  if (!force && !set.on) return { sent: 0, why: 'off' };
+  const waCfg = await db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null);
+  const wc = { ...wa.DEFAULT_CONFIG, ...(waCfg && waCfg.exists ? waCfg.data() : {}) };
+  if (!wc.enabled) return { sent: 0, why: 'WhatsApp is off (ERP → Settings → WhatsApp)' };
+  const week = RB.lastWeek(today), month = today.slice(0, 7);
+  const from = week.from < month + '-01' ? week.from : month + '-01';
+  const [users, orders, tg, erpCo] = await Promise.all([db().collection('users').get(), _readFrom('orders', from),
+    db().collection('targets').get().catch(() => ({ docs: [] })), db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null)]);
+  const targets = {};
+  tg.docs.forEach((d) => { const m = d.id.match(/^(.+)-(\d{4}-\d{2})$/); if (m && m[2] === month) targets[m[1]] = Number(d.data().amount) || 0; });
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || wc.senderName || '';
+  const d = { today, users: users.docs.map((x) => ({ uid: x.id, ...x.data() })), orders, targets };
+  const b = RB.board(d);
+  let sent = 0;
+  for (const row of b.rows) {
+    const to = wa.normPhone(row.phone);
+    if (!to) continue;
+    if (await _waOut(`rep_board_${week.from}_${row.uid}`, { to, text: RB.message(b, row, d, { lang: set.lang, fmt: _aaMoney, company }), event: 'repBoard', outletName: 'Weekly leaderboard' })) sent++;
+  }
+  return { sent, of: b.rows.length };
+}
+exports.repBoard = functions.pubsub.schedule('30 8 * * 1').timeZone(LOC.timeZone).onRun(async () => {
+  const cfg = await db().doc(`${erp.erpCol('config')}/directorDigest`).get();
+  const r = await _repBoardRun(cfg.exists ? cfg.data() : {}, _todayLocal(), false);
+  console.log(`[rep board] ${r.sent != null ? `queued ${r.sent} of ${r.of}` : ''} ${r.why || ''}`);
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
+// SaaS: reminders before a payment (functions/plan-reminder.js). Every
+// morning: 7 days and 1 day before the due date, on the day and the day
+// before the app locks: a push to the owner and admins, and a WhatsApp to the
+// owner's and the Directors' mobiles when WhatsApp is set up. Once each.
+// ─────────────────────────────────────────────────────────────
+const PLR = require('./plan-reminder');
+exports.planReminder = functions.pubsub.schedule('7 9 * * *').timeZone(LOC.timeZone).onRun(async () => {
+  const sub = await db().doc('config/subscription').get().catch(() => null);
+  if (!sub || !sub.exists) return null;
+  const p = plan.of(sub.data());
+  const today = _todayLocal();
+  const r = PLR.due(p, today);
+  if (!r) return null;
+  try { await db().doc(`planReminders/${p.dueDate}_${r.tag}`).create({ at: new Date().toISOString(), tag: r.tag }); } catch (e) { return null; } // sent already
+  const [staff, erpCo, waCfg] = await Promise.all([_aaStaff(), db().doc(`${erp.erpCol('config')}/company`).get().catch(() => null), db().doc(`${erp.erpCol('config')}/whatsapp`).get().catch(() => null)]);
+  const wc = { ...wa.DEFAULT_CONFIG, ...(waCfg && waCfg.exists ? waCfg.data() : {}) };
+  const company = (erpCo && erpCo.exists && (erpCo.data().branchName || erpCo.data().name)) || wc.senderName || '';
+  const raw = sub.data() || {};
+  const lang = raw.language === 'ms' || wc.lang === 'ms' ? 'ms' : 'en';
+  const m = PLR.message(p, r, { lang, company, trial: raw.trial === true });
+  const active = staff.filter((u) => !u.status || u.status === 'active');
+  const admins = active.filter((u) => u.isOwner || u.role === 'admin' || u.role === 'director');
+  if (admins.length) await _sendPush(await _aaTokens(admins.map((u) => u.uid)), m.title, m.body, { screen: 'dashboard', type: 'plan_reminder', notifId: `plan-${p.dueDate}-${r.tag}`, ...(m.payUrl ? { url: m.payUrl } : {}) }).catch(() => {});
+  let sent = 0;
+  if (wc.enabled) {
+    const heads = active.filter((u) => u.isOwner || u.role === 'director');
+    for (const to of DD.ownerReportTo({}, heads, wa.normPhone)) if (await _waOut(`plan_${p.dueDate}_${r.tag}_${to}`, { to, text: m.text, event: 'planReminder', outletName: 'RsSmart plan' })) sent++;
+  }
+  console.log(`[plan reminder] ${r.tag} for ${p.dueDate}: push to ${admins.length}, WhatsApp ${sent}`);
+  return null;
+});
+
+// ─────────────────────────────────────────────────────────────
 // SECURITY (ERP → 🔒 Security; functions/security.js = js/security.js)
 // config/security: the company's policy (idle sign-out, sign-in codes,
 // password length, office addresses for the ERP).

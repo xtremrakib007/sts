@@ -324,6 +324,7 @@ body.limited-mode .adm-only,body.limited-mode [onclick^="deleteRecord"]{display:
       </div>
       <div class="sb-logout" id="sbPush" style="display:none" onclick="_portalPush(true)" title="Turn on notifications">🔔</div>
       <div class="sb-logout" id="sbOtpReset" style="display:none" onclick="_resetMyOtp()" title="Reset my sign-in codes">🔐</div>
+      <div class="sb-logout" onclick="openHelp()" title="Help">❓</div>
       <div class="sb-logout" onclick="doLogout()" title="Sign out">⏏</div>
     </div>
   </div>
@@ -8712,6 +8713,9 @@ window.directorDashPage = async function() {
         ${card('⏳ Expiring within 30 days', rows(ex.slice(0, 8), x => `<tr><td>${_esc(x.name)}${x.batchNo ? ` <span style="color:var(--tx3);font-size:11px">${_esc(x.batchNo)}</span>` : ''}</td><td style="text-align:right">${x.qty}</td><td style="text-align:right;font-size:11px;color:${x.expired ? 'var(--red)' : x.daysLeft <= 7 ? 'var(--ylw)' : 'var(--tx3)'}">${x.expired ? 'expired' : x.daysLeft === 0 ? 'today' : `in ${x.daysLeft} d`}</td></tr>`) || empty('No batch expires in the next 30 days.'), 'inventory')}
         ${card('🏆 Top reps this month', rows(R.top.reps, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${fmt(x.collected)} in</td></tr>`) || empty('No sales yet this month.'), 'reports')}
         ${card('🏪 Top outlets this month', rows(R.top.customers, (x, i) => `<tr><td style="color:var(--tx3);width:20px">${i + 1}</td><td>${_esc(x.name)}</td><td style="text-align:right">${fmt(x.net)}</td><td style="text-align:right;color:var(--tx3);font-size:11px">${x.count} inv.</td></tr>`) || empty('No sales yet this month.'), 'receivables')}
+        ${window.__PLAN && !window.__PLAN.unlimited ? card('🎁 Refer a business', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Know a business that would like RsSmart? Send them your link. When they start paying, you both get a free month.</div>
+          <input class="finp" style="margin-top:8px;font-size:12px" readonly value="${_esc(_refLink())}" onclick="this.select()">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-ghost" style="padding:6px 14px;font-size:12px" onclick="refCopy()">Copy link</button><a class="btn btn-primary" style="padding:6px 14px;font-size:12px;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('We use RsSmart for our sales, stock and invoices. Try it free: ' + _refLink())}">Share on WhatsApp</a></div>`) : ''}
         ${card('📊 Monday summary', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Every Monday at 08:00 the Directors and the owner get a push with last week's sales, payments collected, what is overdue, cash and bank, approvals waiting and low stock.</div>
           <div style="margin-top:8px;font-size:13px">${canSet ? `<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddWeekly"${weekly ? ' checked' : ''} onchange="ddSaveWeekly(this.checked)"> Send the Monday summary</label>` : `<b>${weekly ? 'On' : 'Off'}</b> <span style="color:var(--tx3);font-size:11px">(the owner or a super admin changes it)</span>`}</div>
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bdr);font-size:12px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">💬 Weekly report on WhatsApp</b><br>The same Monday morning, a fuller report on WhatsApp: the customers who owe most, the top reps and which items are low.</div>
@@ -8732,6 +8736,12 @@ window.directorDashPage = async function() {
             <select class="finp" id="ddEodLang"><option value="en"${dgv.eodLang === 'ms' ? '' : ' selected'}>English</option><option value="ms"${dgv.eodLang === 'ms' ? ' selected' : ''}>Bahasa Melayu</option></select>
             <div><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="ddSaveEod()">Save</button></div>
           </div>` : `<div style="margin-top:6px;font-size:13px"><b>${dgv.eod === true ? 'On' : 'Off'}</b></div>`}`)}
+        ${card('🏆 Reps\' leaderboard', `<div style="font-size:12px;color:var(--tx2);line-height:1.5">Every Monday at 08:30, each sales rep gets their own WhatsApp: their place last week, the top three, and this month's target so far. Reps need a mobile number in Staff.</div>
+          ${canSet ? `<div style="margin-top:8px;display:grid;gap:8px;font-size:13px">
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="ddBoard"${dgv.board === true ? ' checked' : ''}> Send the Monday leaderboard to reps</label>
+            <select class="finp" id="ddBoardLang"><option value="en"${dgv.boardLang === 'ms' ? '' : ' selected'}>English</option><option value="ms"${dgv.boardLang === 'ms' ? ' selected' : ''}>Bahasa Melayu</option></select>
+            <div><button class="btn btn-primary" style="padding:6px 14px;font-size:12px" onclick="ddSaveBoard()">Save</button></div>
+          </div>` : `<div style="margin-top:6px;font-size:13px"><b>${dgv.board === true ? 'On' : 'Off'}</b></div>`}`)}
       </div>
       ${apr.failed && apr.failed.length ? `<div style="font-size:11px;color:var(--tx3);margin-top:10px">Not counted (could not be read): ${_esc(apr.failed.join(', '))}</div>` : ''}`;
   } catch (e) { mc.innerHTML = `${_errBox(e)}`; }
@@ -8744,6 +8754,25 @@ window.ddSaveWa = async function() {
     await setDoc(doc(_db, C('config'), 'directorDigest'), { whatsapp: document.getElementById('ddWa').checked, waTo, waLang: document.getElementById('ddWaLang').value === 'ms' ? 'ms' : 'en',
       updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
     showToast('WhatsApp report saved ✓', 'success');
+  } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
+};
+// 🎁 Refer a business (RsSmart companies only): the sign-up link with this company's code (saas/console refCode).
+const _refLink = () => `https://rssmart.org/signup/?ref=${encodeURIComponent(String(SHARED_CONFIG.projectId || '').replace(/-app$/, ''))}`;
+window.refCopy = async function() {
+  try { await navigator.clipboard.writeText(_refLink()); showToast('Link copied ✓', 'success'); } catch (e) { showToast(_refLink(), 'info'); }
+};
+// ❓ Help: the help centre at the topic for this page (the same list as js/setup-guide.js HELP_TOPICS).
+const _HELP_TOPICS = { dashboard: 'start', users: 'staff', products: 'products', inventory: 'products', orders: 'invoice', salesOrders: 'invoice', invoices: 'printer', settings: 'whatsapp', directorDash: 'day' };
+window.openHelp = function() {
+  const t = _HELP_TOPICS[window.__curPage] || '';
+  const ms = window.I18N && I18N.lang === 'ms';
+  window.open(`https://rssmart.org/${ms ? 'ms/' : ''}help/${t ? '#' + t : ''}`, '_blank', 'noopener');
+};
+window.ddSaveBoard = async function() {
+  try {
+    await setDoc(doc(_db, C('config'), 'directorDigest'), { board: document.getElementById('ddBoard').checked, boardLang: document.getElementById('ddBoardLang').value === 'ms' ? 'ms' : 'en',
+      updatedBy: uid(), updatedByName: _user?.name || '', updatedAt: new Date().toISOString() }, { merge: true });
+    showToast('Leaderboard saved ✓', 'success');
   } catch (e) { showToast('Could not save: ' + e.message, 'error'); }
 };
 window.ddSaveEod = async function() {
