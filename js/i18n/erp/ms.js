@@ -2392,6 +2392,7 @@
     "Mobile numbers, e.g. 012-345 6789, 019-876 5432": "Nombor telefon bimbit, cth. 012-345 6789, 019-876 5432",
     "Not a mobile number:": "Bukan nombor telefon bimbit:",
     "WhatsApp report saved ✓": "Laporan WhatsApp disimpan ✓",
+    "Powered by RsSmart": "Dikuasakan oleh RsSmart",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "Biarkan kosong untuk menghantar ke nombor telefon bimbit pemilik dan Pengarah dalam Staf. Sehingga 5.",
     "👁 Preview last week's report": "👁 Pratonton laporan minggu lalu",
   });
