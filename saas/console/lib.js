@@ -20,6 +20,9 @@
   // Any mix: a company may have bought one product or all five (js/plan.js PRODUCTS).
   const MODULES = ['sales', 'erp', 'hr', 'shop', 'pos', 'whatsapp'];
   const ID = /^[a-z][a-z0-9-]{2,19}$/;
+  // What "SaaS: new company" takes as a package: products (saas/prices.json) or an older plan id.
+  const PRODUCTS = ['sales', 'erp', 'pos', 'shop', 'whatsapp', 'hr'];
+  const PLANS = ['starter', 'pro', 'business'];
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   /** Base64 file content from the GitHub API → text (UTF-8). */
@@ -146,6 +149,18 @@
       const country = String(v.country || 'MY').trim().toUpperCase();
       const out = { id, name, short, country };
       if (v.domain) { if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.domain)) throw new Error('Domain like rahman.com.bd'); out.domain = String(v.domain).toLowerCase(); }
+      // The package (saas/prices.json): a plan id, or products joined by + with the staff after a colon.
+      const plan = String(v.plan || '').trim().toLowerCase().replace(/\s+/g, '');
+      if (plan) {
+        const m = /^([a-z]+(?:\+[a-z]+)*)(?::(\d{1,4}))?$/.exec(plan);
+        const ids = m ? m[1].split('+') : [];
+        const known = ids.length === 1 && PLANS.includes(ids[0]) || (ids.length && ids.every((x) => PRODUCTS.includes(x)));
+        if (!m || !known || (m[2] && !(Number(m[2]) > 0))) throw new Error('Package like sales+erp+whatsapp:30 (products: sales, erp, pos, shop, whatsapp)');
+        out.plan = plan;
+      }
+      const email = String(v.email || '').trim();
+      if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Check the email address'); out.email = email; }
+      if (v.due) { if (!DATE.test(v.due)) throw new Error('First payment due like 2027-01-10'); out.due = v.due; }
       return out;
     }
     if (kind === 'status') return {};
@@ -168,6 +183,22 @@
     throw new Error('Unknown action');
   }
 
+  /**
+   * A "New company" form filled in from a link, e.g. from a sign-up on the website's
+   * Demo requests page: /console/#new?id=kedaimaju&name=…&short=KMSB&country=MY&plan=sales+erp:20&lead=12.
+   * Returns null when the link is not one. Only known fields, trimmed to a sane length.
+   */
+  function prefill(hash) {
+    const m = /^#new(?:\?(.*))?$/.exec(String(hash || ''));
+    if (!m) return null;
+    const q = new URLSearchParams((m[1] || '').replace(/\+/g, '%2B'));
+    const out = {};
+    for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'due']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
+    const lead = Number(q.get('lead'));
+    if (Number.isInteger(lead) && lead > 0) out.lead = lead;
+    return out;
+  }
+
   /** The GitHub API call that starts a workflow. */
   function dispatch(repo, kind, v) {
     return {
@@ -184,7 +215,7 @@
       .map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion, at: r.created_at, url: r.html_url }));
   }
 
-  const api = { WORKFLOWS, MODULES, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
+  const api = { WORKFLOWS, MODULES, PRODUCTS, PLANS, prefill, decode, rows, badge, staffText, inputs, dispatch, saasRuns, posState, posRows, posBadge };
   root.SaasConsole = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

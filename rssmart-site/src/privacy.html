@@ -3,27 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Privacy — RsSmart by RS SMART SOLUTIONS</title>
-<link rel="canonical" href="https://{{DOMAIN}}/privacy.html">
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" href="img/logo-96.png" type="image/png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Privacy notice — RsSmart by RS SMART SOLUTIONS</title>
+<meta name="description" content="How RS SMART SOLUTIONS handles personal data on rssmart.org and in RsSmart, under Malaysia's Personal Data Protection Act 2010.">
+<link rel="canonical" href="https://{{DOMAIN}}{{PATH}}privacy/">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/img/logo-96.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#030b1f">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<header class="nav scrolled"><div class="wrap nav-in"><a href="./" class="logo"><img class="mark" src="img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a><a class="btn sm" href="./">Back to home</a></div></header>
-<main class="wrap narrow legal">
+<body class="legal-page">
+<header class="nav scrolled"><div class="wrap nav-in"><a href="{{PATH}}" class="logo"><img class="mark" src="/img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a><div class="legal-nav"><a class="lang" href="{{ALT_HREF}}privacy/" hreflang="{{ALT_LANG}}" lang="{{ALT_LANG}}" title="{{ALT_NAME}}">{{ALT_LABEL}}</a><a class="btn sm" href="{{PATH}}">Back to home</a></div></div></header>
+<main class="wrap narrow legal" id="main">
+  <p class="legal-tabs"><a href="{{PATH}}privacy/" class="on" aria-current="page">Privacy notice</a><a href="{{PATH}}terms/">Terms of service</a><a href="{{PATH}}refund/">Refund policy</a></p>
   <h1>Privacy notice</h1>
-  <p class="small">{{COMPANY}} · last updated {{YEAR}}</p>
-  <p>This notice explains how {{COMPANY}} ("we") handles personal data on this website and in RsSmart, as required by Malaysia's Personal Data Protection Act 2010.</p>
-  <h2>What we collect on this website</h2>
-  <p>This website does not use cookies or tracking. When you request a demo, your details go into an email or WhatsApp message that you send yourself; we use them only to reply to you.</p>
-  <h2>Data in RsSmart</h2>
-  <p>Each company using RsSmart has its own separate system. The data a company keeps about its customers, suppliers and staff belongs to that company; we process it only to run the service for them, keep it secure and back it up.</p>
+  <p class="small">{{COMPANY}}<!--if:regno--> ({{REGNO}})<!--/if--> · Last updated: 27 December 2026</p>
+  <p>{{COMPANY}} ("we") makes RsSmart: RsSmart Sales, RsSmart ERP, RsSmart POS, RsSmart Website and WhatsApp Automation. This notice explains how we handle personal data on this website and in RsSmart, under Malaysia's Personal Data Protection Act 2010 (PDPA).</p>
+  <h2>On this website</h2>
+  <ul>
+    <li>When you ask for a demo or sign up, we keep what you type in the form: your name, company, phone, email, the products you chose and any note. We use it only to contact you, set up your company and send your bills.</li>
+    <li>A Cloudflare check (Turnstile) helps stop spam on the forms. We keep a scrambled code made from your internet address to stop repeated requests; it cannot be turned back into the address.</li>
+    <li>This website does not use advertising or tracking cookies.</li>
+  </ul>
+  <h2>Data your company keeps in RsSmart</h2>
+  <ul>
+    <li>Each company has its own separate system and database. The data it keeps about its customers, suppliers and staff belongs to that company.</li>
+    <li>For that data, the company is in charge and we act for it: we use it only to run, secure, support and back up the service. We never sell it or use it for advertising.</li>
+    <li>Your company chooses where its data is stored when it signs up, for example Singapore. It stays in that region.</li>
+  </ul>
+  <h2>Who helps us run the service</h2>
+  <ul>
+    <li>Google Cloud and Firebase: hosting, databases, sign-in and backups.</li>
+    <li>Cloudflare: this website and its forms.</li>
+    <li>Billplz (Malaysia) and Stripe (other countries): payments. Card and bank details go straight to them; we never see or store them.</li>
+    <li>Meta (WhatsApp Business Platform): the messages your company sends with WhatsApp Automation.</li>
+  </ul>
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Demo and sign-up requests: up to 2 years after we last spoke, unless you ask us to delete them sooner.</li>
+    <li>A company's data: for as long as it uses RsSmart. After its account closes, the company can download its data for 30 days; then we delete it. Copies in backups are gone within a further 35 days.</li>
+    <li>Bills and payment records: 7 years, as Malaysian tax law requires.</li>
+  </ul>
+  <h2>Security</h2>
+  <p>Data is encrypted when it travels and when it is stored. Each company's data is kept apart from every other company's, sign-in can require a second step, and our staff look at a company's data only to give support it asks for.</p>
   <h2>Your rights</h2>
-  <p>You can ask us what personal data we hold about you, ask us to correct it, or ask us to delete it. Write to <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>.</p>
+  <p>You can ask what personal data we hold about you, ask for a copy, ask us to correct it, or ask us to stop using it or delete it. If you are a customer or staff member of a company that uses RsSmart, ask that company first; we will help it answer. We reply within 21 days.</p>
+  <h2>Changes</h2>
+  <p>If we change this notice, we put the new version here and change the date at the top. If the change matters to companies using RsSmart, we tell them first.</p>
+  <h2>Contact us</h2>
+  <p>{{COMPANY}}<!--if:regno--> ({{REGNO}})<!--/if-->, {{ADDRESS}}.</p>
+  <p>Email: <a href="mailto:{{EMAIL}}">{{EMAIL}}</a><!--if:whatsapp--> · WhatsApp: <a href="https://wa.me/{{WHATSAPP}}">+{{WHATSAPP}}</a><!--/if--></p>
 </main>
-<footer class="foot"><p class="wrap small copy" style="margin-top:0;border:0">© {{YEAR}} {{COMPANY}}. All rights reserved.</p></footer>
+<footer class="foot"><p class="wrap small copy" style="margin-top:0;border:0">© {{YEAR}} {{COMPANY}}. All rights reserved. · <a href="{{PATH}}privacy/">Privacy</a> · <a href="{{PATH}}terms/">Terms</a> · <a href="{{PATH}}refund/">Refunds</a></p></footer>
 </body>
 </html>

@@ -3,9 +3,9 @@
 A static, dependency-free site for **RsSmart** (RsSmart Sales, RsSmart ERP,
 RsSmart POS, RsSmart Website, WhatsApp Automation).
 
-- `src/` — the pages (`index.html`, `signup.html`, `privacy.html`), `style.css`, `site.js` (menu,
+- `src/` — the pages (`index.html`, `signup.html`, `privacy.html`, `terms.html`, `refund.html`, `leads.html`), `style.css`, `site.js` (menu,
   scroll reveals, counters, the live demo dashboard, the demo-request form), `signup.js`.
-- `site.json` — contact details and `signupApi`, the sign-up platform. Blank ones are hidden.
+- `site.json` — contact details, `regNo` (your SSM registration number, shown on the legal pages) and `signupApi`, the sign-up platform. Blank ones are hidden.
 - Prices come from `saas/prices.json`, the same file as the sign-up page.
 - `src/img/` — photos from Unsplash (free licence, see `src/img/CREDITS.md`), resized to WebP.
 
@@ -81,6 +81,22 @@ any line that is missing. Another language: add `i18n/<code>.js` the same way.
   `CF_DOMAINS=rssmart.org,www.rssmart.org`: it attaches both names to the
   Worker and Cloudflare issues the HTTPS certificate.
 
+## Legal pages (/privacy/, /terms/, /refund/ and /ms/…)
+
+- **Privacy notice** (PDPA 2010), **Terms of service** and **Refund policy**, in English and Bahasa Melayu (`i18n/ms.js`). Billplz and Stripe ask for these before they open a merchant account; Google Play asks for the privacy link.
+- Linked from the home page footer, the sign-up page (the "I agree" box names all three) and each other. The old `/privacy.html` forwards to `/privacy/`.
+- **Have them read before you rely on them.** They are a plain-language starting point, not legal advice. The policies in them are choices you can change:
+  - free trial, then monthly plans are not refunded for the month in progress;
+  - yearly plans: a full refund within 14 days of the first yearly payment;
+  - locked 7 days after a missed due date, data kept;
+  - data downloadable for 30 days after an account closes, backups gone 35 days later;
+  - liability capped at 12 months' fees; Malaysian law and courts.
+- When you change one, change the date in "Last updated" and its Malay line too.
+
+## Owner console (/console/)
+
+The owner console (`saas/console/`, see `saas/README.md` stage 5) is copied to **/console/** on every build, so you can open it from your phone. It has no secrets: it works only with the GitHub token you give it, which stays in that browser. The page is kept out of search, isn't cached, and may only talk to GitHub and this site.
+
 ## Demo requests
 
 - The contact form posts to `/api/demo` (code: `worker/api.js`). Each request is
@@ -92,6 +108,12 @@ any line that is missing. Another language: add `i18n/<code>.js` the same way.
 - **Your list:** `/leads` (password = the Worker secret `LEADS_PASSWORD`). Each
   request has WhatsApp and Call buttons, a status (New, Contacted, Demo booked,
   Signed up, Not interested) and your notes.
+- **Sign-ups** also have **⚙️ Set up this company**. It opens the owner console's
+  New company form in a new tab, filled in from the sign-up: company id, legal
+  name, short name, country, domain, package (`sales+erp+whatsapp:30`), contact
+  email and the first payment date (the day the free trial ends). Check it and
+  press Create: that starts "SaaS: new company", and the request becomes
+  **Signed up**.
 - **Telegram alert (optional):** make a bot with @BotFather, send your bot
   "hi", then deploy with `TELEGRAM_BOT_TOKEN=<token>` (or the repository secret
   `RSSMART_TELEGRAM_BOT_TOKEN`): the deploy finds your chat and saves both.

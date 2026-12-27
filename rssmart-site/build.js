@@ -2,7 +2,9 @@
 // Builds the RS SMART SOLUTIONS website (rssmart-site/) into rssmart-site/dist.
 // Prices come from saas/prices.json, so the site and the sign-up page agree;
 // contact details and the sign-up platform's address from rssmart-site/site.json.
-// Pages: index.html (/ and /<lang>/) and signup.html (/signup/ and /<lang>/signup/).
+// Pages: index.html (/ and /<lang>/), signup.html (/signup/ and /<lang>/signup/) and the
+// legal pages privacy, terms and refund (/privacy/, /ms/privacy/ …). The owner console
+// (saas/console/) is copied to /console/.
 //   node rssmart-site/build.js
 'use strict';
 const fs = require('fs');
@@ -30,7 +32,7 @@ function values(site = SITE) {
   const ex3 = pack(['sales', 'erp', 'whatsapp']);
   const ex5 = pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']);
   const v = {
-    COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email,
+    COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email, REGNO: String(site.regNo || '').trim(),
     WHATSAPP: wa, PHONE: site.phone, ADDRESS: site.address,
     // The sign-up page on this site; the platform it sends sign-ups to (blank: saved here as requests).
     SIGNUP: '/signup/',
@@ -44,7 +46,7 @@ function values(site = SITE) {
   };
   for (const n of [2, 3, 4, 5]) v[`B${n}`] = pct(n);
   for (const id of Object.keys(prices.products)) { v[`P_${id}`] = num(month(id)); v[`U_${id}`] = users(id); }
-  return { v, has: { whatsapp: !!wa, phone: !!site.phone, address: !!site.address, demo: !!v.DEMO } };
+  return { v, has: { whatsapp: !!wa, phone: !!site.phone, address: !!site.address, demo: !!v.DEMO, regno: !!v.REGNO } };
 }
 
 /** Fill {{NAME}} and keep <!--if:x-->…<!--/if--> only when x is set. */
@@ -100,7 +102,9 @@ function withLang(ctx, L) {
 }
 
 /** Pages made in every language: file → folder ('' for the home page). */
-const PAGES = { 'index.html': '', 'signup.html': 'signup' };
+const PAGES = { 'index.html': '', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund' };
+/** Pages listed in the sitemap, in every language. */
+const LISTED = Object.values(PAGES);
 
 function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   const ctx = values(site);
@@ -121,8 +125,15 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   // The sign-up page's prices and rules: the platform's own (one source for both).
   fs.copyFileSync(path.join(ROOT, '..', 'saas', 'billing', 'billing.js'), path.join(outDir, 'signup', 'billing.js'));
   fs.writeFileSync(path.join(outDir, 'signup', 'prices.json'), JSON.stringify(prices));
-  fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
-  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${site.domain}/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/</loc></url>`).join('')}<url><loc>https://${site.domain}/signup/</loc></url>${LANGS.map((L) => `<url><loc>https://${site.domain}/${L.lang}/signup/</loc></url>`).join('')}<url><loc>https://${site.domain}/privacy.html</loc></url></urlset>\n`);
+  // The old address of the privacy notice still works.
+  fs.writeFileSync(path.join(outDir, 'privacy.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/privacy/"><link rel="canonical" href="/privacy/"><a href="/privacy/">Privacy notice</a>\n');
+  // The owner console (saas/console/): your control panel for every company, at /console/.
+  // It holds no secrets: it works only with the GitHub token you give it, kept in your browser.
+  fs.mkdirSync(path.join(outDir, 'console'), { recursive: true });
+  for (const f of ['index.html', 'lib.js']) fs.copyFileSync(path.join(ROOT, '..', 'saas', 'console', f), path.join(outDir, 'console', f));
+  fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /console/\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
+  const url = (p, L) => `<url><loc>https://${site.domain}/${L ? `${L.lang}/` : ''}${p ? `${p}/` : ''}</loc></url>`;
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${LISTED.map((p) => url(p) + LANGS.map((L) => url(p, L)).join('')).join('')}</urlset>\n`);
   return outDir;
 }
 
