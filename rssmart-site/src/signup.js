@@ -145,6 +145,14 @@
     $('#err').scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
+  // Referred by a company already on RsSmart (?ref=<its code>, the ERP's "Refer a business"); kept for the visit.
+  const REF = (() => {
+    const ok = (v) => (/^[a-z][a-z0-9-]{2,30}$/.test(v || '') ? v : '');
+    let r = ok(new URLSearchParams(location.search).get('ref'));
+    try { if (r) sessionStorage.setItem('rs_ref', r); else r = ok(sessionStorage.getItem('rs_ref')); } catch (e) { /* private mode */ }
+    return r;
+  })();
+
   async function submit(e) {
     e.preventDefault();
     const f = e.target;
@@ -158,6 +166,7 @@
     const body = {
       name: fd.name, short: fd.short, id: fd.id, domain: fd.domain, email: fd.email, phone: fd.phone, contact: fd.contact,
       country: country(), period: period(), products: list, staff: fd.staff || '', color: fd.color, website: fd.website, lang: MS ? 'ms' : 'en',
+      ...(REF ? { ref: REF } : {}),
     };
     const go = $('#go');
     go.disabled = true;

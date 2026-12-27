@@ -58,6 +58,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
   <section id="app" hidden>
     <div class="row" style="justify-content:space-between;margin-bottom:4px"><div class="muted" id="asOf"></div><button class="btn" id="refreshBtn">↻ Refresh numbers</button></div>
     <div class="tabs" id="tabs"></div>
+    <div id="soon"></div>
     <div id="list"></div>
     <h2 id="posHead" hidden style="font-size:16px;margin:18px 0 8px">🧾 RsSmart POS shops</h2>
     <div id="posList"></div>
@@ -139,19 +140,28 @@ dialog h3{margin:0 0 4px;font-size:16px}
 
   function render() {
     const tone = (t) => all.filter((r) => C.badge(r).tone === t).length + pos.filter((r) => C.posBadge(r).tone === t).length;
-    const counts = { all: all.length + pos.length, due: tone('amber'), locked: tone('red') };
-    $('tabs').innerHTML = [['all', 'All'], ['due', 'Payment due'], ['locked', 'Locked']].map(([k, l]) => `<span class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${l} (${counts[k]})</span>`).join('');
-    const shown = all.filter((r) => tab === 'all' || (tab === 'due' ? C.badge(r).tone === 'amber' : C.badge(r).tone === 'red'));
-    $('list').innerHTML = shown.map((r) => { const b = C.badge(r); return `<div class="card co">
+    const today = new Date().toISOString().slice(0, 10);
+    const calls = all.filter((r) => C.health(r, today).call);
+    const counts = { all: all.length + pos.length, due: tone('amber'), locked: tone('red'), call: calls.length };
+    $('tabs').innerHTML = [['all', 'All'], ['call', '📞 Needs a call'], ['due', 'Payment due'], ['locked', 'Locked']].map(([k, l]) => `<span class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${l} (${counts[k]})</span>`).join('');
+    const shown = all.filter((r) => tab === 'all' || (tab === 'call' ? C.health(r, today).call : tab === 'due' ? C.badge(r).tone === 'amber' : C.badge(r).tone === 'red'));
+    // This week: trials and payments due in the next 7 days, with how each company is doing.
+    const soon = C.dueSoon(all, today);
+    const when = (d) => (d < 0 ? `${-d} day${d === -1 ? '' : 's'} late` : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`);
+    $('soon').innerHTML = soon.length && tab === 'all' ? `<div class="card"><b>⏰ Due this week (${soon.length})</b><ul style="margin:8px 0 0;padding-left:18px">${soon.map(({ r, h }) =>
+      `<li style="margin:4px 0">${esc(r.name)} — ${esc(r.profile === 'trial' ? 'trial ends' : 'payment')} ${when(h.daysToDue)}${h.flags.length ? ` · <span style="color:#b45309">${esc(h.flags.join(' · '))}</span>` : ''} <a href="#" data-act="remind" data-id="${esc(r.id)}">Remind</a></li>`).join('')}</ul></div>` : '';
+    $('list').innerHTML = shown.map((r) => { const b = C.badge(r); const h = C.health(r, today); return `<div class="card co">
       <div class="row" style="justify-content:space-between"><h2>${esc(r.name)}</h2><span class="badge t-${b.tone}">${esc(b.text)}</span></div>
       <div class="muted">${esc(r.short)} · ${esc(r.country)} · ${esc(r.id)}${r.project ? ' · ' + esc(r.project) : ''}</div>
       <div class="facts"><div class="fact"><span class="muted">Staff</span><b>${esc(C.staffText(r))}</b></div><div class="fact"><span class="muted">Orders</span><b>${r.orders == null ? '—' : r.orders}</b></div><div class="fact"><span class="muted">Locks after</span><b>${esc(r.lockDay || '—')}</b></div></div>
+      ${r.own ? '' : `<div class="facts"><div class="fact"><span class="muted">Orders, 7 days</span><b>${r.ordersWeek == null ? '—' : r.ordersWeek}</b></div><div class="fact"><span class="muted">Last sign-in</span><b>${esc(r.lastSignin ? r.lastSignin.slice(0, 10) : '—')}</b></div><div class="fact"><span class="muted">Getting started</span><b>${r.setup && r.setup.total ? r.setup.pct + '%' : '—'}</b></div></div>`}
+      ${h.call ? `<div class="note" style="margin-bottom:10px">📞 Needs a call: ${esc(h.flags.join(' · ') || 'payment close')}</div>` : ''}
       <div class="chips">${r.modules.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}</div>
       ${r.error || r.warning ? `<div class="note" style="margin-bottom:10px">⚠️ ${esc(r.error || r.warning)}</div>` : ''}
       ${r.payNote ? `<div class="note" style="margin-bottom:10px">💳 ${esc(r.payNote)}</div>` : ''}
       ${r.own
         ? `<div class="row"><button class="btn" data-act="sairahSite" data-id="${esc(r.id)}">Deploy site</button><button class="btn" data-act="sairahBackend" data-id="${esc(r.id)}">Deploy backend</button><button class="btn" data-act="sairahApk" data-id="${esc(r.id)}">Android app</button></div>`
-        : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button><button class="btn" data-act="welcome" data-id="${esc(r.id)}">👋 Welcome</button><button class="btn" data-act="remind" data-id="${esc(r.id)}">⏰ Payment reminder</button></div>`}
+        : `<div class="row"><button class="btn primary" data-act="plan" data-id="${esc(r.id)}">Plan &amp; payment</button><button class="btn" data-act="deploy" data-id="${esc(r.id)}">Deploy</button><button class="btn" data-act="apk" data-id="${esc(r.id)}">Android app</button><button class="btn" data-act="welcome" data-id="${esc(r.id)}">👋 Welcome</button><button class="btn" data-act="remind" data-id="${esc(r.id)}">⏰ Payment reminder</button><button class="btn" data-act="freeMonth" data-id="${esc(r.id)}" title="A referral reward: 30 more days before the next payment">🎁 Free month</button></div>`}
     </div>`; }).join('') || `<div class="card muted">${all.length ? 'Nothing here.' : 'No companies yet. Press "＋ New company".'}</div>`;
     renderPos();
   }
@@ -259,6 +269,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
 
   document.addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab],[data-act],[data-pos]'); if (!t) return;
+    if (t.tagName === 'A' && t.getAttribute('href') === '#') e.preventDefault();
     if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
     if (t.dataset.pos) {
       const r = pos.find((x) => x.id === t.dataset.shop); if (!r) return;
@@ -279,6 +290,10 @@ dialog h3{margin:0 0 4px;font-size:16px}
     try {
       if (t.dataset.act === 'plan') openPlan(r);
       if (t.dataset.act === 'welcome' || t.dataset.act === 'remind') await openMsg(r, t.dataset.act);
+      if (t.dataset.act === 'freeMonth') {
+        const v = C.freeMonth(r, new Date().toISOString().slice(0, 10));
+        if (confirm(`Give ${r.name} a free month? Their next payment moves to ${v.due}.`)) await start('plan', v, `${r.name}: free month — next payment ${v.due}`);
+      }
       if (t.dataset.act === 'deploy' && confirm(`Deploy ${r.name}'s app and shop now?`)) await start('deploy', { id: r.id, part: 'all' }, `Deploying ${r.name}…`);
       if (t.dataset.act === 'apk' && confirm(`Build ${r.name}'s Android app?`)) await start('apk', { id: r.id }, `Building ${r.name}'s Android app — it appears under Releases`);
       if (t.dataset.act === 'sairahSite' && confirm(`Deploy ${r.name}'s Sales App and ERP site now (from main)?`)) await start('sairahSite', { id: r.id }, `Deploying ${r.name}'s site…`);
@@ -295,7 +310,10 @@ dialog h3{margin:0 0 4px;font-size:16px}
     $('nPlan').value = v.plan || ''; $('nEmail').value = v.email || ''; $('nPhone').value = v.phone || ''; $('nDue').value = v.due || '';
     fromLead = v.lead || 0;
     $('nFrom').hidden = !fromLead;
-    $('nFrom').textContent = fromLead ? `Filled in from sign-up request #${fromLead}. Check it, then press Create.` : '';
+    const by = v.ref ? C.referrer(all, v.ref) : null;
+    $('nFrom').textContent = (fromLead ? `Filled in from sign-up request #${fromLead}. Check it, then press Create.` : '')
+      + (v.ref ? ` 🎁 Referred by ${by ? by.name : v.ref}: when they make their first payment, give both companies a free month (🎁 Free month on each card).` : '');
+    $('nFrom').hidden = !fromLead && !v.ref;
     $('newDlg').showModal();
   }
   $('newBtn').onclick = () => openNew();

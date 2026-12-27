@@ -380,3 +380,54 @@ test('contact emails: info@ for enquiries, support@ in the help centre and the o
   const C = require('../saas/console/lib.js');
   assert.match(C.welcome({ company: { legalName: 'X' }, plan: {} }).text, /email support@rssmart\.org/);
 });
+
+test('referrals: ?ref on the sign-up page, kept on the request, shown on the requests page, passed to the console', async () => {
+  const api = await import('../rssmart-site/worker/api.js');
+  const good = { contact: 'Aiman', name: 'Kedai Maju Sdn Bhd', short: 'kmsb', id: 'kedaimaju', phone: '012-345 6789', email: 'aiman@example.com', country: 'MY', products: ['sales'] };
+  const v = api.validateSignup({ ...good, ref: 'rahman' });
+  assert.match(v.lead.note, /\nReferred by: rahman$/);
+  assert.doesNotMatch(api.validateSignup({ ...good, ref: 'kedaimaju' }).lead.note, /Referred/, 'not by itself');
+  assert.doesNotMatch(api.validateSignup({ ...good, ref: '<x>' }).lead.note, /Referred/);
+  const setup = api.signupSetup({ ...v.lead, created_at: '2026-12-27T00:00:00Z' });
+  assert.equal(setup.ref, 'rahman');
+  assert.equal(api.signupSetup({ ...api.validateSignup(good).lead, created_at: '2026-12-27T00:00:00Z' }).ref, undefined);
+  const js = fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/src/signup.js'), 'utf8');
+  assert.match(js, /new URLSearchParams\(location\.search\)\.get\('ref'\)/);
+  assert.match(js, /\.\.\.\(REF \? \{ ref: REF \} : \{\}\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/src/leads.html'), 'utf8'), /🎁 referred by/);
+});
+
+test('customer stories: only real entries from site.json, hidden when there are none, Malay where given, escaped', () => {
+  const site0 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/site.json'), 'utf8'));
+  assert.deepEqual([site0.testimonials, site0.caseStudies], [[], []], 'nothing made up on the live site');
+  const out0 = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  assert.doesNotMatch(fs.readFileSync(path.join(out0, 'index.html'), 'utf8'), /id="stories"|<!--stories-->/);
+  const withStories = { ...site0,
+    testimonials: [{ quote: 'We invoice the same day <now>.', quote_ms: 'Kami membuat invois pada hari yang sama.', name: 'Aiman', role: 'Owner', company: 'Kedai Maju', logo: 'javascript:x' }, { quote: '', name: 'Empty' }],
+    caseStudies: [{ company: 'Mini Mart Jaya', title: 'From paper to phones', title_ms: 'Dari kertas ke telefon', result: 'Orders 3x faster', text: 'Ten reps now take orders on the app.' }] };
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')), withStories);
+  const en = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  const ms = fs.readFileSync(path.join(out, 'ms', 'index.html'), 'utf8');
+  assert.match(en, /<section id="stories"[\s\S]*What our customers say[\s\S]*“We invoice the same day &lt;now&gt;\.”[\s\S]*<b>Aiman<\/b><span>Owner, Kedai Maju<\/span>[\s\S]*From paper to phones[\s\S]*Orders 3x faster[\s\S]*<\/section>\n<section id="pricing"/);
+  assert.doesNotMatch(en, /javascript:x|Empty/);
+  assert.match(ms, /Apa kata pelanggan kami[\s\S]*Kami membuat invois pada hari yang sama\.[\s\S]*Dari kertas ke telefon/);
+});
+
+test('help: a search box on the help centre; ❓ Help in the Sales App and the ERP opens the topic for the page', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
+  const en = fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8');
+  assert.match(en, /<input class="help-search" id="helpQ" type="search" aria-label="Search the help"/);
+  assert.match(fs.readFileSync(path.join(out, 'ms', 'help', 'index.html'), 'utf8'), /aria-label="Cari bantuan"/);
+  assert.match(en, /<script src="\/help\.js" defer><\/script>/);
+  assert.ok(fs.existsSync(path.join(out, 'help.js')));
+  const SG = require('../js/setup-guide.js');
+  assert.equal(SG.helpUrl('users', 'en'), 'https://rssmart.org/help/#staff');
+  assert.equal(SG.helpUrl('myDay', 'ms'), 'https://rssmart.org/ms/help/#day');
+  assert.equal(SG.helpUrl('somethingElse', 'bn'), 'https://rssmart.org/help/');
+  const ids = [...fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/src/help.html'), 'utf8').matchAll(/<section id="(\w+)">/g)].map((m) => m[1]);
+  for (const t of Object.values(SG.HELP_TOPICS)) assert.ok(ids.includes(t), `topic ${t} is on the help page`);
+  const erp = fs.readFileSync(path.join(__dirname, '..', 'public/portal/index.html'), 'utf8');
+  for (const [, t] of erp.match(/const _HELP_TOPICS = \{([^}]*)\}/)[1].matchAll(/'(\w+)'/g)) assert.ok(ids.includes(t), `ERP topic ${t}`);
+  assert.match(erp, /onclick="openHelp\(\)" title="Help">❓/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'), /onclick="openHelp\(\)">❓ Help<\/button>/);
+});

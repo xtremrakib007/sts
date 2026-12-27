@@ -184,3 +184,58 @@ test('welcome and payment reminder: texts from the profile, WhatsApp and email l
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/saas-new-company.yml'), 'utf8');
   assert.match(wf, /\[ -n "\$PHONE" \] && args\+=\(--phone "\$PHONE"\)/);
 });
+
+test('health: usage numbers from the status, "needs a call", due this week', () => {
+  const run = (cmd, args) => {
+    if (cmd === 'gcloud') return 'T';
+    const url = args.find((a) => /^https:/.test(a)) || '';
+    const body = args.includes('--data') ? JSON.parse(args[args.indexOf('--data') + 1]) : null;
+    if (/config\/subscription$/.test(url)) return { fields: { status: { stringValue: 'active' }, dueDate: { stringValue: '2026-12-15' } } };
+    if (/config\/setup$/.test(url)) return { fields: { progress: { mapValue: { fields: { done: { integerValue: '3' }, total: { integerValue: '10' }, pct: { integerValue: '30' } } } } } };
+    if (/\/users\?/.test(url)) return { documents: [{ fields: { role: { stringValue: 'sales_rep' } } }] };
+    if (/:runQuery$/.test(url)) return [{ document: { fields: { at: { stringValue: '2026-12-01T09:00:00Z' } } } }];
+    if (/:runAggregationQuery$/.test(url)) {
+      const q = body.structuredAggregationQuery.structuredQuery;
+      if (q.where) { assert.equal(q.where.fieldFilter.value.stringValue, '2026-12-03'); return q.from[0].allDescendants ? [{ result: { aggregateFields: { n: { integerValue: '0' } } } }] : null; }
+      return [{ result: { aggregateFields: { n: { integerValue: '40' } } } }];
+    }
+    return null;
+  };
+  const s = ST.companyStatus({ ...demo, id: 'demo' }, run, '2026-12-10');
+  assert.deepEqual([s.orders, s.ordersWeek, s.lastSignin, s.setup], [40, 0, '2026-12-01T09:00:00Z', { done: 3, total: 10, pct: 30 }]);
+
+  const today = '2026-12-10';
+  const [row] = C.rows([t('demo', { status: 'trial', plan: { status: 'active', dueDate: '2026-12-15' } })], { companies: [s] });
+  const h = C.health(row, today);
+  assert.deepEqual(h, { flags: ['No sign-in for 9 days', 'No orders this week', 'Getting started 30%'], call: true, daysToDue: 5 });
+  const busy = { ...row, lastSignin: '2026-12-10T08:00:00Z', ordersWeek: 12, setup: { done: 10, total: 10, pct: 100 } };
+  assert.deepEqual(C.health(busy, today), { flags: [], call: false, daysToDue: 5 });
+  const farQuiet = { ...row, tenant: { ...row.tenant, plan: { dueDate: '2027-03-01' } }, lastSignin: '2026-11-20T00:00:00Z' };
+  assert.equal(C.health(farQuiet, today).call, true, '14+ days without a sign-in, whatever the date');
+  assert.equal(C.health({ ...farQuiet, lastSignin: '2026-12-01T00:00:00Z' }, today).call, false, 'quiet but the payment is far off');
+  assert.equal(C.health({ ...row, own: true }, today).call, false);
+  const soon = C.dueSoon([row, busy, farQuiet, { ...row, id: 'x', standing: 'suspended' }], today);
+  assert.deepEqual(soon.map((x) => x.h.daysToDue), [5, 5]);
+  const page = fs.readFileSync(path.join(ROOT, 'saas/console/index.html'), 'utf8');
+  assert.match(page, /\['call', '📞 Needs a call'\]/);
+  assert.match(page, /⏰ Due this week/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'js/setup-guide-ui.js'), 'utf8'), /setDoc\(window\.__SF\.doc\(window\.__SF\.db, 'config', 'setup'\), \{ progress \}, \{ merge: true \}\)/);
+});
+
+test('referrals: the code, who it belongs to, a free month; the ERP card for RsSmart companies only', () => {
+  const rahman = t('rahman', { firebase: { app: { projectId: 'rahman-app' } }, plan: { status: 'active', dueDate: '2027-01-20' } });
+  const rows = C.rows([rahman], null);
+  assert.equal(C.refCode(rahman), 'rahman');
+  assert.equal(C.referrer(rows, 'rahman').id, 'rahman');
+  assert.equal(C.referrer(rows, 'nobody'), null);
+  assert.deepEqual(C.freeMonth(rows[0], '2027-01-05'), { id: 'rahman', status: 'keep', due: '2027-02-19' }, 'onto the due date');
+  assert.equal(C.freeMonth({ ...rows[0], tenant: { plan: { dueDate: '2026-12-01' } } }, '2027-01-05').due, '2027-02-04', 'onto today when already past');
+  assert.deepEqual(C.inputs('plan', C.freeMonth(rows[0], '2027-01-05')), { id: 'rahman', status: 'keep', due: '2027-02-19' });
+  assert.equal(C.prefill('#new?id=k&ref=rahman').ref, 'rahman');
+  const page = fs.readFileSync(path.join(ROOT, 'saas/console/index.html'), 'utf8');
+  assert.match(page, /data-act="freeMonth"/);
+  assert.match(page, /🎁 Referred by/);
+  const erpPage = fs.readFileSync(path.join(ROOT, 'public/portal/index.html'), 'utf8');
+  assert.match(erpPage, /window\.__PLAN && !window\.__PLAN\.unlimited \? card\('🎁 Refer a business'/);
+  assert.match(erpPage, /https:\/\/rssmart\.org\/signup\/\?ref=\$\{encodeURIComponent\(String\(SHARED_CONFIG\.projectId \|\| ''\)\.replace\(\/-app\$\/, ''\)\)\}/);
+});

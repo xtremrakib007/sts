@@ -81,7 +81,7 @@ body{background:#f1f5fb}
         <div>
           <h3>${esc(l.company)}<span class="pill s-${l.status}">${STATUS[l.status] || l.status}</span>${l.verified ? '' : '<span class="pill s-lost" title="The spam check could not run in their browser">Not verified</span>'}</h3>
           <div class="who">${esc(l.name)} · ${esc(l.phone)}${l.email ? ` · ${esc(l.email)}` : ''}</div>
-          <div class="meta">#${l.id} · ${when(l.created_at)} · ${esc(l.interest)}${l.staff ? ` · ${esc(l.staff)} staff` : ''}</div>
+          <div class="meta">#${l.id} · ${when(l.created_at)} · ${esc(l.interest)}${l.staff ? ` · ${esc(l.staff)} staff` : ''}${l.setup && l.setup.ref ? ` · 🎁 referred by ${esc(l.setup.ref)}` : ''}</div>
         </div>
         <div class="acts">
           ${l.setup ? `<a class="setup" target="_blank" rel="noopener" href="${esc(setupLink(l))}" title="Opens the owner console with this company filled in">⚙️ Set up this company</a>` : ''}

@@ -17,6 +17,8 @@
 <main class="wrap narrow legal help" id="main">
   <h1>Help centre</h1>
   <p class="lead">Short how-tos for the first week with RsSmart. Can't find it? Write to us: <a href="mailto:{{SUPPORT}}">{{SUPPORT}}</a><!--if:whatsapp--> or <a href="https://wa.me/{{WHATSAPP}}">WhatsApp</a><!--/if-->.</p>
+  <input class="help-search" id="helpQ" type="search" aria-label="Search the help" autocomplete="off">
+  <p class="help-none" id="helpNone" hidden></p>
   <nav class="help-toc" aria-label="Topics"><a href="#start">🚀 First steps</a><a href="#staff">👥 Staff</a><a href="#products">📦 Products and shops</a><a href="#invoice">🧾 Your first invoice</a><a href="#app">📱 Install the app</a><a href="#printer">🖨️ Printer</a><a href="#whatsapp">💬 WhatsApp</a><a href="#day">🌙 End of the day</a><a href="#pay">💳 Plan and payment</a></nav>
 
   <section id="start"><h2>🚀 First steps</h2>
@@ -92,5 +94,6 @@
 </main>
 <footer class="foot"><p class="wrap small copy" style="margin-top:0;border:0">© {{YEAR}} {{COMPANY}}. All rights reserved. · <a href="{{PATH}}help/">Help</a> · <a href="{{PATH}}privacy/">Privacy</a> · <a href="{{PATH}}terms/">Terms</a> · <a href="{{PATH}}refund/">Refunds</a></p></footer>
 
+<script src="/help.js" defer></script>
 </body>
 </html>

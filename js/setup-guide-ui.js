@@ -37,6 +37,16 @@ function _setupFacts(ordDocs) {
   };
 }
 
+// How far along, kept in config/setup (progress) for the RsSmart owner console
+// (saas/status.js reads it): saved only when it changes.
+function _setupSaveProgress(p) {
+  const cur = (_setupState && _setupState.progress) || {};
+  if (cur.done === p.done && cur.total === p.total) return;
+  const progress = { done: p.done, total: p.total, pct: p.pct, at: new Date().toISOString() };
+  _setupState = { ...(_setupState || {}), progress };
+  window.__SF.setDoc(window.__SF.doc(window.__SF.db, 'config', 'setup'), { progress }, { merge: true }).catch(() => {});
+}
+
 function _setupModules() {
   return window.__PLAN && Array.isArray(window.__PLAN.modules) ? window.__PLAN.modules : undefined;
 }
@@ -49,6 +59,7 @@ async function renderSetupGuide(ordDocs) {
   if (typeof _invoiceCompany === 'function') await _invoiceCompany().catch(() => {});
   const list = SetupGuide.steps(_setupFacts(ordDocs), _setupState, { modules: _setupModules() });
   const p = SetupGuide.progress(list);
+  _setupSaveProgress(p);
   if (!p.next) { box.innerHTML = ''; _setupFinished(); return; }
   if (!SetupGuide.visible(list, _setupState, { isOwner: true })) {
     box.innerHTML = `<button class="btn btn-ghost btn-sm" style="margin-bottom:12px" onclick="_setupTap('show')">🚀 Getting started · ${p.done} of ${p.total} done</button>`;
@@ -196,3 +207,10 @@ async function _oimpRun() {
   if (typeof updateBadges === 'function') updateBadges();
   if (document.getElementById('dashSetup')) renderSetupGuide(typeof _dashOrdDocs !== 'undefined' ? _dashOrdDocs : []);
 }
+
+// ❓ Help: the help centre at the topic for the page you are on (SetupGuide.helpUrl).
+window.openHelp = function () {
+  let page = 'dashboard', lang = 'en';
+  try { page = sessionStorage.getItem('stfm_lastPage') || page; lang = localStorage.getItem('stfm_lang') || lang; } catch (e) { /* private mode */ }
+  window.open(SetupGuide.helpUrl(page, lang), '_blank', 'noopener');
+};

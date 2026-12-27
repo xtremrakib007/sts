@@ -39,6 +39,8 @@ function subscriptionOf(t) {
     graceDays: Number.isFinite(Number(p.graceDays)) ? Number(p.graceDays) : 7,
     message: p.message || '',
     planId: p.id || '',
+    // Still in the free trial (the profile's status): the reminders say "trial" (functions/plan-reminder.js).
+    trial: t.status === 'trial',
     payUrl: p.payUrl || '',
     // Admin sign-in codes (js/admin-otp.js): only for companies that asked.
     adminOtp: p.adminOtp === true,
@@ -70,6 +72,8 @@ function change(t, o = {}) {
     if (o.status === 'active') { delete n.plan.dueDate; delete n.plan.message; delete n.plan.payUrl; }
   }
   if (o.due) { if (!/^\d{4}-\d{2}-\d{2}$/.test(o.due)) throw new Error('--due is a date like 2026-12-01'); n.plan.dueDate = o.due; }
+  // Paid (active, with the next due date): the free trial is over.
+  if (o.status === 'active' && o.due && n.status === 'trial') n.status = 'active';
   if (o.grace != null) n.plan.graceDays = Math.max(0, Number(o.grace) || 0);
   if (o.users != null) { const u = Number(o.users); if (!(u > 0)) throw new Error('--users is a number above 0'); n.plan.userLimit = u; }
   if (o.modules) {

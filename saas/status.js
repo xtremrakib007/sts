@@ -56,6 +56,22 @@ function companyStatus(t, run, today, account = '') {
   }
   const count = get(`${base}:runAggregationQuery`, { structuredAggregationQuery: { aggregations: [{ alias: 'n', count: {} }], structuredQuery: { from: [{ collectionId: 'orders' }] } } });
   const orders = Array.isArray(count) && count[0] && count[0].result ? plain(count[0].result.aggregateFields.n) : null;
+  // Is it being used? Orders in the last 7 days (every zone), the last sign-in
+  // (signins/, written by securityApi) and "Getting started" (config/setup.progress).
+  const weekFrom = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
+  const wk = get(`${base}:runAggregationQuery`, { structuredAggregationQuery: { aggregations: [{ alias: 'n', count: {} }], structuredQuery: {
+    from: [{ collectionId: 'orders', allDescendants: true }], where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: weekFrom } } } } } });
+  let ordersWeek = Array.isArray(wk) && wk[0] && wk[0].result ? plain(wk[0].result.aggregateFields.n) : null;
+  if (ordersWeek == null) { // the all-zones index is not built yet: the top level only
+    const top = get(`${base}:runAggregationQuery`, { structuredAggregationQuery: { aggregations: [{ alias: 'n', count: {} }], structuredQuery: {
+      from: [{ collectionId: 'orders' }], where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: weekFrom } } } } } });
+    ordersWeek = Array.isArray(top) && top[0] && top[0].result ? plain(top[0].result.aggregateFields.n) : null;
+  }
+  const si = get(`${base}:runQuery`, { structuredQuery: { from: [{ collectionId: 'signins' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 1 } });
+  const lastSignin = Array.isArray(si) && si[0] && si[0].document ? String(fields(si[0].document.fields).at || '') : '';
+  const setupDoc = get(`${base}/config/setup`);
+  const sp = setupDoc && setupDoc.fields ? fields(setupDoc.fields) : {};
+  const setup = sp.finishedAt ? { done: 1, total: 1, pct: 100 } : sp.progress ? { done: Number(sp.progress.done) || 0, total: Number(sp.progress.total) || 0, pct: Number(sp.progress.pct) || 0 } : null;
   if (!readable && !sub) return { ...out, error: `could not read its Firestore — give the ${account ? 'Sairah' : 'platform'} service account "Cloud Datastore Viewer" on ${pid}` };
   const standing = Plan.standing(plan, today);
   const sairah = t.id === 'sairah';
@@ -63,7 +79,7 @@ function companyStatus(t, run, today, account = '') {
     ...out,
     plan: { modules: plan.modules, userLimit: plan.userLimit === Infinity ? null : plan.userLimit, status: plan.status, dueDate: plan.dueDate || '', graceDays: plan.graceDays, message: plan.message || '' },
     standing: standing.state, lockDay: standing.lastDay || '',
-    staff: Plan.staffCount(users), orders,
+    staff: Plan.staffCount(users), orders, ordersWeek, lastSignin, setup,
     ...(sub || sairah ? {} : { warning: 'no plan in the app yet (deploy it, or run "SaaS: set plan")' }),
   };
 }

@@ -107,7 +107,22 @@
       `3. Tap "Add to Home screen" so it opens like an app.\n\nAsk me if you get stuck.`;
   }
 
-  const api = { STEPS, steps, progress, visible, apply, inviteText };
+  // ❓ Help (Sales App sidebar, ERP): the page you are on → its topic in the help
+  // centre (rssmart.org/help/, rssmart-site/src/help.html). The ERP has the same list.
+  const HELP_TOPICS = {
+    dashboard: 'start', zones: 'start', routes: 'start', users: 'staff', products: 'products', catalogue: 'products',
+    outlets: 'products', orders: 'invoice', deliveries: 'invoice', delivery: 'invoice', collection: 'invoice',
+    attendance: 'day', myDay: 'day', reports: 'day',
+    // ERP pages
+    settings: 'whatsapp', invoices: 'printer', inventory: 'products', directorDash: 'day',
+  };
+  /** The help centre's address for a page, in English or Bahasa Melayu. */
+  function helpUrl(page, lang) {
+    const topic = HELP_TOPICS[page] || '';
+    return `https://rssmart.org/${lang === 'ms' ? 'ms/' : ''}help/${topic ? '#' + topic : ''}`;
+  }
+
+  const api = { STEPS, steps, progress, visible, apply, inviteText, HELP_TOPICS, helpUrl };
   root.SetupGuide = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

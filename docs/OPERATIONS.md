@@ -508,6 +508,20 @@ still counted. Needs WhatsApp on (Settings → WhatsApp). Server: `repDayReport`
 attendance record (`daySummary`). A new scheduled function: deploy the
 backend once.
 
+**Reps' Monday leaderboard (ERP → Director Dashboard → 🏆 Reps' leaderboard).**
+Off until switched on. Monday 08:30, each active sales rep with a mobile number
+in Staff gets their own WhatsApp: their place last week (sales, cancelled
+orders not counted), the top three, and this month's target so far with what
+is left per day (targets/{uid}-{YYYY-MM}). Needs WhatsApp on. Server:
+`repBoard` (`functions/rep-board.js`, `functions/targets.js` = `js/targets.js`).
+
+**Reminders before the RsSmart payment (automatic).** For companies on an
+RsSmart plan (config/subscription with a due date): 7 days and 1 day before,
+on the day, and the day before the app locks, the owner and admins get a push
+and the owner and Directors a WhatsApp (when WhatsApp is on), with the Pay now
+link. Each once per due date (`planReminders/`). Server: `planReminder`
+(`functions/plan-reminder.js`).
+
 ## 28. WhatsApp payment reminders to customers (overdue bills)
 
 ERP → Settings → **🔔 Dues reminder** has a second card, **💳 WhatsApp payment

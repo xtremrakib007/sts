@@ -10,5 +10,8 @@
   "phone": "",
   "address": "Malaysia",
   "regNo": "",
-  "demoUrl": ""
+  "demoUrl": "",
+  "_stories": "testimonials: what real customers said, shown above the prices (none: the section is hidden). Each: {\"quote\", \"quote_ms\" (optional), \"name\", \"role\", \"company\", \"logo\" (optional: https://… or /img/…)}. caseStudies: short real stories. Each: {\"company\", \"title\", \"title_ms\", \"result\" (e.g. \"Invoices out 3x faster\"), \"result_ms\", \"text\", \"text_ms\"}. Only add what customers agreed to share.",
+  "testimonials": [],
+  "caseStudies": []
 }
