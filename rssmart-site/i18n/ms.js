@@ -21,6 +21,16 @@ const TEXT = {
   'FAQ': 'Soalan lazim',
   'Contact': 'Hubungi',
   'Free trial': 'Cuba percuma',
+  'Sign in': 'Log masuk',
+  // Sign-in addresses (erp./sales./pos./shop.<domain>)
+  'Open RsSmart Sales →': 'Buka RsSmart Sales →',
+  'Open RsSmart ERP →': 'Buka RsSmart ERP →',
+  'Open RsSmart POS →': 'Buka RsSmart POS →',
+  'Open RsSmart Shop →': 'Buka RsSmart Shop →',
+  'Already a customer?': 'Sudah menjadi pelanggan?',
+  'Sign in to your system': 'Log masuk ke sistem anda',
+  'Official RS SMART SOLUTIONS addresses. Type your company ID and you are in your own system.': 'Alamat rasmi RS SMART SOLUTIONS. Taip ID syarikat anda dan anda terus berada dalam sistem anda sendiri.',
+  'RsSmart Online Shop': 'Kedai Dalam Talian RsSmart',
 
   // Hero
   'For distributors, wholesalers and retailers': 'Untuk pengedar, pemborong dan peruncit',
@@ -497,6 +507,7 @@ const TEXT = {
 
 // Stays as it is in Malay: names, prices, sample codes.
 const KEEP = [
+  'erp.{{DOMAIN}}', 'sales.{{DOMAIN}}', 'pos.{{DOMAIN}}', 'shop.{{DOMAIN}}',
   'Rs', 'Smart', 'RS SMART SOLUTIONS', 'RsSmart Sales', 'RsSmart ERP', 'RsSmart POS', 'RsSmart Website', 'WhatsApp Automation',
   'ERP', 'POS', 'WhatsApp', 'Kedai Maju', 'Mini Mart Jaya', 'Milo 1kg', 'Milo 1kg × 24', 'INV-24118 · Kedai Maju', 'RS MART · IPOH',
   '🟢 Kedai Maju', 'Sales + ERP + WhatsApp', 'INNOVATE', 'CONNECT', 'GROW',
