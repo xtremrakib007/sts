@@ -80,6 +80,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname.startsWith('www.')) { url.hostname = url.hostname.slice(4); return Response.redirect(url.toString(), 301); }
+    // erp., sales., shop. and pos.<domain>: the official door page for that product (build.js door()).
+    const door = /^(erp|sales|shop|pos)\\./.exec(url.hostname);
+    if (door && (url.pathname === '/' || url.pathname === '/ms/')) url.pathname = url.pathname + 'go/' + door[1] + '/';
     const api = await handleApi(request, env, ctx);
     if (api) return api;
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });

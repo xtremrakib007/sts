@@ -431,3 +431,53 @@ test('help: a search box on the help centre; ❓ Help in the Sales App and the E
   assert.match(erp, /onclick="openHelp\(\)" title="Help">❓/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'), /onclick="openHelp\(\)">❓ Help<\/button>/);
 });
+
+test('official doors: erp., sales., shop. and pos.rssmart.org open their door page; the id goes only to <id>-app/-shop.web.app', async () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')), { ...JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/site.json'), 'utf8')), demoUrl: 'https://rssmart-demo-app.web.app', ownCompany: 'rssmart', posUrl: '' });
+  for (const k of Object.keys(site.DOORS)) for (const p of [['go', k], ['ms', 'go', k]]) assert.ok(fs.existsSync(path.join(out, ...p, 'index.html')), p.join('/'));
+  const erp = fs.readFileSync(path.join(out, 'go', 'erp', 'index.html'), 'utf8');
+  assert.match(erp, /<h1><span aria-hidden="true">🏢<\/span> RsSmart ERP<\/h1>/);
+  assert.match(erp, /href="https:\/\/rssmart-demo-app\.web\.app\/portal\/"/);
+  assert.match(erp, /href="https:\/\/rssmart-app\.web\.app\/portal\/"[^>]*>🔑 RS SMART SOLUTIONS staff/);
+  assert.match(erp, /<script src="\/door\.js" defer>/);
+  assert.match(fs.readFileSync(path.join(out, 'ms', 'go', 'sales', 'index.html'), 'utf8'), /Buka Aplikasi Jualan saya/);
+  const shop = fs.readFileSync(path.join(out, 'go', 'shop', 'index.html'), 'utf8');
+  assert.doesNotMatch(shop, /live demo/, 'the demo has no shop');
+  assert.match(shop, /href="https:\/\/rssmart-shop\.web\.app\/"/);
+  const pos = fs.readFileSync(path.join(out, 'go', 'pos', 'index.html'), 'utf8');
+  assert.match(pos, /sign-in link is in your welcome message/);
+  assert.match(site.door('pos', { domain: 'rssmart.org', company: 'X', email: 'a@b.c', posUrl: 'https://rspos-x.web.app/' }, 'en'), /href="https:\/\/rspos-x\.web\.app"/);
+  assert.doesNotMatch(site.door('erp', { domain: 'rssmart.org', company: 'X', email: 'a@b.c', ownCompany: 'Bad"id' }, 'en'), /staff/);
+  // door.js: only ids, only *.web.app
+  const js = fs.readFileSync(path.join(__dirname, '..', 'rssmart-site/src/door.js'), 'utf8');
+  const loc = { href: '' }, store = {};
+  const els = { doorForm: { addEventListener: (e, f) => { els.submit = f; } }, doorId: { value: '', focus() {} }, doorErr: { hidden: true } };
+  const run = (key, value) => {
+    els.doorId.value = value; loc.href = '';
+    new Function('document', 'location', 'localStorage', js)({ getElementById: (id) => els[id], body: { dataset: { door: key } } }, loc, { getItem: (k) => store[k], setItem: (k, v) => { store[k] = v; } });
+    els.doorId.value = value; els.submit({ preventDefault() {} });
+    return loc.href;
+  };
+  assert.equal(run('erp', 'SatuLink'), 'https://satulink-app.web.app/portal/');
+  assert.equal(run('sales', 'https://satulink-app.web.app/x'), 'https://satulink-app.web.app/');
+  assert.equal(run('shop', 'satulink'), 'https://satulink-shop.web.app/');
+  assert.equal(run('erp', 'evil.com/x'), '');
+  assert.equal(els.doorErr.hidden, false);
+  assert.equal(store.rs_company, 'satulink');
+  // the Worker: erp.rssmart.org/ → /go/erp/, /ms/ → /ms/go/erp/, other paths untouched
+  const { workerSource } = require('../rssmart-site/deploy-cloudflare.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-door-'));
+  const files = [['/index.html', 'home'], ['/go/erp/index.html', 'erp door'], ['/ms/go/erp/index.html', 'pintu erp'], ['/style.css', 'css']].map(([rel, body], i) => ({ rel, ext: path.extname(rel), mod: `f${i}.txt`, body }));
+  let src = workerSource(files, []);
+  for (const f of files) { src = src.replace(`"./${f.mod}"`, `"./${f.mod}.mjs"`); fs.writeFileSync(path.join(dir, `${f.mod}.mjs`), `export default ${JSON.stringify(f.body)};`); }
+  fs.writeFileSync(path.join(dir, 'worker.mjs'), src.replace('"./api.js"', '"./api.mjs"'));
+  fs.writeFileSync(path.join(dir, 'api.mjs'), 'export async function handleApi() { return null; }');
+  const worker = (await import(path.join(dir, 'worker.mjs'))).default;
+  const get = async (u) => (await worker.fetch(new Request(u), {}, {})).text();
+  assert.equal(await get('https://erp.rssmart.org/'), 'erp door');
+  assert.equal(await get('https://erp.rssmart.org/ms/'), 'pintu erp');
+  assert.equal(await get('https://erp.rssmart.org/style.css'), 'css');
+  assert.equal(await get('https://rssmart.org/'), 'home');
+  assert.equal(await get('https://erpx.rssmart.org/'), 'home');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', '.github/workflows/rssmart-site.yml'), 'utf8'), /CF_DOMAINS: rssmart\.org,www\.rssmart\.org,erp\.rssmart\.org,sales\.rssmart\.org,shop\.rssmart\.org,pos\.rssmart\.org/);
+});

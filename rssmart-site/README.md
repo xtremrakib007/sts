@@ -102,6 +102,22 @@ button and screen names stay as the app shows them (KEEP). Linked from every
 footer and the sitemap, and from the welcome message the owner console writes.
 Keep it in step with the app when a screen changes.
 
+## Official door pages: erp., sales., shop., pos.rssmart.org
+
+Each address opens an official sign-in page for that product (`door()` in
+`build.js`, served by the Worker from `/go/<product>/`, in English and Malay).
+A company types its id (e.g. `satulink`, remembered for next time) and goes
+to its own system: `https://<id>-app.web.app/portal/` (ERP),
+`https://<id>-app.web.app/` (Sales App) or `https://<id>-shop.web.app/`
+(shop). `src/door.js` only ever opens those addresses. Settings in
+`site.json`:
+- `posUrl`: the RsPOS web app opened by pos.rssmart.org. Blank: "your link is
+  in your welcome message".
+- `demoUrl`: adds **Try the live demo** on the ERP and Sales pages.
+- `ownCompany`: RS SMART SOLUTIONS' own company id. Adds a **staff** button.
+
+The four addresses are attached to the Worker by the deploy (`CF_DOMAINS`).
+
 ## Customer stories
 
 `site.json` → `testimonials` (quote, quote_ms, name, role, company, logo) and
