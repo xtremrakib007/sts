@@ -329,3 +329,12 @@ test('a new company can have its own shop and WhatsApp name (--shop-name), else 
   assert.match(wf, /shop_name:/);
   assert.match(wf, /args\+=\(--shop-name "\$SHOP_NAME"\)/);
 });
+
+test('new projects go under the organisation or folder (SAAS_ORG / SAAS_FOLDER)', () => {
+  assert.deepEqual(P.parentArgs({}), []);
+  assert.deepEqual(P.parentArgs({ SAAS_ORG: ' 123456789012 ' }), ['--organization=123456789012']);
+  assert.deepEqual(P.parentArgs({ SAAS_ORG: '123456789012', SAAS_FOLDER: '998877665544' }), ['--folder=998877665544']);
+  assert.throws(() => P.parentArgs({ SAAS_ORG: 'organizations/12' }), /SAAS_ORG/);
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/saas-new-company.yml'), 'utf8');
+  assert.match(wf, /SAAS_ORG: \$\{\{ vars\.SAAS_ORG \}\}/);
+});

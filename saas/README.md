@@ -68,6 +68,7 @@ Each company gets two Google Cloud / Firebase projects: `<id>-app` (Sales App + 
    - `SAAS_PLATFORM_SA_KEY`: the JSON key;
    - `SAAS_BILLING_ACCOUNT`: the billing account id, e.g. `0X0X0X-0X0X0X-0X0X0X`;
    - `SAAS_SHOP_REPO_TOKEN`: a GitHub token that can read the shop repository.
+   - With a Google Cloud **organisation**: the repository **variable** `SAAS_ORG` (Variables tab), the organisation's number (IAM & Admin → Settings). A service account cannot create projects without it. Or `SAAS_FOLDER`, a folder's number.
 4. **Pull requests:** tick Settings → Actions → General → **Allow GitHub Actions to create and approve pull requests**.
 5. **Project quota:** a billing account starts with a small number of projects (often 5). Each company uses 2, so ask Google for more: Billing → Quotas, or the quota request form.
 

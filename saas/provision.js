@@ -62,6 +62,18 @@ const B = require('./billing/billing.js');
 const hasShop = (t) => !Array.isArray(t.modules) || t.modules.includes('shop');
 const readPrices = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'prices.json'), 'utf8')); } catch (e) { return {}; } };
 
+/**
+ * Where new projects go in Google Cloud. A service account cannot create a project
+ * without a parent: the folder (SAAS_FOLDER) or the organisation (SAAS_ORG), both
+ * numbers from Google Cloud → IAM & Admin → Settings / Manage resources.
+ */
+function parentArgs(env) {
+  const folder = String(env.SAAS_FOLDER || '').trim(), org = String(env.SAAS_ORG || '').trim();
+  if (folder && !/^\d{6,20}$/.test(folder)) throw new Error('SAAS_FOLDER is the folder number, e.g. 123456789012');
+  if (org && !/^\d{6,20}$/.test(org)) throw new Error('SAAS_ORG is the organisation number, e.g. 123456789012');
+  return folder ? [`--folder=${folder}`] : org ? [`--organization=${org}`] : [];
+}
+
 // ───────── A new company's profile ─────────
 function newTenant(id, o) {
   if (!validId(id)) throw new Error('Company id: 3–20 lower-case letters, digits or dashes, starting with a letter (e.g. "demoniaga")');
@@ -157,7 +169,7 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
 
   step('project');
   if (!run('gcloud', ['projects', 'describe', pid, '--format=value(projectId)'], { allowFail: true })) {
-    run('gcloud', ['projects', 'create', pid, `--name=${label}`.slice(0, 37), ...(process.env.SAAS_FOLDER ? [`--folder=${process.env.SAAS_FOLDER}`] : [])]);
+    run('gcloud', ['projects', 'create', pid, `--name=${label}`.slice(0, 37), ...parentArgs(process.env)]);
   }
   step('billing');
   run('gcloud', ['billing', 'projects', 'link', pid, `--billing-account=${billing}`]);
@@ -256,7 +268,7 @@ async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.
   return { color: t.company.color || '', logo, region: regionOf(t) };
 }
 
-module.exports = { newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
+module.exports = { parentArgs, newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
 
 // ───────── Command line ─────────
 if (require.main === module) {
