@@ -41,6 +41,13 @@ function walk(dir, base = '') {
 }
 
 /** The Worker: a path → module map, plus headers. */
+/** The Cloudflare zone a hostname is in: erp.rssmart.org → rssmart.org (two-part endings like .com.my keep three). */
+function zoneOf(hostname) {
+  const parts = String(hostname).toLowerCase().split('.').filter(Boolean);
+  const keep = /^(com|net|org|edu|gov|co)$/.test(parts[parts.length - 2] || '') && parts.length > 2 ? 3 : 2;
+  return parts.slice(-keep).join('.');
+}
+
 function workerSource(files, media = []) {
   const imports = files.map((f, i) => `import f${i} from "./${f.mod}";`).join('\n');
   const map = files.map((f, i) => `  ${JSON.stringify(f.rel)}: [f${i}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
@@ -214,7 +221,7 @@ async function deploy() {
   const domains = [];
   for (const hostname of String(process.env.CF_DOMAINS || '').split(',').map((s) => s.trim()).filter(Boolean)) {
     try {
-      const zones = await call('GET', `/zones?name=${encodeURIComponent(hostname.replace(/^www\./, ''))}&account.id=${ACCOUNT}`);
+      const zones = await call('GET', `/zones?name=${encodeURIComponent(zoneOf(hostname))}&account.id=${ACCOUNT}`);
       if (!zones.length) { domains.push(`${hostname}: not on this Cloudflare account yet`); continue; }
       await call('PUT', `/accounts/${ACCOUNT}/workers/domains`, { body: JSON.stringify({ hostname, service: NAME, environment: 'production', zone_id: zones[0].id }), headers: { 'Content-Type': 'application/json' } });
       domains.push(`${hostname}: attached (${zones[0].status})`);
@@ -228,4 +235,4 @@ async function deploy() {
 }
 
 if (require.main === module) deploy().then((r) => console.log('✔ Online:', JSON.stringify(r, null, 2))).catch((e) => { console.error('✖', e.message); process.exit(1); });
-module.exports = { deploy, workerSource };
+module.exports = { deploy, workerSource, zoneOf };
