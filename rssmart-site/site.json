@@ -1,5 +1,5 @@
 {
-  "_note": "The RS SMART SOLUTIONS website (rssmart-site/). Fill these in; blank ones are hidden. signupApi: the sign-up platform (saas/platform, https://<platform project>.web.app) that takes payment; blank: sign-ups on /signup/ are saved as requests (Sign-up) on the Demo requests page and you set the company up. whatsapp: digits with country code, e.g. 60123456789. demoUrl: the live demo company's Sales App address (https://rssmart-demo-app.web.app or https://sales.demo.rssmart.org); blank hides the 'Try the live demo' section. email: general enquiries (contact section, legal pages); supportEmail: help for customers (help centre, welcome messages). regNo: your SSM registration number, shown on the legal pages (Billplz and Stripe ask for it).",
+  "_note": "The RS SMART SOLUTIONS website (rssmart-site/). Fill these in; blank ones are hidden. signupApi: the sign-up platform (saas/platform, https://<platform project>.web.app) that takes payment; blank: sign-ups on /signup/ are saved as requests (Sign-up) on the Demo requests page and you set the company up. whatsapp: digits with country code, e.g. 60123456789. demoUrl: the live demo company's Sales App address (https://rssmart-demo-app.web.app or https://sales.demo.rssmart.org); blank hides the 'Try the live demo' section. email: general enquiries (contact section, legal pages); supportEmail: help for customers (help centre, welcome messages). regNo: your SSM registration number, shown on the legal pages (Billplz and Stripe ask for it). posUrl: the RsPOS web app (e.g. https://<rspos project>.web.app), opened by pos.<domain>. ownCompany: the company id of RS SMART SOLUTIONS' own system (e.g. rssmart); blank hides the staff button on erp./sales./shop./pos.<domain>.",
   "company": "RS SMART SOLUTIONS",
   "app": "RsSmart",
   "domain": "rssmart.org",
@@ -13,5 +13,7 @@
   "demoUrl": "",
   "_stories": "testimonials: what real customers said, shown above the prices (none: the section is hidden). Each: {\"quote\", \"quote_ms\" (optional), \"name\", \"role\", \"company\", \"logo\" (optional: https://… or /img/…)}. caseStudies: short real stories. Each: {\"company\", \"title\", \"title_ms\", \"result\" (e.g. \"Invoices out 3x faster\"), \"result_ms\", \"text\", \"text_ms\"}. Only add what customers agreed to share.",
   "testimonials": [],
-  "caseStudies": []
+  "caseStudies": [],
+  "posUrl": "",
+  "ownCompany": ""
 }

@@ -66,6 +66,68 @@ function stories(site, lang) {
     + (q ? `<div class="quotes">${q}</div>` : '') + (c ? `<div class="cases">${c}</div>` : '') + '</div></section>';
 }
 
+/**
+ * The official door pages: erp., sales., shop. and pos.<domain> (the Worker serves
+ * /go/<product>/ there). A company types its id and goes to its own system:
+ * https://<id>-app.web.app/portal/ (ERP), https://<id>-app.web.app/ (Sales App),
+ * https://<id>-shop.web.app/ (shop); POS opens site.posUrl. Also: the live demo
+ * (demoUrl; ERP and Sales App) and RS SMART's own system (ownCompany).
+ */
+const DOORS = {
+  erp: { icon: '🏢', name: 'RsSmart ERP', en: 'The office: stock, invoices, accounts, HR and reports.', ms: 'Pejabat: stok, invois, akaun, HR dan laporan.', go: 'Open my ERP', goMs: 'Buka ERP saya' },
+  sales: { icon: '📱', name: 'RsSmart Sales', en: 'Field reps: orders, collections, routes and visits.', ms: 'Wakil jualan: pesanan, kutipan, laluan dan lawatan.', go: 'Open my Sales App', goMs: 'Buka Aplikasi Jualan saya' },
+  shop: { icon: '🛒', name: 'RsSmart Online Shop', en: 'Your own online shop, linked to the same stock.', ms: 'Kedai dalam talian anda sendiri, dengan stok yang sama.', go: 'Open the shop', goMs: 'Buka kedai' },
+  pos: { icon: '🧾', name: 'RsSmart POS', en: 'The shop counter: sales, receipts, cash and stock.', ms: 'Kaunter kedai: jualan, resit, tunai dan stok.', go: 'Open RsSmart POS', goMs: 'Buka RsSmart POS' },
+};
+function door(key, site, lang) {
+  const d = DOORS[key], ms = lang === 'ms', t = (en, m) => (ms ? m : en);
+  const safe = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? String(u).replace(/\/+$/, '') : '');
+  const pos = safe(site.posUrl), demo = safe(site.demoUrl);
+  const own = /^[a-z][a-z0-9-]{2,19}$/.test(String(site.ownCompany || '')) ? site.ownCompany : '';
+  const home = `https://${esc(site.domain)}${ms ? '/ms/' : '/'}`;
+  const title = `${d.name} — ${t('official sign-in', 'log masuk rasmi')}`;
+  const demoOk = demo && (key === 'erp' || key === 'sales');
+  const form = key === 'pos'
+    ? (pos ? `<a class="btn door-go" href="${esc(pos)}" rel="noopener">${esc(t(d.go, d.goMs))} →</a>` : `<p class="door-note">${t('Your RsSmart POS sign-in link is in your welcome message. Lost it? Write to', 'Pautan log masuk RsSmart POS ada dalam mesej alu-aluan anda. Hilang? Tulis kepada')} <a href="mailto:${esc(site.supportEmail || site.email)}">${esc(site.supportEmail || site.email)}</a>.</p>`)
+    : `<form class="door-form" id="doorForm" novalidate><label for="doorId">${t('Your company ID', 'ID syarikat anda')}</label>
+<div class="door-row"><input class="door-in" id="doorId" name="id" autocomplete="organization" autocapitalize="none" spellcheck="false" placeholder="${t('e.g. satulink', 'cth. satulink')}" pattern="[a-z][a-z0-9-]{2,19}" required><button class="btn" type="submit">${esc(t(d.go, d.goMs))} →</button></div>
+<p class="door-hint">${t('It is in your welcome message: your system\'s address without “-app.web.app”.', 'Ada dalam mesej alu-aluan anda: alamat sistem anda tanpa “-app.web.app”.')}</p>
+<p class="door-err" id="doorErr" hidden>${t('Lower-case letters, digits or dashes, 3–20 characters, starting with a letter.', 'Huruf kecil, nombor atau sengkang, 3–20 aksara, bermula dengan huruf.')}</p></form>`;
+  const extra = [
+    demoOk ? `<a class="btn ghost" href="${esc(demo)}${key === 'erp' ? '/portal/' : '/'}" rel="noopener">▶ ${t('Try the live demo', 'Cuba demo langsung')}</a>` : '',
+    own ? `<a class="btn ghost" href="${key === 'pos' ? esc(pos || '#') : `https://${own}-${key === 'shop' ? 'shop' : 'app'}.web.app/${key === 'erp' ? 'portal/' : ''}`}" rel="noopener">🔑 ${t('RS SMART SOLUTIONS staff', 'Kakitangan RS SMART SOLUTIONS')}</a>` : '',
+  ].filter(Boolean).join('');
+  return `<!doctype html>
+<html lang="${ms ? 'ms' : 'en'}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} · RS SMART SOLUTIONS</title>
+<meta name="description" content="${esc(t(`RS SMART SOLUTIONS official ${d.name.replace('RsSmart ', '')} system. ${d.en}`, `Sistem ${d.name.replace('RsSmart ', '')} rasmi RS SMART SOLUTIONS. ${d.ms}`))}">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/img/logo-96.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#030b1f">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="legal-page door-page" data-door="${key}">
+<header class="nav scrolled"><div class="wrap nav-in"><a href="${home}" class="logo"><img class="mark" src="/img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a><div class="legal-nav"><a class="lang" href="${ms ? '/' : '/ms/'}" lang="${ms ? 'en' : 'ms'}">${ms ? 'EN' : 'BM'}</a><a class="btn sm" href="${home}help/">${t('Help', 'Bantuan')}</a></div></div></header>
+<main class="wrap narrow door" id="main">
+  <p class="eyebrow">${t('RS SMART SOLUTIONS · official system', 'RS SMART SOLUTIONS · sistem rasmi')}</p>
+  <h1><span aria-hidden="true">${d.icon}</span> ${esc(d.name)}</h1>
+  <p class="lead">${esc(t(d.en, d.ms))}</p>
+  ${form}
+  ${extra ? `<div class="door-extra">${extra}</div>` : ''}
+  <p class="door-foot">${t('New to RsSmart?', 'Baru dengan RsSmart?')} <a href="${home}signup/">${t('Start a free trial', 'Mulakan percubaan percuma')}</a> · <a href="${home}">${esc(site.domain)}</a></p>
+</main>
+<footer class="foot"><div class="wrap copy">© ${new Date().getFullYear()} ${esc(site.company)}. <a href="${home}privacy/">${t('Privacy', 'Privasi')}</a> · <a href="${home}terms/">${t('Terms', 'Terma')}</a></div></footer>
+${key === 'pos' ? '' : '<script src="/door.js" defer></script>'}
+</body>
+</html>
+`;
+}
+
 /** Fill {{NAME}} and keep <!--if:x-->…<!--/if--> only when x is set. */
 function render(text, { v, has }) {
   const out = text
@@ -146,6 +208,11 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   fs.writeFileSync(path.join(outDir, 'privacy.html'), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/privacy/"><link rel="canonical" href="/privacy/"><a href="/privacy/">Privacy notice</a>\n');
   // The owner console (saas/console/): your control panel for every company, at /console/.
   // It holds no secrets: it works only with the GitHub token you give it, kept in your browser.
+  for (const key of Object.keys(DOORS)) for (const lang of ['en', 'ms']) {
+    const d = path.join(outDir, ...(lang === 'ms' ? ['ms'] : []), 'go', key);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'index.html'), door(key, site, lang));
+  }
   fs.mkdirSync(path.join(outDir, 'console'), { recursive: true });
   for (const f of ['index.html', 'lib.js']) fs.copyFileSync(path.join(ROOT, '..', 'saas', 'console', f), path.join(outDir, 'console', f));
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /console/\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
@@ -154,5 +221,5 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   return outDir;
 }
 
-module.exports = { build, render, values, pack, translate, untranslated, stories, LANGS, PAGES };
+module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, LANGS, PAGES };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));
