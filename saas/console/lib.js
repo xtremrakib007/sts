@@ -194,6 +194,9 @@
       if (!/^[A-Z0-9]{2,8}$/.test(short)) throw new Error('Short name: 2–8 letters or digits, e.g. RTL');
       const country = String(v.country || 'MY').trim().toUpperCase();
       const out = { id, name, short, country };
+      // The online shop's name, also on WhatsApp messages (e.g. MYMART); empty = "<name> Online".
+      const shop = String(v.shopName || '').trim();
+      if (shop) { if (shop.length > 40 || /[<>"`$\\]/.test(shop)) throw new Error('Shop name: up to 40 letters, digits and spaces'); out.shop_name = shop; }
       if (v.domain) { if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.domain)) throw new Error('Domain like rahman.com.bd'); out.domain = String(v.domain).toLowerCase(); }
       // The package (saas/prices.json): a plan id, or products joined by + with the staff after a colon.
       const plan = String(v.plan || '').trim().toLowerCase().replace(/\s+/g, '');

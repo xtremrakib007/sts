@@ -84,6 +84,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
   <label for="nName">Legal name</label><input class="inp" id="nName" placeholder="Rahman Traders Ltd">
   <div class="row"><div style="flex:1"><label for="nShort">Short name</label><input class="inp" id="nShort" placeholder="RTL"></div>
     <div style="flex:1"><label for="nCountry">Country</label><select class="inp" id="nCountry"><option>MY</option><option>BD</option><option>IN</option><option>SG</option><option>NP</option><option>PK</option><option>TH</option><option value="XX">Other</option></select></div></div>
+  <label for="nShopName">Shop and WhatsApp name (optional)</label><input class="inp" id="nShopName" placeholder="MYMART — empty: &quot;&lt;name&gt; Online&quot;" maxlength="40">
   <label for="nDomain">Web domain (optional)</label><input class="inp" id="nDomain" placeholder="rahman.com.bd">
   <label for="nPlan">Package</label><input class="inp" id="nPlan" placeholder="sales+erp+whatsapp:30" autocomplete="off">
   <p class="muted" style="margin:4px 0 0">Products joined by +, staff after the colon: sales, erp, pos, shop, whatsapp. Blank: the "pro" plan.</p>
@@ -220,7 +221,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     e.preventDefault();
     try {
       $('newGo').disabled = true;
-      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, domain: $('nDomain').value.trim(), plan: $('nPlan').value, email: $('nEmail').value, phone: $('nPhone').value, due: $('nDue').value }, 'Setting the company up — a pull request appears when it is done');
+      await start('create', { id: $('nId').value.trim().toLowerCase(), name: $('nName').value, short: $('nShort').value, country: $('nCountry').value, shopName: $('nShopName').value, domain: $('nDomain').value.trim(), plan: $('nPlan').value, email: $('nEmail').value, phone: $('nPhone').value, due: $('nDue').value }, 'Setting the company up — a pull request appears when it is done');
       $('newDlg').close();
       // Started from a sign-up on the website's Demo requests page: mark it "Signed up" there.
       if (fromLead) {

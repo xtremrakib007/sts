@@ -1,0 +1,78 @@
+{
+  "id": "satulink",
+  "status": "setup",
+  "company": {
+    "legalName": "SATULINK SOLUTIONS SDN BHD",
+    "name": "Satulink Solutions",
+    "nameWord": "Satulink",
+    "shortName": "SLS",
+    "shortAliases": [],
+    "shopName": "MYMART",
+    "color": "#263a96",
+    "region": "Pahang",
+    "place": "Cameron Highlands, Pahang",
+    "address": "2(KT.1), Taman Pinggiran Terla, Kuala Terla, 39010 Cameron Highlands, Pahang, Malaysia",
+    "regNo": "202501040146 (1641555-U)",
+    "tagline": "One Connection Every Solution",
+    "accent": "#f5b400"
+  },
+  "android": {
+    "appId": "com.satulink.sales",
+    "appName": "SLS"
+  },
+  "firebase": {
+    "app": {
+      "projectId": "satulink-app"
+    },
+    "shop": {
+      "projectId": "satulink-shop"
+    }
+  },
+  "domains": {
+    "root": "satulinksolutions.my",
+    "sales": "sales.satulinksolutions.my",
+    "erp": "erp.satulinksolutions.my",
+    "shop": "www.satulinksolutions.my",
+    "customerEmail": "customer.satulinksolutions.my"
+  },
+  "modules": [
+    "sales",
+    "erp",
+    "hr",
+    "shop",
+    "pos",
+    "whatsapp"
+  ],
+  "plan": {
+    "id": "sales+erp+pos+shop+whatsapp",
+    "userLimit": 30
+  },
+  "invoice": {
+    "name": "SATULINK SOLUTIONS SDN. BHD.",
+    "branchName": "",
+    "address": "2(KT.1), Taman Pinggiran Terla, Kuala Terla, 39010 Cameron Highlands, Pahang, Malaysia",
+    "phone": "016-213 3426",
+    "email": "info@satulinksolutions.my",
+    "chequePayee": "SATULINK SOLUTIONS SDN. BHD.",
+    "bankAcc": "",
+    "bankName": "",
+    "regNo": "202501040146 (1641555-U)"
+  },
+  "contact": {
+    "email": "info@satulinksolutions.my",
+    "address": "2(KT.1), Taman Pinggiran Terla, Kuala Terla, 39010 Cameron Highlands, Pahang, Malaysia",
+    "phone": "016-213 3426"
+  },
+  "locale": {
+    "country": "MY",
+    "language": "ms"
+  },
+  "products": [
+    "sales",
+    "erp",
+    "shop",
+    "pos",
+    "whatsapp"
+  ],
+  "dataRegion": "asia-southeast1"
+}

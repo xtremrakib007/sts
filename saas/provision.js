@@ -74,7 +74,7 @@ function newTenant(id, o) {
   const domain = o.domain || `${id}.com`;
   const t = {
     id, status: 'setup',
-    company: { legalName: name, name: name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?|Co\.?,? Ltd\.?)$/i, ''), nameWord: word, shortName: short, shortAliases: [], shopName: `${name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?)$/i, '')} Online`, region: o.region || '', place: o.place || '' },
+    company: { legalName: name, name: name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?|Co\.?,? Ltd\.?)$/i, ''), nameWord: word, shortName: short, shortAliases: [], shopName: String(o.shopName || '').trim().slice(0, 40) || `${name.replace(/\s+(Sdn\.? Bhd\.?|Ltd\.?|Limited|Pvt\.? Ltd\.?|Pte\.? Ltd\.?)$/i, '')} Online`, region: o.region || '', place: o.place || '' },
     android: { appId: o.appId || `com.${id.replace(/-/g, '')}.sales`, appName: short },
     firebase: { app: { projectId: `${id}-app` }, shop: { projectId: `${id}-shop` } },
     domains: { root: domain, sales: `sales.${domain}`, erp: `erp.${domain}`, shop: `www.${domain}`, customerEmail: `customer.${domain}` },
@@ -280,7 +280,7 @@ if (require.main === module) {
     } else if (pos[0]) {
       provision(pos[0], { dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--phone 012-345 6789] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--shop-name "MYMART"] [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--phone 012-345 6789] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }
