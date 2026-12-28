@@ -481,3 +481,11 @@ test('official doors: erp., sales., shop. and pos.rssmart.org open their door pa
   assert.equal(await get('https://erpx.rssmart.org/'), 'home');
   assert.match(fs.readFileSync(path.join(__dirname, '..', '.github/workflows/rssmart-site.yml'), 'utf8'), /CF_DOMAINS: rssmart\.org,www\.rssmart\.org,erp\.rssmart\.org,sales\.rssmart\.org,shop\.rssmart\.org,pos\.rssmart\.org/);
 });
+
+test('Cloudflare custom domains: a subdomain is attached in its parent zone', () => {
+  const { zoneOf } = require('../rssmart-site/deploy-cloudflare.js');
+  assert.equal(zoneOf('erp.rssmart.org'), 'rssmart.org');
+  assert.equal(zoneOf('www.rssmart.org'), 'rssmart.org');
+  assert.equal(zoneOf('rssmart.org'), 'rssmart.org');
+  assert.equal(zoneOf('sales.satulinksolutions.com.my'), 'satulinksolutions.com.my');
+});
