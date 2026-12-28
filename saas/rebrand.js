@@ -171,6 +171,7 @@ function invoiceDefaults(text, dst) {
     chequePayee: '${v('chequePayee', dst.company.legalName.toUpperCase())}',
     bankAcc: '${v('bankAcc')}',
     bankName: '${v('bankName')}',
+    regNo: '${v('regNo')}',
     terms: '${v('terms', 'Goods sold are neither returnable nor refundable.')}',
     logo: '',`;
   return text.slice(0, start) + block + text.slice(end);
