@@ -316,3 +316,16 @@ test('deploy: Firestore rules retried on their own with --debug, so Firebase\'s 
   D.deploy('sairah', { only: 'backend', run: once, log: () => {} });
   assert.ok(ok.some((l) => l.includes('firestore:rules --project stfm-sales --non-interactive --debug')));
 });
+
+test('a new company can have its own shop and WhatsApp name (--shop-name), else "<name> Online"', () => {
+  try {
+    const t = P.newTenant(ID, { name: 'SATULINK SOLUTIONS SDN BHD', short: 'SLS', country: 'MY', shopName: ' MYMART ' });
+    assert.equal(t.company.shopName, 'MYMART');
+    assert.equal(t.company.legalName, 'SATULINK SOLUTIONS SDN BHD');
+    cleanup();
+    assert.equal(P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL' }).company.shopName, 'Rahman Traders Online');
+  } finally { cleanup(); }
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/saas-new-company.yml'), 'utf8');
+  assert.match(wf, /shop_name:/);
+  assert.match(wf, /args\+=\(--shop-name "\$SHOP_NAME"\)/);
+});

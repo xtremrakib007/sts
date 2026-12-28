@@ -28,6 +28,9 @@ on:
       short:
         description: Short name shown in the app, e.g. RTL (only for a new profile)
         required: false
+      shop_name:
+        description: Name of the online shop and on WhatsApp messages, e.g. MYMART (only for a new profile; empty = "<name> Online")
+        required: false
       country:
         description: Country code — MY, BD, IN, SG, NP, PK, TH or other (only for a new profile)
         required: false
@@ -79,6 +82,7 @@ jobs:
           NAME: ${{ inputs.name }}
           SHORT: ${{ inputs.short }}
           COUNTRY: ${{ inputs.country }}
+          SHOP_NAME: ${{ inputs.shop_name }}
           DOMAIN: ${{ inputs.domain }}
           PLAN: ${{ inputs.plan }}
           EMAIL: ${{ inputs.email }}
@@ -90,6 +94,7 @@ jobs:
           if [ ! -f "saas/tenants/$ID.json" ]; then
             args=(new "$ID" --name "$NAME" --short "$SHORT" --country "$COUNTRY")
             [ -n "$DOMAIN" ] && args+=(--domain "$DOMAIN")
+            [ -n "$SHOP_NAME" ] && args+=(--shop-name "$SHOP_NAME")
             [ -n "$PLAN" ] && args+=(--plan "$PLAN")
             [ -n "$EMAIL" ] && args+=(--email "$EMAIL")
             [ -n "$PHONE" ] && args+=(--phone "$PHONE")

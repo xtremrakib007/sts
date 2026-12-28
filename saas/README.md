@@ -74,6 +74,7 @@ Each company gets two Google Cloud / Firebase projects: `<id>-app` (Sales App + 
 **For each company (from your phone: GitHub → Actions):**
 1. **"SaaS: new company"**
    - Fill in: the company id, legal name, short name, country and domain.
+   - Optional: the **shop name** (`shop_name`, e.g. MYMART): the online shop's name, also used on WhatsApp messages. Empty: "<name> Online".
    - It writes `saas/tenants/<id>.json`, creates both projects (Firestore, email + password login, Storage, the web and Android apps) and opens a pull request with their settings.
    - Merge the pull request.
 2. **Pictures:** add them in `saas/tenants/<id>/files/` (`node saas/icons.js <id>` makes them from the short name or a `logo.png`).

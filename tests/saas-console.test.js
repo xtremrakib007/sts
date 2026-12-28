@@ -239,3 +239,12 @@ test('referrals: the code, who it belongs to, a free month; the ERP card for RsS
   assert.match(erpPage, /window\.__PLAN && !window\.__PLAN\.unlimited \? card\('🎁 Refer a business'/);
   assert.match(erpPage, /https:\/\/rssmart\.org\/signup\/\?ref=\$\{encodeURIComponent\(String\(SHARED_CONFIG\.projectId \|\| ''\)\.replace\(\/-app\$\/, ''\)\)\}/);
 });
+
+test('new company: an optional shop and WhatsApp name is passed to the set-up', () => {
+  const v = { id: 'satulink', name: 'SATULINK SOLUTIONS SDN BHD', short: 'SLS', country: 'MY' };
+  assert.equal(C.inputs('create', { ...v, shopName: ' MYMART ' }).shop_name, 'MYMART');
+  assert.equal('shop_name' in C.inputs('create', v), false);
+  assert.throws(() => C.inputs('create', { ...v, shopName: 'x'.repeat(41) }), /Shop name/);
+  assert.throws(() => C.inputs('create', { ...v, shopName: 'A<b>' }), /Shop name/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'saas/console/index.html'), 'utf8'), /shopName: \$\('nShopName'\)\.value/);
+});
