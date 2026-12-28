@@ -131,6 +131,9 @@ jobs:
       - name: Create the projects
         env:
           SAAS_BILLING_ACCOUNT: ${{ secrets.SAAS_BILLING_ACCOUNT }}
+          # The organisation (or folder) the projects go under: repository variables, numbers only.
+          SAAS_ORG: ${{ vars.SAAS_ORG }}
+          SAAS_FOLDER: ${{ vars.SAAS_FOLDER }}
           ID: ${{ inputs.id }}
         run: node saas/provision.js "$ID"
 
