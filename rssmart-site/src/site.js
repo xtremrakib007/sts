@@ -8,6 +8,12 @@
   const MS = document.documentElement.lang === 'ms';
   const T = (en, ms) => (MS ? ms : en);
 
+  // Old one-page links (rssmart.org/#pricing) open the page that section moved to.
+  const MOVED = { pricing: 'pricing/', faq: 'pricing/#faq', contact: 'contact/', signin: 'signin/', action: 'products/' };
+  const home = /^\/(?:ms\/)?$/.test(location.pathname);
+  const to = home && MOVED[location.hash.slice(1)];
+  if (to) location.replace(location.pathname + to);
+
   // Mobile menu
   const btn = $('.menu-btn');
   const menu = $('#menu');

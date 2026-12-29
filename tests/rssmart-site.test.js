@@ -10,7 +10,8 @@ const prices = require('../saas/prices.json');
 
 test('the website builds with every placeholder filled and the sign-up prices', () => {
   const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
-  const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /\{\{|<!--if:/, 'nothing left unfilled');
+  const html = fs.readFileSync(path.join(out, 'pricing', 'index.html'), 'utf8');
   assert.doesNotMatch(html, /\{\{|<!--if:/, 'nothing left unfilled');
   for (const id of ['sales', 'erp', 'pos', 'shop', 'whatsapp']) {
     assert.match(html, new RegExp(`RM ${prices.products[id].prices.MYR.month}<`), id);
@@ -146,7 +147,7 @@ test('demo request: at most 5 an hour from one address', async () => {
 });
 
 test('the website form posts to the API and the leads page stays out of search', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/contact.html'), 'utf8');
   assert.match(html, /name="website" tabindex="-1"/, 'honeypot');
   const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8');
   assert.match(js, /fetch\('\/api\/demo'/);
@@ -175,7 +176,7 @@ test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is
   const ms = site.LANGS.find((L) => L.lang === 'ms');
   assert.ok(ms, 'rssmart-site/i18n/ms.js');
   for (const f of Object.keys(site.PAGES)) {
-    const src = fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8');
+    const src = site.withParts(fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8'), site.PAGES[f]);
     assert.deepEqual(site.untranslated(src, ms), [], `${f}: add these to rssmart-site/i18n/ms.js (TEXT, or KEEP for names)`);
   }
   for (const [k, v] of Object.entries(ms.TEXT)) {
@@ -200,7 +201,7 @@ test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is
   assert.match(bm, /src="\/img\/hero-warehouse\.webp"/);
   assert.doesNotMatch(bm, /\s(?:src|href)="(?!https?:|#|mailto:|tel:|\/)[^"]/);
   // The form still sends the English product name the server knows
-  assert.match(bm, /<option value="Everything">Semua<\/option>/);
+  assert.match(fs.readFileSync(path.join(out, 'ms', 'contact', 'index.html'), 'utf8'), /<option value="Everything">Semua<\/option>/);
   assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/ms\/<\/loc>/);
 });
 
@@ -218,10 +219,11 @@ test('Bahasa Melayu: the form and its server answer in Malay', async () => {
 // ── App videos in 3D devices (rssmart-site/video/) ──
 test('app videos: every video the page plays exists for English and Malay, as MP4, WebM and a still', () => {
   const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-vid-')));
-  for (const [page, lang] of [['index.html', 'en'], [path.join('ms', 'index.html'), 'ms']]) {
-    const html = fs.readFileSync(path.join(out, page), 'utf8');
+  for (const [page, lang] of [['', 'en'], ['ms', 'ms']]) {
+    // the hero laptop and phone on the home page, the five products on /products/
+    const html = ['', 'products'].map((p) => fs.readFileSync(path.join(out, page, p, 'index.html'), 'utf8')).join('');
     const vids = [...html.matchAll(/<video ([^>]*)>/g)].map((m) => m[1]);
-    assert.ok(vids.length >= 7, `${page}: hero laptop + phone and five products`);
+    assert.ok(vids.length >= 7, `${page || 'en'}: hero laptop + phone and five products`);
     for (const attrs of vids) {
       assert.match(attrs, /\bmuted\b/); assert.match(attrs, /\bplaysinline\b/); assert.match(attrs, /preload="none"/);
       const src = attrs.match(/data-src="\/video\/([a-z]+)-([a-z]+)\.mp4"/);
@@ -263,8 +265,8 @@ test('sign-up page: built in English and Malay, with the platform\'s prices and 
   assert.equal(fs.readFileSync(path.join(out, 'signup', 'billing.js'), 'utf8'), fs.readFileSync(path.join(__dirname, '../saas/billing/billing.js'), 'utf8'));
   const home = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   assert.match(home, /href="\/signup\/">Free trial</);
-  assert.match(home, /href="\/signup\/\?p=sales,erp,whatsapp"/);
-  assert.match(fs.readFileSync(path.join(out, 'ms', 'index.html'), 'utf8'), /href="\/ms\/signup\/\?p=sales,erp,pos,shop,whatsapp"/);
+  assert.match(fs.readFileSync(path.join(out, 'pricing', 'index.html'), 'utf8'), /href="\/signup\/\?p=sales,erp,whatsapp"/);
+  assert.match(fs.readFileSync(path.join(out, 'ms', 'pricing', 'index.html'), 'utf8'), /href="\/ms\/signup\/\?p=sales,erp,pos,shop,whatsapp"/);
   assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /\/signup\/<\/loc>.*\/ms\/signup\/<\/loc>/);
   const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/signup.js'), 'utf8');
   assert.match(js, /fetch\(`\$\{API\}\/api\/signup`/, 'with a platform: its sign-up, then payment');
@@ -380,7 +382,7 @@ test('help centre: one page of how-tos in English and Malay, linked from every p
 
 test('contact emails: info@ for enquiries, support@ in the help centre and the owner messages', () => {
   const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')));
-  assert.match(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /mailto:info@rssmart\.org/);
+  assert.match(fs.readFileSync(path.join(out, 'contact', 'index.html'), 'utf8'), /mailto:info@rssmart\.org/);
   assert.match(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /mailto:support@rssmart\.org/);
   const C = require('../saas/console/lib.js');
   assert.match(C.welcome({ company: { legalName: 'X' }, plan: {} }).text, /email support@rssmart\.org/);
@@ -413,7 +415,7 @@ test('customer stories: only real entries from site.json, hidden when there are 
   const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rssmart-')), withStories);
   const en = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   const ms = fs.readFileSync(path.join(out, 'ms', 'index.html'), 'utf8');
-  assert.match(en, /<section id="stories"[\s\S]*What our customers say[\s\S]*“We invoice the same day &lt;now&gt;\.”[\s\S]*<b>Aiman<\/b><span>Owner, Kedai Maju<\/span>[\s\S]*From paper to phones[\s\S]*Orders 3x faster[\s\S]*<\/section>\n<section id="pricing"/);
+  assert.match(en, /<section id="stories"[\s\S]*What our customers say[\s\S]*“We invoice the same day &lt;now&gt;\.”[\s\S]*<b>Aiman<\/b><span>Owner, Kedai Maju<\/span>[\s\S]*From paper to phones[\s\S]*Orders 3x faster[\s\S]*<\/section>\n<\/main>/);
   assert.doesNotMatch(en, /javascript:x|Empty/);
   assert.match(ms, /Apa kata pelanggan kami[\s\S]*Kami membuat invois pada hari yang sama\.[\s\S]*Dari kertas ke telefon/);
 });
@@ -564,4 +566,33 @@ test('staff directory: the company system sends hashed emails of active staff (R
   assert.equal(calls[1][0], 'https://rssmart.org/api/directory/sync'); assert.equal(calls[1][1].headers.Authorization, 'Bearer tok');
   assert.deepEqual(JSON.parse(calls[1][1].body), { hashes: [DIR.emailHash('a@x.my')] });
   assert.ok(!calls[1][1].body.includes('a@x.my'));
+});
+
+test('separate pages: products, pricing, contact and sign in, in English and Malay, with one shared menu and footer', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-pages-')));
+  const read = (...p) => fs.readFileSync(path.join(out, ...p, 'index.html'), 'utf8');
+  for (const p of ['products', 'pricing', 'contact', 'signin']) {
+    const en = read(p), ms = read('ms', p);
+    assert.match(en, new RegExp(`<a data-nav="${p}" aria-current="page" href="/${p}/">`), `${p}: its menu item is marked`);
+    assert.equal((en.match(/aria-current="page"/g) || []).length, 1, `${p}: one marked menu item`);
+    assert.match(en, new RegExp(`class="lang" href="/ms/${p}/"`), `${p}: the language switch stays on the page`);
+    assert.match(ms, new RegExp(`class="lang" href="/${p}/"`));
+    assert.match(ms, /<html lang="ms">/);
+    assert.match(en, /<link rel="stylesheet" href="\/style.css">/);
+    assert.match(en, /class="cta-band"/, `${p}: the closing call to action`);
+    assert.doesNotMatch(en, /<!--part:|\{\{/, `${p}: everything filled in`);
+    assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), new RegExp(`/${p}/</loc>.*/ms/${p}/</loc>`, 's'));
+  }
+  const home = read();
+  assert.match(home, /href="\/products\/#sales"/, 'home: each product links to its details');
+  assert.doesNotMatch(home, /id="pricing"|id="faq"|id="demo"/, 'pricing, FAQ and the demo form have their own pages');
+  assert.match(read('contact'), /<form class="form" id="demo"/);
+  assert.match(read('products'), /<article class="card" id="wa">/);
+  const pricing = read('pricing');
+  assert.match(pricing, /id="faq"/);
+  assert.match(pricing, /Own branding<\/h3>\s*<p class="plan-price">RM 1,500 <small>once<\/small>/);
+  assert.match(read('ms', 'pricing'), /Aplikasi kami, atau jenama anda sendiri/);
+  assert.match(read('signup'), /<a data-nav="products" href="\/products\/">/, 'the sign-up page has the same menu');
+  assert.doesNotMatch(read('signup'), /href="\/#/, 'no links to the old one-page sections');
+  assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8'), /pricing: 'pricing\/'/, 'old #pricing links still land on pricing');
 });

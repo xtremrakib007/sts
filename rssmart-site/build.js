@@ -2,8 +2,9 @@
 // Builds the RS SMART SOLUTIONS website (rssmart-site/) into rssmart-site/dist.
 // Prices come from saas/prices.json, so the site and the sign-up page agree;
 // contact details and the sign-up platform's address from rssmart-site/site.json.
-// Pages: index.html (/ and /<lang>/), signup.html (/signup/ and /<lang>/signup/) and the
-// legal pages privacy, terms and refund (/privacy/, /ms/privacy/ …). The owner console
+// Pages: index.html (/ and /<lang>/), products, pricing, contact and signin (/pricing/,
+// /ms/pricing/ …), signup.html (/signup/ and /<lang>/signup/), help and the legal pages
+// privacy, terms and refund. Shared menu and footer: parts/ (<!--part:nav--> …). The owner console
 // (saas/console/) is copied to /console/.
 //   node rssmart-site/build.js
 'use strict';
@@ -183,7 +184,20 @@ function withLang(ctx, L) {
 }
 
 /** Pages made in every language: file → folder ('' for the home page). */
-const PAGES = { 'index.html': '', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };
+const PAGES = { 'index.html': '', 'products.html': 'products', 'pricing.html': 'pricing', 'contact.html': 'contact', 'signin.html': 'signin', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };
+
+/**
+ * The pieces every page shares (rssmart-site/parts/): <!--part:head--> (icons, style),
+ * <!--part:nav--> (the menu) and <!--part:foot--> (the closing call to action and footer).
+ * The menu marks the page it is on (data-nav="products" → aria-current="page").
+ */
+const PARTS = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'parts')).filter((f) => f.endsWith('.html')).map((f) => [f.replace(/\.html$/, ''), fs.readFileSync(path.join(ROOT, 'parts', f), 'utf8').trimEnd()]));
+function withParts(text, folder) {
+  return text.replace(/<!--part:(\w+)-->/g, (m, k) => {
+    if (!(k in PARTS)) throw new Error(`No part ${k}`);
+    return PARTS[k];
+  }).replace(/ data-nav="(\w+)"/g, (m, k) => (k === folder ? `${m} aria-current="page"` : m));
+}
 /** Pages listed in the sitemap, in every language. */
 const LISTED = Object.values(PAGES);
 
@@ -195,11 +209,13 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
     const src = path.join(ROOT, 'src', f);
     if (fs.statSync(src).isDirectory()) { fs.cpSync(src, path.join(outDir, f), { recursive: true }); continue; }
     if (PAGES[f] !== undefined) {
-      const text = fs.readFileSync(src, 'utf8');
+      const text = withParts(fs.readFileSync(src, 'utf8'), PAGES[f]);
+      // The language switch goes to the same page in the other language.
+      const lang = (L) => { const c = withLang(ctx, L); c.v.ALT_PAGE = c.v.ALT_HREF + (PAGES[f] ? `${PAGES[f]}/` : ''); return c; };
       const at = (...p) => { const d = path.join(outDir, ...p, PAGES[f]); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'index.html'); };
-      fs.writeFileSync(at(), render(text, withLang(ctx, null)).replace('<!--stories-->', () => stories(site, 'en')));
+      fs.writeFileSync(at(), render(text, lang(null)).replace('<!--stories-->', () => stories(site, 'en')));
       // Each language in i18n/ gets its own copy: /ms/ and /ms/signup/ for Bahasa Melayu.
-      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), withLang(ctx, L)).replace('<!--stories-->', () => stories(site, L.lang)));
+      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), lang(L)).replace('<!--stories-->', () => stories(site, L.lang)));
     } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
@@ -223,5 +239,5 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   return outDir;
 }
 
-module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, LANGS, PAGES };
+module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, withParts, LANGS, PAGES, PARTS };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));
