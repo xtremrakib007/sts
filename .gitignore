@@ -106,3 +106,7 @@ www/portal/
 emulator-tests/node_modules/
 firestore-debug.log
 ui-debug.log
+
+# Play Store listing pictures (saas/store-apps/listing/make.js)
+/dist/play-listing/
+/dist/play-fonts/

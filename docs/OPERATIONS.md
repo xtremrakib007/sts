@@ -2130,3 +2130,9 @@ A business's own shop login (the outlet's account) can add up to 10 buyer logins
   - **Any other company** (STSB, own branding): the message gives the company's own app address and "Add to Home screen".
 - **📨 Invite** on someone in the list who has not opened the app yet sends the password email again and shows the message again.
 - The code is `js/staff-invite.js` (tests: `tests/staff-invite.test.js`). The Play Store links work once the apps are published there.
+
+## 105. Play Store listing in every app language
+
+- The texts are in `saas/store-apps/listing/<language>.json` for the four apps in eight languages (en-US, ms-MY, hi-IN, bn-BD, ur, ne-NP, ar, th).
+- `npm run play-listing` writes the upload folders, with the descriptions, the icon, the feature graphic and the screenshots, to `dist/play-listing/<app>/<language>/`. `saas/store-apps/README.md` → "The store listing" has the details.
+- To change a listing: edit the JSON, run `npm test` (it checks the Play Console limits), then run `npm run play-listing` again and upload the new files.

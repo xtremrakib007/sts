@@ -1,0 +1,43 @@
+{
+  "sales": {
+    "title": "RsSmart Sales",
+    "short": "Pesanan, kutipan, laluan dan lawatan untuk wakil jualan lapangan anda.",
+    "full": "RsSmart Sales ialah aplikasi lapangan untuk pengedar dan pemborong. Wakil jualan anda mengambil pesanan, mengutip bayaran dan melawat kedai di laluan mereka, dan pejabat nampak semuanya serta-merta.\n\nApa yang wakil anda boleh buat\n• Ambil pesanan di kedai, dengan harga, stok dan diskaun anda\n• Rekod kutipan tunai, cek dan pindahan, dengan resit di WhatsApp\n• Lihat laluan hari ini dan kedai untuk dilawati di peta\n• Daftar masuk dan keluar dengan swafoto dan GPS\n• Rekod lawatan tanpa pesanan, dan sebabnya\n• Terus bekerja di luar talian: semuanya diselaraskan apabila telefon kembali dalam talian\n\nUntuk pemilik dan penyelia\n• Jualan, kutipan dan lawatan setiap wakil, secara langsung\n• Berapa setiap kedai berhutang, dan peringatan untuk mengutip\n• Cuti, tuntutan dan slip gaji dalam aplikasi yang sama\n\nCara bermula\nSyarikat anda mendaftar di rssmart.org. Setiap kakitangan kemudian log masuk dengan e-mel yang diberi syarikat: aplikasi mencari syarikat dengan sendirinya. Data setiap syarikat disimpan dalam pangkalan data tersendiri.\n\nCuba demo: syarikat contoh dengan setiap ciri, dipadam setiap malam.\n\nDibuat oleh RS SMART SOLUTIONS, Malaysia. Bantuan: support@rssmart.org",
+    "shots": [
+      "Ambil pesanan di kedai, pada harga anda",
+      "Laluan hari ini di peta",
+      "Pesanan dihantar, invois di WhatsApp",
+      "Pelanggan dapat setiap kemas kini di WhatsApp"
+    ]
+  },
+  "erp": {
+    "title": "RsSmart ERP",
+    "short": "Stok, invois, akaun, HR dan laporan untuk pejabat, di telefon anda.",
+    "full": "RsSmart ERP menguruskan pejabat perniagaan dagangan atau pengedaran: stok, invois, akaun, HR dan laporan, disambungkan ke aplikasi RsSmart Sales yang digunakan wakil anda.\n\n• Inventori: terima, pindah dan kira stok; setiap perubahan masuk ke lejar stok\n• Pesanan jualan, invois, nota kredit dan pulangan, dicetak pada A4 atau pencetak resit\n• Penghantaran: rancang hari, tetapkan pemandu, sahkan penghantaran\n• Akaun belum terima: berapa setiap pelanggan berhutang, penyata dan peringatan automatik\n• Akaun: jurnal, padanan bank, tutup akhir bulan, bajet berbanding sebenar\n• HR dan gaji: cuti, tuntutan, kerja lebih masa dan slip gaji\n• Kelulusan untuk diskaun, perubahan stok dan bayaran, dengan jejak audit penuh\n• WhatsApp: invois, resit dan kemas kini pesanan untuk pelanggan anda\n\nLog masuk dengan e-mel yang diberi syarikat anda: aplikasi mencari syarikat anda dengan sendirinya. Data setiap syarikat disimpan dalam pangkalan data tersendiri.\n\nCuba demo: syarikat contoh dengan setiap ciri, dipadam setiap malam.\n\nDibuat oleh RS SMART SOLUTIONS, Malaysia. Bantuan: support@rssmart.org",
+    "shots": [
+      "Seluruh perniagaan anda sekali pandang",
+      "Luluskan diskaun dan kredit dengan satu ketik",
+      "Invois dan penyata di WhatsApp"
+    ]
+  },
+  "pos": {
+    "title": "RsSmart POS",
+    "short": "Jualan, resit, tunai dan stok di kaunter kedai.",
+    "full": "RsSmart POS ialah mesin kaunter untuk kedai atau cawangan anda. Ia menjual daripada stok yang sama dengan pejabat dan kedai dalam talian anda, jadi stok sentiasa betul.\n\n• Bayaran pantas dengan kod bar\n• Tunai, kad atau QR\n• Resit kertas atau di WhatsApp\n• Bayaran balik, kredit kedai dan kad hadiah\n• Ansuran (lay-by): pelanggan bayar sedikit demi sedikit dan ambil barang di akhir\n• Tunai pada awal dan akhir hari\n• Daftar masuk kakitangan\n• Setiap jualan ditolak daripada stok serta-merta\n\nBuka dengan ID syarikat daripada mesej alu-aluan anda. Data setiap syarikat disimpan dalam pangkalan data tersendiri.\n\nDibuat oleh RS SMART SOLUTIONS, Malaysia. Bantuan: support@rssmart.org",
+    "shots": [
+      "Imbas dan jual dalam beberapa saat",
+      "Tunai, kad atau QR",
+      "Resit dicetak, stok dikemas kini"
+    ]
+  },
+  "shop": {
+    "title": "RsSmart Shop",
+    "short": "Pesan dari kedai dalam talian pembekal anda dan ikuti setiap penghantaran.",
+    "full": "RsSmart Shop untuk kedai dan perniagaan yang membeli daripada pembekal yang menggunakan RsSmart. Pesan bila-bila masa, lihat harga anda sendiri dan ikuti penghantaran anda.\n\n• Produk pembekal anda dengan gambar, harga dan stok\n• Harga pelanggan anda sendiri selepas log masuk\n• Pesan semula daripada pesanan lalu dengan satu ketik\n• Ikuti setiap pesanan dari disahkan hingga dihantar\n• Invois dan penyata anda dalam Akaun saya\n• Laporkan masalah penghantaran\n\nBuka dengan ID syarikat pembekal anda. Data setiap syarikat disimpan dalam pangkalan data tersendiri.\n\nCuba demo: kedai contoh, dipadam setiap malam.\n\nDibuat oleh RS SMART SOLUTIONS, Malaysia. Bantuan: support@rssmart.org",
+    "shots": [
+      "Harga anda sendiri, pesan bila-bila masa",
+      "Pilih slot penghantaran, guna mata anda",
+      "Ikuti setiap pesanan hingga ke pintu"
+    ]
+  }
+}
