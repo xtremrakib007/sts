@@ -1,0 +1,43 @@
+{
+  "sales": {
+    "title": "RsSmart Sales",
+    "short": "Orders, collections, routes and visits for your field sales reps.",
+    "full": "RsSmart Sales is the field app for distributors and wholesalers. Your sales reps take orders, collect payments and visit shops on their routes, and the office sees it all at once.\n\nWhat your reps can do\n• Take orders at the shop, with your prices, stock and discounts\n• Record cash, cheque and transfer collections, with a receipt on WhatsApp\n• See today's route and the shops to visit on a map\n• Check in and out with a selfie and GPS\n• Log a visit with no order, and why\n• Keep working offline: everything syncs when the phone is back online\n\nFor owners and supervisors\n• Sales, collections and visits for each rep, live\n• What each shop owes, and reminders to collect\n• Leave, claims and payslips in the same app\n\nHow to start\nYour company signs up at rssmart.org. Each staff member then signs in with the email the company gave them: the app finds the company by itself. Each company's data is kept in its own separate database.\n\nTry the demo: a sample company with every feature, wiped every night.\n\nMade by RS SMART SOLUTIONS, Malaysia. Help: support@rssmart.org",
+    "shots": [
+      "Take orders at the shop, at your prices",
+      "Today's route on a map",
+      "Order sent, invoice on WhatsApp",
+      "Customers get every update on WhatsApp"
+    ]
+  },
+  "erp": {
+    "title": "RsSmart ERP",
+    "short": "Stock, invoices, accounts, HR and reports for the office, on your phone.",
+    "full": "RsSmart ERP runs the office of a trading or distribution business: stock, invoices, accounts, HR and reports, connected to the RsSmart Sales app your reps use.\n\n• Inventory: receive, transfer and count stock; every change goes into the stock ledger\n• Sales orders, invoices, credit notes and returns, printed on A4 or a receipt printer\n• Dispatch and delivery: plan the day, assign drivers, confirm deliveries\n• Receivables: what each customer owes, statements and automatic reminders\n• Accounts: journal, bank matching, month-end close, budget against actual\n• HR and payroll: leave, claims, overtime and payslips\n• Approvals for discounts, stock changes and payments, with a full audit trail\n• WhatsApp: invoices, receipts and order updates for your customers\n\nSign in with the email your company gave you: the app finds your company by itself. Each company's data is kept in its own separate database.\n\nTry the demo: a sample company with every feature, wiped every night.\n\nMade by RS SMART SOLUTIONS, Malaysia. Help: support@rssmart.org",
+    "shots": [
+      "Your whole business at a glance",
+      "Approve discounts and credit in one tap",
+      "Invoices and statements on WhatsApp"
+    ]
+  },
+  "pos": {
+    "title": "RsSmart POS",
+    "short": "Sales, receipts, cash and stock at the shop counter.",
+    "full": "RsSmart POS is the till for your shop or outlet. It sells from the same stock as your office and your online shop, so the stock is always right.\n\n• Quick checkout with barcodes\n• Cash, card or QR\n• Receipts on paper or on WhatsApp\n• Refunds, store credit and gift cards\n• Lay-by: the customer pays in parts and takes the goods at the end\n• Cash at the start and the end of the day\n• Staff clock-in\n• Each sale comes off your stock at once\n\nOpen it with the company ID from your welcome message. Each company's data is kept in its own separate database.\n\nMade by RS SMART SOLUTIONS, Malaysia. Help: support@rssmart.org",
+    "shots": [
+      "Scan and sell in seconds",
+      "Cash, card or QR",
+      "Receipt printed, stock updated"
+    ]
+  },
+  "shop": {
+    "title": "RsSmart Shop",
+    "short": "Order from your supplier's online shop and follow every delivery.",
+    "full": "RsSmart Shop is for shops and businesses that buy from a supplier who uses RsSmart. Order at any time, see your own prices and follow your delivery.\n\n• Your supplier's products with photos, prices and stock\n• Your own customer prices once you log in\n• Order again from a past order in one tap\n• Follow each order from confirmed to delivered\n• Your invoices and statement in My account\n• Report a problem with a delivery\n\nOpen it with your supplier's company ID. Each company's data is kept in its own separate database.\n\nTry the demo: a sample shop, wiped every night.\n\nMade by RS SMART SOLUTIONS, Malaysia. Help: support@rssmart.org",
+    "shots": [
+      "Your own prices, order any time",
+      "Pick a delivery slot, use your points",
+      "Follow every order to your door"
+    ]
+  }
+}

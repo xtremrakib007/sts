@@ -70,6 +70,7 @@ function renderUserCards(){
       </div>
       <div class="uc-act">
         <button class="btn btn-ghost btn-sm" style="border-color:var(--blu);color:var(--blu)" onclick="openAdminResetPassword('${nm}','${escH(u.email||'')}')">🔒 Reset Password</button>
+        ${!seen&&!isMe&&u.email?`<button class="btn btn-ghost btn-sm" onclick="resendStaffInvite('${escH(u.uid)}')" title="Send the set-your-password email again, and the message with the app link">📨 Invite</button>`:''}
         ${isOwner()&&window.__adminOtpOn&&['admin','super_admin'].includes(u.role)?`<button class="btn btn-ghost btn-sm" onclick="resetAdminOtp('${escH(u.uid)}','${nm}')" title="Lost phone: they set up the authenticator app again at their next sign-in">🔐 Reset sign-in codes</button>`:''}
         ${canToggle?`<button class="btn btn-ghost btn-sm" style="border-color:${active?'var(--ylw)':'var(--grn)'};color:${active?'var(--ylw)':'var(--grn)'}" onclick="toggleUser('${escH(u.uid)}','${escH(u.status||'active')}')">${active?'🚫 Disable':'✅ Enable'}</button>`:''}
         ${canPay?`<button class="btn btn-ghost btn-sm" onclick="openPaySettings('${escH(u.uid)}')">💰 Pay</button>`:''}
@@ -255,9 +256,11 @@ async function saveUser() {
   // Job title: what the company calls the job (shown with the name); the role decides access.
   const jobTitle=(document.getElementById('uJobTitle')?.value||'').trim().slice(0,60);
   const deviceLock=document.getElementById('uDeviceLock')?.checked!==false;
-  if(!name||!email||!pwd){showToast('Name, email and password required','error');return;}
+  if(!name||!email){showToast('Name and email required','error');return;}
+  // No password: invite by email. A random password, and they choose their own from the email.
+  const invite=!pwd;
   // The company's password length (ERP → 🔒 Security, js/security.js).
-  {const why=window.Security?Security.passwordProblem(window.__SEC_POLICY,pwd):(pwd.length<6?'At least 6 characters':'');if(why){showToast('Password: '+why,'error');return;}}
+  if(!invite){const why=window.Security?Security.passwordProblem(window.__SEC_POLICY,pwd):(pwd.length<6?'At least 6 characters':'');if(why){showToast('Password: '+why,'error');return;}}
 
   // Determine zoneId: owner picks from dropdown; zone admin assigns their own zone
   const uZoneSel=document.getElementById('uZone');
@@ -275,7 +278,7 @@ async function saveUser() {
     // instance that is immediately signed out after creation.
     const taken=await _rsEmailTaken(email);
     if(taken){showToast(taken,'error');if(saveBtn){saveBtn.disabled=false;saveBtn.textContent='Create User';}return;}
-    const cred=await window.__SF.createUserSafe(email,pwd);
+    const cred=await window.__SF.createUserSafe(email,invite?UserImport.randomPassword():pwd);
 
     // Users always stored at root — use rootDocRef
     await window.__SF.setDoc(rootDocRef('users',cred.user.uid),{
@@ -294,9 +297,13 @@ async function saveUser() {
     });
 
     closeM('mUser');
+    let emailed=false;
+    if(invite){try{await window.__SF.sendPasswordResetEmail(window.__SF.auth,email);emailed=true;}catch(e){showToast(`Account made, but the password email failed (${e.message}) — use 📨 Invite again`,'error');}}
     showToast(`✅ User ${name} created as ${StaffRoles.label(role)}. Admin session unchanged.`,'success');
     await loadCachedData();
     loadUsers();
+    // How they start: the message to send them (WhatsApp, share or copy).
+    openStaffInvite({name,email,role,phone,emailed:invite?emailed:false});
   } catch(err) {
     const msgs={
       'auth/email-already-in-use':'That email is already registered.',
@@ -476,4 +483,46 @@ async function saveUserRole(id){
     showToast(`Changing the role of ${u.name||'this person'}…`,'info');
     setTimeout(()=>loadUsers(),4000);
   }catch(e){showToast(e.code==='permission-denied'?'Not allowed: only the owner, a Director, the HR Manager or an admin.':'Could not ask: '+e.message,'error');}
+}
+
+// ═══════════════ STAFF INVITES (js/staff-invite.js) ═══════════════
+// After + Add User, and 📨 Invite on someone who has not signed in yet: the
+// message that tells them how to start, to send on WhatsApp, share or copy.
+let _invText='',_invPhone='';
+function openStaffInvite(p){
+  const co=(typeof _invoiceCompanyCache!=='undefined'&&_invoiceCompanyCache&&_invoiceCompanyCache.name)||'';
+  const text=StaffInvite.message({...p,roleLabel:StaffRoles.label(p.role),company:co,url:location.origin+'/',host:location.hostname});
+  _invText=text;_invPhone=p.phone||'';
+  const m=document.getElementById('mInvite');
+  if(!m){showToast('Account ready. Send them the app link.','info');return;}
+  document.getElementById('invWho').textContent=p.emailed?`📧 ${p.email} has an email to set their password. Now send them this:`:`Send ${p.name||p.email} this message:`;
+  document.getElementById('invText').value=text;
+  const wa=document.getElementById('invWa');
+  if(wa)wa.textContent=_invPhone?'💬 WhatsApp '+_invPhone:'💬 WhatsApp';
+  const sh=document.getElementById('invShare');
+  if(sh)sh.style.display=navigator.share?'':'none';
+  openM('mInvite');
+}
+function staffInviteWhatsApp(){
+  // The number in full (LOC: the company's country, js/countries.js); none: WhatsApp asks who to send to.
+  const to=window.LOC&&LOC.phone?LOC.phone(_invPhone||''):_invPhone;
+  window.open(StaffInvite.whatsapp(document.getElementById('invText').value||_invText,to,(window.LOC&&LOC.dial)||'60'),'_blank','noopener');
+}
+function staffInviteShare(){
+  const text=document.getElementById('invText').value||_invText;
+  if(navigator.share)navigator.share({text}).catch(()=>{});
+}
+async function staffInviteCopy(){
+  const text=document.getElementById('invText').value||_invText;
+  try{await navigator.clipboard.writeText(text);showToast('Copied ✅','success');}
+  catch(e){const t=document.getElementById('invText');t.select();document.execCommand&&document.execCommand('copy');showToast('Copied ✅','success');}
+}
+async function resendStaffInvite(uid){
+  if(!isAdmin())return;
+  const u=allUsers.find(x=>x.uid===uid);
+  if(!u||!u.email)return;
+  let emailed=false;
+  try{await window.__SF.sendPasswordResetEmail(window.__SF.auth,u.email);emailed=true;}
+  catch(e){showToast(`The password email failed (${e.message})`,'error');}
+  openStaffInvite({name:u.name,email:u.email,role:u.role,phone:u.phone,emailed});
 }

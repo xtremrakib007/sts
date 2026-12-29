@@ -26,6 +26,7 @@
     ur: { name: 'Urdu', native: 'اردو', font: 'Noto Nastaliq Urdu', dir: 'rtl' },
     ne: { name: 'Nepali', native: 'नेपाली', font: 'Noto Sans Devanagari' },
     th: { name: 'Thai', native: 'ไทย', font: 'Noto Sans Thai' },
+    ar: { name: 'Arabic', native: 'العربية', font: 'Noto Naskh Arabic', dir: 'rtl' },
   };
   const DICT = {};      // lang → { 'English text': 'translation' }
   const PATTERNS = {};  // lang → [{ re, names, to }]

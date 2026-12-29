@@ -28,6 +28,7 @@ const JS_FILES = [
   'js/i18n/ur.js',                         // Urdu (right to left)
   'js/i18n/ne.js',                         // Nepali
   'js/i18n/th.js',                         // Thai
+  'js/i18n/ar.js',                         // Arabic (right to left)
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
   'js/role-change.js',                     // Who may change a role (tests/role-change.test.js)
@@ -98,6 +99,7 @@ const JS_FILES = [
   'js/rep-reports.js',                     // Rep Perf + Timeline logic (tests/rep-reports.test.js)
   'js/reports.js',
   'js/user-import.js',                     // Users bulk import (tests/user-import.test.js)
+  'js/staff-invite.js',                    // Invite staff by email (tests/staff-invite.test.js)
   'js/users.js',
   'js/outlet-import.js',                   // Shops bulk import (tests/outlet-import.test.js)
   'js/setup-guide.js',                     // Getting started list for a new company (tests/setup-guide.test.js)

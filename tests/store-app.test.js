@@ -56,7 +56,7 @@ test('the copy: RsSmart name, app id, version, icons; no Firebase file, no backg
   const html = read(out, 'www/index.html');
   assert.match(html, /<h1>Rs<b>Smart<\/b> ERP<\/h1>/);
   assert.doesNotMatch(html, /sairah|stsb|st fresh/i);
-  assert.ok(fs.existsSync(path.join(out, 'www/door.js')) && fs.existsSync(path.join(out, 'www/logo.png')));
+  assert.ok(fs.existsSync(path.join(out, 'www/door.js')) && fs.existsSync(path.join(out, 'www/door-words.js')) && fs.existsSync(path.join(out, 'www/logo.png')));
   // the RsSmart launcher icon, not Sairah's
   const icon = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png';
   assert.deepEqual(fs.readFileSync(path.join(out, icon)), fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/files', icon)));
@@ -87,7 +87,7 @@ test('POS needs the RsPOS address; shop opens only shops; bad version numbers st
 });
 
 test('the first screen: the company ID opens only that company\'s own system', () => {
-  const js = fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door.js'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door-words.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door.js'), 'utf8');
   const run = (app, value, { lang = 'en', online = true } = {}) => {
     const els = {}, store = {}, loc = { href: '' };
     for (const id of ['lead', 'lbl', 'go', 'hint', 'help', 'privacy', 'terms', 'demo', 'demoHint', 'id', 'err', 'f', 'em', 'pw', 'busy', 'lem', 'lpw']) els[id] = { textContent: '', value: '', hidden: true, focus() {}, addEventListener(e, f) { this.on = f; } };
@@ -115,10 +115,25 @@ test('the first screen: the company ID opens only that company\'s own system', (
   const ms = run(A('erp'), 'satulink', { lang: 'ms-MY' });
   assert.equal(ms.els.go.textContent, 'Buka RsSmart X'); assert.equal(ms.store.rs_company, 'satulink');
   assert.equal(run(A('erp', { full: true }), 'satulink', { lang: 'ms-MY' }).els.go.textContent, 'Log masuk →'); assert.equal(ms.store.rs_company, 'satulink');
+  // every app language: the phone's language, or the one chosen before (🌐 / the company's system)
+  assert.equal(run(A('erp', { full: true }), 'satulink', { lang: 'bn-BD' }).els.go.textContent, 'সাইন ইন →');
+  assert.equal(run(A('erp', { full: true }), 'satulink', { lang: 'ar' }).els.go.textContent, 'تسجيل الدخول ←', 'right to left: the arrow points the other way');
+  assert.equal(run(A('shop'), 'satulink', { lang: 'hi-IN' }).els.go.textContent, 'RsSmart X खोलें');
+  assert.match(run(A('shop'), 'satulink', { lang: 'ur-PK' }).els.help.href, /^https:\/\/rssmart\.org\/ur\/help\/$/);
+  assert.equal(run(A('sales'), 'x', { lang: 'zz' }).els.go.textContent, 'Open RsSmart X', 'other languages: English');
+  const W = {}; new Function('window', fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door-words.js'), 'utf8'))(W);
+  const langs = fs.readdirSync(path.join(__dirname, '..', 'js/i18n')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, 2));
+  assert.deepEqual(Object.keys(W.DOOR_WORDS).sort(), ['en', ...langs].sort(), 'the first screen speaks every app language');
+  for (const [c, w] of Object.entries(W.DOOR_WORDS)) {
+    assert.deepEqual(Object.keys(w).filter((k) => k !== 'dir').sort(), Object.keys(W.DOOR_WORDS.en).sort(), `${c}: every word`);
+    assert.deepEqual(Object.keys(w.lead).sort(), ['erp', 'pos', 'sales', 'shop'], c);
+    assert.match(w.goOpen, /\{name\}/, c);
+  }
+  assert.equal(W.DOOR_WORDS.ur.dir, 'rtl'); assert.equal(W.DOOR_WORDS.ar.dir, 'rtl');
 });
 
 test('full apps (Sales, ERP): the company\'s complete system onto the phone from its own address, then signed in', async () => {
-  const js = fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door.js'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door-words.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, '..', 'saas/store-apps/door.js'), 'utf8');
   const run = async (key, { id = '', found = ['satulink'], findStatus = 200, idShown = false, em = 'rep@x.my', pw = 'secret', latest = { version: '2.1', url: 'pkg-2.1.zip', checksum: 'abc', minNativeBuild: 2 }, build = '5', demo = '' } = {}) => {
     const els = {}, store = {}, sess = {}, calls = [], fetched = [], loc = { href: '' };
     for (const k of ['lead', 'lbl', 'go', 'hint', 'help', 'privacy', 'terms', 'demo', 'demoHint', 'id', 'err', 'f', 'em', 'pw', 'busy', 'lem', 'lpw', 'coBox']) els[k] = { textContent: '', value: '', hidden: true, focus() {}, addEventListener(e, f) { this.on = f; } };

@@ -1896,6 +1896,22 @@
                     id="mSelfieConfBtn" onclick="confirmSelfie()" style="display:none">✅ Confirm</button></div>
         </div>
     </div>
+    <div class="moverlay" id="mInvite">
+        <div class="modal">
+            <div class="mhdr">
+                <div class="mttl">📨 Invite to the app</div><button class="mcls" onclick='closeM("mInvite")'>✕</button>
+            </div>
+            <div class="mbody">
+                <p id="invWho" style="font-size:13px;margin:0 0 10px"></p>
+                <textarea id="invText" class="finp" rows="10" style="font-size:13px;line-height:1.45;resize:vertical"></textarea>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+                    <button class="btn btn-primary" id="invWa" onclick="staffInviteWhatsApp()">💬 WhatsApp</button>
+                    <button class="btn btn-ghost" id="invShare" onclick="staffInviteShare()">📤 Share</button>
+                    <button class="btn btn-ghost" onclick="staffInviteCopy()">📋 Copy text</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div class="moverlay" id="mUser">
         <div class="modal">
             <div class="mhdr">
@@ -1907,8 +1923,9 @@
                         placeholder="Full name"></div>
                 <div class="fgrp"><label class="flbl">Email *</label><input type="email" id="uEmail" class="finp"
                         placeholder="email@company.com"></div>
-                <div class="fgrp"><label class="flbl">Password *</label><input type="password" id="uPwd" class="finp"
-                        placeholder="min 6 characters"></div>
+                <div class="fgrp"><label class="flbl">Password (optional)</label><input type="password" id="uPwd" class="finp"
+                        placeholder="Leave blank to invite by email" autocomplete="new-password">
+                    <div style="font-size:11px;color:var(--t3);margin-top:4px">Blank: they get an email to set their own password, and you get a message with the app link to send them.</div></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                     <div class="fgrp" style="margin:0"><label class="flbl">Role *</label> <select id="uRole"
                             class="finp" onchange="_updateDeviceLockVisibility()">
@@ -2552,6 +2569,7 @@
     <script src="js/i18n/ur.js"></script>
     <script src="js/i18n/ne.js"></script>
     <script src="js/i18n/th.js"></script>
+    <script src="js/i18n/ar.js"></script>
     <script src="js/invoice-template.js"></script>
     <script src="js/admin-otp.js"></script>
     <script src="js/roles.js"></script>
@@ -2630,6 +2648,7 @@
     <script src="js/rep-reports.js"></script>
     <script src="js/reports.js"></script>
     <script src="js/user-import.js"></script>
+    <script src="js/staff-invite.js"></script>
     <script src="js/users.js"></script>
     <script src="js/outlet-import.js"></script>
     <script src="js/setup-guide.js"></script>

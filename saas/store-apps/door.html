@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0b1530;background:#030b1f}
 body{display:flex;flex-direction:column;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-.top{padding:44px 24px 30px;text-align:center;color:#fff;background:radial-gradient(120% 90% at 50% 0,#173a8a 0,#030b1f 70%)}
+.top{position:relative;padding:44px 24px 30px;text-align:center;color:#fff;background:radial-gradient(120% 90% at 50% 0,#173a8a 0,#030b1f 70%)}
 .top img{width:88px;height:88px;border-radius:22px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
 .top h1{margin:16px 0 4px;font-size:28px;letter-spacing:-.01em}
 .top h1 b{color:#a3e635}
@@ -23,14 +23,23 @@ button,.alt{display:block;width:100%;margin-top:14px;padding:15px;font-size:17px
 .alt{background:#fff;color:#1d4ed8;border:1px solid #cfd8e6}
 .hint{margin:10px 0 0;color:#3b4a66;font-size:14px;line-height:1.45}
 .lbl2{margin-top:16px}
-.more{display:block;margin:12px 0 0;color:#1d4ed8;font-size:14px;background:none;border:0;padding:0;text-align:left;width:auto;font-weight:600}
+.more{display:block;margin:12px 0 0;color:#1d4ed8;font-size:14px;background:none;border:0;padding:0;text-align:start;width:auto;font-weight:600}
 .err{margin:10px 0 0;color:#b91c1c;font-size:14px}
 .foot{margin-top:26px;text-align:center;color:#64748b;font-size:13px;line-height:1.6}
 .foot a{color:#1d4ed8}
+.lang{position:absolute;top:calc(12px + env(safe-area-inset-top));inset-inline-end:12px;display:flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid rgba(255,255,255,.22);border-radius:999px;background:rgba(255,255,255,.08);color:#fff;font-size:14px;font-weight:600}
+.lang select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
+.lang:focus-within{box-shadow:0 0 0 3px rgba(163,230,53,.55)}
+[dir=rtl] input[type=email],[dir=rtl] input[type=password],[dir=rtl] #id{direction:ltr;text-align:right}
+[lang=hi] body,[lang=ne] body{font-family:system-ui,-apple-system,"Noto Sans Devanagari","Nirmala UI",sans-serif}
+[lang=th] body{font-family:system-ui,-apple-system,"Noto Sans Thai",Tahoma,sans-serif}
+[lang=bn] body{font-family:system-ui,-apple-system,"Noto Sans Bengali","Nirmala UI",sans-serif}
+[dir=rtl] body{font-family:system-ui,-apple-system,"Noto Naskh Arabic","Noto Nastaliq Urdu",Tahoma,sans-serif}
 </style>
 </head>
 <body data-app="{{KEY}}">
 <div class="top">
+  <label class="lang" for="lang"><span aria-hidden="true">🌐</span><span id="langNow">English</span><span aria-hidden="true">▾</span><select id="lang" aria-label="Language"></select></label>
   <img src="logo.png" alt="">
   <h1>Rs<b>Smart</b> {{SHORT}}</h1>
   <p id="lead">{{EN}}</p>
@@ -47,6 +56,7 @@ button,.alt{display:block;width:100%;margin-top:14px;padding:15px;font-size:17px
   <p class="foot"><a href="https://rssmart.org/help/" id="help">Help</a> · <a href="https://rssmart.org/privacy/" id="privacy">Privacy</a> · <a href="https://rssmart.org/terms/" id="terms">Terms</a></p>
 </main>
 <script>window.APP = {{CONFIG}};</script>
+<script src="door-words.js"></script>
 <script src="door.js"></script>
 </body>
 </html>

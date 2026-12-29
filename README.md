@@ -159,7 +159,7 @@ The Sales App is written in English. **`js/i18n.js`** shows it in another langua
 - An entry like `'{n} days': '{n} hari'` covers texts with numbers or names.
 - Anything inside `translate="no"` is left alone.
 
-**Bahasa Melayu** (`js/i18n/ms.js`), **Bengali** (`bn.js`), **Hindi** (`hi.js`), **Urdu** (`ur.js`, right to left), **Nepali** (`ne.js`) and **Thai** (`th.js`) cover the field staff screens: home, attendance, orders, outlets, collection, deliveries, My Trips, My HR, advances and catalogue, plus their messages. Admin-only pages are still in English.
+**Bahasa Melayu** (`js/i18n/ms.js`), **Bengali** (`bn.js`), **Hindi** (`hi.js`), **Urdu** (`ur.js`, right to left), **Nepali** (`ne.js`), **Thai** (`th.js`) and **Arabic** (`ar.js`, right to left) cover the field staff screens: home, attendance, orders, outlets, collection, deliveries, My Trips, My HR, advances and catalogue, plus their messages. Admin-only pages are still in English.
 
 **Turning it on:**
 1. A native speaker checks the language: as an admin, choose it in **My Profile → Language** and use the app.

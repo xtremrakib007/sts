@@ -107,6 +107,7 @@ function make(key, out, env = process.env) {
   fs.mkdirSync(www, { recursive: true });
   fs.writeFileSync(path.join(www, 'index.html'), door(key, { pos }));
   fs.copyFileSync(path.join(DIR, 'door.js'), path.join(www, 'door.js'));
+  fs.copyFileSync(path.join(DIR, 'door-words.js'), path.join(www, 'door-words.js'));
   fs.copyFileSync(path.join(ROOT, 'rssmart-site', 'src', 'img', 'logo-192.png'), path.join(www, 'logo.png'));
   const cap = {
     appId: a.appId, appName: a.name, webDir: 'www',

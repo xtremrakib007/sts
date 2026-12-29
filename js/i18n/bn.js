@@ -713,5 +713,15 @@
     'Add a zone first (Zones), then import shops into it': 'আগে জোন যোগ করুন (জোন), তারপর তাতে দোকান আনুন',
     'Only admins can import shops': 'শুধু অ্যাডমিন দোকান আনতে পারেন',
     'Save the sheet as CSV first (Excel: Save As → CSV)': 'আগে শিটটি CSV হিসেবে সেভ করুন (Excel: Save As → CSV)',
+    // ── Staff invites (js/staff-invite.js) ──
+    'Password (optional)': 'পাসওয়ার্ড (ঐচ্ছিক)',
+    'Leave blank to invite by email': 'ইমেইলে আমন্ত্রণ পাঠাতে ফাঁকা রাখুন',
+    'Blank: they get an email to set their own password, and you get a message with the app link to send them.': 'ফাঁকা রাখলে: তারা নিজের পাসওয়ার্ড সেট করার ইমেইল পাবেন, আর আপনি তাদের পাঠানোর জন্য অ্যাপের লিংকসহ একটি বার্তা পাবেন।',
+    'Invite to the app': 'অ্যাপে আমন্ত্রণ',
+    'Invite': 'আমন্ত্রণ',
+    'Copy text': 'টেক্সট কপি',
+    'Copied ✅': 'কপি হয়েছে ✅',
+    'Name and email required': 'নাম ও ইমেইল দরকার',
+    'Account ready. Send them the app link.': 'অ্যাকাউন্ট তৈরি। তাদের অ্যাপের লিংক পাঠান।',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1373,7 +1373,7 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
 ## 65. Languages in the ERP (top bar → language)
 
 - **What is translated:** the menu, page titles, buttons, column headings and the short messages, in **Bahasa Malaysia** and **Bangla**. The lists are `js/i18n/erp/ms.js` and `bn.js`.
-  - The other languages (Hindi, Urdu, Nepali, Thai) have the lists made in November. What was added since then shows in English until they are updated.
+  - The other languages (Hindi, Urdu, Nepali, Thai, and Arabic since December) have the core list (about 700 entries). What is not in it shows in English until they are updated.
   - Anything not in a list shows in English.
   - About 570 older long sentences (help text, longer warnings) are still in English. They are listed in `tests/i18n-erp-untranslated.json`, and that list can only get shorter.
 - **Each person's choice:** the language picked in the top bar is kept on the person's account (`stsb_user_prefs/{uid}`), so it follows them to any browser.
@@ -2119,3 +2119,20 @@ A business's own shop login (the outlet's account) can add up to 10 buyer logins
 - **Order limit:** each buyer can have a limit. An order above it waits for the owner to approve it in My account. Once approved, the buyer can place one order, up to the approved amount, within 3 days.
 - **In the ERP:** the order's notes say "Ordered by buyer: name (number)", plus ", approved by the owner" when it needed approval.
 - **Logging in:** buyers log in with the WhatsApp login code, like any shop account.
+
+## 104. Inviting staff by email (Sales App → Users → + Add User)
+
+- **Invite instead of a password:** type the name, email and role and leave **Password** blank.
+  - The account is made with a random password, and the person gets an email to set their own ("reset your password", from Firebase). Ask them to look in spam too.
+  - With a password typed, it works as before and no email is sent.
+- **The message to send them:** after saving, 📨 **Invite to the app** shows a ready message: set the password from the email, install the app, sign in with that email. Send it with **💬 WhatsApp** (to their phone number when one was entered), **📤 Share** or **📋 Copy text**. The message can be edited first.
+  - **An RsSmart company** (`<id>-app.web.app`): the message links to **RsSmart Sales** on the Play Store, or **RsSmart ERP** for office roles (admin, finance, accounts, HR, purchasing, warehouse, storeman, DIC, director, support). It says no company ID is needed: the app finds the company from the email. It also gives the web address for phones without the Play Store.
+  - **Any other company** (STSB, own branding): the message gives the company's own app address and "Add to Home screen".
+- **📨 Invite** on someone in the list who has not opened the app yet sends the password email again and shows the message again.
+- The code is `js/staff-invite.js` (tests: `tests/staff-invite.test.js`). The Play Store links work once the apps are published there.
+
+## 105. Play Store listing in every app language
+
+- The texts are in `saas/store-apps/listing/<language>.json` for the four apps in eight languages (en-US, ms-MY, hi-IN, bn-BD, ur, ne-NP, ar, th).
+- `npm run play-listing` writes the upload folders, with the descriptions, the icon, the feature graphic and the screenshots, to `dist/play-listing/<app>/<language>/`. `saas/store-apps/README.md` → "The store listing" has the details.
+- To change a listing: edit the JSON, run `npm test` (it checks the Play Console limits), then run `npm run play-listing` again and upload the new files.
