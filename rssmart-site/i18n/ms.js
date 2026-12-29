@@ -287,6 +287,8 @@ const TEXT = {
   "Need help signing in?": "Perlukan bantuan untuk log masuk?",
   "Sign in to your RsSmart ERP, Sales App, POS or online shop at the official RS SMART SOLUTIONS addresses.": "Log masuk ke RsSmart ERP, Aplikasi Jualan, POS atau kedai dalam talian anda di alamat rasmi RS SMART SOLUTIONS.",
   "Sign in to RsSmart": "Log masuk ke RsSmart",
+  'Own branding fee': 'Yuran jenama sendiri',
+  'The one-time own branding fee pays for making your own apps with your logo and name. It is not refunded once we have started that work. If you cancel before we start, we refund it in full.': 'Yuran jenama sendiri sekali sahaja membiayai pembuatan aplikasi anda sendiri dengan logo dan nama anda. Ia tidak dikembalikan setelah kami memulakan kerja tersebut. Jika anda membatalkan sebelum kami bermula, kami memulangkannya sepenuhnya.',
 
   // FAQ
   'Questions we hear a lot': 'Soalan yang kerap kami terima',
@@ -396,6 +398,7 @@ const TEXT = {
   "Terms of service": "Terma perkhidmatan",
   "Refund policy": "Dasar bayaran balik",
   "· Last updated: 27 December 2026": "· Kemas kini terakhir: 27 Disember 2026",
+  "· Last updated: 29 December 2026": "· Kemas kini terakhir: 29 Disember 2026",
   "Contact us": "Hubungi kami",
   "Email:": "E-mel:",
   "· WhatsApp:": "· WhatsApp:",
