@@ -31,6 +31,9 @@ test('the copy: RsSmart name, app id, version, icons; no Firebase file, no backg
   assert.match(gradle, /versionCode 42\b/);
   assert.match(gradle, /RSSMART_KEYSTORE_FILE/);
   assert.doesNotMatch(gradle, /STFM_|stfm-sales/);
+  // still a valid build file: every string joined with + goes on to another string
+  assert.doesNotMatch(gradle, /\+\s*\)/);
+  assert.match(gradle, /in the Firebase console " \+\s*"and add android\/app\/google-services\.json\."\)/);
   assert.match(read(out, 'android/app/src/main/res/values/strings.xml'), /<string name="app_name">RsSmart ERP<\/string>/);
   const man = read(out, 'android/app/src/main/AndroidManifest.xml');
   assert.doesNotMatch(man, /LOCATION|FirebaseMessagingService/);

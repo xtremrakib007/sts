@@ -104,7 +104,7 @@ function make(key, out, env = process.env) {
     [/versionName "[^"]+"/, `versionName "${versionName}"`],
     // The signing settings' names: RSSMART_KEYSTORE_FILE, RSSMART_KEYSTORE_PASSWORD, RSSMART_KEY_ALIAS, RSSMART_KEY_PASSWORD.
     [/STFM_KEY/g, 'RSSMART_KEY'],
-    [/\s*"\(project stfm-sales\) and replace android\/app\/google-services\.json\."\)/, ')'],
+    [/\(project stfm-sales\) and replace android\/app\/google-services\.json\./, 'and add android/app/google-services.json.'],
   ]);
   edit(path.join(out, 'android/app/src/main/res/values/strings.xml'), [
     [/<string name="app_name">[^<]*<\/string>/, `<string name="app_name">${esc(a.name)}</string>`],
