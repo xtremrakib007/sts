@@ -12,6 +12,10 @@
   // Words this script writes: English, Malay here; other languages from window.RS_T (the
   // page's own dictionary, keyed by the English). {name} is filled from vars.
   const T = (en, ms, vars) => String(MS ? ms : ((window.RS_T || {})[en] || en)).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? vars[k] : m));
+
+  // Language menu: closes on a tap outside it or Escape.
+  document.addEventListener('click', (e) => { for (const d of document.querySelectorAll('.lang-dd[open]')) if (!d.contains(e.target)) d.open = false; });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const d = document.querySelector('.lang-dd[open]'); if (d) { d.open = false; d.querySelector('summary').focus(); } });
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const main = $('#main');
   const API = (main.dataset.api || '').replace(/\/+$/, '');
