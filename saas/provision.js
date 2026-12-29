@@ -156,6 +156,41 @@ function rest(run, method, url, body) {
   return run('curl', args, { allowFail: true });
 }
 
+/**
+ * Add Firebase to Google Cloud project pid with the Firebase API, waiting for
+ * it to finish. Throws with Google's own reason (and what to do) on failure.
+ */
+function addFirebase(run, pid, { tries = 60 } = {}) {
+  const token = String(run('gcloud', ['auth', 'print-access-token']) || '').trim();
+  const call = (method, url, body) => {
+    const args = ['-sS', '-X', method, url, '-H', `Authorization: Bearer ${token}`, '-H', 'Content-Type: application/json'];
+    if (body) args.push('--data', JSON.stringify(body));
+    const out = run('curl', args, { allowFail: true });
+    try { return JSON.parse(out || '{}'); } catch (e) { return { error: { message: String(out || 'no answer') } }; }
+  };
+  const fail = (err) => {
+    const why = `${err.status || err.code || ''} ${err.message || ''}`.trim();
+    const hint = /SERVICE_DISABLED|has not been used|is disabled/i.test(why)
+      ? ' → In Google Cloud, open the project named in the message, APIs & Services → enable "Firebase Management API", then run this again.'
+      : /PERMISSION_DENIED|permission/i.test(why)
+        ? ' → Give the platform service account the role "Firebase Admin" (organisation IAM) and run this again.'
+        : /terms of service|ToS/i.test(why) ? ' → Open console.firebase.google.com once with the owner account and accept the Firebase terms, then run this again.' : '';
+    throw new Error(`Firebase could not be added to ${pid}: ${why}${hint}`);
+  };
+  let op = call('POST', `https://firebase.googleapis.com/v1beta1/projects/${pid}:addFirebase`, {});
+  if (op.error) {
+    if (op.error.status === 'ALREADY_EXISTS' || op.error.code === 409) return;
+    fail(op.error);
+  }
+  const name = op.name;
+  for (let i = 0; name && !op.done && i < tries; i++) {
+    run('sleep', ['5']);
+    op = call('GET', `https://firebase.googleapis.com/v1beta1/${name}`);
+  }
+  if (op.error) fail(op.error);
+  if (name && !op.done) throw new Error(`Firebase is still being added to ${pid}: run this again in a few minutes.`);
+}
+
 // ───────── The steps for one project ─────────
 /**
  * Set up one Firebase project. kind: 'app' (Sales App + ERP, with the
@@ -177,7 +212,9 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
   run('gcloud', ['services', 'enable', ...APIS, `--project=${pid}`]);
   step('Firebase');
   if (!fb(['apps:list', '--project', pid, '--json'], { allowFail: true })) {
-    fb(['projects:addfirebase', pid, '--non-interactive']);
+    // firebase-tools hides the reason when this fails (only "✖ Adding Firebase
+    // resources"); then the Firebase API itself, which says why.
+    if (fb(['projects:addfirebase', pid, '--non-interactive'], { allowFail: true }) === false) addFirebase(run, pid);
   }
   step('Firestore');
   if (!run('gcloud', ['firestore', 'databases', 'describe', '--database=(default)', `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
@@ -268,7 +305,7 @@ async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.
   return { color: t.company.color || '', logo, region: regionOf(t) };
 }
 
-module.exports = { parentArgs, newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
+module.exports = { addFirebase, parentArgs, newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
 
 // ───────── Command line ─────────
 if (require.main === module) {

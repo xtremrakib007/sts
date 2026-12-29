@@ -338,3 +338,31 @@ test('new projects go under the organisation or folder (SAAS_ORG / SAAS_FOLDER)'
   const wf = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/saas-new-company.yml'), 'utf8');
   assert.match(wf, /SAAS_ORG: \$\{\{ vars\.SAAS_ORG \}\}/);
 });
+
+test('adding Firebase: when firebase-tools hides why, the Firebase API says why (and what to do)', () => {
+  const { addFirebase } = require('../saas/provision.js');
+  const fake = (answers) => {
+    const calls = [];
+    const run = (cmd, args) => {
+      calls.push([cmd, ...args].join(' '));
+      if (cmd === 'gcloud') return 'tok';
+      if (cmd === 'sleep') return '';
+      return JSON.stringify(answers.shift() || {});
+    };
+    return { run, calls };
+  };
+  // works: an operation that finishes
+  const ok = fake([{ name: 'operations/1' }, { name: 'operations/1', done: true, response: {} }]);
+  addFirebase(ok.run, 'x-app');
+  assert.ok(ok.calls.some((c) => /curl -sS -X POST https:\/\/firebase\.googleapis\.com\/v1beta1\/projects\/x-app:addFirebase/.test(c)));
+  assert.ok(ok.calls.some((c) => /GET https:\/\/firebase\.googleapis\.com\/v1beta1\/operations\/1/.test(c)));
+  // already a Firebase project: nothing to do
+  addFirebase(fake([{ error: { code: 409, status: 'ALREADY_EXISTS', message: 'exists' } }]).run, 'x-app');
+  // Google's reason, with what to do
+  assert.throws(() => addFirebase(fake([{ error: { code: 403, status: 'PERMISSION_DENIED', message: 'The caller does not have permission' } }]).run, 'x-app'),
+    /Firebase could not be added to x-app: PERMISSION_DENIED The caller does not have permission → Give the platform service account the role "Firebase Admin"/);
+  assert.throws(() => addFirebase(fake([{ error: { code: 403, status: 'PERMISSION_DENIED', message: 'Firebase Management API has not been used in project 519785565597 before or it is disabled.' } }]).run, 'x-app'),
+    /enable "Firebase Management API"/);
+  assert.throws(() => addFirebase(fake([{ name: 'operations/2' }, { name: 'operations/2', done: true, error: { code: 7, message: 'denied' } }]).run, 'x-app'), /could not be added to x-app: 7 denied/);
+  assert.throws(() => addFirebase(fake([{ name: 'operations/3' }]).run, 'x-app', { tries: 2 }), /still being added/);
+});
