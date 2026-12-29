@@ -21,7 +21,8 @@ test('prices: Malaysia pays in MYR through Billplz, others through Stripe in the
   assert.deepEqual([my.currency, my.provider, my.amount, my.minor], ['MYR', 'billplz', 499, 49900]);
   assert.deepEqual([B.quote(prices, 'pro', 'IN', 'year').currency, B.quote(prices, 'pro', 'IN', 'year').provider], ['INR', 'stripe']);
   assert.equal(B.quote(prices, 'starter', 'SG', 'month').currency, 'SGD');
-  assert.equal(B.quote(prices, 'starter', 'BD', 'month').currency, 'USD', 'no BDT price → USD');
+  assert.equal(B.quote(prices, 'starter', 'BD', 'month').currency, 'BDT');
+  assert.equal(B.quote(prices, 'starter', 'TH', 'month').currency, 'USD', 'no THB price → USD');
   assert.equal(B.quote(prices, 'business', 'AE', 'month').currency, 'USD');
   assert.deepEqual(B.quote(prices, 'starter', 'MY', 'month').modules, ['sales', 'whatsapp']);
   assert.throws(() => B.quote(prices, 'gold', 'MY', 'month'), /Unknown plan/);
@@ -86,7 +87,7 @@ test('Stripe events → what happens to the plan', () => {
 test('sign-up form is checked', () => {
   const ok = { id: 'rahman', name: 'Rahman Traders Ltd', short: 'rtl', country: 'bd', email: 'Owner@Rahman.com.bd', plan: 'pro', period: 'year' };
   const s = B.signupInput(ok, prices);
-  assert.deepEqual([s.id, s.short, s.country, s.email, s.period, s.quote.currency], ['rahman', 'RTL', 'BD', 'owner@rahman.com.bd', 'year', 'USD']);
+  assert.deepEqual([s.id, s.short, s.country, s.email, s.period, s.quote.currency], ['rahman', 'RTL', 'BD', 'owner@rahman.com.bd', 'year', 'BDT']);
   assert.throws(() => B.signupInput({ ...ok, id: 'Bad Id' }, prices), /Company id/);
   assert.throws(() => B.signupInput({ ...ok, email: 'x' }, prices), /valid email/);
   assert.throws(() => B.signupInput({ ...ok, short: 'TOO-LONG-NAME' }, prices), /Short name/);
@@ -343,4 +344,15 @@ test('two prices: the RsSmart apps cost nothing extra; own branding is a one-tim
   const w3 = world();
   await w3.h.signup({ ...form, id: 'rahman', country: 'IN', plan: 'starter' }, '1.2.3.4');
   assert.ok(!/line_items\[1\]/.test(decodeURIComponent(w3.calls.find((c2) => c2.url.includes('api.stripe.com')).body)), 'RsSmart apps: one line only');
+});
+
+test('Bangladesh, Pakistan and Nepal pay in their own currency (taka, rupees), own branding too', () => {
+  for (const [c, cur] of [['BD', 'BDT'], ['PK', 'PKR'], ['NP', 'NPR']]) {
+    const q = B.quotePackage(prices, 'sales+erp+pos+shop+whatsapp', c, 'month', { branding: true });
+    assert.equal(q.currency, cur);
+    assert.equal(q.provider, 'stripe');
+    assert.equal(q.setup.amount, prices.branding.setup[cur]);
+    assert.equal(B.quote(prices, 'pro', c, 'year').currency, cur, 'the older plans too');
+    assert.ok(prices.seat[cur] && prices.addons.pos.prices[cur], `${cur}: extra staff and POS`);
+  }
 });

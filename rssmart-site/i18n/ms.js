@@ -244,6 +244,8 @@ const TEXT = {
   'Your staff use the RsSmart apps at no extra cost. Want your own apps with your logo, name and colour? Own branding: RM {{BRAND_FEE}}, one-time.': 'Kakitangan anda menggunakan aplikasi RsSmart tanpa kos tambahan. Mahu aplikasi sendiri dengan logo, nama dan warna anda? Jenama sendiri: RM {{BRAND_FEE}}, sekali sahaja.',
   'More staff: RM {{SEAT}} per person per month. Prices exclude SST where it applies.': 'Kakitangan tambahan: RM {{SEAT}} seorang sebulan. Harga tidak termasuk SST jika berkenaan.',
   'Build your package': 'Bina pakej anda',
+  'Own branding fee': 'Yuran jenama sendiri',
+  'The one-time own branding fee pays for making your own apps with your logo and name. It is not refunded once we have started that work. If you cancel before we start, we refund it in full.': 'Yuran jenama sendiri sekali sahaja membiayai pembuatan aplikasi anda sendiri dengan logo dan nama anda. Ia tidak dikembalikan setelah kami memulakan kerja tersebut. Jika anda membatalkan sebelum kami bermula, kami memulangkannya sepenuhnya.',
 
   // FAQ
   'Questions we hear a lot': 'Soalan yang kerap kami terima',
@@ -353,6 +355,7 @@ const TEXT = {
   "Terms of service": "Terma perkhidmatan",
   "Refund policy": "Dasar bayaran balik",
   "· Last updated: 27 December 2026": "· Kemas kini terakhir: 27 Disember 2026",
+  "· Last updated: 29 December 2026": "· Kemas kini terakhir: 29 Disember 2026",
   "Contact us": "Hubungi kami",
   "Email:": "E-mel:",
   "· WhatsApp:": "· WhatsApp:",
