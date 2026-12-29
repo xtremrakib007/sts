@@ -247,6 +247,9 @@
     const done = qs.get('done');
     if (done && /^[a-z][a-z0-9-]{2,19}$/.test(done)) { showDone('paid', done); return; }
     if (qs.get('cancelled')) fail(T('The payment was not finished. You can try again.', 'Pembayaran tidak selesai. Anda boleh cuba lagi.'));
+    // ?c=BD (from the pricing page's currency switch): start on that country.
+    const c = String(qs.get('c') || '').toUpperCase();
+    if (/^[A-Z]{2}$/.test(c) && $(`#country option[value="${c}"]`)) $('#country').value = c;
     drawProducts();
     drawBrand();
   })();

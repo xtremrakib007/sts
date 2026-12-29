@@ -14,7 +14,7 @@ test('the website builds with every placeholder filled and the sign-up prices', 
   const html = fs.readFileSync(path.join(out, 'pricing', 'index.html'), 'utf8');
   assert.doesNotMatch(html, /\{\{|<!--if:/, 'nothing left unfilled');
   for (const id of ['sales', 'erp', 'pos', 'shop', 'whatsapp']) {
-    assert.match(html, new RegExp(`RM ${prices.products[id].prices.MYR.month}<`), id);
+    assert.match(html, new RegExp(`<span data-m="CUR">RM</span> <span data-m="P_${id}">${prices.products[id].prices.MYR.month}</span>`), id);
   }
   assert.match(html, /RS SMART SOLUTIONS/);
   for (const f of ['style.css', 'site.js', 'favicon.ico', 'apple-touch-icon.png', 'img/logo-96.png', 'img/og.jpg', 'privacy.html', 'privacy/index.html', 'terms/index.html', 'refund/index.html', 'console/index.html', 'robots.txt', 'sitemap.xml']) assert.ok(fs.existsSync(path.join(out, f)), f);
@@ -595,17 +595,17 @@ test('separate pages: products, pricing, contact and sign in, in English and Mal
   assert.match(read('products'), /<article class="card" id="wa">/);
   const pricing = read('pricing');
   assert.match(pricing, /id="faq"/);
-  assert.match(pricing, /Own branding<\/h3>\s*<p class="plan-price">RM 1,500 <small>once<\/small>/);
+  assert.match(pricing, /Own branding<\/h3>\s*<p class="plan-price"><span data-m="CUR">RM<\/span> <span data-m="BRAND_FEE">1,500<\/span> <small>once<\/small>/);
   assert.match(read('ms', 'pricing'), /Aplikasi kami, atau jenama anda sendiri/);
   assert.match(read('signup'), /<a data-nav="products" href="\/products\/">/, 'the sign-up page has the same menu');
   assert.doesNotMatch(read('signup'), /href="\/#/, 'no links to the old one-page sections');
   assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8'), /pricing: 'pricing\/'/, 'old #pricing links still land on pricing');
 });
 
-test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages in full, right to left for Urdu and Arabic, help and legal pages in English', () => {
-  const MAIN = ['', 'products', 'pricing', 'contact', 'signin', 'signup'];
+test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages and the help centre in full, right to left for Urdu and Arabic, legal pages in English', () => {
+  const MAIN = ['', 'products', 'pricing', 'contact', 'signin', 'signup', 'help'];
   const want = { hi: 'ltr', bn: 'ltr', ur: 'rtl', ne: 'ltr', ar: 'rtl' };
-  const scripts = ['site.js', 'signup.js'].map((f) => fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8')).join('\n');
+  const scripts = ['site.js', 'signup.js', 'help.js'].map((f) => fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8')).join('\n');
   const jsWords = new Set([...scripts.matchAll(/\bT\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'")));
   const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-langs-')));
   const sitemap = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
@@ -630,18 +630,45 @@ test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages in full, right to l
       assert.match(html, new RegExp(`<html lang="${lang}"${dir === 'rtl' ? ' dir="rtl"' : ''}>`), `${lang}/${p}`);
       assert.doesNotMatch(html, /\{\{|<!--if:/, `${lang}/${p}: nothing left unfilled`);
       assert.match(html, /<script>window\.RS_T=\{/, `${lang}/${p}: the scripts' words`);
-      assert.doesNotMatch(html, new RegExp(`href="/${lang}/(help|privacy|terms|refund)/`), `${lang}/${p}: help and legal pages link to English`);
+      assert.doesNotMatch(html, new RegExp(`href="/${lang}/(privacy|terms|refund)/`), `${lang}/${p}: legal pages link to English`);
       assert.match(html, new RegExp(`<a href="/${p ? `${p}/` : ''}" hreflang="en"><span class="lang-n" lang="en" dir="ltr">English</span>`), `${lang}/${p}: the language menu`);
-      assert.match(html, new RegExp(`hreflang="${lang}" href="https://rssmart\\.org/${lang}/${p ? `${p}/` : ''}"`), `${lang}/${p}: search engines see it`);
+      if (p !== 'help') assert.match(html, new RegExp(`hreflang="${lang}" href="https://rssmart\\.org/${lang}/${p ? `${p}/` : ''}"`), `${lang}/${p}: search engines see it`);
       assert.ok(sitemap.includes(`https://rssmart.org/${lang}/${p ? `${p}/` : ''}<`), `${lang}/${p} in the sitemap`);
     }
-    assert.ok(!fs.existsSync(path.join(out, lang, 'help')), `${lang}: no half-translated help centre`);
-    assert.ok(!sitemap.includes(`/${lang}/help/`));
+    assert.match(fs.readFileSync(path.join(out, lang, 'help', 'index.html'), 'utf8'), /<details class="lang-dd">/, `${lang}/help: the language menu`);
+    for (const legal of ['privacy', 'terms', 'refund']) assert.ok(!fs.existsSync(path.join(out, lang, legal)), `${lang}: ${legal} stays in English`);
   }
-  // English and Malay pages offer every language that has the page; the help centre only its own.
+  // English and Malay pages offer every language that has the page.
   const en = fs.readFileSync(path.join(out, 'pricing', 'index.html'), 'utf8');
   for (const lang of Object.keys(want)) assert.match(en, new RegExp(`<a href="/${lang}/pricing/" hreflang="${lang}"`), lang);
-  assert.doesNotMatch(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /hreflang="ar"/);
+  assert.match(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /<a href="\/ar\/help\/" hreflang="ar"/);
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'privacy', 'index.html'), 'utf8'), /hreflang="ar"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/help.js'), 'utf8'), /window\.RS_T[^]*details\.lang-dd[^]*Escape/, 'help.js: translated words, and the menu closes');
   assert.match(fs.readFileSync(path.join(out, 'ar', 'index.html'), 'utf8'), /أدِر المبيعات والمخزون/);
   for (const f of ['site.js', 'signup.js']) assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8'), /\.lang-dd\[open\][^]*Escape/, `${f}: the language menu closes on a tap outside or Escape`);
+});
+
+test('local prices: each language page in its own currency, a currency switch on pricing and products, sign-up on the matching country', () => {
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-money-')));
+  const read = (...p) => fs.readFileSync(path.join(out, ...p, 'index.html'), 'utf8');
+  const want = { '': ['MYR', 'RM'], ms: ['MYR', 'RM'], hi: ['INR', '₹'], bn: ['BDT', '৳'], ur: ['PKR', 'Rs'], ne: ['NPR', 'रू'], ar: ['USD', 'US$'] };
+  for (const [lang, [cur, sign]] of Object.entries(want)) {
+    for (const page of ['pricing', 'products']) {
+      const html = read(...(lang ? [lang] : []), page);
+      assert.match(html, new RegExp(`<span data-m="CUR">${sign.replace('$', '\\$')}</span> <span data-m="P_sales">${site.money(cur).P_sales}</span>`), `${lang || 'en'}/${page}: ${cur}`);
+      assert.match(html, new RegExp(`<option value="${cur}" selected>`), `${lang || 'en'}/${page}: the switch starts on ${cur}`);
+      const m = JSON.parse(html.match(/window\.RS_MONEY=(\{.*?\})<\/script>/)[1]);
+      assert.equal(m.cur, cur);
+      for (const c of site.CURRENCIES) assert.equal(m.all[c.code].P_erp, site.money(c.code).P_erp, `${c.code} in the switch`);
+      assert.doesNotMatch(html, /Malaysian ringgit/);
+    }
+  }
+  assert.equal(site.money('BDT').P_sales, Number(prices.products.sales.prices.BDT.month).toLocaleString('en-MY'));
+  assert.equal(site.money('PKR').BRAND_FEE, Number(prices.branding.setup.PKR).toLocaleString('en-MY'));
+  for (const [lang, c] of Object.entries({ bn: 'BD', hi: 'IN', ur: 'PK', ne: 'NP' })) assert.match(read(lang, 'signup'), new RegExp(`<option value="${c}" selected>`), `${lang}: sign-up starts on ${c}`);
+  assert.doesNotMatch(read('signup'), /<option value="\w\w" selected>/, 'English sign-up: Malaysia first, as before');
+  assert.doesNotMatch(read('pricing'), /content="[^"]*data-m=/, 'no markup inside meta tags');
+  const js = fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8');
+  assert.match(js, /RS_MONEY[^]*localStorage\.setItem\('rs-cur'/, 'the switch remembers the choice');
+  assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/signup.js'), 'utf8'), /qs\.get\('c'\)/, 'sign-up reads ?c=');
 });

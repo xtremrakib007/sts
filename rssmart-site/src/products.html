@@ -65,6 +65,7 @@
     <p class="eyebrow center">In detail</p>
     <h2 class="center">Everything a trading business needs</h2>
     <p class="sub center">Start with what hurts most today. Add the rest when you are ready — it all shares the same products, prices, customers and stock.</p>
+    <div class="center">{{MONEY_SWITCH}}</div>
     <div class="cards">
       <article class="card" id="sales">
         <span class="ic sales"><svg viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"/></svg></span>
@@ -77,7 +78,7 @@
           <li>Deliveries, signed invoices, returns</li>
           <li>Works offline, syncs when back online</li>
         </ul>
-        <p class="price">from RM {{P_sales}}<small>/month</small></p>
+        <p class="price">from {{CUR}} {{P_sales}}<small>/month</small></p>
         <a class="card-open" href="https://sales.{{DOMAIN}}{{PATH}}">Open RsSmart Sales →</a>
       </article>
       <article class="card" id="erp">
@@ -91,7 +92,7 @@
           <li>Accounts, month-end close, budgets and reports</li>
           <li>HR and payroll, attendance and claims</li>
         </ul>
-        <p class="price">from RM {{P_erp}}<small>/month</small></p>
+        <p class="price">from {{CUR}} {{P_erp}}<small>/month</small></p>
         <a class="card-open" href="https://erp.{{DOMAIN}}{{PATH}}">Open RsSmart ERP →</a>
       </article>
       <article class="card" id="pos">
@@ -105,7 +106,7 @@
           <li>Open and close the day, cash drawer control</li>
           <li>Sells from the same stock as the ERP</li>
         </ul>
-        <p class="price">from RM {{P_pos}}<small>/month</small></p>
+        <p class="price">from {{CUR}} {{P_pos}}<small>/month</small></p>
         <a class="card-open" href="https://pos.{{DOMAIN}}{{PATH}}">Open RsSmart POS →</a>
       </article>
       <article class="card" id="shop">
@@ -119,7 +120,7 @@
           <li>Delivery slots, vouchers and loyalty points</li>
           <li>Orders land straight in the ERP</li>
         </ul>
-        <p class="price">from RM {{P_shop}}<small>/month</small></p>
+        <p class="price">from {{CUR}} {{P_shop}}<small>/month</small></p>
         <a class="card-open" href="https://shop.{{DOMAIN}}{{PATH}}">Open RsSmart Shop →</a>
       </article>
       <article class="card" id="wa">
@@ -133,7 +134,7 @@
           <li>One shared inbox for your team</li>
           <li>On the official WhatsApp Business API</li>
         </ul>
-        <p class="price">from RM {{P_whatsapp}}<small>/month</small></p>
+        <p class="price">from {{CUR}} {{P_whatsapp}}<small>/month</small></p>
       </article>
       <article class="card bundle">
         <h3>Better together</h3>

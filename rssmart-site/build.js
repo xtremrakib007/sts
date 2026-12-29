@@ -17,21 +17,19 @@ const prices = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'saas', 'prices.
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (n) => (Math.round(n * 100) / 100).toLocaleString('en-MY', { maximumFractionDigits: 2 });
-const month = (id) => Number(prices.products[id].prices.MYR.month);
+const month = (id, cur = 'MYR') => Number(((prices.products[id].prices || {})[cur] || {}).month) || 0;
 const users = (id) => Number(prices.products[id].users) || 0;
 const pct = (n) => Number((prices.bundles || {})[String(n)]) || 0;
 
-/** A package's monthly price in RM, less its bundle discount. */
-function pack(ids) {
-  const list = ids.reduce((s, id) => s + month(id), 0);
+/** A package's monthly price (in ringgit unless cur says), less its bundle discount. */
+function pack(ids, cur = 'MYR') {
+  const list = ids.reduce((s, id) => s + month(id, cur), 0);
   return { list, net: list * (1 - pct(ids.length) / 100), users: ids.reduce((s, id) => s + users(id), 0) };
 }
 
 function values(site = SITE) {
   const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/.test(String(u || '')) ? u : '');
   const wa = String(site.whatsapp || '').replace(/\D/g, '');
-  const ex3 = pack(['sales', 'erp', 'whatsapp']);
-  const ex5 = pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']);
   const v = {
     COMPANY: site.company, APP: site.app, DOMAIN: site.domain, EMAIL: site.email, SUPPORT: site.supportEmail || site.email, REGNO: String(site.regNo || '').trim(),
     WHATSAPP: wa, PHONE: site.phone, ADDRESS: site.address,
@@ -40,17 +38,55 @@ function values(site = SITE) {
     SIGNUP_API: (safeUrl(site.signupApi) || '').replace(/\/+$/, ''),
     DEMO: (safeUrl(site.demoUrl) || '').replace(/\/+$/, ''),
     TRIAL: Number(prices.trialDays) || 14,
-    SEAT: num(Number(((prices.seat || {}).MYR || {}).month) || 0),
-    // Own branding: a one-time fee (the RsSmart apps cost nothing extra).
-    BRAND_FEE: num(Number(((prices.branding || {}).setup || {}).MYR) || 0),
     YEAR: new Date().getFullYear(),
-    EX3: num(ex3.net), EX3LIST: num(ex3.list), EX3USERS: ex3.users,
-    EX5: num(ex5.net), EX5LIST: num(ex5.list), EX5USERS: ex5.users,
+    ...money('MYR'),
+    EX3USERS: pack(['sales', 'erp', 'whatsapp']).users, EX5USERS: pack(['sales', 'erp', 'pos', 'shop', 'whatsapp']).users,
   };
   for (const n of [2, 3, 4, 5]) v[`B${n}`] = pct(n);
-  for (const id of Object.keys(prices.products)) { v[`P_${id}`] = num(month(id)); v[`U_${id}`] = users(id); }
+  for (const id of Object.keys(prices.products)) v[`U_${id}`] = users(id);
   return { v, has: { whatsapp: !!wa, phone: !!site.phone, address: !!site.address, demo: !!v.DEMO, regno: !!v.REGNO } };
 }
+
+// ── Money: every price on the site in one currency ──
+// The currencies the price list has, with the sign shown before the amount. A language
+// page shows its own (L.currency; English and Malay: ringgit) and the pricing and
+// products pages have a switch to any of them (site.js swaps the [data-m] amounts).
+const CURRENCIES = [
+  { code: 'MYR', sign: 'RM', country: 'Malaysia' },
+  { code: 'SGD', sign: 'S$', country: 'Singapore' },
+  { code: 'INR', sign: '₹', country: 'India' },
+  { code: 'BDT', sign: '৳', country: 'Bangladesh' },
+  { code: 'PKR', sign: 'Rs', country: 'Pakistan' },
+  { code: 'NPR', sign: 'रू', country: 'Nepal' },
+  { code: 'USD', sign: 'US$', country: 'Other countries' },
+].filter((c) => Object.values(prices.products).every((p) => p.prices && p.prices[c.code]));
+const MONEY_KEYS = ['CUR', 'SEAT', 'BRAND_FEE', 'EX3', 'EX3LIST', 'EX5', 'EX5LIST', ...Object.keys(prices.products).map((id) => `P_${id}`)];
+
+/** The price values ({{CUR}}, {{P_sales}}, {{EX3}} …) in one currency. */
+function money(cur) {
+  const c = CURRENCIES.find((x) => x.code === cur) || CURRENCIES[0];
+  const ex3 = pack(['sales', 'erp', 'whatsapp'], c.code);
+  const ex5 = pack(['sales', 'erp', 'pos', 'shop', 'whatsapp'], c.code);
+  const m = {
+    CUR: c.sign,
+    SEAT: num(Number(((prices.seat || {})[c.code] || {}).month) || 0),
+    // Own branding: a one-time fee (the RsSmart apps cost nothing extra).
+    BRAND_FEE: num(Number(((prices.branding || {}).setup || {})[c.code]) || 0),
+    EX3: num(ex3.net), EX3LIST: num(ex3.list), EX5: num(ex5.net), EX5LIST: num(ex5.list),
+  };
+  for (const id of Object.keys(prices.products)) m[`P_${id}`] = num(month(id, c.code));
+  return m;
+}
+
+/** The currency switch (pricing and products pages), and every currency's amounts for site.js. */
+function moneySwitch(cur, L) {
+  const word = (CUR_WORD[(L && L.lang) || 'en']) || CUR_WORD.en;
+  const opts = CURRENCIES.map((c) => `<option value="${c.code}"${c.code === cur ? ' selected' : ''}>${esc(`${c.code} · ${c.sign}`)}</option>`).join('');
+  const all = Object.fromEntries(CURRENCIES.map((c) => [c.code, money(c.code)]));
+  return `<label class="cur-sw"><span>${esc(word)}</span><select id="curSw" aria-label="${esc(word)}">${opts}</select></label>`
+    + `<script>window.RS_MONEY=${JSON.stringify({ cur, all }).replace(/</g, '\\u003c')}</script>`;
+}
+const CUR_WORD = { en: 'Currency', ms: 'Mata wang', hi: 'मुद्रा', bn: 'মুদ্রা', ur: 'کرنسی', ne: 'मुद्रा', ar: 'العملة' };
 
 /**
  * "What our customers say": real quotes and stories from site.json (testimonials,
@@ -135,9 +171,12 @@ ${key === 'pos' ? '' : '<script src="/door.js" defer></script>'}
 function render(text, { v, has }) {
   const out = text
     .replace(/<!--if:(\w+)-->([\s\S]*?)<!--\/if-->/g, (_, k, body) => (has[k] ? body : ''))
-    .replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    .replace(/\{\{(\w+)\}\}/g, (_, k, off, text) => {
       if (!(k in v)) throw new Error(`No value for {{${k}}}`);
-      return k === 'SIGNUP' || k === 'LANG_MENU' ? v[k] : esc(v[k]);
+      if (k === 'SIGNUP' || k === 'LANG_MENU' || k === 'MONEY_SWITCH') return v[k];
+      // Amounts in the page's text are marked, so the currency switch can change them.
+      if (MONEY_KEYS.includes(k) && text.lastIndexOf('<', off) <= text.lastIndexOf('>', off)) return `<span data-m="${k}">${esc(v[k])}</span>`;
+      return esc(v[k]);
     });
   return out;
 }
@@ -248,11 +287,16 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
       // Search engines: one alternate link per language this page has (the source lists en and ms).
       text = text.replace(/(<link rel="alternate" hreflang="ms" href="https:\/\/\{\{DOMAIN\}\}\/ms\/([^"]*)">)/, (m, link, rest) => link + LANGS.filter((L) => L.lang !== 'ms' && covers(L, PAGES[f]))
         .map((L) => `\n<link rel="alternate" hreflang="${L.lang}" href="https://{{DOMAIN}}/${L.lang}/${rest}">`).join(''));
-      const lang = (L) => { const c = withLang(ctx, L); c.v.ALT_PAGE = c.v.ALT_HREF + (PAGES[f] ? `${PAGES[f]}/` : ''); c.v.LANG_MENU = langMenu(PAGES[f], L); return c; };
+      const lang = (L) => { const c = withLang(ctx, L); c.v.ALT_PAGE = c.v.ALT_HREF + (PAGES[f] ? `${PAGES[f]}/` : ''); c.v.LANG_MENU = langMenu(PAGES[f], L);
+        const cur = (L && L.currency) || 'MYR'; Object.assign(c.v, money(cur)); c.v.MONEY_SWITCH = moneySwitch(cur, L);
+        if (L && L.locale) c.v.LOCALE = L.locale;
+        return c; };
       const at = (...p) => { const d = path.join(outDir, ...p, PAGES[f]); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'index.html'); };
       fs.writeFileSync(at(), render(text, lang(null)).replace('<!--stories-->', () => stories(site, 'en')));
       // Each language in i18n/ gets its own copy: /ms/ and /ms/signup/ for Bahasa Melayu.
-      for (const L of LANGS) if (covers(L, PAGES[f])) fs.writeFileSync(at(L.lang), render(translate(text, L), lang(L)).replace('<!--stories-->', () => stories(site, L.lang)));
+      // A language's sign-up page starts on its own country (Bangla: Bangladesh …).
+      const home = (html, L) => (L.country ? html.replace(`<option value="${L.country}">`, `<option value="${L.country}" selected>`) : html);
+      for (const L of LANGS) if (covers(L, PAGES[f])) fs.writeFileSync(at(L.lang), home(render(translate(text, L), lang(L)).replace('<!--stories-->', () => stories(site, L.lang)), L));
     } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
@@ -276,5 +320,6 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   return outDir;
 }
 
-module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, withParts, LANGS, PAGES, PARTS };
+module.exports = {
+  CURRENCIES, money, DOORS, door, build, render, values, pack, translate, untranslated, stories, withParts, LANGS, PAGES, PARTS };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));
