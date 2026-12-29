@@ -1,0 +1,54 @@
+# Makes RS SMART SOLUTIONS' own Play Store upload key (a new keystore) inside
+# GitHub and saves it as repository secrets, so nobody ever sees the key or its
+# password: RSSMART_KEYSTORE_BASE64, RSSMART_KEYSTORE_PASSWORD, RSSMART_KEY_ALIAS,
+# RSSMART_KEY_PASSWORD (used by "RsSmart: Play Store apps").
+#
+# Needs the secret SAAS_GITHUB_TOKEN: a fine-grained GitHub token for this
+# repository with "Secrets: Read and write" (GitHub's own token cannot write secrets).
+#
+# Run once: Actions → "RsSmart: make the Play Store key" → Run workflow.
+# It refuses to replace an existing key unless you tick "replace": an app
+# already on the Play Store keeps its key (a lost key is reset in the Play Console).
+name: "RsSmart: make the Play Store key"
+
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: Replace the existing RsSmart key (only if it was never uploaded to the Play Store)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SAAS_GITHUB_TOKEN }}
+      HAVE: ${{ secrets.RSSMART_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checks
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Add the secret SAAS_GITHUB_TOKEN first (a GitHub token with Secrets: Read and write on this repository)"; exit 1; fi
+          if [ "$HAVE" = true ] && [ "${{ inputs.replace }}" != true ]; then echo "::error::An RsSmart key already exists. Tick 'replace' only if no app signed with it is on the Play Store."; exit 1; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Make the key and save it as secrets
+        run: |
+          set -euo pipefail
+          pass=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)
+          echo "::add-mask::$pass"
+          k="$RUNNER_TEMP/rssmart-upload.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$k" -alias rssmart -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass "$pass" -keypass "$pass" -dname "CN=RS SMART SOLUTIONS, O=RS SMART SOLUTIONS, L=Kuala Lumpur, C=MY" >/dev/null 2>&1
+          base64 -w0 "$k" | gh secret set RSSMART_KEYSTORE_BASE64 --repo "$GITHUB_REPOSITORY"
+          printf '%s' "$pass" | gh secret set RSSMART_KEYSTORE_PASSWORD --repo "$GITHUB_REPOSITORY"
+          printf '%s' "$pass" | gh secret set RSSMART_KEY_PASSWORD --repo "$GITHUB_REPOSITORY"
+          printf '%s' rssmart | gh secret set RSSMART_KEY_ALIAS --repo "$GITHUB_REPOSITORY"
+          echo "Key fingerprint (SHA-256), safe to share: $(keytool -list -keystore "$k" -storepass "$pass" -alias rssmart | grep -o 'SHA-256.*' || true)"
+          rm -f "$k"
+          echo "✔ RsSmart Play Store key saved as repository secrets. Now run 'RsSmart: Play Store apps'."

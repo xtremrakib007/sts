@@ -20,6 +20,13 @@ test('four RsSmart apps: Sales, ERP, POS and Shop, all named RsSmart, under org.
   const wf = read(path.join(__dirname, '..'), '.github/workflows/rssmart-store-apps.yml');
   assert.match(wf, /app: \[sales, erp, pos, shop\]/);
   assert.match(wf, /VERSION_CODE: \$\{\{ github\.run_number \}\}/);
+  // RsSmart's own Play Store key only, never STSB's
+  assert.doesNotMatch(wf, /STFM_|SAAS_KEYSTORE/);
+  assert.match(wf, /KEY_B64: \$\{\{ secrets\.RSSMART_KEYSTORE_BASE64 \}\}/);
+  const key = read(path.join(__dirname, '..'), '.github/workflows/rssmart-upload-key.yml');
+  assert.match(key, /::add-mask::\$pass/);
+  assert.match(key, /gh secret set RSSMART_KEYSTORE_BASE64/);
+  assert.doesNotMatch(key, /upload-artifact|echo "\$pass"/);
 });
 
 test('the copy: RsSmart name, app id, version, icons; no Firebase file, no background location, nothing of Sairah', () => {
@@ -31,6 +38,9 @@ test('the copy: RsSmart name, app id, version, icons; no Firebase file, no backg
   assert.match(gradle, /versionCode 42\b/);
   assert.match(gradle, /RSSMART_KEYSTORE_FILE/);
   assert.doesNotMatch(gradle, /STFM_|stfm-sales/);
+  // still a valid build file: every string joined with + goes on to another string
+  assert.doesNotMatch(gradle, /\+\s*\)/);
+  assert.match(gradle, /in the Firebase console " \+\s*"and add android\/app\/google-services\.json\."\)/);
   assert.match(read(out, 'android/app/src/main/res/values/strings.xml'), /<string name="app_name">RsSmart ERP<\/string>/);
   const man = read(out, 'android/app/src/main/AndroidManifest.xml');
   assert.doesNotMatch(man, /LOCATION|FirebaseMessagingService/);

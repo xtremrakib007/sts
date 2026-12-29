@@ -38,10 +38,14 @@ The build number goes up with every run. For a new version shown in the store,
 raise `version` in `apps.json`. POS needs the repository variable
 `RSPOS_APP_URL` (the RsPOS web app address); without it POS is skipped.
 
-Signing ("upload key"): the secrets `RSSMART_KEYSTORE_BASE64`,
-`RSSMART_KEYSTORE_PASSWORD`, `RSSMART_KEY_ALIAS`, `RSSMART_KEY_PASSWORD`; if
-those are not set, the `SAAS_…` ones, then the existing `STFM_…` ones. One upload
-key can serve all four apps. Keep the same key for every later upload.
+Signing ("upload key"): RS SMART SOLUTIONS' own key, never STSB's. Make it once
+with **Actions → RsSmart: make the Play Store key** (needs the secret
+`SAAS_GITHUB_TOKEN`: a fine-grained GitHub token for this repository with
+"Secrets: Read and write"). It is made inside GitHub and saved as the secrets
+`RSSMART_KEYSTORE_BASE64`, `RSSMART_KEYSTORE_PASSWORD`, `RSSMART_KEY_ALIAS`,
+`RSSMART_KEY_PASSWORD`; nobody sees it. One key serves all four apps; keep it for
+every later upload (with Play App Signing a lost upload key can be reset in the
+Play Console). Without the key the workflow builds a debug APK only.
 
 ## Put them on the Play Store (once per app)
 
