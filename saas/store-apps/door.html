@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>{{NAME}}</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0b1530;background:#030b1f}
+body{display:flex;flex-direction:column;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.top{padding:44px 24px 30px;text-align:center;color:#fff;background:radial-gradient(120% 90% at 50% 0,#173a8a 0,#030b1f 70%)}
+.top img{width:88px;height:88px;border-radius:22px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.top h1{margin:16px 0 4px;font-size:28px;letter-spacing:-.01em}
+.top h1 b{color:#a3e635}
+.top p{margin:0;color:#c7d2fe;font-size:15px}
+.top .by{margin-top:8px;font-size:11px;letter-spacing:.18em;color:#93a4c8}
+main{flex:1;background:#f6f8fc;border-radius:26px 26px 0 0;padding:28px 22px 24px}
+label{display:block;font-weight:700;margin:0 0 8px}
+input{width:100%;padding:15px 16px;font-size:18px;border:1px solid #cfd8e6;border-radius:14px;background:#fff;color:#0b1530}
+input:focus{outline:2px solid #2563eb;border-color:transparent}
+button,.alt{display:block;width:100%;margin-top:14px;padding:15px;font-size:17px;font-weight:700;border:0;border-radius:14px;background:#2563eb;color:#fff;text-align:center;text-decoration:none}
+.alt{background:#fff;color:#1d4ed8;border:1px solid #cfd8e6}
+.hint{margin:10px 0 0;color:#3b4a66;font-size:14px;line-height:1.45}
+.err{margin:10px 0 0;color:#b91c1c;font-size:14px}
+.foot{margin-top:26px;text-align:center;color:#64748b;font-size:13px;line-height:1.6}
+.foot a{color:#1d4ed8}
+</style>
+</head>
+<body data-app="{{KEY}}">
+<div class="top">
+  <img src="logo.png" alt="">
+  <h1>Rs<b>Smart</b> {{SHORT}}</h1>
+  <p id="lead">{{EN}}</p>
+  <p class="by">RS SMART SOLUTIONS</p>
+</div>
+<main>
+  <form id="f" novalidate>
+    <label for="id" id="lbl">Your company ID</label>
+    <input id="id" autocomplete="organization" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. satulink" enterkeyhint="go">
+    <button type="submit" id="go">Open {{NAME}}</button>
+    <p class="hint" id="hint">It is in your welcome message from RS SMART SOLUTIONS: your system's address without “-app.web.app”.</p>
+    <p class="err" id="err" hidden></p>
+  </form>
+  {{DEMO}}
+  <p class="foot"><a href="https://rssmart.org/help/" id="help">Help</a> · <a href="https://rssmart.org/privacy/" id="privacy">Privacy</a> · <a href="https://rssmart.org/terms/" id="terms">Terms</a></p>
+</main>
+<script>window.APP = {{CONFIG}};</script>
+<script src="door.js"></script>
+</body>
+</html>

@@ -14,12 +14,15 @@
     "logoFill": true
   },
   "android": {
-    "appId": "com.rssmartdemo.sales",
-    "appName": "RsSmart Demo"
+    "appId": "org.rssmart.demo",
+    "appName": "RsSmart"
   },
   "firebase": {
     "app": {
       "projectId": "rssmart-demo-app"
+    },
+    "shop": {
+      "projectId": "rssmart-demo-shop"
     }
   },
   "domains": {
@@ -32,10 +35,13 @@
   "modules": [
     "sales",
     "erp",
-    "hr"
+    "hr",
+    "shop",
+    "pos",
+    "whatsapp"
   ],
   "plan": {
-    "id": "sales+erp:30",
+    "id": "sales+erp+pos+shop+whatsapp",
     "userLimit": 30,
     "status": "active"
   },
@@ -58,7 +64,10 @@
   },
   "products": [
     "sales",
-    "erp"
+    "erp",
+    "shop",
+    "pos",
+    "whatsapp"
   ],
   "dataRegion": "asia-southeast1",
   "demo": {

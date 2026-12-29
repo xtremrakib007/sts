@@ -1,0 +1,64 @@
+{
+  "_note": "RS SMART SOLUTIONS' own Android apps for the Play Store (saas/store-app.js, workflow 'RsSmart: Play Store apps'). Each opens a company's own system from its company ID. version: shown in the Play Store; raise it for each new upload (the build number goes up by itself). demo: the live demo company's id (saas/tenants/<id>.json, all features, wiped nightly): a 'Try the demo' button signs in as a sample user. Blank: no demo button.",
+  "version": "1.0.0",
+  "demo": "rssmart-demo",
+  "apps": {
+    "sales": {
+      "appId": "org.rssmart.sales",
+      "name": "RsSmart Sales",
+      "icon": "📱",
+      "en": "Orders, collections, routes and visits for your field reps.",
+      "ms": "Pesanan, kutipan, laluan dan lawatan untuk wakil jualan anda.",
+      "plugins": [
+        "@capacitor/app",
+        "@capacitor/camera",
+        "@capacitor/filesystem",
+        "@capacitor/geolocation",
+        "@capacitor/share",
+        "@capacitor/splash-screen"
+      ]
+    },
+    "erp": {
+      "appId": "org.rssmart.erp",
+      "name": "RsSmart ERP",
+      "icon": "🏢",
+      "en": "Stock, invoices, accounts, HR and reports for the office.",
+      "ms": "Stok, invois, akaun, HR dan laporan untuk pejabat.",
+      "plugins": [
+        "@capacitor/app",
+        "@capacitor/camera",
+        "@capacitor/filesystem",
+        "@capacitor/share",
+        "@capacitor/splash-screen"
+      ]
+    },
+    "pos": {
+      "appId": "org.rssmart.pos",
+      "name": "RsSmart POS",
+      "icon": "🧾",
+      "en": "Sales, receipts, cash and stock at the shop counter.",
+      "ms": "Jualan, resit, tunai dan stok di kaunter kedai.",
+      "plugins": [
+        "@capacitor/app",
+        "@capacitor/camera",
+        "@capacitor/filesystem",
+        "@capacitor/share",
+        "@capacitor/splash-screen"
+      ]
+    },
+    "shop": {
+      "appId": "org.rssmart.shop",
+      "name": "RsSmart Shop",
+      "icon": "🛒",
+      "en": "Order from your supplier's online shop.",
+      "ms": "Pesan dari kedai dalam talian pembekal anda.",
+      "plugins": [
+        "@capacitor/app",
+        "@capacitor/camera",
+        "@capacitor/filesystem",
+        "@capacitor/share",
+        "@capacitor/splash-screen"
+      ]
+    }
+  }
+}

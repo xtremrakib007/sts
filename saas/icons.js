@@ -64,16 +64,19 @@ const page = (t, logo, kind, w, h) => {
 
 async function makeIcons(id) {
   const t = JSON.parse(fs.readFileSync(path.join(__dirname, 'tenants', `${id}.json`), 'utf8'));
-  const logoFile = path.join(__dirname, 'tenants', id, 'logo.png');
+  return makeIconsFor(t, path.join(__dirname, 'tenants', id, 'logo.png'), path.join(__dirname, 'tenants', id, 'files'));
+}
+
+/** The pictures for profile t (company.color, shortName, logoFill) from logoFile into out/ (only = the paths to make). */
+async function makeIconsFor(t, logoFile, out, only = PICTURES) {
   const logo = fs.existsSync(logoFile) ? 'data:image/png;base64,' + fs.readFileSync(logoFile).toString('base64') : '';
-  const out = path.join(__dirname, 'tenants', id, 'files');
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const made = [];
   try {
     const ctx = await browser.newContext({ deviceScaleFactor: 1 });
     const p = await ctx.newPage();
-    for (const rel of PICTURES) {
+    for (const rel of only) {
       const src = path.join(ROOT, rel);
       if (!fs.existsSync(src)) continue;
       const { w, h } = pngSize(src);
@@ -89,7 +92,7 @@ async function makeIcons(id) {
   return made;
 }
 
-module.exports = { PICTURES, pngSize, kindOf, makeIcons };
+module.exports = { PICTURES, pngSize, kindOf, makeIcons, makeIconsFor };
 
 if (require.main === module) {
   const id = process.argv[2];
