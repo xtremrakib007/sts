@@ -87,13 +87,19 @@
       </fieldset>
 
       <fieldset>
-        <legend><span>3</span> Your brand</legend>
+        <legend><span>3</span> Your apps</legend>
+        <div class="su-apps" role="radiogroup" aria-label="Your apps">
+          <label><input type="radio" name="branding" value="rssmart" checked><span><b>RsSmart apps</b><small>Your staff use the RsSmart apps from Google Play and sign in with their email. Your data is still kept in your own private system.</small><em>No extra cost</em></span></label>
+          <label><input type="radio" name="branding" value="own"><span><b>Own branding</b><small>Your own Android apps with your logo, name and colour, on your website and invoices too.</small><em id="brandFee">One-time fee</em></span></label>
+        </div>
+        <div id="ownBrand" hidden>
         <p class="small">Your apps, invoices, website and Android app carry your name, logo and colour. No logo? We make one from your short name.</p>
         <div class="row2">
           <label id="logoWrap">Logo <small>(square PNG, up to 300 KB, optional)</small><input id="logo" type="file" accept="image/png"></label>
           <label>Brand colour<input name="color" id="color" type="color" value="#2563eb"></label>
         </div>
         <div class="su-brand" id="brand" aria-hidden="true"></div>
+        </div>
       </fieldset>
 
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>

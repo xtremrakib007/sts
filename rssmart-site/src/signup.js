@@ -50,15 +50,16 @@
   const money = (cur, n) => {
     try { return new Intl.NumberFormat(MS ? 'ms-MY' : 'en-MY', { style: 'currency', currency: cur, minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n); } catch (e) { return `${cur} ${n}`; }
   };
-  const quote = (list) => {
-    try { return window.SaasBilling.quotePackage(PRICES, list.join('+'), country(), period(), { staff: Number($('#staff').value) || 0 }); } catch (e) { return null; }
+  const own = () => ($('input[name=branding]:checked') || {}).value === 'own';
+  const quote = (list, branding = own()) => {
+    try { return window.SaasBilling.quotePackage(PRICES, list.join('+'), country(), period(), { staff: Number($('#staff').value) || 0, branding }); } catch (e) { return null; }
   };
 
   function drawProducts() {
     const was = $$('input[name=product]').length ? picked() : start();
     $('#products').innerHTML = window.SaasBilling.PRODUCT_ORDER.filter((id) => (PRICES.products || {})[id]).map((id) => {
       const p = PRICES.products[id];
-      const q = quote([id]);
+      const q = quote([id], false);
       return `<label class="su-prod${q ? '' : ' off'}"><input type="checkbox" name="product" value="${esc(id)}"${was.includes(id) ? ' checked' : ''}${q ? '' : ' disabled'}>
         <span class="su-ic" aria-hidden="true">${ICONS[id] || ''}</span>
         <span class="su-pn"><b>${esc(p.name)}</b><small>${esc(MS ? NOTES_MS[id] || p.note : p.note)}</small></span>
@@ -98,11 +99,21 @@
       + row(`<b>${T('Total', 'Jumlah')}</b>`, `<b>${esc(money(q.currency, q.amount))}</b> / ${esc(per())}`, 'total')
       + `<p class="small su-staffline">${esc(q.userLimit)} ${T('staff accounts', 'akaun kakitangan')} · ${T(`free for ${PRICES.trialDays} days first`, `percuma ${PRICES.trialDays} hari dahulu`)}</p>`
       + (next ? `<p class="su-more">${T(`Add ${next - list.length} more for ${PRICES.bundles[next]}% off everything.`, `Tambah ${next - list.length} lagi untuk diskaun ${PRICES.bundles[next]}% bagi semua.`)}</p>` : '');
+    // Own branding: a one-time fee on the first bill; the RsSmart apps cost nothing extra.
+    const fee = window.SaasBilling.brandingFee(PRICES, q.currency);
+    $('#brandFee').textContent = fee ? T(`One-time ${money(q.currency, fee.amount)}`, `Sekali sahaja ${money(q.currency, fee.amount)}`) : T('Ask us', 'Tanya kami');
+    $('#ownBrand').hidden = !own();
+    if (q.setup) {
+      $('#sum').insertAdjacentHTML('beforeend', row(T(`${q.setup.name} (one-time)`, 'Jenama sendiri (sekali sahaja)'), esc(money(q.currency, q.setup.amount)), 'once')
+        + `<p class="small su-staffline">${T(`First bill: ${money(q.currency, q.firstAmount)}, then ${money(q.currency, q.amount)} / ${per()}`, `Bil pertama: ${money(q.currency, q.firstAmount)}, kemudian ${money(q.currency, q.amount)} / ${per()}`)}</p>`);
+    }
     const pr = window.SaasBilling.provider(country());
     $('#payNote').textContent = LIVE
       ? (pr === 'billplz'
         ? T(`No payment today. Your first bill comes after the ${PRICES.trialDays}-day trial (FPX online banking or card).`, `Tiada bayaran hari ini. Bil pertama anda selepas percubaan ${PRICES.trialDays} hari (perbankan dalam talian FPX atau kad).`)
-        : T(`Your card is saved now and first charged after the ${PRICES.trialDays}-day trial.`, `Kad anda disimpan sekarang dan dicaj pertama kali selepas percubaan ${PRICES.trialDays} hari.`))
+        : (q.setup
+          ? T(`The one-time branding fee is charged now; the plan is first charged after the ${PRICES.trialDays}-day trial.`, `Yuran jenama sekali sahaja dicaj sekarang; pelan dicaj pertama kali selepas percubaan ${PRICES.trialDays} hari.`)
+          : T(`Your card is saved now and first charged after the ${PRICES.trialDays}-day trial.`, `Kad anda disimpan sekarang dan dicaj pertama kali selepas percubaan ${PRICES.trialDays} hari.`)))
       : T('No payment today. We set up your system and send you the sign-in details within one working day.', 'Tiada bayaran hari ini. Kami sediakan sistem anda dan hantar butiran log masuk dalam satu hari bekerja.');
   }
 
@@ -165,7 +176,7 @@
     const fd = Object.fromEntries(new FormData(f));
     const body = {
       name: fd.name, short: fd.short, id: fd.id, domain: fd.domain, email: fd.email, phone: fd.phone, contact: fd.contact,
-      country: country(), period: period(), products: list, staff: fd.staff || '', color: fd.color, website: fd.website, lang: MS ? 'ms' : 'en',
+      country: country(), period: period(), products: list, staff: fd.staff || '', branding: own(), ...(own() ? { color: fd.color } : {}), website: fd.website, lang: MS ? 'ms' : 'en',
       ...(REF ? { ref: REF } : {}),
     };
     const go = $('#go');
@@ -173,14 +184,14 @@
     go.textContent = T('Sending…', 'Menghantar…');
     try {
       if (LIVE) {
-        const r = await fetch(`${API}/api/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...(LOGO ? { logo: LOGO } : {}) }) });
+        const r = await fetch(`${API}/api/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...(LOGO && own() ? { logo: LOGO } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !/^https:\/\//.test(j.payUrl || '')) throw new Error(j.error || 'Something went wrong — please try again later');
         location.href = j.payUrl;
         return;
       }
       const r = await fetch('/api/signup-request', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, total: `${money(q.currency, q.amount)} / ${period()}`, source: location.href }) });
+        body: JSON.stringify({ ...body, total: `${money(q.currency, q.amount)} / ${period()}${q.setup ? ` + ${money(q.currency, q.setup.amount)} one-time branding` : ''}`, source: location.href }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || T('Something went wrong. Please try again.', 'Berlaku masalah. Sila cuba lagi.'));
       showDone('request', fd.id);
@@ -219,7 +230,7 @@
   // Without online payment the logo is sent later (it is too big for the request).
   if (!LIVE) $('#logoWrap').querySelector('small').textContent = T('(you can send it to us later)', '(anda boleh hantar kepada kami kemudian)');
   if (!LIVE) $('#logo').hidden = true;
-  $('#su').addEventListener('change', (e) => { if (e.target.name === 'product' || e.target.name === 'period' || e.target.id === 'country') (e.target.name === 'product' ? drawSum : drawProducts)(); });
+  $('#su').addEventListener('change', (e) => { if (e.target.name === 'product' || e.target.name === 'branding' || e.target.name === 'period' || e.target.id === 'country') (e.target.name === 'product' || e.target.name === 'branding' ? drawSum : drawProducts)(); });
   $('#staff').addEventListener('input', drawSum);
   $('#su').addEventListener('focusin', step);
   $('#su').addEventListener('submit', submit);

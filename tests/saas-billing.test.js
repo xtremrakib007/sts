@@ -302,3 +302,45 @@ test('sign-up from rssmart.org: the payer comes back to the page they signed up 
   assert.match(src, /if \(route === '\/signup' && SIGNUP_ORIGINS\(\)\.includes\(origin\)\) \{\s*res\.set\('Access-Control-Allow-Origin', origin\)/, 'CORS only for the known sites');
   assert.match(src, /h\.signup\(req\.body, req\.ip, backFor\(origin, \(req\.body \|\| \{\}\)\.lang\)\)/);
 });
+
+test('two prices: the RsSmart apps cost nothing extra; own branding is a one-time fee on the first bill only', async () => {
+  const plain = B.quotePackage(prices, 'sales+erp', 'MY', 'month');
+  assert.equal(plain.setup, null);
+  assert.equal(plain.firstAmount, plain.amount, 'RsSmart apps: no branding fee');
+  const own = B.quotePackage(prices, 'sales+erp', 'MY', 'month', { branding: true });
+  assert.equal(own.amount, plain.amount, 'the monthly price is the same');
+  assert.deepEqual(own.setup, { name: 'Own branding', amount: prices.branding.setup.MYR, minor: prices.branding.setup.MYR * 100 });
+  assert.equal(own.firstAmount, Math.round((plain.amount + prices.branding.setup.MYR) * 100) / 100);
+  assert.equal(B.quote(prices, 'pro', 'SG', 'year', { branding: true }).setup.amount, prices.branding.setup.SGD);
+  assert.equal(B.brandingFee({ ...prices, branding: { setup: {} } }, 'MYR'), null, 'no fee in a currency: none');
+  assert.throws(() => B.signupInput({ ...form, branding: true }, { ...prices, branding: { setup: {} } }), /Own branding cannot be ordered online/);
+  assert.equal(B.signupInput(form, prices).branding, false);
+  assert.equal(B.signupInput({ ...form, branding: 'own' }, prices).branding, true);
+
+  // Billplz: the first bill carries the fee; the renewal bills do not.
+  const w = world();
+  const r = await w.h.signup({ ...form, branding: true }, '1.2.3.4');
+  assert.equal(r.status, 200);
+  const first = w.calls.find((c) => c.url.includes('billplz'));
+  assert.match(first.body, new RegExp(`amount=${49900 + prices.branding.setup.MYR * 100}(&|$)`));
+  assert.match(decodeURIComponent(first.body.replace(/\+/g, ' ')), /Own branding \(one-time\)/);
+  const c = w.docs.get('companies/kedai');
+  assert.equal(c.branding, true);
+  assert.equal(c.brandingFee, prices.branding.setup.MYR);
+  w.state.today = '2026-12-01';
+  await w.h.billplzCallback(billplzSign({ id: c.billplzBillId, paid: 'true', state: 'paid' }, 'xs'));
+  w.state.today = '2026-12-29';
+  assert.deepEqual(await w.h.renewals(), ['kedai']);
+  const renewal = w.calls.filter((c2) => c2.url.includes('billplz')).at(-1);
+  assert.match(renewal.body, /amount=49900(&|$)/, 'the renewal is the plan price only');
+
+  // Stripe: a second, one-time line next to the subscription.
+  const w2 = world();
+  await w2.h.signup({ ...form, id: 'rahman', country: 'IN', plan: 'starter', branding: true }, '1.2.3.4');
+  const cs = decodeURIComponent(w2.calls.find((c2) => c2.url.includes('api.stripe.com')).body);
+  assert.match(cs, /line_items\[1\]\[price_data\]\[unit_amount\]=2500000/);
+  assert.ok(!/line_items\[1\]\[price_data\]\[recurring\]/.test(cs), 'the fee does not repeat');
+  const w3 = world();
+  await w3.h.signup({ ...form, id: 'rahman', country: 'IN', plan: 'starter' }, '1.2.3.4');
+  assert.ok(!/line_items\[1\]/.test(decodeURIComponent(w3.calls.find((c2) => c2.url.includes('api.stripe.com')).body)), 'RsSmart apps: one line only');
+});

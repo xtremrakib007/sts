@@ -133,6 +133,7 @@ test('new company: package, email and first payment date checked; a link from th
   assert.deepEqual(C.prefill(link), { id: 'kedaimaju', name: 'Kedai Maju Sdn Bhd', short: 'KMSB', country: 'MY', plan: 'sales+erp:20', due: '2027-01-10', lead: 12 });
   assert.equal(C.prefill('#new?plan=sales+erp').plan, 'sales+erp', 'a + typed into the address stays a +');
   assert.deepEqual(C.prefill('#new'), {});
+  assert.equal(C.prefill('#new?id=kedaimaju&branding=true').branding, true, 'own branding is shown when setting up');
   assert.equal(C.prefill('#other'), null);
   assert.equal(C.prefill('#new?lead=abc').lead, undefined);
   const page = fs.readFileSync(path.join(ROOT, 'saas/console/index.html'), 'utf8');

@@ -280,7 +280,12 @@ test('sign-up request: checked, saved with the demo requests as "Sign-up", you a
   assert.equal(v.lead.interest, 'Sign-up: Sales + ERP + WhatsApp');
   assert.equal(v.lead.company, 'Kedai Maju Sdn Bhd');
   assert.equal(v.lead.name, 'Aiman');
-  assert.match(v.lead.note, /^Sign-up · yearly · RM 6,274\.50 \/ year\nCompany id: kedaimaju · short name KMSB · MY\nProducts: sales\+erp\+whatsapp\nDomain: kedaimaju\.my\nColour: #2563eb$/);
+  assert.match(v.lead.note, /^Sign-up · yearly · RM 6,274\.50 \/ year\nCompany id: kedaimaju · short name KMSB · MY\nProducts: sales\+erp\+whatsapp\nApps: RsSmart apps\nDomain: kedaimaju\.my\nColour: #2563eb$/);
+  // Own branding (one-time fee) is noted, and the console's set-up link carries it.
+  const own = api.validateSignup({ ...good, branding: true });
+  assert.match(own.lead.note, /\nApps: own branding\n/);
+  assert.equal(api.signupSetup({ ...own.lead, created_at: '2026-12-01T00:00:00Z' }).branding, true);
+  assert.equal(api.signupSetup({ ...v.lead, created_at: '2026-12-01T00:00:00Z' }).branding, undefined, 'RsSmart apps: no branding');
   assert.match(api.leadText(v.lead, 9), /^✍️ New sign-up #9\nKedai Maju Sdn Bhd — Aiman/);
   assert.equal(api.validateSignup({ ...good, products: [] }).error, 'Please choose at least one product.');
   assert.match(api.validateSignup({ ...good, id: '9lives' }).error, /^Company id/);

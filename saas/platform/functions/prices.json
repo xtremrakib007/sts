@@ -1,5 +1,5 @@
 {
-  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsSmart POS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsSmart POS's own sign-up, which takes its own payments); blank hides the link. products + bundles + seat: the package builder (pick any of the five products; 2 or more get the bundle discount in percent; staff above the products' included users cost seat each). brand: the platform's own name (RS SMART SOLUTIONS, app RsSmart), on the sign-up page, the console and the bills.",
+  "_note": "Plans and prices for self sign-up (saas/billing/billing.js). Change freely; yearly = the year's price. Malaysia pays in MYR through Billplz, every other country through Stripe in its currency below, or USD. addons.pos: RsSmart POS (the shop till, repository rspos) added to a plan and billed with it; its shop gets the plan named in addons.pos.plan. posSignupUrl: where \"Just a till for one shop?\" sends people (RsSmart POS's own sign-up, which takes its own payments); blank hides the link. products + bundles + seat: the package builder (pick any of the five products; 2 or more get the bundle discount in percent; staff above the products' included users cost seat each). brand: the platform's own name (RS SMART SOLUTIONS, app RsSmart), on the sign-up page, the console and the bills. branding: own branding (their logo, name and colour on their own Android apps), a one-time fee added to the first bill only; without it the company uses the RsSmart apps at no extra cost (its data is kept in its own system either way).",
   "brand": {
     "company": "RS SMART SOLUTIONS",
     "app": "RsSmart"
@@ -263,5 +263,15 @@
       "year": 40
     }
   },
-  "maxStaff": 2000
+  "maxStaff": 2000,
+  "branding": {
+    "name": "Own branding",
+    "note": "Your logo, name and colour on your own Android apps, website and invoices. One-time fee.",
+    "setup": {
+      "MYR": 1500,
+      "SGD": 500,
+      "INR": 25000,
+      "USD": 349
+    }
+  }
 }

@@ -9,7 +9,7 @@
 //                   reads it from GET /api/brand/<id> to make the company's pictures
 //   companies/{id}  country, provider, plan, period, paidUntil,
 //                   stripeCustomer, stripeSubscription, billplzBillId, billFor,
-//                   pos (RsPOS added), posCompanyId, posUsername, posError,
+//                   pos (RsPOS added), branding (own branding: one-time brandingFee on the first bill), posCompanyId, posUsername, posError,
 //                   lastFailure { at, provider, attempts, nextTry, amount, currency }
 //   paymentEvents/{provider_eventId}  every payment event handled, once: a
 //                   provider resending the same event changes nothing twice
@@ -102,7 +102,11 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
       customer_email: s.email,
       success_url: `${backTo(back)}?done=${s.id}`,
       cancel_url: `${backTo(back)}?cancelled=${s.id}`,
-      line_items: { 0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${label(q)} — ${s.name}`.slice(0, 250) } } } },
+      line_items: {
+        0: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.minor, recurring: { interval: q.period }, product_data: { name: `${label(q)} — ${s.name}`.slice(0, 250) } } },
+        // Own branding: a one-time fee, on the first invoice only (Stripe charges it at checkout).
+        ...(q.setup ? { 1: { quantity: 1, price_data: { currency: q.currency.toLowerCase(), unit_amount: q.setup.minor, product_data: { name: `${q.setup.name} (one-time) — ${s.name}`.slice(0, 250) } } } } : {}),
+      },
       metadata: { company: s.id },
       subscription_data: { metadata: { company: s.id }, ...(trialDays ? { trial_period_days: trialDays } : {}) },
     });
@@ -110,10 +114,13 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     if (r.status >= 300 || !r.json || !r.json.url) throw new Error('Stripe: ' + ((r.json && r.json.error && r.json.error.message) || r.status));
     return { url: r.json.url, session: r.json.id };
   }
-  async function billplzBill(s, q, dueAt, back) {
+  /** first: the sign-up's first bill, which carries the one-time branding fee (q.setup) too. */
+  async function billplzBill(s, q, dueAt, back, first = false) {
+    const setup = first && q.setup ? q.setup : null;
     const body = form({
       collection_id: env.BILLPLZ_COLLECTION_ID, email: s.email, mobile: s.phone || '', name: s.name.slice(0, 255),
-      amount: q.minor, due_at: dueAt, description: `${label(q)} (${q.period === 'year' ? 'yearly' : 'monthly'}) — ${s.name}`.slice(0, 200),
+      amount: setup ? q.firstMinor : q.minor, due_at: dueAt,
+      description: `${label(q)} (${q.period === 'year' ? 'yearly' : 'monthly'})${setup ? ` + ${setup.name} (one-time)` : ''} — ${s.name}`.slice(0, 200),
       callback_url: `${env.PUBLIC_URL}/api/billplz`, redirect_url: `${backTo(back)}?done=${s.id}`, reference_1_label: 'Company', reference_1: s.id,
     });
     const r = await http(`${billplzBase()}/api/v3/bills`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${env.BILLPLZ_API_KEY}:`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body });
@@ -145,9 +152,10 @@ function create({ db, http, env: rawEnv, prices, today = () => new Date().toISOS
     const trialDays = Number(prices.trialDays) || 0;
     const trialEnd = trialDays ? B.addPeriod(day, 'day', trialDays) : '';
     const q = s.quote;
-    const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays, back) : await billplzBill(s, q, trialEnd || day, back);
+    const pay = q.provider === 'stripe' ? await stripeCheckout(s, q, trialDays, back) : await billplzBill(s, q, trialEnd || day, back, true);
     const company = {
       id: s.id, country: s.country, email: s.email, provider: q.provider, plan: q.planId, period: q.period, currency: q.currency, amount: q.amount, pos: !!s.pos,
+      branding: !!q.setup, ...(q.setup ? { brandingFee: q.setup.amount } : {}),
       ...(q.package ? { products: q.products, userLimit: q.userLimit } : {}),
       paidUntil: trialEnd, trialEnd, payUrl: pay.url, createdAt: new Date().toISOString(),
       ...(pay.bill ? { billplzBillId: pay.bill, billFor: trialEnd || day } : { stripeSession: pay.session }),

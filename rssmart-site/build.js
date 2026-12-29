@@ -40,6 +40,8 @@ function values(site = SITE) {
     DEMO: (safeUrl(site.demoUrl) || '').replace(/\/+$/, ''),
     TRIAL: Number(prices.trialDays) || 14,
     SEAT: num(Number(((prices.seat || {}).MYR || {}).month) || 0),
+    // Own branding: a one-time fee (the RsSmart apps cost nothing extra).
+    BRAND_FEE: num(Number(((prices.branding || {}).setup || {}).MYR) || 0),
     YEAR: new Date().getFullYear(),
     EX3: num(ex3.net), EX3LIST: num(ex3.list), EX3USERS: ex3.users,
     EX5: num(ex5.net), EX5LIST: num(ex5.list), EX5USERS: ex5.users,

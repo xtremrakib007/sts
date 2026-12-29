@@ -194,6 +194,8 @@ export function validateSignup(body) {
     `Sign-up · ${period}${total ? ` · ${total}` : ''}`,
     `Company id: ${id} · short name ${short}${country ? ` · ${country}` : ''}`,
     `Products: ${uniq.join('+')}`,
+    // Own branding (one-time fee) or the RsSmart apps (no extra cost).
+    `Apps: ${body.branding === true || body.branding === 'own' ? 'own branding' : 'RsSmart apps'}`,
     domain ? `Domain: ${domain}` : '',
     /^#[0-9a-f]{6}$/i.test(String(body.color || '')) ? `Colour: ${body.color}` : '',
     body.lang === 'ms' ? 'Language: Bahasa Melayu' : '',
@@ -220,6 +222,7 @@ export function signupSetup(l, trialDays = 14) {
   const staff = parseInt(String(l.staff || '').replace(/\D/g, ''), 10);
   const domain = (/^Domain: ([a-z0-9.-]+\.[a-z]{2,})$/m.exec(note) || [])[1] || '';
   const ref = (/^Referred by: ([a-z][a-z0-9-]{2,30})$/m.exec(note) || [])[1] || '';
+  const branding = /^Apps: own branding$/m.test(note);
   const due = new Date(Date.parse(l.created_at) || Date.now());
   due.setUTCDate(due.getUTCDate() + trialDays);
   return {
@@ -227,6 +230,7 @@ export function signupSetup(l, trialDays = 14) {
     plan: products.length ? products.join('+') + (staff > 0 ? `:${staff}` : '') : '',
     email: l.email || '', phone: l.phone || '', due: due.toISOString().slice(0, 10),
     ...(ref ? { ref } : {}),
+    ...(branding ? { branding: true } : {}),
   };
 }
 

@@ -8,7 +8,8 @@
 //   stripeVerify()          a Stripe webhook is genuine (Stripe-Signature)
 //   stripeAction()          what a Stripe event means for the company's plan
 //   periodEnd()             the paid-until date after a payment
-//   signupInput()           the sign-up form, checked (RsPOS added or not)
+//   signupInput()           the sign-up form, checked (RsPOS added or not, own branding or not)
+//   brandingFee()           the one-time own-branding fee (prices.branding.setup) in a currency
 (function (root) {
   'use strict';
   const crypto = typeof require === 'function' ? require('crypto') : null;
@@ -65,6 +66,23 @@
   }
   const round2 = (x) => Math.round(x * 100) / 100;
   /**
+   * Own branding (their logo and name on their own apps): a one-time fee on the
+   * first bill only. Without it the company uses the RsSmart apps, at no extra cost.
+   * Returns { name, amount, minor } or null (not asked for, or no fee in this currency).
+   */
+  function brandingFee(prices, currency, wanted = true) {
+    if (!wanted) return null;
+    const b = prices.branding || {};
+    const amount = Number((b.setup || {})[currency]);
+    if (!(amount > 0)) return null;
+    return { name: b.name || 'Own branding', amount: round2(amount), minor: Math.round(amount * 100) };
+  }
+  /** The quote's first bill: the period's price plus the one-time branding fee. */
+  function withSetup(q, setup) {
+    const first = round2(q.amount + (setup ? setup.amount : 0));
+    return { ...q, branding: !!setup, setup, firstAmount: first, firstMinor: Math.round(first * 100) };
+  }
+  /**
    * The price of a package: the products' prices, less the bundle discount,
    * plus a seat for each staff account above the users the products include.
    */
@@ -96,17 +114,18 @@
     const seats = round2(extra * seat);
     const amount = round2(list - discount + seats);
     const pos = p.products.includes('pos') ? { name: all.pos.name, plan: ((prices.addons || {}).pos || {}).plan || 'business', amount: lines.find((l) => l.product === 'pos').amount, currency: posCurrency(currency) } : null;
-    return {
+    return withSetup({
       planId: p.id + (extra > 0 ? `:${userLimit}` : ''), package: true, products: p.products,
       name: packageName(lines.map((l) => l.name), (prices.brand || {}).app),
       modules: [...new Set(p.products.flatMap((x) => PRODUCT_MODULES[x]))],
       userLimit, included, extraStaff: extra, seat, seats, lines, list, discountPct, discount,
       currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos,
-    };
+    }, opts.branding ? brandingFee(prices, currency) : null);
   }
 
   /** The plan, its price and currency (smallest unit too) for a country and period.
    *  opts.pos: RsPOS added to the plan (prices.addons.pos), billed together.
+   *  opts.branding: own branding; its one-time fee is in setup / firstAmount, not amount.
    *  A package id ("sales+erp", "erp+whatsapp:40") is priced by quotePackage. */
   function quote(prices, planId, country, period, opts = {}) {
     if (!(prices.plans || {})[planId] && parsePackage(planId)) return quotePackage(prices, planId, country, period, opts);
@@ -127,7 +146,8 @@
       pos = { name: add.name, plan: add.plan || 'business', amount: ap, currency: posCurrency(currency) };
       amount += ap;
     }
-    return { planId, name: plan.name, modules: plan.modules, userLimit: plan.userLimit, currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos };
+    return withSetup({ planId, name: plan.name, modules: plan.modules, userLimit: plan.userLimit, currency, period, amount, minor: Math.round(amount * 100), provider: provider(c), pos },
+      opts.branding ? brandingFee(prices, currency) : null);
   }
 
   /** 'YYYY-MM-DD' + n days, or + 1 month / 1 year (end of month kept). */
@@ -229,18 +249,21 @@
     const region = String(v.region || '');
     if (region && !DATA_REGIONS[region]) throw new Error('Choose where your data is kept');
     const period = v.period === 'year' ? 'year' : 'month';
+    const branding = v.branding === true || v.branding === 'true' || v.branding === 'on' || v.branding === 'own';
     // The package builder sends the products picked (and the staff wanted); older pages send a plan id.
     const products = Array.isArray(v.products) ? v.products : (typeof v.products === 'string' && v.products ? v.products.split(/[,+]/) : null);
     if (products) {
       const p = parsePackage(products.map((x) => String(x).trim()).join('+'));
       if (!p) throw new Error('Choose at least one product');
       const staff = v.staff == null || v.staff === '' ? 0 : Number(v.staff);
-      const q = quotePackage(prices, p, country, period, { staff });
-      return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos: !!q.pos, products: q.products, quote: q };
+      const q = quotePackage(prices, p, country, period, { staff, branding });
+      if (branding && !q.setup) throw new Error('Own branding cannot be ordered online in this currency yet — contact us');
+      return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos: !!q.pos, products: q.products, branding, quote: q };
     }
     const pos = v.pos === true || v.pos === 'true' || v.pos === 'on';
-    const q = quote(prices, String(v.plan || ''), country, period, { pos });
-    return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos, quote: q };
+    const q = quote(prices, String(v.plan || ''), country, period, { pos, branding });
+    if (branding && !q.setup) throw new Error('Own branding cannot be ordered online in this currency yet — contact us');
+    return { id, name, short, country, email, phone, domain, color, region, plan: q.planId, period: q.period, pos, branding, quote: q };
   }
 
   /** The line the company's admins see after a failed card payment (at most 200 characters). */
@@ -251,7 +274,7 @@
     return (`The card payment ${amt ? 'of ' + amt : ''}failed${tries}.` + next).replace(/\s+/g, ' ').slice(0, 200);
   }
 
-  const api = { COUNTRIES, DATA_REGIONS, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, failureNote, signupInput };
+  const api = { COUNTRIES, DATA_REGIONS, PRODUCT_ORDER, PRODUCT_MODULES, parsePackage, bundlePct, brandingFee, quotePackage, provider, posCurrency, quote, addPeriod, periodEnd, billplzSignature, billplzVerify, billplzPaid, stripeVerify, stripeAction, failureNote, signupInput };
   root.SaasBilling = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
