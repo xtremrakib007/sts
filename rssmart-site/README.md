@@ -67,14 +67,24 @@ any line that is missing. Another language: add `i18n/<code>.js` the same way.
 ## Hindi, Bangla, Urdu, Nepali and Arabic (/hi/, /bn/, /ur/, /ne/, /ar/)
 
 `i18n/hi.js`, `bn.js`, `ur.js`, `ne.js` and `ar.js` cover the main pages: home,
-products, pricing, contact, sign in and sign-up (`pages` in each file). The help
-centre and the privacy, terms and refund pages stay in English and Malay; links
+products, pricing, contact, sign in, sign-up and the help centre (`pages` in
+each file). The privacy, terms and refund pages stay in English and Malay; links
 to them from these languages go to the English copy. Urdu and Arabic pages are
 right to left (`dir: 'rtl'`).
 
+### Prices in each country's money
+
+Each language file names its currency (`currency`), country (`country`) and
+`locale`: Bangla shows taka, Hindi Indian rupees, Urdu Pakistani rupees, Nepali
+Nepali rupees and Arabic US dollars; English and Malay ringgit. All amounts come
+from `saas/prices.json`. The pricing and products pages have a currency switch
+(`{{MONEY_SWITCH}}`): `site.js` swaps every `[data-m]` amount, remembers the
+choice and adds `?c=<country>` to the sign-up links, so sign-up opens on that
+country. A language's sign-up page starts on its own country.
+
 - The menu has a language list (every language that has the page) in place of
   the EN / BM switch.
-- `JS` in each file holds the words `site.js` and `signup.js` write (sign-up
+- `JS` in each file holds the words `site.js`, `signup.js` and `help.js` write (sign-up
   summary, form messages); the page gets them as `window.RS_T`. `{n}`, `{price}`
   and similar are filled in by the script.
 - The live feed and rotating words on the home page show only in English and

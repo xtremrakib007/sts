@@ -1,13 +1,15 @@
-// Help centre search (/help/, /ms/help/): shows only the topics, and the steps
+// Help centre search (/help/, /ms/help/, /hi/help/ …): shows only the topics, and the steps
 // in them, that have every word typed. Esc or an empty box shows everything.
 (function () {
   'use strict';
   const box = document.getElementById('helpQ');
   if (!box) return;
   const ms = document.documentElement.lang === 'ms';
-  box.placeholder = ms ? 'Cari bantuan… (cth. pencetak, kakitangan)' : 'Search the help… (e.g. printer, staff)';
+  // Other languages: their words from window.RS_T (build.js), else English.
+  const T = (en, m) => (ms ? m : (window.RS_T && window.RS_T[en]) || en);
+  box.placeholder = T('Search the help… (e.g. printer, staff)', 'Cari bantuan… (cth. pencetak, kakitangan)');
   const none = document.getElementById('helpNone');
-  none.textContent = ms ? 'Tiada yang sepadan. Tulis kepada kami dan kami akan membantu.' : 'Nothing matches. Write to us and we will help.';
+  none.textContent = T('Nothing matches. Write to us and we will help.', 'Tiada yang sepadan. Tulis kepada kami dan kami akan membantu.');
   const sections = [...document.querySelectorAll('.help section')];
   const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   function run() {
@@ -26,4 +28,10 @@
   }
   box.addEventListener('input', run);
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { box.value = ''; run(); } });
+  // The language menu closes on a tap outside it, or Escape.
+  const dd = document.querySelector('details.lang-dd');
+  if (dd) {
+    document.addEventListener('click', (e) => { if (dd.open && !dd.contains(e.target)) dd.open = false; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dd.open) { dd.open = false; dd.querySelector('summary').focus(); } });
+  }
 })();
