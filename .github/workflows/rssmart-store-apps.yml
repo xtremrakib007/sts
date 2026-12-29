@@ -105,8 +105,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -e "console.log(require('./saas/store-apps/apps.json').version)")
-          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null)
-          gh release create "store-$APP-v$version-${{ github.run_number }}" $files \
+          # a test build (no signing key) has only a debug .apk
+          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null || true)
+          extra=(); [ -f "$RUNNER_TEMP/$NAME.aab" ] || extra=(--prerelease)
+          gh release create "store-$APP-v$version-${{ github.run_number }}" $files "${extra[@]}" \
+            --target "$GITHUB_SHA" \
             --title "$NAME $version (build ${{ github.run_number }})" \
             --notes "RS SMART SOLUTIONS' $NAME for the Play Store, built from ${GITHUB_SHA::7}. Upload the .aab in the Play Console; install the .apk on a phone to try it." \
             --latest=false
