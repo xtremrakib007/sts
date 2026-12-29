@@ -344,4 +344,26 @@
       }
     });
   }
+
+  // Currency switch (pricing and products pages): every [data-m] amount from
+  // window.RS_MONEY; the choice is kept for the next page, and the sign-up links
+  // start on the matching country.
+  const M = window.RS_MONEY;
+  const sw = document.getElementById('curSw');
+  if (M && sw) {
+    const COUNTRY = { MYR: 'MY', SGD: 'SG', INR: 'IN', BDT: 'BD', PKR: 'PK', NPR: 'NP' };
+    const show = (cur) => {
+      const m = M.all[cur]; if (!m) return;
+      for (const el of document.querySelectorAll('[data-m]')) if (el.dataset.m in m) el.textContent = m[el.dataset.m];
+      for (const a of document.querySelectorAll('a[href*="/signup/"]')) {
+        const u = new URL(a.getAttribute('href'), location.href);
+        if (COUNTRY[cur]) u.searchParams.set('c', COUNTRY[cur]); else u.searchParams.delete('c');
+        a.setAttribute('href', u.pathname + u.search + u.hash);
+      }
+      sw.value = cur;
+    };
+    let saved = null; try { saved = localStorage.getItem('rs-cur'); } catch (e) { /* private mode */ }
+    if (saved && M.all[saved] && saved !== M.cur) show(saved);
+    sw.addEventListener('change', () => { show(sw.value); try { localStorage.setItem('rs-cur', sw.value); } catch (e) { /* private mode */ } });
+  }
 })();

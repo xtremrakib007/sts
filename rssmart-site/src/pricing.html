@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <title>Pricing — RsSmart by RS SMART SOLUTIONS</title>
-<meta name="description" content="RsSmart prices in Malaysian ringgit: pay only for the products you use, save up to {{B5}}% on bundles, and start with a {{TRIAL}}-day free trial.">
+<meta name="description" content="RsSmart prices: pay only for the products you use, save up to {{B5}}% on bundles, and start with a {{TRIAL}}-day free trial.">
 <link rel="canonical" href="https://{{DOMAIN}}{{PATH}}pricing/">
 <link rel="alternate" hreflang="en" href="https://{{DOMAIN}}/pricing/">
 <link rel="alternate" hreflang="ms" href="https://{{DOMAIN}}/ms/pricing/">
 <link rel="alternate" hreflang="x-default" href="https://{{DOMAIN}}/pricing/">
 <meta property="og:title" content="RsSmart pricing — pay only for what you use">
-<meta property="og:description" content="RsSmart prices in Malaysian ringgit: pay only for the products you use, save up to {{B5}}% on bundles, and start with a {{TRIAL}}-day free trial.">
+<meta property="og:description" content="RsSmart prices: pay only for the products you use, save up to {{B5}}% on bundles, and start with a {{TRIAL}}-day free trial.">
 <meta property="og:url" content="https://{{DOMAIN}}{{PATH}}pricing/">
 <!--part:head-->
 </head>
@@ -20,7 +20,8 @@
   <div class="wrap">
     <p class="eyebrow">Pricing</p>
     <h1>Pay only for what you use</h1>
-    <p class="lead">Prices in Malaysian ringgit, per month. Yearly plans get 2 months free. Every plan starts with a {{TRIAL}}-day free trial.</p>
+    <p class="lead">Prices per month. Yearly plans get 2 months free. Every plan starts with a {{TRIAL}}-day free trial.</p>
+    {{MONEY_SWITCH}}
   </div>
 </section>
 <section id="pricing" class="sec">
@@ -29,19 +30,19 @@
       <table class="prices">
         <thead><tr><th scope="col">Product</th><th scope="col">Per month</th><th scope="col">Staff included</th></tr></thead>
         <tbody>
-          <tr><th scope="row">RsSmart Sales</th><td>RM {{P_sales}}</td><td>{{U_sales}}</td></tr>
-          <tr><th scope="row">RsSmart ERP</th><td>RM {{P_erp}}</td><td>{{U_erp}}</td></tr>
-          <tr><th scope="row">RsSmart POS</th><td>RM {{P_pos}}</td><td>{{U_pos}}</td></tr>
-          <tr><th scope="row">RsSmart Website</th><td>RM {{P_shop}}</td><td>{{U_shop}}</td></tr>
-          <tr><th scope="row">WhatsApp Automation</th><td>RM {{P_whatsapp}}</td><td>{{U_whatsapp}}</td></tr>
+          <tr><th scope="row">RsSmart Sales</th><td>{{CUR}} {{P_sales}}</td><td>{{U_sales}}</td></tr>
+          <tr><th scope="row">RsSmart ERP</th><td>{{CUR}} {{P_erp}}</td><td>{{U_erp}}</td></tr>
+          <tr><th scope="row">RsSmart POS</th><td>{{CUR}} {{P_pos}}</td><td>{{U_pos}}</td></tr>
+          <tr><th scope="row">RsSmart Website</th><td>{{CUR}} {{P_shop}}</td><td>{{U_shop}}</td></tr>
+          <tr><th scope="row">WhatsApp Automation</th><td>{{CUR}} {{P_whatsapp}}</td><td>{{U_whatsapp}}</td></tr>
         </tbody>
       </table>
     </div>
     <div class="example">
-      <div><p class="small">Popular for distributors</p><h3>Sales + ERP + WhatsApp</h3><p class="big">RM {{EX3}}<small>/month</small></p><p class="small">RM {{EX3LIST}} less {{B3}}% bundle discount · {{EX3USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,whatsapp">Choose this</a></div>
-      <div><p class="small">Everything</p><h3>All five products</h3><p class="big">RM {{EX5}}<small>/month</small></p><p class="small">RM {{EX5LIST}} less {{B5}}% bundle discount · {{EX5USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,pos,shop,whatsapp">Choose this</a></div>
+      <div><p class="small">Popular for distributors</p><h3>Sales + ERP + WhatsApp</h3><p class="big">{{CUR}} {{EX3}}<small>/month</small></p><p class="small">{{CUR}} {{EX3LIST}} less {{B3}}% bundle discount · {{EX3USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,whatsapp">Choose this</a></div>
+      <div><p class="small">Everything</p><h3>All five products</h3><p class="big">{{CUR}} {{EX5}}<small>/month</small></p><p class="small">{{CUR}} {{EX5LIST}} less {{B5}}% bundle discount · {{EX5USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,pos,shop,whatsapp">Choose this</a></div>
     </div>
-    <p class="small center">More staff: RM {{SEAT}} per person per month. Prices exclude SST where it applies.</p>
+    <p class="small center">More staff: {{CUR}} {{SEAT}} per person per month. Prices exclude taxes such as SST where they apply.</p>
     <div class="save-row">
       <div><b>2 products</b><span>{{B2}}% off</span></div><div><b>3 products</b><span>{{B3}}% off</span></div><div><b>4 products</b><span>{{B4}}% off</span></div><div><b>All 5</b><span>{{B5}}% off</span></div>
     </div>
@@ -69,7 +70,7 @@
       <div class="plan hot">
         <p class="plan-tag">One-time fee</p>
         <h3>Own branding</h3>
-        <p class="plan-price">RM {{BRAND_FEE}} <small>once</small></p>
+        <p class="plan-price">{{CUR}} {{BRAND_FEE}} <small>once</small></p>
         <ul>
           <li>Your own Android apps with your logo, name and colour</li>
           <li>Your brand on the website, invoices and statements</li>

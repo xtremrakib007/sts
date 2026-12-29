@@ -711,3 +711,12 @@ main{perspective:1600px}
 [dir=rtl] .skip:focus{left:auto;right:12px}
 [dir=rtl] .hp{left:auto;right:-9999px}
 @media (max-width:760px){.nav ul li .lang-list a::after{content:none!important}}
+
+/* ───────── Currency switch (pricing and products pages) ───────── */
+.cur-sw{display:inline-flex;align-items:center;gap:10px;margin-top:22px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:#c9d6f2;font-size:14px;font-weight:600}
+[dir=rtl] .cur-sw{padding:6px 16px 6px 6px}
+.cur-sw select{appearance:none;-webkit-appearance:none;border:0;border-radius:999px;padding:8px 34px 8px 14px;font:inherit;font-weight:700;color:#0b1430;background:#a3e635 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%230b1430' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center/12px;cursor:pointer}
+[dir=rtl] .cur-sw select{padding:8px 14px 8px 34px;background-position:left 12px center}
+.cur-sw select:focus-visible{outline:3px solid rgba(163,230,53,.5);outline-offset:2px}
+.sec.alt .cur-sw,.sec .cur-sw{background:#fff;border-color:var(--line);color:var(--ink2)}
+.page-hero .cur-sw{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);color:#c9d6f2}
