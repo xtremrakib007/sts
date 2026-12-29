@@ -8,11 +8,10 @@
 #   <name>.apk  → install straight on a phone to try it
 # The build number (versionCode) is this workflow's run number, so every run can be uploaded.
 #
-# Signing (the Play Store "upload key"), the first that is set:
-#   RSSMART_KEYSTORE_BASE64 + RSSMART_KEYSTORE_PASSWORD + RSSMART_KEY_ALIAS + RSSMART_KEY_PASSWORD
-#   SAAS_KEYSTORE_BASE64 + …   (the platform key)
-#   STFM_KEYSTORE_BASE64 + …   (the existing app key)
-# Without any, a debug APK is built (for trying only, not for the Play Store).
+# Signing (the Play Store "upload key"): RS SMART SOLUTIONS' own key only, made by
+# "RsSmart: make the Play Store key" (secrets RSSMART_KEYSTORE_BASE64, RSSMART_KEYSTORE_PASSWORD,
+# RSSMART_KEY_ALIAS, RSSMART_KEY_PASSWORD). Never STSB's. Without it, a debug APK is built
+# (for trying only, not for the Play Store).
 # The POS app needs the repository variable RSPOS_APP_URL (the RsPOS web app address).
 name: "RsSmart: Play Store apps"
 
@@ -45,10 +44,10 @@ jobs:
       APP: ${{ matrix.app }}
       VERSION_CODE: ${{ github.run_number }}
       RSPOS_APP_URL: ${{ vars.RSPOS_APP_URL }}
-      KEY_B64: ${{ secrets.RSSMART_KEYSTORE_BASE64 || secrets.SAAS_KEYSTORE_BASE64 || secrets.STFM_KEYSTORE_BASE64 }}
-      RSSMART_KEYSTORE_PASSWORD: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEYSTORE_PASSWORD || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEYSTORE_PASSWORD || secrets.STFM_KEYSTORE_PASSWORD }}
-      RSSMART_KEY_ALIAS: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEY_ALIAS || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEY_ALIAS || secrets.STFM_KEY_ALIAS }}
-      RSSMART_KEY_PASSWORD: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEY_PASSWORD || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEY_PASSWORD || secrets.STFM_KEY_PASSWORD }}
+      KEY_B64: ${{ secrets.RSSMART_KEYSTORE_BASE64 }}
+      RSSMART_KEYSTORE_PASSWORD: ${{ secrets.RSSMART_KEYSTORE_PASSWORD }}
+      RSSMART_KEY_ALIAS: ${{ secrets.RSSMART_KEY_ALIAS }}
+      RSSMART_KEY_PASSWORD: ${{ secrets.RSSMART_KEY_PASSWORD }}
     steps:
       - name: This app?
         id: pick

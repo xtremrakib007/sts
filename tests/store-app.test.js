@@ -20,6 +20,13 @@ test('four RsSmart apps: Sales, ERP, POS and Shop, all named RsSmart, under org.
   const wf = read(path.join(__dirname, '..'), '.github/workflows/rssmart-store-apps.yml');
   assert.match(wf, /app: \[sales, erp, pos, shop\]/);
   assert.match(wf, /VERSION_CODE: \$\{\{ github\.run_number \}\}/);
+  // RsSmart's own Play Store key only, never STSB's
+  assert.doesNotMatch(wf, /STFM_|SAAS_KEYSTORE/);
+  assert.match(wf, /KEY_B64: \$\{\{ secrets\.RSSMART_KEYSTORE_BASE64 \}\}/);
+  const key = read(path.join(__dirname, '..'), '.github/workflows/rssmart-upload-key.yml');
+  assert.match(key, /::add-mask::\$pass/);
+  assert.match(key, /gh secret set RSSMART_KEYSTORE_BASE64/);
+  assert.doesNotMatch(key, /upload-artifact|echo "\$pass"/);
 });
 
 test('the copy: RsSmart name, app id, version, icons; no Firebase file, no background location, nothing of Sairah', () => {
