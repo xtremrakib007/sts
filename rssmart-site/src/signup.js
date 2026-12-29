@@ -9,7 +9,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const MS = document.documentElement.lang === 'ms';
-  const T = (en, ms) => (MS ? ms : en);
+  // Words this script writes: English, Malay here; other languages from window.RS_T (the
+  // page's own dictionary, keyed by the English). {name} is filled from vars.
+  const T = (en, ms, vars) => String(MS ? ms : ((window.RS_T || {})[en] || en)).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? vars[k] : m));
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const main = $('#main');
   const API = (main.dataset.api || '').replace(/\/+$/, '');
@@ -40,7 +42,7 @@
     const open = !menu.classList.contains('open');
     menu.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
-    btn.innerHTML = open ? `<span aria-hidden="true">✕</span> <span>${T('Close', 'Tutup')}</span>` : `<span aria-hidden="true">☰</span> <span>Menu</span>`;
+    btn.innerHTML = open ? `<span aria-hidden="true">✕</span> <span>${T('Close', 'Tutup')}</span>` : `<span aria-hidden="true">☰</span> <span>${T('Menu', 'Menu')}</span>`;
   });
 
   const period = () => ($('input[name=period]:checked') || {}).value === 'year' ? 'year' : 'month';
@@ -62,7 +64,7 @@
       const q = quote([id], false);
       return `<label class="su-prod${q ? '' : ' off'}"><input type="checkbox" name="product" value="${esc(id)}"${was.includes(id) ? ' checked' : ''}${q ? '' : ' disabled'}>
         <span class="su-ic" aria-hidden="true">${ICONS[id] || ''}</span>
-        <span class="su-pn"><b>${esc(p.name)}</b><small>${esc(MS ? NOTES_MS[id] || p.note : p.note)}</small></span>
+        <span class="su-pn"><b>${esc(p.name)}</b><small>${esc(T(p.note, NOTES_MS[id] || p.note))}</small></span>
         <span class="su-pp">${q ? `<b>${esc(money(q.currency, q.list))}</b><small>/ ${esc(per())}</small>` : '—'}</span></label>`;
     }).join('');
     drawSum();
@@ -88,32 +90,32 @@
     const q = quote(list);
     if (!q) { $('#sum').innerHTML = `<p class="su-empty">${T('No price for this country yet — please contact us.', 'Belum ada harga untuk negara ini — sila hubungi kami.')}</p>`; go.disabled = true; return; }
     go.disabled = false;
-    $('#staffHint').textContent = T(`${q.included} included${q.seat ? `, then ${money(q.currency, q.seat)} each / ${per()}` : ''}`,
-      `${q.included} termasuk${q.seat ? `, kemudian ${money(q.currency, q.seat)} seorang / ${per()}` : ''}`);
+    $('#staffHint').textContent = q.seat ? T('{n} included, then {price} each / {per}', '{n} termasuk, kemudian {price} seorang / {per}', { n: q.included, price: money(q.currency, q.seat), per: per() })
+      : T('{n} included', '{n} termasuk', { n: q.included });
     if (!$('#staff').value) $('#staff').placeholder = String(q.included);
     const next = Object.keys(PRICES.bundles || {}).map(Number).filter((n) => n > list.length).sort((a, b) => a - b)[0];
     const row = (a, b, cls = '') => `<div class="su-row ${cls}"><span>${a}</span><span>${b}</span></div>`;
     $('#sum').innerHTML = q.lines.map((l) => row(`${ICONS[l.product] || ''} ${esc(l.name)}`, esc(money(q.currency, l.amount)))).join('')
-      + (q.discountPct ? row(T(`Bundle discount (${q.discountPct}%)`, `Diskaun pakej (${q.discountPct}%)`), `− ${esc(money(q.currency, q.discount))}`, 'disc') : '')
-      + (q.extraStaff ? row(T(`${q.extraStaff} more staff`, `${q.extraStaff} kakitangan tambahan`), esc(money(q.currency, q.seats))) : '')
+      + (q.discountPct ? row(T('Bundle discount ({pct}%)', 'Diskaun pakej ({pct}%)', { pct: q.discountPct }), `− ${esc(money(q.currency, q.discount))}`, 'disc') : '')
+      + (q.extraStaff ? row(T('{n} more staff', '{n} kakitangan tambahan', { n: q.extraStaff }), esc(money(q.currency, q.seats))) : '')
       + row(`<b>${T('Total', 'Jumlah')}</b>`, `<b>${esc(money(q.currency, q.amount))}</b> / ${esc(per())}`, 'total')
-      + `<p class="small su-staffline">${esc(q.userLimit)} ${T('staff accounts', 'akaun kakitangan')} · ${T(`free for ${PRICES.trialDays} days first`, `percuma ${PRICES.trialDays} hari dahulu`)}</p>`
-      + (next ? `<p class="su-more">${T(`Add ${next - list.length} more for ${PRICES.bundles[next]}% off everything.`, `Tambah ${next - list.length} lagi untuk diskaun ${PRICES.bundles[next]}% bagi semua.`)}</p>` : '');
+      + `<p class="small su-staffline">${esc(q.userLimit)} ${T('staff accounts', 'akaun kakitangan')} · ${T('free for {days} days first', 'percuma {days} hari dahulu', { days: PRICES.trialDays })}</p>`
+      + (next ? `<p class="su-more">${T('Add {n} more for {pct}% off everything.', 'Tambah {n} lagi untuk diskaun {pct}% bagi semua.', { n: next - list.length, pct: PRICES.bundles[next] })}</p>` : '');
     // Own branding: a one-time fee on the first bill; the RsSmart apps cost nothing extra.
     const fee = window.SaasBilling.brandingFee(PRICES, q.currency);
-    $('#brandFee').textContent = fee ? T(`One-time ${money(q.currency, fee.amount)}`, `Sekali sahaja ${money(q.currency, fee.amount)}`) : T('Ask us', 'Tanya kami');
+    $('#brandFee').textContent = fee ? T('One-time {price}', 'Sekali sahaja {price}', { price: money(q.currency, fee.amount) }) : T('Ask us', 'Tanya kami');
     $('#ownBrand').hidden = !own();
     if (q.setup) {
-      $('#sum').insertAdjacentHTML('beforeend', row(T(`${q.setup.name} (one-time)`, 'Jenama sendiri (sekali sahaja)'), esc(money(q.currency, q.setup.amount)), 'once')
-        + `<p class="small su-staffline">${T(`First bill: ${money(q.currency, q.firstAmount)}, then ${money(q.currency, q.amount)} / ${per()}`, `Bil pertama: ${money(q.currency, q.firstAmount)}, kemudian ${money(q.currency, q.amount)} / ${per()}`)}</p>`);
+      $('#sum').insertAdjacentHTML('beforeend', row(T('Own branding (one-time)', 'Jenama sendiri (sekali sahaja)'), esc(money(q.currency, q.setup.amount)), 'once')
+        + `<p class="small su-staffline">${T('First bill: {first}, then {price} / {per}', 'Bil pertama: {first}, kemudian {price} / {per}', { first: money(q.currency, q.firstAmount), price: money(q.currency, q.amount), per: per() })}</p>`);
     }
     const pr = window.SaasBilling.provider(country());
     $('#payNote').textContent = LIVE
       ? (pr === 'billplz'
-        ? T(`No payment today. Your first bill comes after the ${PRICES.trialDays}-day trial (FPX online banking or card).`, `Tiada bayaran hari ini. Bil pertama anda selepas percubaan ${PRICES.trialDays} hari (perbankan dalam talian FPX atau kad).`)
+        ? T('No payment today. Your first bill comes after the {days}-day trial (FPX online banking or card).', 'Tiada bayaran hari ini. Bil pertama anda selepas percubaan {days} hari (perbankan dalam talian FPX atau kad).', { days: PRICES.trialDays })
         : (q.setup
-          ? T(`The one-time branding fee is charged now; the plan is first charged after the ${PRICES.trialDays}-day trial.`, `Yuran jenama sekali sahaja dicaj sekarang; pelan dicaj pertama kali selepas percubaan ${PRICES.trialDays} hari.`)
-          : T(`Your card is saved now and first charged after the ${PRICES.trialDays}-day trial.`, `Kad anda disimpan sekarang dan dicaj pertama kali selepas percubaan ${PRICES.trialDays} hari.`)))
+          ? T('The one-time branding fee is charged now; the plan is first charged after the {days}-day trial.', 'Yuran jenama sekali sahaja dicaj sekarang; pelan dicaj pertama kali selepas percubaan {days} hari.', { days: PRICES.trialDays })
+          : T('Your card is saved now and first charged after the {days}-day trial.', 'Kad anda disimpan sekarang dan dicaj pertama kali selepas percubaan {days} hari.', { days: PRICES.trialDays })))
       : T('No payment today. We set up your system and send you the sign-in details within one working day.', 'Tiada bayaran hari ini. Kami sediakan sistem anda dan hantar butiran log masuk dalam satu hari bekerja.');
   }
 
@@ -140,12 +142,12 @@
     d.hidden = false;
     if (kind === 'paid') {
       $('#doneTitle').textContent = T('Welcome to RsSmart!', 'Selamat datang ke RsSmart!');
-      $('#doneText').innerHTML = T(`We are setting up your system. It is usually ready within a day, and we email you when it is. It will be at <b>https://${esc(id)}-app.web.app</b>; the first person to open it sets up the owner account.`,
-        `Kami sedang menyediakan sistem anda. Biasanya siap dalam sehari, dan kami akan e-mel anda. Alamatnya <b>https://${esc(id)}-app.web.app</b>; orang pertama yang membukanya menyediakan akaun pemilik.`);
+      $('#doneText').innerHTML = T('We are setting up your system. It is usually ready within a day, and we email you when it is. It will be at {addr}; the first person to open it sets up the owner account.',
+        'Kami sedang menyediakan sistem anda. Biasanya siap dalam sehari, dan kami akan e-mel anda. Alamatnya {addr}; orang pertama yang membukanya menyediakan akaun pemilik.', { addr: `<b>https://${esc(id)}-app.web.app</b>` });
     } else {
       $('#doneTitle').textContent = T('Thank you — we have your sign-up', 'Terima kasih — kami telah menerima pendaftaran anda');
-      $('#doneText').textContent = T(`We set up your system and send you the sign-in details within one working day, usually on WhatsApp. Your ${PRICES ? PRICES.trialDays : 14}-day free trial starts then.`,
-        `Kami akan menyediakan sistem anda dan menghantar butiran log masuk dalam satu hari bekerja, biasanya melalui WhatsApp. Percubaan percuma ${PRICES ? PRICES.trialDays : 14} hari anda bermula ketika itu.`);
+      $('#doneText').textContent = T('We set up your system and send you the sign-in details within one working day, usually on WhatsApp. Your {days}-day free trial starts then.',
+        'Kami akan menyediakan sistem anda dan menghantar butiran log masuk dalam satu hari bekerja, biasanya melalui WhatsApp. Percubaan percuma {days} hari anda bermula ketika itu.', { days: PRICES ? PRICES.trialDays : 14 });
     }
     d.focus();
     window.scrollTo({ top: 0 });

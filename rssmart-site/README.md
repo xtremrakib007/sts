@@ -64,6 +64,26 @@ When you change English text on the page, add its Malay to `i18n/ms.js`
 (names, prices and samples that stay the same go in `KEEP`): the test lists
 any line that is missing. Another language: add `i18n/<code>.js` the same way.
 
+## Hindi, Bangla, Urdu, Nepali and Arabic (/hi/, /bn/, /ur/, /ne/, /ar/)
+
+`i18n/hi.js`, `bn.js`, `ur.js`, `ne.js` and `ar.js` cover the main pages: home,
+products, pricing, contact, sign in and sign-up (`pages` in each file). The help
+centre and the privacy, terms and refund pages stay in English and Malay; links
+to them from these languages go to the English copy. Urdu and Arabic pages are
+right to left (`dir: 'rtl'`).
+
+- The menu has a language list (every language that has the page) in place of
+  the EN / BM switch.
+- `JS` in each file holds the words `site.js` and `signup.js` write (sign-up
+  summary, form messages); the page gets them as `window.RS_T`. `{n}`, `{price}`
+  and similar are filled in by the script.
+- The live feed and rotating words on the home page show only in English and
+  Malay.
+- The translations were written for this site and not yet read by a native
+  speaker: have one read each language before you promote it.
+- Prices on these pages are still shown in ringgit; the sign-up page quotes
+  the visitor's own currency (BDT, PKR, NPR, INR …) once they pick a country.
+
 ## Online (Cloudflare)
 
 - Live now: https://rssmart-site.xtremrakib.workers.dev (Worker `rssmart-site`).

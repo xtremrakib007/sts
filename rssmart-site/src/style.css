@@ -647,3 +647,43 @@ main{perspective:1600px}
 @media (max-width:980px){.overview{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:760px){.overview{grid-template-columns:1fr 1fr}.plans2{grid-template-columns:1fr}.save-row{grid-template-columns:1fr 1fr}.foot-in{grid-template-columns:1fr 1fr}.page-hero{padding:60px 0 54px}}
 @media (max-width:480px){.overview{grid-template-columns:1fr}}
+
+/* ───────── Language menu (English, Malay, Hindi, Bangla, Urdu, Nepali, Arabic) ───────── */
+.nav details.lang-dd{position:relative;background:none;border:0;border-radius:0;padding:0;margin:0}
+.nav .lang-dd summary{padding:0;font-size:inherit}
+.nav details.lang-dd[open] summary.lang::after{content:"▴"}
+.lang-dd summary{list-style:none;cursor:pointer;user-select:none}
+.lang-dd summary::-webkit-details-marker{display:none}
+.lang-dd summary.lang{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:40px;padding:5px 10px;border:1px solid rgba(163,230,53,.45);border-radius:999px;font-size:13px;font-weight:700;letter-spacing:.04em;color:#d9f99d}
+.lang-dd summary.lang::after{content:"▾";font-size:10px;line-height:1;opacity:.8;color:inherit}
+.lang-dd summary.lang:hover,.lang-dd[open] summary.lang{background:rgba(163,230,53,.12);color:#fff}
+.lang-dd summary .lang-l{display:none}
+.lang-list{position:absolute;top:calc(100% + 10px);inset-inline-end:0;z-index:40;min-width:190px;padding:6px;border-radius:14px;background:rgba(6,16,40,.97);border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 40px rgba(0,0,0,.35);display:grid}
+.nav ul .lang-list a{display:block;padding:9px 12px;border-radius:9px;color:#dbe7ff;font-size:15px;font-weight:600;text-decoration:none}
+.nav ul .lang-list a:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav ul .lang-list a[aria-current]{background:rgba(163,230,53,.14);color:#d9f99d}
+@media (max-width:760px){
+  .lang-dd summary.lang{display:flex;justify-content:space-between;width:100%;border:0;border-bottom:1px solid rgba(255,255,255,.08);border-radius:0;padding:15px 4px;font-size:17px;letter-spacing:0;color:#f1f5ff;background:none}
+  .lang-dd summary .lang-l{display:inline}.lang-dd summary .lang-s{display:none}
+  .lang-list{position:static;box-shadow:none;background:rgba(255,255,255,.04);margin:6px 0}
+}
+
+/* ───────── Right to left (Urdu, Arabic) ───────── */
+[dir=rtl] body{font-family:system-ui,-apple-system,"Segoe UI","Noto Naskh Arabic","Noto Nastaliq Urdu",Tahoma,Arial,sans-serif}
+[dir=rtl] .card li,[dir=rtl] .plan li{padding-left:0;padding-right:26px}
+[dir=rtl] .card li::before{left:auto;right:2px}
+[dir=rtl] .plan li::before{left:auto;right:2px}
+[dir=rtl] .ticks li::before{margin-right:0;margin-left:6px}
+[dir=rtl] .prices th,[dir=rtl] .prices td{text-align:right}
+[dir=rtl] .ov .more,[dir=rtl] .card-open,[dir=rtl] .more{direction:rtl}
+[dir=rtl] .reach span{padding-left:0}
+[dir=rtl] .marquee{direction:ltr}
+[dir=rtl] .su-addr{direction:ltr}
+[lang=hi] body,[lang=ne] body{font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Devanagari","Nirmala UI",Arial,sans-serif}
+[lang=bn] body{font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Bengali","Nirmala UI",Arial,sans-serif}
+[lang=hi] h1,[lang=ne] h1,[lang=bn] h1,[lang=ur] h1,[lang=ar] h1,[lang=hi] h2,[lang=ne] h2,[lang=bn] h2,[lang=ur] h2,[lang=ar] h2{line-height:1.35;letter-spacing:0}
+[lang=ur] h1,[lang=ur] h2{line-height:1.6}
+[dir=rtl] .skip{left:auto;right:-999px}
+[dir=rtl] .skip:focus{left:auto;right:12px}
+[dir=rtl] .hp{left:auto;right:-9999px}
+@media (max-width:760px){.nav ul .lang-list a::after{content:none!important}}

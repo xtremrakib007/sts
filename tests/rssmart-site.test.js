@@ -191,8 +191,11 @@ test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is
   assert.match(bm, /<title>RsSmart oleh RS SMART SOLUTIONS/);
   assert.match(bm, /Mulakan percubaan percuma \d+ hari/);
   assert.match(bm, /<link rel="canonical" href="https:\/\/[^"]+\/ms\/">/);
-  assert.match(bm, /<a class="lang" href="\/" hreflang="en"[^>]*><span class="lang-s">EN<\/span><span class="lang-l">English<\/span><\/a>/);
-  assert.match(en, /<a class="lang" href="\/ms\/" hreflang="ms"[^>]*><span class="lang-s">BM<\/span><span class="lang-l">Bahasa Melayu<\/span><\/a>/);
+  // The language menu: the current language's label, then every language.
+  assert.match(bm, /<summary class="lang"[^>]*><span class="lang-s">BM<\/span><span class="lang-l">Bahasa Melayu<\/span><\/summary>/);
+  assert.match(bm, /<a href="\/" hreflang="en" lang="en">English<\/a>/);
+  assert.match(en, /<summary class="lang"[^>]*><span class="lang-s">EN<\/span><span class="lang-l">English<\/span><\/summary>/);
+  assert.match(en, /<a href="\/ms\/" hreflang="ms" lang="ms">Bahasa Melayu<\/a>/);
   for (const page of [en, bm]) assert.match(page, /<link rel="alternate" hreflang="ms" href="https:\/\/[^"]+\/ms\/">/);
   assert.doesNotMatch(bm, /\{\{\w+\}\}/, 'every value filled');
   // From /ms/ the files load from the site's root
@@ -258,8 +261,8 @@ test('sign-up page: built in English and Malay, with the platform\'s prices and 
   }
   assert.match(bm, /<html lang="ms">/);
   assert.match(bm, /<h1>Bina pakej anda<\/h1>/);
-  assert.match(bm, /<a class="lang" href="\/signup\/" hreflang="en"/);
-  assert.match(en, /<a class="lang" href="\/ms\/signup\/" hreflang="ms"/);
+  assert.match(bm, /<a href="\/signup\/" hreflang="en"/);
+  assert.match(en, /<a href="\/ms\/signup\/" hreflang="ms"/);
   assert.match(en, /<link rel="canonical" href="https:\/\/[^"]+\/signup\/">/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'signup', 'prices.json'), 'utf8')), prices, 'the same prices as the platform');
   assert.equal(fs.readFileSync(path.join(out, 'signup', 'billing.js'), 'utf8'), fs.readFileSync(path.join(__dirname, '../saas/billing/billing.js'), 'utf8'));
@@ -575,8 +578,8 @@ test('separate pages: products, pricing, contact and sign in, in English and Mal
     const en = read(p), ms = read('ms', p);
     assert.match(en, new RegExp(`<a data-nav="${p}" aria-current="page" href="/${p}/">`), `${p}: its menu item is marked`);
     assert.equal((en.match(/aria-current="page"/g) || []).length, 1, `${p}: one marked menu item`);
-    assert.match(en, new RegExp(`class="lang" href="/ms/${p}/"`), `${p}: the language switch stays on the page`);
-    assert.match(ms, new RegExp(`class="lang" href="/${p}/"`));
+    assert.match(en, new RegExp(`<a href="/ms/${p}/" hreflang="ms"`), `${p}: the language menu stays on the page`);
+    assert.match(ms, new RegExp(`<a href="/${p}/" hreflang="en"`));
     assert.match(ms, /<html lang="ms">/);
     assert.match(en, /<link rel="stylesheet" href="\/style.css">/);
     assert.match(en, /class="cta-band"/, `${p}: the closing call to action`);
@@ -595,4 +598,47 @@ test('separate pages: products, pricing, contact and sign in, in English and Mal
   assert.match(read('signup'), /<a data-nav="products" href="\/products\/">/, 'the sign-up page has the same menu');
   assert.doesNotMatch(read('signup'), /href="\/#/, 'no links to the old one-page sections');
   assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/site.js'), 'utf8'), /pricing: 'pricing\/'/, 'old #pricing links still land on pricing');
+});
+
+test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages in full, right to left for Urdu and Arabic, help and legal pages in English', () => {
+  const MAIN = ['', 'products', 'pricing', 'contact', 'signin', 'signup'];
+  const want = { hi: 'ltr', bn: 'ltr', ur: 'rtl', ne: 'ltr', ar: 'rtl' };
+  const scripts = ['site.js', 'signup.js'].map((f) => fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8')).join('\n');
+  const jsWords = new Set([...scripts.matchAll(/\bT\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'")));
+  const out = site.build(fs.mkdtempSync(path.join(os.tmpdir(), 'rs-langs-')));
+  const sitemap = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
+  for (const [lang, dir] of Object.entries(want)) {
+    const L = site.LANGS.find((x) => x.lang === lang);
+    assert.ok(L, `rssmart-site/i18n/${lang}.js`);
+    assert.equal(L.dir, dir, lang);
+    assert.deepEqual(L.pages, MAIN, `${lang}: the main pages`);
+    for (const [f, folder] of Object.entries(site.PAGES)) {
+      if (!MAIN.includes(folder)) continue;
+      const src = site.withParts(fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8'), folder);
+      assert.deepEqual(site.untranslated(src, L), [], `${lang} ${f}: add these to rssmart-site/i18n/${lang}.js`);
+    }
+    const parts = (s) => (s.match(/\{\{\w+\}\}|\{\w+\}/g) || []).sort().join();
+    for (const [k, v] of [...Object.entries(L.TEXT), ...Object.entries(L.JS)]) {
+      assert.ok(v.trim() || k.trim() === ',', `${lang}: empty for "${k}"`);
+      assert.equal(parts(v), parts(k), `${lang} "${k}" keeps its {{values}}`);
+    }
+    for (const w of jsWords) assert.ok(L.JS[w], `${lang}: words the page scripts write — "${w}"`);
+    for (const p of MAIN) {
+      const html = fs.readFileSync(path.join(out, lang, p, 'index.html'), 'utf8');
+      assert.match(html, new RegExp(`<html lang="${lang}"${dir === 'rtl' ? ' dir="rtl"' : ''}>`), `${lang}/${p}`);
+      assert.doesNotMatch(html, /\{\{|<!--if:/, `${lang}/${p}: nothing left unfilled`);
+      assert.match(html, /<script>window\.RS_T=\{/, `${lang}/${p}: the scripts' words`);
+      assert.doesNotMatch(html, new RegExp(`href="/${lang}/(help|privacy|terms|refund)/`), `${lang}/${p}: help and legal pages link to English`);
+      assert.match(html, new RegExp(`<a href="/${p ? `${p}/` : ''}" hreflang="en" lang="en">English</a>`), `${lang}/${p}: the language menu`);
+      assert.match(html, new RegExp(`hreflang="${lang}" href="https://rssmart\\.org/${lang}/${p ? `${p}/` : ''}"`), `${lang}/${p}: search engines see it`);
+      assert.ok(sitemap.includes(`https://rssmart.org/${lang}/${p ? `${p}/` : ''}<`), `${lang}/${p} in the sitemap`);
+    }
+    assert.ok(!fs.existsSync(path.join(out, lang, 'help')), `${lang}: no half-translated help centre`);
+    assert.ok(!sitemap.includes(`/${lang}/help/`));
+  }
+  // English and Malay pages offer every language that has the page; the help centre only its own.
+  const en = fs.readFileSync(path.join(out, 'pricing', 'index.html'), 'utf8');
+  for (const lang of Object.keys(want)) assert.match(en, new RegExp(`<a href="/${lang}/pricing/" hreflang="${lang}"`), lang);
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /hreflang="ar"/);
+  assert.match(fs.readFileSync(path.join(out, 'ar', 'index.html'), 'utf8'), /أدِر المبيعات والمخزون/);
 });
