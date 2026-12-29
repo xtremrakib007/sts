@@ -80,7 +80,7 @@ function fakeD1() {
     all: async () => ({ results: db.prepare(sql).all(...vals) }),
     run: async () => { const r = db.prepare(sql).run(...vals); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; },
   });
-  return { prepare: (sql) => stmt(sql), exec: (sql) => db.exec(sql) };
+  return { prepare: (sql) => stmt(sql), exec: (sql) => db.exec(sql), batch: async (list) => { db.exec('BEGIN'); try { for (const x of list) await x.run(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } } };
 }
 
 async function apiEnv() {
@@ -488,4 +488,75 @@ test('Cloudflare custom domains: a subdomain is attached in its parent zone', ()
   assert.equal(zoneOf('www.rssmart.org'), 'rssmart.org');
   assert.equal(zoneOf('rssmart.org'), 'rssmart.org');
   assert.equal(zoneOf('sales.satulinksolutions.com.my'), 'satulinksolutions.com.my');
+});
+
+// ── Staff directory (RsSmart apps: email → company), rssmart-site/worker/api.js ──
+test('staff directory: a company lists only its own staff (Google-signed), one email one company, lookups limited', async () => {
+  const { api, env } = await apiEnv();
+  const nodeCrypto = require('node:crypto');
+  const { privateKey, publicKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = (claims, key = privateKey) => {
+    const head = b64({ alg: 'RS256', kid: 'k1', typ: 'JWT' }), body = b64(claims);
+    return `${head}.${body}.${nodeCrypto.sign('sha256', Buffer.from(head + '.' + body), key).toString('base64url')}`;
+  };
+  const fetchFn = async () => ({ ok: true, json: async () => ({ keys: [jwk] }) });
+  const now = Date.now();
+  const claims = (email, extra = {}) => ({ iss: 'https://accounts.google.com', aud: api.DIRECTORY_AUDIENCE, exp: Math.floor(now / 1000) + 600, email, email_verified: true, ...extra });
+  const ctx = { waitUntil: () => {}, directory: { fetchFn, now } };
+  const sync = (token, hashes) => api.handleApi(new Request('https://rssmart.org/api/directory/sync', {
+    method: 'POST', body: JSON.stringify({ hashes }), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }), env, ctx);
+  const find = async (email, ip = '9.9.9.9') => api.handleApi(new Request(`https://rssmart.org/api/directory/find?h=${await api.emailHash(email)}`, { headers: { 'CF-Connecting-IP': ip } }), env, ctx);
+
+  // who may list: only <id>-app@appspot.gserviceaccount.com, signed by Google, for rssmart.org, not expired
+  assert.equal(await api.companyOfToken(jwt(claims('satulink-app@appspot.gserviceaccount.com')), { fetchFn, now }), 'satulink');
+  for (const bad of [jwt(claims('someone@gmail.com')), jwt(claims('satulink-app@appspot.gserviceaccount.com', { aud: 'https://x' })),
+    jwt(claims('satulink-app@appspot.gserviceaccount.com', { exp: 1 })), jwt(claims('satulink-app@appspot.gserviceaccount.com'), nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey), 'x.y']) {
+    assert.equal(await api.companyOfToken(bad, { fetchFn, now }), null);
+  }
+  const satu = jwt(claims('satulink-app@appspot.gserviceaccount.com')), maju = jwt(claims('maju-app@appspot.gserviceaccount.com'));
+  const h = (e) => api.emailHash(e);
+  let r = await sync(satu, [await h('Ali@Satu.my'), await h('siti@satu.my')]);
+  assert.deepEqual(await r.json(), { ok: true, company: 'satulink', staff: 2, taken: [] });
+  assert.equal((await sync('nope', [])).status, 403);
+  // one email, one company: maju cannot take Ali
+  r = await sync(maju, [await h('ali@satu.my'), await h('abu@maju.my')]);
+  assert.deepEqual(await r.json(), { ok: true, company: 'maju', staff: 1, taken: [await h('ali@satu.my')] });
+  // lookups: by hash only, any origin (the app), the company found
+  r = await find(' ALI@satu.my ');
+  assert.equal(r.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.deepEqual(await r.json(), { ok: true, companies: ['satulink'] });
+  assert.deepEqual((await (await find('abu@maju.my')).json()).companies, ['maju']);
+  assert.deepEqual((await (await find('nobody@x.my')).json()).companies, []);
+  // a new list replaces the old: Siti left Satulink
+  await sync(satu, [await h('ali@satu.my')]);
+  assert.deepEqual((await (await find('siti@satu.my')).json()).companies, []);
+  assert.equal((await api.handleApi(new Request('https://rssmart.org/api/directory/find?h=rep@x.my'), env, ctx)).status, 400);
+  // at most LOOKUPS_PER_HOUR an hour per address
+  let last;
+  for (let i = 0; i < api.LOOKUPS_PER_HOUR; i++) last = await find('ali@satu.my', '7.7.7.7');
+  assert.equal(last.status, 200);
+  assert.equal((await find('ali@satu.my', '7.7.7.7')).status, 429);
+});
+
+test('staff directory: the company system sends hashed emails of active staff (RsSmart companies only)', async () => {
+  const DIR = require('../functions/directory.js');
+  const api = await import('../rssmart-site/worker/api.js');
+  assert.equal(DIR.emailHash(' Ali@Satu.my'), await api.emailHash('ali@satu.my'), 'same hash in the company system, the worker and the app');
+  assert.equal(DIR.companyOf('satulink-app'), 'satulink'); assert.equal(DIR.companyOf('stfm-sales'), '');
+  assert.deepEqual(DIR.hashesOf([{ email: 'a@x.my' }, { email: 'A@x.my' }, { email: 'b@x.my', status: 'disabled' }, {}]), [DIR.emailHash('a@x.my')]);
+  const calls = [];
+  const fetchFn = async (u, o = {}) => {
+    calls.push([u, o]);
+    if (u.startsWith('http://metadata')) return { ok: true, text: async () => 'tok\n' };
+    return { ok: true, json: async () => ({ ok: true, staff: 1, taken: [] }) };
+  };
+  assert.deepEqual(await DIR.sync([{ email: 'a@x.my' }], { project: 'stfm-sales', fetchFn }), { ok: true, skipped: 'not an RsSmart company' });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await DIR.sync([{ email: 'a@x.my' }], { project: 'satulink-app', fetchFn }), { ok: true, staff: 1, taken: [] });
+  assert.match(calls[0][0], /audience=https%3A%2F%2Frssmart\.org%2Fapi%2Fdirectory/); assert.equal(calls[0][1].headers['Metadata-Flavor'], 'Google');
+  assert.equal(calls[1][0], 'https://rssmart.org/api/directory/sync'); assert.equal(calls[1][1].headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(calls[1][1].body), { hashes: [DIR.emailHash('a@x.my')] });
+  assert.ok(!calls[1][1].body.includes('a@x.my'));
 });

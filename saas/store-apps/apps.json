@@ -1,5 +1,5 @@
 {
-  "_note": "RS SMART SOLUTIONS' own Android apps for the Play Store (saas/store-app.js, workflow 'RsSmart: Play Store apps'). Each opens a company's own system from its company ID. version: shown in the Play Store; raise it for each new upload (the build number goes up by itself). demo: the live demo company's id (saas/tenants/<id>.json, all features, wiped nightly): a 'Try the demo' button signs in as a sample user. Blank: no demo button.",
+  "_note": "RS SMART SOLUTIONS' own Android apps for the Play Store (saas/store-app.js, workflow 'RsSmart: Play Store apps'). One app for every company; each company's data stays in its own database. Sales and ERP are full apps like STSB: at the first sign-in (company ID, email, password) the app downloads that company's complete system once and runs it from the phone, kept up to date by itself. Shop and POS open the company's own shop / POS. version: shown in the Play Store; raise it for each new upload (the build number goes up by itself). demo: the live demo company's id (saas/tenants/<id>.json, all features, wiped nightly): a 'Try the demo' button. Blank: no demo button.",
   "version": "1.0.0",
   "demo": "rssmart-demo",
   "apps": {
@@ -15,8 +15,10 @@
         "@capacitor/filesystem",
         "@capacitor/geolocation",
         "@capacitor/share",
-        "@capacitor/splash-screen"
-      ]
+        "@capacitor/splash-screen",
+        "@capgo/capacitor-updater"
+      ],
+      "full": true
     },
     "erp": {
       "appId": "org.rssmart.erp",
@@ -29,8 +31,10 @@
         "@capacitor/camera",
         "@capacitor/filesystem",
         "@capacitor/share",
-        "@capacitor/splash-screen"
-      ]
+        "@capacitor/splash-screen",
+        "@capgo/capacitor-updater"
+      ],
+      "full": true
     },
     "pos": {
       "appId": "org.rssmart.pos",

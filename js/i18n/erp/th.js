@@ -735,5 +735,6 @@
     "Reps' end of day saved ✓": "บันทึกสิ้นวันของพนักงานขายแล้ว ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "เว้นว่างไว้เพื่อส่งไปยังเบอร์มือถือของเจ้าของและกรรมการในรายชื่อพนักงาน สูงสุด 5 เบอร์",
     "👁 Preview last week's report": "👁 ดูตัวอย่างรายงานสัปดาห์ที่แล้ว",
+    "Sign out and open another company?": "ออกจากระบบและเปิดบริษัทอื่นหรือไม่?",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

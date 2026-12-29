@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://*.web.app https://rssmart.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>{{NAME}}</title>
 <style>
 *{box-sizing:border-box}
@@ -22,6 +22,8 @@ input:focus{outline:2px solid #2563eb;border-color:transparent}
 button,.alt{display:block;width:100%;margin-top:14px;padding:15px;font-size:17px;font-weight:700;border:0;border-radius:14px;background:#2563eb;color:#fff;text-align:center;text-decoration:none}
 .alt{background:#fff;color:#1d4ed8;border:1px solid #cfd8e6}
 .hint{margin:10px 0 0;color:#3b4a66;font-size:14px;line-height:1.45}
+.lbl2{margin-top:16px}
+.more{display:block;margin:12px 0 0;color:#1d4ed8;font-size:14px;background:none;border:0;padding:0;text-align:left;width:auto;font-weight:600}
 .err{margin:10px 0 0;color:#b91c1c;font-size:14px}
 .foot{margin-top:26px;text-align:center;color:#64748b;font-size:13px;line-height:1.6}
 .foot a{color:#1d4ed8}
@@ -36,11 +38,10 @@ button,.alt{display:block;width:100%;margin-top:14px;padding:15px;font-size:17px
 </div>
 <main>
   <form id="f" novalidate>
-    <label for="id" id="lbl">Your company ID</label>
-    <input id="id" autocomplete="organization" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. satulink" enterkeyhint="go">
-    <button type="submit" id="go">Open {{NAME}}</button>
-    <p class="hint" id="hint">It is in your welcome message from RS SMART SOLUTIONS: your system's address without “-app.web.app”.</p>
+{{FIELDS}}    <button type="submit" id="go">{{GO}}</button>
+    <p class="hint" id="hint">{{HINT}}</p>
     <p class="err" id="err" hidden></p>
+    <p class="hint" id="busy" hidden></p>
   </form>
   {{DEMO}}
   <p class="foot"><a href="https://rssmart.org/help/" id="help">Help</a> · <a href="https://rssmart.org/privacy/" id="privacy">Privacy</a> · <a href="https://rssmart.org/terms/" id="terms">Terms</a></p>

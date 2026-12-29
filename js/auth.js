@@ -24,6 +24,39 @@ function showLoginPage() {
   document.getElementById('app').style.display='none';
   const lb=document.getElementById('loginBtn');
   if(lb){lb.disabled=false;lb.textContent='Sign In →';}
+  _storeAppLogin();
+}
+
+// ═══════════════ RSSMART PLAY STORE APP ═══════════════
+// In RsSmart Sales (saas/store-apps), this company's system was downloaded
+// onto the phone from the app's first screen (company ID, email, password).
+// The email and password typed there are handed over once (same tab, read and
+// deleted at once) so nobody signs in twice; "Change company" goes back to it.
+function _isStoreApp(){
+  try{return !!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()&&localStorage.getItem('rs_company'));}catch(e){return false;}
+}
+async function rsChangeCompany(){
+  if(!confirm('Sign out and open another company?'))return;
+  try{localStorage.removeItem('rs_company');localStorage.removeItem('rs_open');localStorage.removeItem('stfm_ota_pending');}catch(e){}
+  try{if(window.__SF&&window.__SF.auth.currentUser)await window.__SF.signOut(window.__SF.auth);}catch(e){}
+  const U=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.CapacitorUpdater;
+  if(U)await U.reset({toLastSuccessful:false}); // back to the app's own first screen
+}
+function _storeAppLogin(){
+  if(!_isStoreApp())return;
+  const foot=document.querySelector('#loginPage .lg-foot');
+  if(foot&&!document.getElementById('rsChangeCo')){
+    const a=document.createElement('button');
+    a.type='button';a.id='rsChangeCo';a.className='lg-link';a.style.cssText='display:block;margin:10px auto 0';
+    a.textContent='↩ Change company ('+localStorage.getItem('rs_company')+')';
+    a.onclick=rsChangeCompany;foot.after(a);
+  }
+  let h=null;
+  try{h=JSON.parse(sessionStorage.getItem('stfm_handoff')||'null');sessionStorage.removeItem('stfm_handoff');}catch(e){}
+  if(!h||!(Date.now()-h.at<2*60*1000)||!h.e||!h.p)return;
+  const em=document.getElementById('lemail'),pw=document.getElementById('lpwd');
+  if(!em||!pw||(window.__SF&&window.__SF.auth.currentUser))return;
+  em.value=h.e;pw.value=h.p;doLogin();
 }
 
 // ═══════════════ DEVICE FINGERPRINT ═══════════════

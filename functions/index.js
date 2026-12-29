@@ -7534,3 +7534,27 @@ exports.signedCopyRepDaily = functions.pubsub.schedule('40 4 * * *').timeZone(LO
   }
   console.log('[signed rep] filled', filled);
 });
+
+// ─────────────────────────────────────────────────────────────
+// RSSMART STAFF DIRECTORY (functions/directory.js): staff sign in to the
+// RsSmart Play Store apps with only email and password; rssmart.org knows
+// their company from the staff list sent here (hashed emails only), whenever
+// staff change and every night. Emails another company already uses are kept
+// in config/directory.taken (the Staff page warns). RsSmart companies only.
+// ─────────────────────────────────────────────────────────────
+const DIR = require('./directory');
+async function _directorySync(why) {
+  if (!DIR.companyOf(process.env.GCLOUD_PROJECT)) return null;
+  try {
+    const snap = await db().collection('users').get();
+    const users = snap.docs.map((d) => d.data());
+    const r = await DIR.sync(users);
+    const taken = new Set(r.taken || []);
+    await db().doc('config/directory').set({ at: new Date().toISOString(), staff: r.staff || 0,
+      taken: users.filter((u) => u.email && taken.has(DIR.emailHash(u.email))).map((u) => u.email).slice(0, 50) });
+    console.log(`[directory] ${why}: ${r.staff} staff listed${taken.size ? `, ${taken.size} used by another company` : ''}`);
+  } catch (e) { console.warn('[directory]', why, e.message); }
+  return null;
+}
+exports.directoryOnStaff = functions.firestore.document('users/{uid}').onWrite(() => _directorySync('staff changed'));
+exports.directoryNightly = functions.pubsub.schedule('17 2 * * *').timeZone(LOC.timeZone).onRun(() => _directorySync('nightly'));

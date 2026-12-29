@@ -2410,5 +2410,6 @@
     "Reps' end of day saved ✓": "রিপ্রেজেন্টেটিভদের দিনশেষ সংরক্ষিত ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "খালি রাখলে স্টাফে থাকা মালিক ও পরিচালকদের মোবাইল নম্বরে পাঠানো হবে। সর্বোচ্চ ৫টি।",
     "👁 Preview last week's report": "👁 গত সপ্তাহের রিপোর্ট দেখুন",
+    "Sign out and open another company?": "সাইন আউট করে অন্য কোম্পানি খুলবেন?",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

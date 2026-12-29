@@ -2410,5 +2410,6 @@
     "Reps' end of day saved ✓": "Akhir hari wakil jualan disimpan ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "Biarkan kosong untuk menghantar ke nombor telefon bimbit pemilik dan Pengarah dalam Staf. Sehingga 5.",
     "👁 Preview last week's report": "👁 Pratonton laporan minggu lalu",
+    "Sign out and open another company?": "Log keluar dan buka syarikat lain?",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

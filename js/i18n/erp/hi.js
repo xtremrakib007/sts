@@ -735,5 +735,6 @@
     "Reps' end of day saved ✓": "प्रतिनिधियों का दिन-अंत सहेजा गया ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "खाली छोड़ें तो स्टाफ़ में मालिक और निदेशकों के मोबाइल नंबरों पर भेजी जाएगी। अधिकतम 5।",
     "👁 Preview last week's report": "👁 पिछले हफ़्ते की रिपोर्ट देखें",
+    "Sign out and open another company?": "साइन आउट करके दूसरी कंपनी खोलें?",
   });
 })(typeof window !== 'undefined' ? window : globalThis);
