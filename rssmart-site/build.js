@@ -2,8 +2,9 @@
 // Builds the RS SMART SOLUTIONS website (rssmart-site/) into rssmart-site/dist.
 // Prices come from saas/prices.json, so the site and the sign-up page agree;
 // contact details and the sign-up platform's address from rssmart-site/site.json.
-// Pages: index.html (/ and /<lang>/), signup.html (/signup/ and /<lang>/signup/) and the
-// legal pages privacy, terms and refund (/privacy/, /ms/privacy/ …). The owner console
+// Pages: index.html (/ and /<lang>/), products, pricing, contact and signin (/pricing/,
+// /ms/pricing/ …), signup.html (/signup/ and /<lang>/signup/), help and the legal pages
+// privacy, terms and refund. Shared menu and footer: parts/ (<!--part:nav--> …). The owner console
 // (saas/console/) is copied to /console/.
 //   node rssmart-site/build.js
 'use strict';
@@ -136,13 +137,18 @@ function render(text, { v, has }) {
     .replace(/<!--if:(\w+)-->([\s\S]*?)<!--\/if-->/g, (_, k, body) => (has[k] ? body : ''))
     .replace(/\{\{(\w+)\}\}/g, (_, k) => {
       if (!(k in v)) throw new Error(`No value for {{${k}}}`);
-      return k === 'SIGNUP' ? v[k] : esc(v[k]);
+      return k === 'SIGNUP' || k === 'LANG_MENU' ? v[k] : esc(v[k]);
     });
   return out;
 }
 
 // ── Languages ──
-const LANGS = fs.readdirSync(path.join(ROOT, 'i18n')).filter((f) => f.endsWith('.js')).sort().map((f) => require(path.join(ROOT, 'i18n', f)));
+// Bahasa Melayu first (the English pages' quick switch), then the rest by code.
+// A language may cover only some pages (L.pages, folders); links to the others go to English.
+// L.dir 'rtl' (Urdu, Arabic) turns the page right to left; L.JS: the words the page scripts write.
+const LANGS = fs.readdirSync(path.join(ROOT, 'i18n')).filter((f) => f.endsWith('.js')).map((f) => require(path.join(ROOT, 'i18n', f)))
+  .sort((a, b) => (a.lang === 'ms' ? -1 : b.lang === 'ms' ? 1 : a.lang.localeCompare(b.lang)));
+const covers = (L, folder) => !L || !L.pages || L.pages.includes(folder);
 const tidy = (t) => t.replace(/\s+/g, ' ').trim();
 const ATTRS = /(\s(?:alt|aria-label|title)=")([^"{]*[A-Za-z][^"]*)(")/g;
 const META = /(<meta (?:name="description"|property="og:(?:title|description)") content=")([^"]*)(")/g;
@@ -165,7 +171,11 @@ function translate(html, L) {
     return t.slice(0, t.length - t.trimStart().length) + L.TEXT[k] + t.slice(t.trimEnd().length);
   });
   return out
-    .replace('<html lang="en">', `<html lang="${L.lang}">`)
+    .replace('<html lang="en">', `<html lang="${L.lang}"${L.dir === 'rtl' ? ' dir="rtl"' : ''}>`)
+    // The words the page scripts write (site.js, signup.js), for languages other than Malay.
+    .replace('</head>', () => (L.JS ? `<script>window.RS_T=${JSON.stringify(L.JS).replace(/</g, '\\u003c')}</script>\n</head>` : '</head>'))
+    // Pages this language does not cover: their English copy.
+    .replace(/(\shref=")\{\{PATH\}\}(\w+)\//g, (m, a, folder) => (covers(L, folder) ? m : `${a}/${folder}/`))
     // style.css, img/…, privacy.html: from the site's root, as the page sits one folder down.
     .replace(/(\s(?:src|href)=")(?!https?:|#|mailto:|tel:|\/|\{\{)([^"]+)"/g, '$1/$2"');
 }
@@ -182,8 +192,33 @@ function withLang(ctx, L) {
   return { has: ctx.has, v: { ...ctx.v, PATH: L ? `/${L.lang}/` : '/', SIGNUP: L ? `/${L.lang}/signup/` : '/signup/', LOCALE: L ? `${L.lang}_MY` : 'en_MY', ALT_HREF: other.href, ALT_LANG: other.lang, ALT_NAME: other.name, ALT_LABEL: other.label, VLANG: L && fs.existsSync(path.join(ROOT, 'src', 'video', `erp-${L.lang}.mp4`)) ? L.lang : 'en' } };
 }
 
+/**
+ * The language menu in the page's header: every language that has this page, the
+ * current one first (its short label shows; the list opens on a tap).
+ */
+function langMenu(folder, cur) {
+  const all = [{ lang: 'en', name: 'English', label: 'EN' }, ...LANGS].filter((L) => L.lang === 'en' || covers(L, folder));
+  const here = cur || all[0];
+  const href = (L) => `/${L.lang === 'en' ? '' : `${L.lang}/`}${folder ? `${folder}/` : ''}`;
+  const items = all.map((L) => `<a href="${href(L)}" hreflang="${L.lang}" lang="${L.lang}"${L.dir === 'rtl' ? ' dir="rtl"' : ''}${L.lang === here.lang ? ' aria-current="true"' : ''}>${esc(L.name)}</a>`).join('');
+  return `<details class="lang-dd"><summary class="lang" title="Language"><span class="lang-s">${esc(here.label)}</span><span class="lang-l">${esc(here.name)}</span></summary><div class="lang-list">${items}</div></details>`;
+}
+
 /** Pages made in every language: file → folder ('' for the home page). */
-const PAGES = { 'index.html': '', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };
+const PAGES = { 'index.html': '', 'products.html': 'products', 'pricing.html': 'pricing', 'contact.html': 'contact', 'signin.html': 'signin', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };
+
+/**
+ * The pieces every page shares (rssmart-site/parts/): <!--part:head--> (icons, style),
+ * <!--part:nav--> (the menu) and <!--part:foot--> (the closing call to action and footer).
+ * The menu marks the page it is on (data-nav="products" → aria-current="page").
+ */
+const PARTS = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'parts')).filter((f) => f.endsWith('.html')).map((f) => [f.replace(/\.html$/, ''), fs.readFileSync(path.join(ROOT, 'parts', f), 'utf8').trimEnd()]));
+function withParts(text, folder) {
+  return text.replace(/<!--part:(\w+)-->/g, (m, k) => {
+    if (!(k in PARTS)) throw new Error(`No part ${k}`);
+    return PARTS[k];
+  }).replace(/ data-nav="(\w+)"/g, (m, k) => (k === folder ? `${m} aria-current="page"` : m));
+}
 /** Pages listed in the sitemap, in every language. */
 const LISTED = Object.values(PAGES);
 
@@ -195,11 +230,16 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
     const src = path.join(ROOT, 'src', f);
     if (fs.statSync(src).isDirectory()) { fs.cpSync(src, path.join(outDir, f), { recursive: true }); continue; }
     if (PAGES[f] !== undefined) {
-      const text = fs.readFileSync(src, 'utf8');
+      let text = withParts(fs.readFileSync(src, 'utf8'), PAGES[f]);
+      // The language switch goes to the same page in the other language.
+      // Search engines: one alternate link per language this page has (the source lists en and ms).
+      text = text.replace(/(<link rel="alternate" hreflang="ms" href="https:\/\/\{\{DOMAIN\}\}\/ms\/([^"]*)">)/, (m, link, rest) => link + LANGS.filter((L) => L.lang !== 'ms' && covers(L, PAGES[f]))
+        .map((L) => `\n<link rel="alternate" hreflang="${L.lang}" href="https://{{DOMAIN}}/${L.lang}/${rest}">`).join(''));
+      const lang = (L) => { const c = withLang(ctx, L); c.v.ALT_PAGE = c.v.ALT_HREF + (PAGES[f] ? `${PAGES[f]}/` : ''); c.v.LANG_MENU = langMenu(PAGES[f], L); return c; };
       const at = (...p) => { const d = path.join(outDir, ...p, PAGES[f]); fs.mkdirSync(d, { recursive: true }); return path.join(d, 'index.html'); };
-      fs.writeFileSync(at(), render(text, withLang(ctx, null)).replace('<!--stories-->', () => stories(site, 'en')));
+      fs.writeFileSync(at(), render(text, lang(null)).replace('<!--stories-->', () => stories(site, 'en')));
       // Each language in i18n/ gets its own copy: /ms/ and /ms/signup/ for Bahasa Melayu.
-      for (const L of LANGS) fs.writeFileSync(at(L.lang), render(translate(text, L), withLang(ctx, L)).replace('<!--stories-->', () => stories(site, L.lang)));
+      for (const L of LANGS) if (covers(L, PAGES[f])) fs.writeFileSync(at(L.lang), render(translate(text, L), lang(L)).replace('<!--stories-->', () => stories(site, L.lang)));
     } else if (f.endsWith('.html')) fs.writeFileSync(path.join(outDir, f), render(fs.readFileSync(src, 'utf8'), withLang(ctx, null)));
     else fs.copyFileSync(src, path.join(outDir, f));
   }
@@ -219,9 +259,9 @@ function build(outDir = path.join(ROOT, 'dist'), site = SITE) {
   for (const f of ['index.html', 'lib.js']) fs.copyFileSync(path.join(ROOT, '..', 'saas', 'console', f), path.join(outDir, 'console', f));
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /leads\nDisallow: /console/\nDisallow: /api/\nSitemap: https://${site.domain}/sitemap.xml\n`);
   const url = (p, L) => `<url><loc>https://${site.domain}/${L ? `${L.lang}/` : ''}${p ? `${p}/` : ''}</loc></url>`;
-  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${LISTED.map((p) => url(p) + LANGS.map((L) => url(p, L)).join('')).join('')}</urlset>\n`);
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${LISTED.map((p) => url(p) + LANGS.filter((L) => covers(L, p)).map((L) => url(p, L)).join('')).join('')}</urlset>\n`);
   return outDir;
 }
 
-module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, LANGS, PAGES };
+module.exports = { DOORS, door, build, render, values, pack, translate, untranslated, stories, withParts, LANGS, PAGES, PARTS };
 if (require.main === module) console.log('Built', path.relative(process.cwd(), build()));

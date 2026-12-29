@@ -1,8 +1,6 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RsSmart by RS SMART SOLUTIONS — Sales, ERP, POS and WhatsApp for growing businesses</title>
 <meta name="description" content="RsSmart runs your whole business: RsSmart Sales for field reps, RsSmart ERP for the office, RsSmart POS for the counter, your own online shop and WhatsApp Automation. Start a {{TRIAL}}-day free trial.">
 <link rel="canonical" href="https://{{DOMAIN}}{{PATH}}">
@@ -12,43 +10,11 @@
 <meta property="og:title" content="RsSmart — one system for sales, stock, shop and WhatsApp">
 <meta property="og:description" content="Sales app, ERP, POS, online shop and WhatsApp automation, linked to one stock. By RS SMART SOLUTIONS.">
 <meta property="og:url" content="https://{{DOMAIN}}{{PATH}}">
-<meta property="og:locale" content="{{LOCALE}}">
-<meta property="og:type" content="website">
-<meta property="og:image" content="https://{{DOMAIN}}/img/og.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#1e3a8a">
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" href="img/logo-96.png" type="image/png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#030b1f">
-<link rel="stylesheet" href="style.css">
+<!--part:head-->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"{{COMPANY}}","url":"https://{{DOMAIN}}/","email":"{{EMAIL}}","logo":"https://{{DOMAIN}}/img/logo-512.png","brand":{"@type":"Brand","name":"{{APP}}"}}</script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="progress" aria-hidden="true"></div>
-<header class="nav" id="top">
-  <div class="wrap nav-in">
-    <a href="#top" class="logo" aria-label="RsSmart home"><img class="mark" src="img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a>
-    <nav aria-label="Main">
-      <button class="menu-btn" aria-expanded="false" aria-controls="menu"><span aria-hidden="true">☰</span> <span>Menu</span></button>
-      <ul id="menu">
-        <li><a href="#action">See it live</a></li>
-        <li><a href="#products">Products</a></li>
-        <li><a href="#how">How it works</a></li>
-        <li><a href="#pricing">Pricing</a></li>
-        <li><a href="#faq">FAQ</a></li>
-        <li><a href="#contact">Contact</a></li>
-        <li><a href="#signin">Sign in</a></li>
-        <li><a class="lang" href="{{ALT_HREF}}" hreflang="{{ALT_LANG}}" lang="{{ALT_LANG}}" title="{{ALT_NAME}}"><span class="lang-s">{{ALT_LABEL}}</span><span class="lang-l">{{ALT_NAME}}</span></a></li>
-        <li><a class="btn sm" href="{{SIGNUP}}">Free trial</a></li>
-      </ul>
-    </nav>
-  </div>
-</header>
-
+<!--part:nav-->
 <main id="main">
 <section class="hero">
   <div class="slides" aria-hidden="true"><img src="img/hero-warehouse.webp" alt="" class="on" fetchpriority="high"><img src="img/hero-store.webp" alt="" loading="lazy"><img src="img/hero-truck.webp" alt="" loading="lazy"></div>
@@ -61,10 +27,10 @@
       <div class="cta">
         <a class="btn" href="{{SIGNUP}}">Start your {{TRIAL}}-day free trial</a>
         <!--if:demo--><a class="btn ghost" href="#try">Try the live demo</a><!--/if-->
-        <a class="btn ghost" href="#contact">Book a demo</a>
+        <a class="btn ghost" href="{{PATH}}contact/">Book a demo</a>
       </div>
       <ul class="ticks">
-        <li>Your own name and logo on every app</li>
+        <li>Your data in your own private system</li>
         <li>Android app for reps, works offline</li>
         <li>Take one product or all five</li>
       </ul>
@@ -83,14 +49,12 @@
     </div>
   </div>
 </section>
-
 <section class="strip" aria-label="Highlights">
   <div class="marquee">
     <span>One stock for every channel</span><span>Offline Android app for reps</span><span>LHDN e-Invoice ready</span><span>Official WhatsApp Business API</span><span>DuitNow QR and FPX</span><span>Your own brand and logo</span><span>Signed invoices on the phone</span><span>Approvals and audit trail</span>
     <span aria-hidden="true">One stock for every channel</span><span aria-hidden="true">Offline Android app for reps</span><span aria-hidden="true">LHDN e-Invoice ready</span><span aria-hidden="true">Official WhatsApp Business API</span><span aria-hidden="true">DuitNow QR and FPX</span><span aria-hidden="true">Your own brand and logo</span><span aria-hidden="true">Signed invoices on the phone</span><span aria-hidden="true">Approvals and audit trail</span>
   </div>
 </section>
-
 <section class="sec" style="padding-bottom:0">
   <div class="wrap stats">
     <div class="stat"><b data-count="5">5</b><small>products that work as one</small></div>
@@ -99,164 +63,37 @@
     <div class="stat"><b data-count="24" data-suffix="/7">24/7</b><small>in the cloud, on any device</small></div>
   </div>
 </section>
-
-<section id="action" class="sec showcase">
+<section id="products" class="sec">
   <div class="wrap">
-    <p class="eyebrow center">See it in action</p>
-    <h2 class="center">Watch a day in your business</h2>
-    <p class="sub center">Every part moves together. Tap a product to see it work.</p>
-    <div class="tabs" role="tablist" aria-label="Products in action">
-      <button role="tab" aria-selected="true" aria-controls="sc-sales" id="tb-sales" data-scene="sales"><span>📱</span>Sales<i></i></button>
-      <button role="tab" aria-selected="false" aria-controls="sc-erp" id="tb-erp" data-scene="erp" tabindex="-1"><span>🏢</span>ERP<i></i></button>
-      <button role="tab" aria-selected="false" aria-controls="sc-pos" id="tb-pos" data-scene="pos" tabindex="-1"><span>🧾</span>POS<i></i></button>
-      <button role="tab" aria-selected="false" aria-controls="sc-shop" id="tb-shop" data-scene="shop" tabindex="-1"><span>🛒</span>Website<i></i></button>
-      <button role="tab" aria-selected="false" aria-controls="sc-wa" id="tb-wa" data-scene="wa" tabindex="-1"><span>💬</span>WhatsApp<i></i></button>
+    <p class="eyebrow center">Products</p>
+    <h2 class="center">Five products that work as one</h2>
+    <p class="sub center">Start with what hurts most today. Add the rest when you are ready — it all shares the same products, prices, customers and stock.</p>
+    <div class="overview">
+      <a class="ov" href="{{PATH}}products/#sales"><span class="ic sales"><svg viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"/></svg></span><h3>RsSmart Sales</h3><p>For field reps and drivers</p><span class="more">Learn more →</span></a>
+      <a class="ov" href="{{PATH}}products/#erp"><span class="ic erp"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg></span><h3>RsSmart ERP</h3><p>For the office and management</p><span class="more">Learn more →</span></a>
+      <a class="ov" href="{{PATH}}products/#pos"><span class="ic pos"><svg viewBox="0 0 24 24"><path d="M4 4h16v10H4zM8 18h8M12 14v4M7 8h4"/></svg></span><h3>RsSmart POS</h3><p>For the shop counter</p><span class="more">Learn more →</span></a>
+      <a class="ov" href="{{PATH}}products/#shop"><span class="ic shop"><svg viewBox="0 0 24 24"><path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.8h8.2a2 2 0 0 0 2-1.6L21 8H6M9 21h.01M18 21h.01"/></svg></span><h3>RsSmart Website</h3><p>Your own online shop</p><span class="more">Learn more →</span></a>
+      <a class="ov" href="{{PATH}}products/#wa"><span class="ic wa"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.7 7.1L3 21l1.9-6.3A8 8 0 1 1 21 12zM9 10c0 3 2 5 5 5l1.2-1.3-1.8-.9-.8.8c-.9-.4-1.6-1.1-2-2l.8-.8-.9-1.8z"/></svg></span><h3>WhatsApp Automation</h3><p>Talk to customers where they are</p><span class="more">Learn more →</span></a>
     </div>
-    <div class="stage">
-      <div class="scene active" id="sc-sales" role="tabpanel" aria-labelledby="tb-sales">
-        <div class="scene-text"><h3>RsSmart Sales</h3><p>Today's route on the map. The rep checks in at each outlet, takes the order at that customer's prices, collects payment and moves on — even without signal.</p><ul><li>GPS check-in with photo</li><li>Orders and collections in seconds</li><li>Syncs when back online</li></ul></div>
-        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/sales-{{VLANG}}.webp" data-src="/video/sales-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
-      </div>
-      <div class="scene" id="sc-erp" role="tabpanel" aria-labelledby="tb-erp" hidden>
-        <div class="scene-text"><h3>RsSmart ERP</h3><p>Orders become invoices with the right prices, credit is checked, and big discounts wait for a manager's approval — all logged.</p><ul><li>Credit control and approvals</li><li>Stock by warehouse, batch and expiry</li><li>Accounts and month-end close</li></ul></div>
-        <div class="scene-art dev laptop-art" aria-hidden="true"><div class="d3"><div class="laptop"><div class="lid"><i class="cam"></i><video muted playsinline loop preload="none" poster="/video/erp-{{VLANG}}.webp" data-src="/video/erp-{{VLANG}}.mp4"></video><i class="glare"></i></div><div class="base"><i></i></div></div></div></div>
-      </div>
-      <div class="scene" id="sc-pos" role="tabpanel" aria-labelledby="tb-pos" hidden>
-        <div class="scene-text"><h3>RsSmart POS</h3><p>Scan, pay, print. The counter sells from the same stock as your warehouse and vans, so nothing is sold twice.</p><ul><li>Barcode scanner and receipt printer</li><li>Cash, card, DuitNow QR, store credit</li><li>Loyalty points and layby</li></ul></div>
-        <div class="scene-art dev tablet-art" aria-hidden="true"><div class="d3"><div class="tablet"><video muted playsinline loop preload="none" poster="/video/pos-{{VLANG}}.webp" data-src="/video/pos-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
-      </div>
-      <div class="scene" id="sc-shop" role="tabpanel" aria-labelledby="tb-shop" hidden>
-        <div class="scene-text"><h3>RsSmart Website</h3><p>Your customers order from your own online shop, on your domain, at their own prices. Orders land straight in the ERP.</p><ul><li>Quick reorder and order by photo</li><li>Delivery slots and vouchers</li><li>Business credit and statements</li></ul></div>
-        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/shop-{{VLANG}}.webp" data-src="/video/shop-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
-      </div>
-      <div class="scene" id="sc-wa" role="tabpanel" aria-labelledby="tb-wa" hidden>
-        <div class="scene-text"><h3>WhatsApp Automation</h3><p>Customers get confirmations, delivery updates, statements and gentle payment reminders on WhatsApp — automatically, from your business number.</p><ul><li>Order and delivery updates</li><li>Payment reminders and statements</li><li>One shared inbox for your team</li></ul></div>
-        <div class="scene-art dev phone-art" aria-hidden="true"><div class="d3"><div class="mphone"><i class="notch"></i><video muted playsinline loop preload="none" poster="/video/wa-{{VLANG}}.webp" data-src="/video/wa-{{VLANG}}.mp4"></video><i class="glare"></i></div></div></div>
-      </div>
-    </div>
+    <p class="center ov-cta"><a class="btn ghost" href="{{PATH}}products/">See every product</a> <a class="btn ghost" href="{{PATH}}pricing/">See pricing</a></p>
   </div>
 </section>
-
 <section id="where" class="sec photos">
   <div class="wrap">
     <p class="eyebrow center">Where RsSmart works</p>
     <h2 class="center">Made for every part of your business</h2>
     <p class="sub center">From the warehouse floor to the customer's door, everyone works on the same live numbers.</p>
     <div class="bento">
-      <a href="#products" class="ph big"><img src="img/warehouse.webp" alt="A busy warehouse with stacked boxes on shelves" loading="lazy"><span><small>RsSmart ERP</small>Warehouse and stock</span></a>
-      <a href="#products" class="ph"><img src="img/road.webp" alt="A delivery rider on the road at night" loading="lazy"><span><small>RsSmart Sales</small>Deliveries on time</span></a>
-      <a href="#products" class="ph"><img src="img/counter.webp" alt="A customer paying at a shop counter with a tablet till" loading="lazy"><span><small>RsSmart POS</small>Fast at the counter</span></a>
-      <a href="#products" class="ph"><img src="img/retail.webp" alt="Supermarket aisles full of products" loading="lazy"><span><small>RsSmart Website</small>Shelves always stocked</span></a>
-      <a href="#products" class="ph"><img src="img/parcels.webp" alt="Parcels ready to ship" loading="lazy"><span><small>WhatsApp Automation</small>Customers kept informed</span></a>
-      <a href="#products" class="ph wide"><img src="img/hero-truck.webp" alt="A lorry on a country road" loading="lazy"><span><small>RsSmart Sales</small>Van stock on the road</span></a>
-      <a href="#contact" class="ph wide"><img src="img/office.webp" alt="Two colleagues celebrating at an office desk" loading="lazy"><span><small>Management</small>Decisions with live numbers</span></a>
+      <a href="{{PATH}}products/#erp" class="ph big"><img src="img/warehouse.webp" alt="A busy warehouse with stacked boxes on shelves" loading="lazy"><span><small>RsSmart ERP</small>Warehouse and stock</span></a>
+      <a href="{{PATH}}products/#sales" class="ph"><img src="img/road.webp" alt="A delivery rider on the road at night" loading="lazy"><span><small>RsSmart Sales</small>Deliveries on time</span></a>
+      <a href="{{PATH}}products/#pos" class="ph"><img src="img/counter.webp" alt="A customer paying at a shop counter with a tablet till" loading="lazy"><span><small>RsSmart POS</small>Fast at the counter</span></a>
+      <a href="{{PATH}}products/#shop" class="ph"><img src="img/retail.webp" alt="Supermarket aisles full of products" loading="lazy"><span><small>RsSmart Website</small>Shelves always stocked</span></a>
+      <a href="{{PATH}}products/#wa" class="ph"><img src="img/parcels.webp" alt="Parcels ready to ship" loading="lazy"><span><small>WhatsApp Automation</small>Customers kept informed</span></a>
+      <a href="{{PATH}}products/#sales" class="ph wide"><img src="img/hero-truck.webp" alt="A lorry on a country road" loading="lazy"><span><small>RsSmart Sales</small>Van stock on the road</span></a>
+      <a href="{{PATH}}contact/" class="ph wide"><img src="img/office.webp" alt="Two colleagues celebrating at an office desk" loading="lazy"><span><small>Management</small>Decisions with live numbers</span></a>
     </div>
   </div>
 </section>
-
-<section id="products" class="sec">
-  <div class="wrap">
-    <p class="eyebrow center">Products</p>
-    <h2 class="center">Everything a trading business needs</h2>
-    <p class="sub center">Start with what hurts most today. Add the rest when you are ready — it all shares the same products, prices, customers and stock.</p>
-    <div class="cards">
-      <article class="card">
-        <span class="ic sales"><svg viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"/></svg></span>
-        <h3>RsSmart Sales</h3>
-        <p class="tag">For field reps and drivers</p>
-        <ul>
-          <li>Orders at the outlet, with each customer's own prices</li>
-          <li>Daily routes on a map, check-in with GPS and photo</li>
-          <li>Cash and cheque collection with instant receipts</li>
-          <li>Deliveries, signed invoices, returns</li>
-          <li>Works offline, syncs when back online</li>
-        </ul>
-        <p class="price">from RM {{P_sales}}<small>/month</small></p>
-        <a class="card-open" href="https://sales.{{DOMAIN}}{{PATH}}">Open RsSmart Sales →</a>
-      </article>
-      <article class="card">
-        <span class="ic erp"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg></span>
-        <h3>RsSmart ERP</h3>
-        <p class="tag">For the office and management</p>
-        <ul>
-          <li>Stock in every warehouse and van, batches and expiry</li>
-          <li>Invoices, statements, credit control and approvals</li>
-          <li>Purchasing with three-way matching</li>
-          <li>Accounts, month-end close, budgets and reports</li>
-          <li>HR and payroll, attendance and claims</li>
-        </ul>
-        <p class="price">from RM {{P_erp}}<small>/month</small></p>
-        <a class="card-open" href="https://erp.{{DOMAIN}}{{PATH}}">Open RsSmart ERP →</a>
-      </article>
-      <article class="card">
-        <span class="ic pos"><svg viewBox="0 0 24 24"><path d="M4 4h16v10H4zM8 18h8M12 14v4M7 8h4"/></svg></span>
-        <h3>RsSmart POS</h3>
-        <p class="tag">For the shop counter</p>
-        <ul>
-          <li>Fast checkout with barcode scanner and receipt printer</li>
-          <li>Cash, card, DuitNow QR and store credit</li>
-          <li>Loyalty points, layby and returns</li>
-          <li>Open and close the day, cash drawer control</li>
-          <li>Sells from the same stock as the ERP</li>
-        </ul>
-        <p class="price">from RM {{P_pos}}<small>/month</small></p>
-        <a class="card-open" href="https://pos.{{DOMAIN}}{{PATH}}">Open RsSmart POS →</a>
-      </article>
-      <article class="card">
-        <span class="ic shop"><svg viewBox="0 0 24 24"><path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.8h8.2a2 2 0 0 0 2-1.6L21 8H6M9 21h.01M18 21h.01"/></svg></span>
-        <h3>RsSmart Website</h3>
-        <p class="tag">Your own online shop</p>
-        <ul>
-          <li>On your own domain, with your brand</li>
-          <li>Business customers see their own prices and credit</li>
-          <li>Quick reorder, order by photo or voice note</li>
-          <li>Delivery slots, vouchers and loyalty points</li>
-          <li>Orders land straight in the ERP</li>
-        </ul>
-        <p class="price">from RM {{P_shop}}<small>/month</small></p>
-        <a class="card-open" href="https://shop.{{DOMAIN}}{{PATH}}">Open RsSmart Shop →</a>
-      </article>
-      <article class="card">
-        <span class="ic wa"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.7 7.1L3 21l1.9-6.3A8 8 0 1 1 21 12zM9 10c0 3 2 5 5 5l1.2-1.3-1.8-.9-.8.8c-.9-.4-1.6-1.1-2-2l.8-.8-.9-1.8z"/></svg></span>
-        <h3>WhatsApp Automation</h3>
-        <p class="tag">Talk to customers where they are</p>
-        <ul>
-          <li>Order confirmations and delivery updates</li>
-          <li>Payment reminders and monthly statements</li>
-          <li>Reorder reminders and campaigns</li>
-          <li>One shared inbox for your team</li>
-          <li>On the official WhatsApp Business API</li>
-        </ul>
-        <p class="price">from RM {{P_whatsapp}}<small>/month</small></p>
-      </article>
-      <article class="card bundle">
-        <h3>Better together</h3>
-        <p>Take two or more products and save up to <b>{{B5}}%</b>. One login, one stock, one bill.</p>
-        <ol class="save">
-          <li><span>2 products</span><b>{{B2}}% off</b></li>
-          <li><span>3 products</span><b>{{B3}}% off</b></li>
-          <li><span>4 products</span><b>{{B4}}% off</b></li>
-          <li><span>All 5</span><b>{{B5}}% off</b></li>
-        </ol>
-        <a class="btn light" href="#pricing">See pricing</a>
-      </article>
-    </div>
-  </div>
-</section>
-<section id="signin" class="sec alt">
-  <div class="wrap">
-    <p class="eyebrow center">Already a customer?</p>
-    <h2 class="center">Sign in to your system</h2>
-    <p class="sub center">Official RS SMART SOLUTIONS addresses. Type your company ID and you are in your own system.</p>
-    <div class="doors">
-      <a class="door-tile" href="https://erp.{{DOMAIN}}{{PATH}}"><span aria-hidden="true">🏢</span><b>RsSmart ERP</b><small>erp.{{DOMAIN}}</small></a>
-      <a class="door-tile" href="https://sales.{{DOMAIN}}{{PATH}}"><span aria-hidden="true">📱</span><b>RsSmart Sales</b><small>sales.{{DOMAIN}}</small></a>
-      <a class="door-tile" href="https://pos.{{DOMAIN}}{{PATH}}"><span aria-hidden="true">🧾</span><b>RsSmart POS</b><small>pos.{{DOMAIN}}</small></a>
-      <a class="door-tile" href="https://shop.{{DOMAIN}}{{PATH}}"><span aria-hidden="true">🛒</span><b>RsSmart Online Shop</b><small>shop.{{DOMAIN}}</small></a>
-    </div>
-  </div>
-</section>
-
 <section id="how" class="sec alt">
   <div class="wrap">
     <p class="eyebrow center">How it works</p>
@@ -274,7 +111,6 @@
     </div>
   </div>
 </section>
-
 <!--if:demo--><section id="try" class="sec alt">
   <div class="wrap center">
     <p class="eyebrow">Live demo</p>
@@ -291,105 +127,7 @@
 </section><!--/if-->
 
 <!--stories-->
-<section id="pricing" class="sec">
-  <div class="wrap">
-    <p class="eyebrow center">Pricing</p>
-    <h2 class="center">Pay only for what you use</h2>
-    <p class="sub center">Prices in Malaysian ringgit, per month. Yearly plans get 2 months free. Every plan starts with a {{TRIAL}}-day free trial.</p>
-    <div class="table-wrap">
-      <table class="prices">
-        <thead><tr><th scope="col">Product</th><th scope="col">Per month</th><th scope="col">Staff included</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">RsSmart Sales</th><td>RM {{P_sales}}</td><td>{{U_sales}}</td></tr>
-          <tr><th scope="row">RsSmart ERP</th><td>RM {{P_erp}}</td><td>{{U_erp}}</td></tr>
-          <tr><th scope="row">RsSmart POS</th><td>RM {{P_pos}}</td><td>{{U_pos}}</td></tr>
-          <tr><th scope="row">RsSmart Website</th><td>RM {{P_shop}}</td><td>{{U_shop}}</td></tr>
-          <tr><th scope="row">WhatsApp Automation</th><td>RM {{P_whatsapp}}</td><td>{{U_whatsapp}}</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="example">
-      <div><p class="small">Popular for distributors</p><h3>Sales + ERP + WhatsApp</h3><p class="big">RM {{EX3}}<small>/month</small></p><p class="small">RM {{EX3LIST}} less {{B3}}% bundle discount · {{EX3USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,whatsapp">Choose this</a></div>
-      <div><p class="small">Everything</p><h3>All five products</h3><p class="big">RM {{EX5}}<small>/month</small></p><p class="small">RM {{EX5LIST}} less {{B5}}% bundle discount · {{EX5USERS}} staff included</p><a class="btn sm" href="{{SIGNUP}}?p=sales,erp,pos,shop,whatsapp">Choose this</a></div>
-    </div>
-    <p class="small center">Your staff use the RsSmart apps at no extra cost. Want your own apps with your logo, name and colour? Own branding: RM {{BRAND_FEE}}, one-time.</p>
-    <p class="small center">More staff: RM {{SEAT}} per person per month. Prices exclude SST where it applies.</p>
-    <p class="center"><a class="btn" href="{{SIGNUP}}">Build your package</a></p>
-  </div>
-</section>
-
-<section id="faq" class="sec alt">
-  <div class="wrap narrow">
-    <p class="eyebrow center">FAQ</p>
-    <h2 class="center">Questions we hear a lot</h2>
-    <details><summary>Can I start with just one product?</summary><p>Yes. Many companies start with RsSmart Sales or RsSmart POS and add the ERP later. Your data carries over; nothing has to be entered again.</p></details>
-    <details><summary>Does the Sales app work without internet?</summary><p>Yes. Reps keep taking orders and collections offline. Everything syncs as soon as the phone is back online.</p></details>
-    <details><summary>Can I move my products and customers in?</summary><p>Yes. Import them from Excel or CSV, or send us your files and we set them up for you during the trial.</p></details>
-    <details><summary>Is my data private?</summary><p>Each company gets its own separate system and database. Only your staff can see your data, with the roles you give them.</p></details>
-    <details><summary>What happens after the free trial?</summary><p>Pick monthly or yearly and pay by FPX, card or bank transfer. If you do not continue, your data is kept for a short grace period so you can export it.</p></details>
-    <details><summary>Do you help us get started?</summary><p>Yes. We help you set up products, prices, users and printers, and train your team online or on site.</p></details>
-  </div>
-</section>
-
-<section id="contact" class="sec">
-  <div class="wrap contact">
-    <div>
-      <p class="eyebrow">Contact</p>
-      <h2>See RsSmart with your own products</h2>
-      <p class="sub">Tell us a little about your business and we will set up a demo with your products and prices.</p>
-      <ul class="reach">
-        <li><span>Email</span><a href="mailto:{{EMAIL}}">{{EMAIL}}</a></li>
-        <!--if:whatsapp--><li><span>WhatsApp</span><a href="https://wa.me/{{WHATSAPP}}">+{{WHATSAPP}}</a></li><!--/if-->
-        <!--if:phone--><li><span>Phone</span><a href="tel:{{PHONE}}">{{PHONE}}</a></li><!--/if-->
-        <!--if:address--><li><span>Based in</span>{{ADDRESS}}</li><!--/if-->
-      </ul>
-    </div>
-    <form class="form" id="demo" data-email="{{EMAIL}}" data-wa="{{WHATSAPP}}" novalidate>
-      <div class="row2">
-        <label>Your name<input name="name" required minlength="2" maxlength="80" autocomplete="name"></label>
-        <label>Company<input name="company" required minlength="2" maxlength="100" autocomplete="organization"></label>
-      </div>
-      <div class="row2">
-        <label>Phone or WhatsApp<input name="phone" required maxlength="30" autocomplete="tel" inputmode="tel" placeholder="012-345 6789"></label>
-        <label>Email <small>(optional)</small><input name="email" type="email" maxlength="120" autocomplete="email"></label>
-      </div>
-      <div class="row2">
-        <label>What would you like to see?
-          <select name="interest">
-            <option value="Everything">Everything</option><option>RsSmart Sales</option><option>RsSmart ERP</option><option>RsSmart POS</option><option>RsSmart Website</option><option>WhatsApp Automation</option>
-          </select>
-        </label>
-        <label>How many staff?
-          <select name="staff"><option value="">Choose</option><option>1–5</option><option>6–20</option><option>21–50</option><option>51–200</option><option>200+</option></select>
-        </label>
-      </div>
-      <label>Anything else? <small>(optional)</small><textarea name="note" rows="3" maxlength="500"></textarea></label>
-      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
-      <div class="ts" id="ts"></div>
-      <p class="form-err" id="formErr" role="alert"></p>
-      <button class="btn" type="submit">Request a demo</button>
-      <p class="small" id="formNote">We reply within one working day, usually on WhatsApp.</p>
-    </form>
-    <div class="form done" id="demoDone" hidden tabindex="-1">
-      <div class="tick" aria-hidden="true">✓</div>
-      <h3>Thank you, <span id="doneName"></span>!</h3>
-      <p>Your request is in. We will WhatsApp or call you within one working day to set up your demo.</p>
-      <!--if:whatsapp--><a class="btn" href="https://wa.me/{{WHATSAPP}}" target="_blank" rel="noopener">Chat with us now on WhatsApp</a><!--/if-->
-    </div>
-  </div>
-</section>
 </main>
-
-<footer class="foot">
-  <div class="wrap foot-in">
-    <div><a href="#top" class="logo"><img class="mark" src="img/logo-96.png" alt="" width="40" height="40"><span><b>Rs<em>Smart</em></b><small>RS SMART SOLUTIONS</small></span></a><p class="small">Sales, ERP, POS, online shop and WhatsApp automation for growing businesses.</p><p class="tagline">INNOVATE<i>•</i>CONNECT<i>•</i>GROW</p></div>
-    <div><h4>Products</h4><a href="#products">RsSmart Sales</a><a href="#products">RsSmart ERP</a><a href="#products">RsSmart POS</a><a href="#products">RsSmart Website</a><a href="#products">WhatsApp Automation</a></div>
-    <div><h4>Company</h4><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#contact">Contact</a><a href="{{PATH}}help/">Help centre</a><a href="{{PATH}}privacy/">Privacy</a><a href="{{PATH}}terms/">Terms</a><a href="{{PATH}}refund/">Refunds</a></div>
-    <div><h4>Sign in</h4><a href="https://erp.{{DOMAIN}}{{PATH}}">RsSmart ERP</a><a href="https://sales.{{DOMAIN}}{{PATH}}">RsSmart Sales</a><a href="https://pos.{{DOMAIN}}{{PATH}}">RsSmart POS</a><a href="https://shop.{{DOMAIN}}{{PATH}}">RsSmart Online Shop</a></div>
-  </div>
-  <p class="wrap small copy">© {{YEAR}} {{COMPANY}}. All rights reserved.</p>
-</footer>
-<div class="toast" role="status" aria-live="polite"></div>
-<script src="site.js" defer></script>
+<!--part:foot-->
 </body>
 </html>

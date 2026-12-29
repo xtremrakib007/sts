@@ -6,7 +6,15 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // The page's language (/ms/ is Bahasa Melayu): words this script writes itself.
   const MS = document.documentElement.lang === 'ms';
-  const T = (en, ms) => (MS ? ms : en);
+  // Other languages: window.RS_T, the page's own dictionary keyed by the English.
+  const T = (en, ms) => (MS ? ms : ((window.RS_T || {})[en] || en));
+  const EN = document.documentElement.lang === 'en';
+
+  // Old one-page links (rssmart.org/#pricing) open the page that section moved to.
+  const MOVED = { pricing: 'pricing/', faq: 'pricing/#faq', contact: 'contact/', signin: 'signin/', action: 'products/' };
+  const home = /^\/(?:ms\/)?$/.test(location.pathname);
+  const to = home && MOVED[location.hash.slice(1)];
+  if (to) location.replace(location.pathname + to);
 
   // Mobile menu
   const btn = $('.menu-btn');
@@ -69,7 +77,7 @@
 
   // The live dashboard in the hero (sample data, for show)
   const feed = $('#feed');
-  if (feed && !calm) {
+  if (feed && !calm && (EN || MS)) {
     const shops = ['Kedai Maju', 'Mini Mart Jaya', 'Restoran Selera', 'Cafe Ipoh Lama', 'Pasar Mini Aman', 'Kedai Runcit Ali', 'Warung Pak Din'];
     const reps = ['Aiman', 'Farah', 'Hafiz', 'Siti', 'Ravi', 'Mei Ling'];
     const items = MS ? ['Milo 1kg', 'Roti Gardenia', 'Minyak masak 5L', 'Gula 1kg', 'Air mineral 1.5L'] : ['Milo 1kg', 'Gardenia bread', 'Cooking oil 5L', 'Sugar 1kg', 'Mineral water 1.5L'];
@@ -99,7 +107,7 @@
 
   // Headline word that changes
   const rot = $('.rot-w');
-  if (rot && !calm) {
+  if (rot && !calm && (EN || MS)) {
     const words = MS ? ['satu sistem', 'satu stok', 'satu aplikasi', 'satu bil'] : ['one system', 'one stock', 'one app', 'one bill'];
     let wi = 0;
     setInterval(() => {
