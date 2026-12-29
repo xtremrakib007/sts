@@ -490,6 +490,15 @@ main{perspective:1600px}
 .su-addr span{display:flex;align-items:center;padding:0 10px;color:var(--ink3);font-weight:500;font-size:14px;background:var(--alt)}
 .su-addr input{border:0!important;border-radius:0!important;box-shadow:none!important;min-width:0}
 .su-addr:focus-within{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+.su-apps{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.su-apps label{display:block;cursor:pointer}
+.su-apps input{position:absolute;opacity:0}
+.su-apps span{display:grid;gap:4px;height:100%;padding:14px 16px;border:2px solid var(--line);border-radius:14px;background:#fff}
+.su-apps small{color:var(--ink2);font-size:13px;line-height:1.4}
+.su-apps em{font-style:normal;font-weight:700;font-size:13px;color:#65a30d}
+.su-apps input:checked+span{border-color:var(--accent);box-shadow:0 2px 10px rgba(37,99,235,.15)}
+.su-apps input:focus-visible+span{outline:3px solid var(--accent)}
+@media (max-width:560px){.su-apps{grid-template-columns:1fr}}
 .su-brand{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .su-icon{width:72px;height:72px;border-radius:18px;display:grid;place-items:center;box-shadow:0 8px 20px -8px rgba(11,21,48,.4);overflow:hidden}
 .su-icon b{color:#fff;font:800 18px system-ui,sans-serif}

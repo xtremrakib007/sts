@@ -313,6 +313,7 @@ dialog h3{margin:0 0 4px;font-size:16px}
     $('nFrom').hidden = !fromLead;
     const by = v.ref ? C.referrer(all, v.ref) : null;
     $('nFrom').textContent = (fromLead ? `Filled in from sign-up request #${fromLead}. Check it, then press Create.` : '')
+      + (v.branding ? ' 🎨 Own branding (one-time fee): build their own Android apps with their logo.' : (fromLead ? ' 📱 Uses the RsSmart apps (no branding fee).' : ''))
       + (v.ref ? ` 🎁 Referred by ${by ? by.name : v.ref}: when they make their first payment, give both companies a free month (🎁 Free month on each card).` : '');
     $('nFrom').hidden = !fromLead && !v.ref;
     $('newDlg').showModal();

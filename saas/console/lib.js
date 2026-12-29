@@ -247,6 +247,7 @@
     for (const k of ['id', 'name', 'short', 'country', 'domain', 'plan', 'email', 'phone', 'due', 'ref']) { const v = q.get(k); if (v) out[k] = v.trim().slice(0, 120); }
     const lead = Number(q.get('lead'));
     if (Number.isInteger(lead) && lead > 0) out.lead = lead;
+    if (q.get('branding') === 'true') out.branding = true;
     return out;
   }
 
