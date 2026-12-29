@@ -192,10 +192,12 @@ test('Bahasa Melayu: every English line on the page has Malay words, and /ms/ is
   assert.match(bm, /Mulakan percubaan percuma \d+ hari/);
   assert.match(bm, /<link rel="canonical" href="https:\/\/[^"]+\/ms\/">/);
   // The language menu: the current language's label, then every language.
-  assert.match(bm, /<summary class="lang"[^>]*><span class="lang-s">BM<\/span><span class="lang-l">Bahasa Melayu<\/span><\/summary>/);
-  assert.match(bm, /<a href="\/" hreflang="en" lang="en">English<\/a>/);
-  assert.match(en, /<summary class="lang"[^>]*><span class="lang-s">EN<\/span><span class="lang-l">English<\/span><\/summary>/);
-  assert.match(en, /<a href="\/ms\/" hreflang="ms" lang="ms">Bahasa Melayu<\/a>/);
+  assert.match(bm, /<summary class="lang" aria-label="Bahasa: Bahasa Melayu"><svg[^]*?<\/svg><span class="lang-s">BM<\/span><span class="lang-l">Bahasa Melayu<\/span>/);
+  assert.match(bm, /<a href="\/" hreflang="en"><span class="lang-n" lang="en" dir="ltr">English<\/span>/);
+  assert.match(en, /<summary class="lang" aria-label="Language: English"><svg[^]*?<\/svg><span class="lang-s">EN<\/span><span class="lang-l">English<\/span>/);
+  assert.match(en, /<a href="\/" hreflang="en" aria-current="true">[^]*?<svg class="lang-t"/, 'the current language is ticked');
+  assert.match(en, /<span class="lang-n" lang="ar" dir="rtl">العربية<\/span><span class="lang-e" lang="en">Arabic<\/span><span class="lang-c" dir="ltr">AR<\/span>/, 'each language in its own script, with its English name');
+  assert.match(en, /<a href="\/ms\/" hreflang="ms"><span class="lang-n" lang="ms" dir="ltr">Bahasa Melayu<\/span>/);
   for (const page of [en, bm]) assert.match(page, /<link rel="alternate" hreflang="ms" href="https:\/\/[^"]+\/ms\/">/);
   assert.doesNotMatch(bm, /\{\{\w+\}\}/, 'every value filled');
   // From /ms/ the files load from the site's root
@@ -629,7 +631,7 @@ test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages in full, right to l
       assert.doesNotMatch(html, /\{\{|<!--if:/, `${lang}/${p}: nothing left unfilled`);
       assert.match(html, /<script>window\.RS_T=\{/, `${lang}/${p}: the scripts' words`);
       assert.doesNotMatch(html, new RegExp(`href="/${lang}/(help|privacy|terms|refund)/`), `${lang}/${p}: help and legal pages link to English`);
-      assert.match(html, new RegExp(`<a href="/${p ? `${p}/` : ''}" hreflang="en" lang="en">English</a>`), `${lang}/${p}: the language menu`);
+      assert.match(html, new RegExp(`<a href="/${p ? `${p}/` : ''}" hreflang="en"><span class="lang-n" lang="en" dir="ltr">English</span>`), `${lang}/${p}: the language menu`);
       assert.match(html, new RegExp(`hreflang="${lang}" href="https://rssmart\\.org/${lang}/${p ? `${p}/` : ''}"`), `${lang}/${p}: search engines see it`);
       assert.ok(sitemap.includes(`https://rssmart.org/${lang}/${p ? `${p}/` : ''}<`), `${lang}/${p} in the sitemap`);
     }
@@ -641,4 +643,5 @@ test('Hindi, Bangla, Urdu, Nepali and Arabic: the main pages in full, right to l
   for (const lang of Object.keys(want)) assert.match(en, new RegExp(`<a href="/${lang}/pricing/" hreflang="${lang}"`), lang);
   assert.doesNotMatch(fs.readFileSync(path.join(out, 'help', 'index.html'), 'utf8'), /hreflang="ar"/);
   assert.match(fs.readFileSync(path.join(out, 'ar', 'index.html'), 'utf8'), /أدِر المبيعات والمخزون/);
+  for (const f of ['site.js', 'signup.js']) assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src', f), 'utf8'), /\.lang-dd\[open\][^]*Escape/, `${f}: the language menu closes on a tap outside or Escape`);
 });

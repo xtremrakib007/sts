@@ -200,9 +200,22 @@ function langMenu(folder, cur) {
   const all = [{ lang: 'en', name: 'English', label: 'EN' }, ...LANGS].filter((L) => L.lang === 'en' || covers(L, folder));
   const here = cur || all[0];
   const href = (L) => `/${L.lang === 'en' ? '' : `${L.lang}/`}${folder ? `${folder}/` : ''}`;
-  const items = all.map((L) => `<a href="${href(L)}" hreflang="${L.lang}" lang="${L.lang}"${L.dir === 'rtl' ? ' dir="rtl"' : ''}${L.lang === here.lang ? ' aria-current="true"' : ''}>${esc(L.name)}</a>`).join('');
-  return `<details class="lang-dd"><summary class="lang" title="Language"><span class="lang-s">${esc(here.label)}</span><span class="lang-l">${esc(here.name)}</span></summary><div class="lang-list">${items}</div></details>`;
+  const globe = '<svg class="lang-g" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2.8 12h18.4M12 2.8c2.6 2.7 3.9 5.8 3.9 9.2s-1.3 6.5-3.9 9.2M12 2.8C9.4 5.5 8.1 8.6 8.1 12s1.3 6.5 3.9 9.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
+  const chev = '<svg class="lang-v" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const tick = '<svg class="lang-t" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const items = all.map((L) => {
+    const now = L.lang === here.lang;
+    const sub = LANG_EN[L.lang] && LANG_EN[L.lang] !== L.name ? `<span class="lang-e" lang="en">${esc(LANG_EN[L.lang])}</span>` : '';
+    // Every row follows the page's direction; only the name is written in its own.
+    return `<a href="${href(L)}" hreflang="${L.lang}"${now ? ' aria-current="true"' : ''}>`
+      + `<span class="lang-n" lang="${L.lang}" dir="${L.dir === 'rtl' ? 'rtl' : 'ltr'}">${esc(L.name)}</span>${sub}<span class="lang-c" dir="ltr">${now ? tick : esc(L.label)}</span></a>`;
+  }).join('');
+  return `<details class="lang-dd"><summary class="lang" aria-label="${esc(LANG_WORD[here.lang] || 'Language')}: ${esc(here.name)}">${globe}<span class="lang-s">${esc(here.label)}</span><span class="lang-l">${esc(here.name)}</span>${chev}</summary>`
+    + `<div class="lang-list"><p class="lang-h">${globe}<span>${esc(LANG_WORD[here.lang] || 'Language')}</span></p><div class="lang-items">${items}</div></div></details>`;
 }
+/** The menu's words: each language's name in English, and the word "Language". */
+const LANG_EN = { en: 'English', ms: 'Malay', hi: 'Hindi', bn: 'Bangla', ur: 'Urdu', ne: 'Nepali', ar: 'Arabic' };
+const LANG_WORD = { en: 'Language', ms: 'Bahasa', hi: 'भाषा', bn: 'ভাষা', ur: 'زبان', ne: 'भाषा', ar: 'اللغة' };
 
 /** Pages made in every language: file → folder ('' for the home page). */
 const PAGES = { 'index.html': '', 'products.html': 'products', 'pricing.html': 'pricing', 'contact.html': 'contact', 'signin.html': 'signin', 'signup.html': 'signup', 'privacy.html': 'privacy', 'terms.html': 'terms', 'refund.html': 'refund', 'help.html': 'help' };

@@ -8,6 +8,10 @@
   const MS = document.documentElement.lang === 'ms';
   // Other languages: window.RS_T, the page's own dictionary keyed by the English.
   const T = (en, ms) => (MS ? ms : ((window.RS_T || {})[en] || en));
+
+  // Language menu: closes on a tap outside it or Escape.
+  document.addEventListener('click', (e) => { for (const d of document.querySelectorAll('.lang-dd[open]')) if (!d.contains(e.target)) d.open = false; });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const d = document.querySelector('.lang-dd[open]'); if (d) { d.open = false; d.querySelector('summary').focus(); } });
   const EN = document.documentElement.lang === 'en';
 
   // Old one-page links (rssmart.org/#pricing) open the page that section moved to.
