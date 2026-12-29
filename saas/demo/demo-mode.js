@@ -26,7 +26,37 @@
     + '#rsDemoPick h4{margin:0 0 4px;font-size:14px;color:#0b1530}#rsDemoPick p{margin:0 0 10px;font-size:12.5px;color:#475569}'
     + '#rsDemoPick .rsd{display:grid;gap:8px}#rsDemoPick button{display:block;width:100%;text-align:left;border:1px solid #c7d7f5;background:#fff;border-radius:11px;padding:9px 12px;cursor:pointer;font:inherit}'
     + '#rsDemoPick button:hover{border-color:#2563eb;box-shadow:0 2px 10px rgba(37,99,235,.15)}#rsDemoPick button b{display:block;font-size:14px;color:#1e3a8a}'
-    + '#rsDemoPick button span{font-size:12px;color:#64748b}#rsDemoPick .rsx{margin-top:8px;font-size:11.5px;color:#64748b}';
+    + '#rsDemoPick button span{font-size:12px;color:#64748b}#rsDemoPick .rsx{margin-top:8px;font-size:11.5px;color:#64748b}'
+    + '#rsDemoBar .rsf{background:#1e3a8a;color:#fff}'
+    + '#rsTour{position:fixed;inset:0;z-index:2147483001;background:rgba(3,11,31,.6);display:flex;align-items:flex-end;justify-content:center;font-family:system-ui,sans-serif}'
+    + '#rsTour .rst{background:#fff;width:100%;max-width:760px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;color:#0b1530}'
+    + '#rsTour h3{margin:0 0 2px;font-size:20px}#rsTour .rsl{margin:0 0 12px;color:#475569;font-size:13px}'
+    + '#rsTour details{border:1px solid #e2e8f0;border-radius:14px;margin:8px 0;padding:10px 14px}#rsTour summary{font-weight:800;font-size:15px;cursor:pointer}'
+    + '#rsTour ul{margin:8px 0 2px;padding-left:20px;font-size:13.5px;line-height:1.5;color:#334155}#rsTour .rsc{float:right;border:0;background:#f1f5f9;border-radius:999px;width:32px;height:32px;font-size:18px;cursor:pointer}'
+    + '#rsTour .rsg{display:inline-block;margin-top:12px;background:#a3e635;color:#030b1f;border-radius:999px;padding:9px 16px;font-weight:800;text-decoration:none}';
+
+  // Everything RsSmart does, to show a customer (the "✨ What's inside" button).
+  var FEATURES = [
+    ['📱 RsSmart Sales — field reps and drivers', ['Today\'s route on a map; check-in at each outlet with GPS and photo', 'Orders at each customer\'s own prices, promotions and free goods', 'Cash, cheque and bank collections with instant receipts on WhatsApp', 'Deliveries with signed invoices, returns and van stock', 'Stock and shelf checks, outlet feedback, new outlet sign-up with credit check', 'Targets and "my earnings this month"; end-of-day summary', 'Works offline and syncs when back online']],
+    ['🏢 RsSmart ERP — office and management', ['Dashboard: sales, collections, dues and stock today', 'Invoices, credit notes, statements and e-invoice', 'Credit control, approvals and the audit trail', 'Stock by warehouse, van, batch and expiry; stock take and transfers', 'Purchasing: purchase orders, goods received and three-way match', 'Accounts: day close, bank matching, month-end close, budgets, tax report', 'HR: staff, attendance, leave, claims and payroll', 'Reports for every team, and who has access to what']],
+    ['🧾 RsSmart POS — the shop counter', ['Fast checkout with barcode scanner and receipt printer', 'Cash, card, DuitNow QR, store credit and gift cards', 'Loyalty points, layby and returns', 'Open and close the day with cash drawer control', 'Sells from the same stock as the ERP']],
+    ['🛒 RsSmart Shop — your own online shop', ['On your own domain, with your name and logo', 'Business customers see their own prices, credit and statements', 'Quick reorder, order by photo or voice note, favourites', 'Delivery slots, vouchers, offers and loyalty points', 'Orders land straight in the ERP']],
+    ['💬 WhatsApp Automation', ['Order confirmations and delivery updates', 'Payment reminders and monthly statements', 'Reorder reminders and price-change notices', 'Weekly owner report and reps\' leaderboard']],
+  ];
+  function tour() {
+    if (document.getElementById('rsTour')) return;
+    var t = document.createElement('div');
+    t.id = 'rsTour';
+    t.setAttribute('role', 'dialog');
+    t.setAttribute('aria-label', 'What is inside RsSmart');
+    t.innerHTML = '<div class="rst"><button type="button" class="rsc" aria-label="Close">×</button><h3>✨ What\'s inside RsSmart</h3>'
+      + '<p class="rsl">One system for sales, stock, the counter, the online shop and WhatsApp. Everything here works in this demo.</p>'
+      + FEATURES.map(function (g, i) { return '<details' + (i < 2 ? ' open' : '') + '><summary>' + esc(g[0]) + '</summary><ul>' + g[1].map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></details>'; }).join('')
+      + '<a class="rsg" href="' + esc(SITE) + '/#contact" target="_blank" rel="noopener">Get RsSmart for your business</a></div>';
+    t.addEventListener('click', function (e) { if (e.target === t || e.target.closest('.rsc')) t.remove(); });
+    document.body.appendChild(t);
+  }
+  window.rsDemoTour = tour;
 
   function bar() {
     if (document.getElementById('rsDemoBar') || sessionStorage.getItem('rsDemoBarHidden')) return;
@@ -34,9 +64,11 @@
     b.id = 'rsDemoBar';
     b.setAttribute('role', 'note');
     b.innerHTML = '<span>🧪 <b>Demo company</b> — try anything; changes are wiped every night.</span>'
+      + '<a href="#" class="rsf">✨ What\'s inside</a>'
       + '<a href="' + esc(SITE) + '/#contact" target="_blank" rel="noopener">Get RsSmart for your business</a>'
       + '<button type="button" aria-label="Hide">×</button>';
     b.querySelector('button').onclick = function () { b.remove(); sessionStorage.setItem('rsDemoBarHidden', '1'); };
+    b.querySelector('.rsf').onclick = function (e) { e.preventDefault(); tour(); };
     document.body.appendChild(b);
   }
 

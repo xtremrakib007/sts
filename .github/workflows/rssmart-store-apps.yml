@@ -1,0 +1,113 @@
+# RS SMART SOLUTIONS' own Android apps for the Play Store: RsSmart Sales, ERP,
+# POS and Shop (saas/store-app.js, saas/store-apps/apps.json). Each customer
+# installs the app, types its company ID once, and works in its own system.
+#
+# Run by hand: Actions → "RsSmart: Play Store apps" → Run workflow (one app or all).
+# Each app is published as a GitHub Release "store-<app>-v<version>-<run>" with:
+#   <name>.aab  → upload this to the Play Console (Production / Testing → Create release)
+#   <name>.apk  → install straight on a phone to try it
+# The build number (versionCode) is this workflow's run number, so every run can be uploaded.
+#
+# Signing (the Play Store "upload key"), the first that is set:
+#   RSSMART_KEYSTORE_BASE64 + RSSMART_KEYSTORE_PASSWORD + RSSMART_KEY_ALIAS + RSSMART_KEY_PASSWORD
+#   SAAS_KEYSTORE_BASE64 + …   (the platform key)
+#   STFM_KEYSTORE_BASE64 + …   (the existing app key)
+# Without any, a debug APK is built (for trying only, not for the Play Store).
+# The POS app needs the repository variable RSPOS_APP_URL (the RsPOS web app address).
+name: "RsSmart: Play Store apps"
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        options: [all, sales, erp, pos, shop]
+        default: all
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rssmart-store-apps
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        app: [sales, erp, pos, shop]
+    env:
+      APP: ${{ matrix.app }}
+      VERSION_CODE: ${{ github.run_number }}
+      RSPOS_APP_URL: ${{ vars.RSPOS_APP_URL }}
+      KEY_B64: ${{ secrets.RSSMART_KEYSTORE_BASE64 || secrets.SAAS_KEYSTORE_BASE64 || secrets.STFM_KEYSTORE_BASE64 }}
+      RSSMART_KEYSTORE_PASSWORD: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEYSTORE_PASSWORD || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEYSTORE_PASSWORD || secrets.STFM_KEYSTORE_PASSWORD }}
+      RSSMART_KEY_ALIAS: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEY_ALIAS || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEY_ALIAS || secrets.STFM_KEY_ALIAS }}
+      RSSMART_KEY_PASSWORD: ${{ secrets.RSSMART_KEYSTORE_BASE64 && secrets.RSSMART_KEY_PASSWORD || secrets.SAAS_KEYSTORE_BASE64 && secrets.SAAS_KEY_PASSWORD || secrets.STFM_KEY_PASSWORD }}
+    steps:
+      - name: This app?
+        id: pick
+        run: |
+          go=yes
+          if [ "${{ inputs.app }}" != "all" ] && [ "${{ inputs.app }}" != "$APP" ]; then go=no; fi
+          if [ "$go" = yes ] && [ "$APP" = pos ] && [ -z "$RSPOS_APP_URL" ]; then
+            echo "::warning::RsSmart POS skipped: add the repository variable RSPOS_APP_URL (the RsPOS web app address)"; go=no
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.pick.outputs.go == 'yes'
+      - uses: actions/setup-node@v4
+        if: steps.pick.outputs.go == 'yes'
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        if: steps.pick.outputs.go == 'yes'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: The RsSmart app's copy
+        if: steps.pick.outputs.go == 'yes'
+        run: node saas/store-app.js "$APP" "$RUNNER_TEMP/app"
+      - name: Sync Android
+        if: steps.pick.outputs.go == 'yes'
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx cap sync android
+      - name: Signing key
+        if: steps.pick.outputs.go == 'yes' && env.KEY_B64 != ''
+        run: |
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          echo "RSSMART_KEYSTORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
+      - name: Build
+        if: steps.pick.outputs.go == 'yes'
+        working-directory: ${{ runner.temp }}/app/android
+        run: |
+          chmod +x gradlew
+          name=$(node -e "console.log(require('$GITHUB_WORKSPACE/saas/store-apps/apps.json').apps[process.env.APP].name.replace(/ /g, '-'))")
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          if [ -n "${RSSMART_KEYSTORE_FILE:-}" ]; then
+            ./gradlew --no-daemon assembleRelease bundleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$name.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/$name.aab"
+          else
+            echo "::warning::No signing key: debug APK only (not for the Play Store)"
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/$name-debug.apk"
+          fi
+      - name: Publish the release
+        if: steps.pick.outputs.go == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -e "console.log(require('./saas/store-apps/apps.json').version)")
+          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null)
+          gh release create "store-$APP-v$version-${{ github.run_number }}" $files \
+            --title "$NAME $version (build ${{ github.run_number }})" \
+            --notes "RS SMART SOLUTIONS' $NAME for the Play Store, built from ${GITHUB_SHA::7}. Upload the .aab in the Play Console; install the .apk on a phone to try it." \
+            --latest=false
