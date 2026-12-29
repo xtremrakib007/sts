@@ -1231,5 +1231,15 @@
     'Add a zone first (Zones), then import shops into it': 'أضف منطقة أولًا (المناطق)، ثم استورد المتاجر إليها',
     'Only admins can import shops': 'فقط المسؤولون يمكنهم استيراد المتاجر',
     'Save the sheet as CSV first (Excel: Save As → CSV)': 'احفظ الورقة بصيغة CSV أولًا (Excel: حفظ باسم → CSV)',
+    // ── Staff invites (js/staff-invite.js) ──
+    'Password (optional)': 'كلمة المرور (اختياري)',
+    'Leave blank to invite by email': 'اتركها فارغة للدعوة عبر البريد الإلكتروني',
+    'Blank: they get an email to set their own password, and you get a message with the app link to send them.': 'فارغة: يصلهم بريد لتعيين كلمة مرورهم بأنفسهم، وتحصل أنت على رسالة برابط التطبيق لإرسالها إليهم.',
+    'Invite to the app': 'دعوة إلى التطبيق',
+    'Invite': 'دعوة',
+    'Copy text': 'نسخ النص',
+    'Copied ✅': 'تم النسخ ✅',
+    'Name and email required': 'الاسم والبريد الإلكتروني مطلوبان',
+    'Account ready. Send them the app link.': 'الحساب جاهز. أرسل لهم رابط التطبيق.',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

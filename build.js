@@ -99,6 +99,7 @@ const JS_FILES = [
   'js/rep-reports.js',                     // Rep Perf + Timeline logic (tests/rep-reports.test.js)
   'js/reports.js',
   'js/user-import.js',                     // Users bulk import (tests/user-import.test.js)
+  'js/staff-invite.js',                    // Invite staff by email (tests/staff-invite.test.js)
   'js/users.js',
   'js/outlet-import.js',                   // Shops bulk import (tests/outlet-import.test.js)
   'js/setup-guide.js',                     // Getting started list for a new company (tests/setup-guide.test.js)

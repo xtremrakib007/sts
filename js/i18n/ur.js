@@ -714,5 +714,15 @@
     'Add a zone first (Zones), then import shops into it': 'پہلے زون شامل کریں (زون)، پھر اس میں دکانیں امپورٹ کریں',
     'Only admins can import shops': 'صرف ایڈمن دکانیں امپورٹ کر سکتے ہیں',
     'Save the sheet as CSV first (Excel: Save As → CSV)': 'پہلے شیٹ کو CSV کے طور پر محفوظ کریں (Excel: Save As → CSV)',
+    // ── Staff invites (js/staff-invite.js) ──
+    'Password (optional)': 'پاس ورڈ (اختیاری)',
+    'Leave blank to invite by email': 'ای میل سے دعوت دینے کے لیے خالی چھوڑیں',
+    'Blank: they get an email to set their own password, and you get a message with the app link to send them.': 'خالی چھوڑنے پر: انہیں اپنا پاس ورڈ سیٹ کرنے کی ای میل ملے گی، اور آپ کو انہیں بھیجنے کے لیے ایپ لنک والا پیغام ملے گا۔',
+    'Invite to the app': 'ایپ پر دعوت دیں',
+    'Invite': 'دعوت',
+    'Copy text': 'متن کاپی کریں',
+    'Copied ✅': 'کاپی ہو گیا ✅',
+    'Name and email required': 'نام اور ای میل ضروری ہیں',
+    'Account ready. Send them the app link.': 'اکاؤنٹ تیار ہے۔ انہیں ایپ کا لنک بھیجیں۔',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

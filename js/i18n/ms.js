@@ -777,5 +777,15 @@
     'Add a zone first (Zones), then import shops into it': 'Tambah zon dahulu (Zon), kemudian import kedai ke dalamnya',
     'Only admins can import shops': 'Hanya admin boleh import kedai',
     'Save the sheet as CSV first (Excel: Save As → CSV)': 'Simpan helaian sebagai CSV dahulu (Excel: Save As → CSV)',
+    // ── Staff invites (js/staff-invite.js) ──
+    'Password (optional)': 'Kata laluan (pilihan)',
+    'Leave blank to invite by email': 'Biarkan kosong untuk jemput melalui e-mel',
+    'Blank: they get an email to set their own password, and you get a message with the app link to send them.': 'Kosong: mereka menerima e-mel untuk menetapkan kata laluan sendiri, dan anda mendapat mesej dengan pautan aplikasi untuk dihantar kepada mereka.',
+    'Invite to the app': 'Jemput ke aplikasi',
+    'Invite': 'Jemput',
+    'Copy text': 'Salin teks',
+    'Copied ✅': 'Disalin ✅',
+    'Name and email required': 'Nama dan e-mel diperlukan',
+    'Account ready. Send them the app link.': 'Akaun sedia. Hantar pautan aplikasi kepada mereka.',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

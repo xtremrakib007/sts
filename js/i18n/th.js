@@ -713,5 +713,15 @@
     'Add a zone first (Zones), then import shops into it': 'เพิ่มโซนก่อน (โซน) แล้วจึงนำเข้าร้านค้า',
     'Only admins can import shops': 'เฉพาะผู้ดูแลระบบที่นำเข้าร้านค้าได้',
     'Save the sheet as CSV first (Excel: Save As → CSV)': 'บันทึกชีตเป็น CSV ก่อน (Excel: Save As → CSV)',
+    // ── Staff invites (js/staff-invite.js) ──
+    'Password (optional)': 'รหัสผ่าน (ไม่บังคับ)',
+    'Leave blank to invite by email': 'เว้นว่างเพื่อเชิญทางอีเมล',
+    'Blank: they get an email to set their own password, and you get a message with the app link to send them.': 'เว้นว่าง: พวกเขาจะได้รับอีเมลเพื่อตั้งรหัสผ่านเอง และคุณจะได้ข้อความพร้อมลิงก์แอปเพื่อส่งให้พวกเขา',
+    'Invite to the app': 'เชิญเข้าแอป',
+    'Invite': 'เชิญ',
+    'Copy text': 'คัดลอกข้อความ',
+    'Copied ✅': 'คัดลอกแล้ว ✅',
+    'Name and email required': 'ต้องระบุชื่อและอีเมล',
+    'Account ready. Send them the app link.': 'บัญชีพร้อมแล้ว ส่งลิงก์แอปให้พวกเขา',
   });
 })(typeof window !== 'undefined' ? window : globalThis);
