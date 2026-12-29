@@ -7,6 +7,10 @@
 //   GET  /api/leads          the list (signed in)
 //   POST /api/leads/<id>     change status / notes (signed in)
 //   GET  /api/config         public settings for the page (Turnstile site key)
+//   GET  /api/directory/find?h=<hash>   the RsSmart apps: which companies a staff email
+//                            belongs to (h = emailHash(email)), at most 30 an hour per address
+//   POST /api/directory/sync a company's system: its staff (hashed emails), signed in
+//                            with Google as its own Cloud Functions account
 // Bindings: DB (D1). Secrets: LEADS_PASSWORD, TURNSTILE_SECRET (optional),
 // TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (optional), NOTIFY_EMAIL + EMAIL binding (optional).
 // Vars: TURNSTILE_SITEKEY (optional).
@@ -28,7 +32,100 @@ export const SCHEMA = [
   )`,
   'CREATE INDEX IF NOT EXISTS leads_created ON leads(created_at)',
   'CREATE INDEX IF NOT EXISTS leads_ip ON leads(ip_hash, created_at)',
+  `CREATE TABLE IF NOT EXISTS directory (
+    h TEXT NOT NULL, company TEXT NOT NULL, updated_at TEXT NOT NULL,
+    PRIMARY KEY (h, company)
+  )`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS directory_one_company ON directory(h)',
+  'CREATE INDEX IF NOT EXISTS directory_company ON directory(company)',
+  'CREATE TABLE IF NOT EXISTS directory_lookups (ip_hash TEXT NOT NULL, at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS directory_lookups_ip ON directory_lookups(ip_hash, at)',
 ];
+
+// ───────── Staff directory: email → company, for the RsSmart Play Store apps ─────────
+// Staff sign in to RsSmart Sales / ERP with only their email and password; the
+// app asks here which company the email belongs to. Only a hash of the email is
+// kept (emailHash, the same in the app and the company's system), never the
+// email. Each company's system sends its whole staff list (replacing the last)
+// signed in with Google as its own Cloud Functions account
+// <id>-app@appspot.gserviceaccount.com, so a company can only list its own staff.
+// No password or key is shared.
+export const DIRECTORY_AUDIENCE = 'https://rssmart.org/api/directory';
+export const LOOKUPS_PER_HOUR = 30;
+const COMPANY_ID = /^[a-z][a-z0-9-]{2,19}$/;
+const HASH = /^[0-9a-f]{64}$/;
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** The hash kept for a staff email (lower-case, trimmed). */
+export async function emailHash(email) {
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rssmart-directory:' + String(email || '').trim().toLowerCase())));
+}
+
+const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+let _certs = null;
+async function googleKeys(fetchFn) {
+  if (_certs && _certs.until > Date.now()) return _certs.keys;
+  const r = await fetchFn('https://www.googleapis.com/oauth2/v3/certs');
+  if (!r.ok) throw new Error('Google keys unavailable');
+  _certs = { keys: (await r.json()).keys || [], until: Date.now() + 3600e3 };
+  return _certs.keys;
+}
+
+/**
+ * The company a Google ID token speaks for, or null: signed by Google, for
+ * DIRECTORY_AUDIENCE, not expired, from <id>-app@appspot.gserviceaccount.com.
+ */
+export async function companyOfToken(token, { fetchFn = fetch, now = Date.now() } = {}) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  let head, claims;
+  try { head = JSON.parse(new TextDecoder().decode(b64url(parts[0]))); claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))); } catch (e) { return null; }
+  if (head.alg !== 'RS256') return null;
+  const jwk = (await googleKeys(fetchFn)).find((k) => k.kid === head.kid);
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+  if (!ok) return null;
+  if (!['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss)) return null;
+  if (claims.aud !== DIRECTORY_AUDIENCE || !(claims.exp * 1000 > now) || claims.email_verified === false) return null;
+  const m = /^([a-z][a-z0-9-]{2,19})-app@appspot\.gserviceaccount\.com$/.exec(String(claims.email || ''));
+  return m ? m[1] : null;
+}
+
+async function directorySync(req, env, opts = {}) {
+  const company = await companyOfToken((req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), opts);
+  if (!company) return json({ ok: false, error: 'Not allowed.' }, 403);
+  const body = await req.json().catch(() => null);
+  const hashes = Array.isArray(body && body.hashes) ? [...new Set(body.hashes.filter((h) => HASH.test(String(h))))] : null;
+  if (!hashes || hashes.length > 5000) return json({ ok: false, error: 'Bad request.' }, 400);
+  // One email, one company: an email another company listed first stays theirs.
+  const taken = new Set();
+  for (let i = 0; i < hashes.length; i += 90) {
+    const part = hashes.slice(i, i + 90);
+    const r = await env.DB.prepare(`SELECT h FROM directory WHERE company != ? AND h IN (${part.map(() => '?').join(',')})`).bind(company, ...part).all();
+    for (const row of r.results || []) taken.add(row.h);
+  }
+  const mine = hashes.filter((h) => !taken.has(h));
+  const at = new Date().toISOString();
+  const stmts = [env.DB.prepare('DELETE FROM directory WHERE company = ?').bind(company)];
+  for (const h of mine) stmts.push(env.DB.prepare('INSERT INTO directory (h, company, updated_at) VALUES (?, ?, ?)').bind(h, company, at));
+  await env.DB.batch(stmts);
+  return json({ ok: true, company, staff: mine.length, taken: [...taken] });
+}
+
+async function directoryFind(req, env, url) {
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  const h = String(url.searchParams.get('h') || '');
+  if (!HASH.test(h)) return json({ ok: false, error: 'Bad request.' }, 400, cors);
+  const ip = await emailHash('ip:' + (req.headers.get('CF-Connecting-IP') || ''));
+  const since = new Date(Date.now() - 3600e3).toISOString();
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM directory_lookups WHERE ip_hash = ? AND at > ?').bind(ip, since).first();
+  if ((n && n.n) >= LOOKUPS_PER_HOUR) return json({ ok: false, error: 'Please wait a moment and try again.' }, 429, cors);
+  await env.DB.prepare('INSERT INTO directory_lookups (ip_hash, at) VALUES (?, ?)').bind(ip, new Date().toISOString()).run();
+  if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM directory_lookups WHERE at < ?').bind(since).run();
+  const rows = await env.DB.prepare('SELECT company FROM directory WHERE h = ? ORDER BY company LIMIT 10').bind(h).all();
+  return json({ ok: true, companies: (rows.results || []).map((r) => r.company).filter((c) => COMPANY_ID.test(c)) }, 200, cors);
+}
 
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
@@ -297,6 +394,8 @@ export async function handleApi(req, env, ctx) {
     if (origin && new URL(origin).host !== url.host) return json({ ok: false, error: 'Bad request.' }, 403);
   }
   try {
+    if (p === '/api/directory/find' && req.method === 'GET') return await directoryFind(req, env, url);
+    if (p === '/api/directory/sync' && req.method === 'POST') return await directorySync(req, env, ctx && ctx.directory);
     if (p === '/api/config' && req.method === 'GET') return json({ turnstile: env.TURNSTILE_SITEKEY || '' }, 200, { 'Cache-Control': 'public, max-age=300' });
     if (p === '/api/demo' && req.method === 'POST') return await submit(req, env, ctx);
     if (p === '/api/signup-request' && req.method === 'POST') return await submit(req, env, ctx, validateSignup);

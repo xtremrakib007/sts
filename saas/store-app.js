@@ -35,18 +35,27 @@ function door(key, { pos = '', demo = CONF.demo } = {}) {
   if (!a) throw new Error(`Unknown app "${key}": ${Object.keys(CONF.apps).join(', ')}`);
   const demoId = /^[a-z][a-z0-9-]{2,19}$/.test(String(demo || '')) && key !== 'pos' ? demo : '';
   const config = { key, name: a.name, en: a.en, ms: a.ms, pos: key === 'pos' ? pos : '', demo: demoId, full: !!a.full };
-  // Sales and ERP: a full app like STSB, signed in here (company ID, email, password).
-  const login = a.full ? `    <label for="em" id="lem" class="lbl2">Email address</label>
+  // Sales and ERP: a full app like STSB, signed in here with email and
+  // password; the company is found from the email (rssmart.org staff directory),
+  // the company ID box only when it is not found.
+  const idField = (hidden) => `    <div id="coBox"${hidden ? ' hidden' : ''}>
+    <label for="id" id="lbl"${hidden ? ' class="lbl2"' : ''}>Your company ID</label>
+    <input id="id" autocomplete="organization" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. satulink" enterkeyhint="${hidden ? 'go' : 'next'}">
+    </div>
+`;
+  const fields = a.full ? `    <label for="em" id="lem">Email address</label>
     <input id="em" type="email" inputmode="email" autocomplete="username" autocapitalize="none" placeholder="you@company.com" enterkeyhint="next">
     <label for="pw" id="lpw" class="lbl2">Password</label>
     <input id="pw" type="password" autocomplete="current-password" placeholder="Enter your password" enterkeyhint="go">
-` : '';
+${idField(true)}` : idField(false);
+  const hint = a.full ? 'Use the email and password your company gave you.' : 'It is in your welcome message from RS SMART SOLUTIONS: your system\'s address without “-app.web.app”.';
   return fs.readFileSync(path.join(DIR, 'door.html'), 'utf8')
     .replace(/\{\{NAME\}\}/g, esc(a.name))
     .replace(/\{\{SHORT\}\}/g, esc(a.name.replace(/^RsSmart /, '')))
     .replace(/\{\{KEY\}\}/g, esc(key))
     .replace(/\{\{EN\}\}/g, esc(a.en))
-    .replace('{{LOGIN}}', login)
+    .replace('{{FIELDS}}', fields)
+    .replace('{{HINT}}', esc(hint))
     .replace('{{GO}}', a.full ? 'Sign in →' : esc('Open ' + a.name))
     .replace('{{DEMO}}', demoId ? '<a class="alt" href="#" id="demo">▶ Try the demo</a><p class="hint" id="demoHint">No account yet? A sample company with every feature, wiped every night.</p>' : '')
     .replace('{{CONFIG}}', JSON.stringify(config).replace(/</g, '\\u003c'));

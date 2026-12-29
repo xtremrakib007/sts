@@ -6,19 +6,27 @@
 //    From then on it opens straight to that system, runs it from the phone and
 //    keeps it up to date by itself. "Change company" there brings this screen back.
 //  • Shop / POS: opens the company's own shop or POS.
+// Sales / ERP: staff type only email and password; the company is found from the
+// email (rssmart.org/api/directory: one email, one company; only a hash of the
+// email is sent). The company ID box shows only when it is not found.
 // Only <id>-app.web.app, <id>-shop.web.app or the RsPOS address are ever used.
 (function () {
   'use strict';
   const A = window.APP;
   const ms = /^ms\b/i.test(navigator.language || '');
   const T = ms ? {
-    lead: A.ms, lbl: 'ID syarikat anda', go: A.full ? 'Log masuk →' : 'Buka ' + A.name, hint: 'Ada dalam mesej alu-aluan daripada RS SMART SOLUTIONS: alamat sistem anda tanpa “-app.web.app”.',
+    lead: A.ms, lbl: 'ID syarikat anda', go: A.full ? 'Log masuk →' : 'Buka ' + A.name,
     bad: 'Huruf kecil, nombor atau sengkang, 3–20 aksara, bermula dengan huruf.', off: 'Tiada sambungan internet. Sambung dan cuba lagi.',
     help: 'Bantuan', privacy: 'Privasi', terms: 'Terma', demo: '▶ Cuba demo', demoHint: 'Belum ada akaun? Syarikat contoh dengan setiap ciri, dipadam setiap malam.', ph: 'cth. satulink',
     lem: 'Alamat e-mel', lpw: 'Kata laluan', need: 'Masukkan e-mel dan kata laluan.',
     none: 'Tiada syarikat dengan ID ini. Semak ID dalam mesej alu-aluan anda.', fail: 'Tidak dapat memuat turun sistem syarikat anda. Cuba lagi.',
     old: 'Kemas kini aplikasi ini dari Play Store dahulu.', get: 'Memuat turun sistem syarikat anda (sekali sahaja)…',
+    hint: A.full ? 'Gunakan e-mel dan kata laluan yang diberi oleh syarikat anda.' : 'Ada dalam mesej alu-aluan daripada RS SMART SOLUTIONS: alamat sistem anda tanpa “-app.web.app”.',
+    find: 'Mencari syarikat anda…', notFound: 'Syarikat anda tidak ditemui untuk e-mel ini. Taip ID syarikat anda (dalam mesej alu-aluan anda).',
+    slow: 'Terlalu banyak cubaan. Tunggu sebentar dan cuba lagi.',
   } : {
+    find: 'Finding your company…', notFound: 'We could not find your company for this email. Type your company ID (in your welcome message).',
+    slow: 'Too many tries. Wait a moment and try again.',
     bad: 'Lower-case letters, digits or dashes, 3–20 characters, starting with a letter.', off: 'No internet connection. Connect and try again.',
     need: 'Enter your email and password.', none: 'No company has this ID. Check the ID in your welcome message.',
     fail: 'Could not download your company\'s system. Try again.', old: 'Update this app from the Play Store first.',
@@ -78,15 +86,36 @@
     location.href = target(id);
   };
   try { const last = localStorage.getItem('rs_company'); if (last && ID.test(last)) $('id').value = last; } catch (e) { /* storage off */ }
-  $('f').addEventListener('submit', (e) => {
+  /** The company of a staff email, from rssmart.org ('' when not found). */
+  async function findCompany(email) {
+    const data = new TextEncoder().encode('rssmart-directory:' + email.trim().toLowerCase());
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const r = await fetch('https://rssmart.org/api/directory/find?h=' + h, { cache: 'no-store' });
+    if (r.status === 429) throw new Error(T.slow);
+    if (!r.ok) return '';
+    const j = await r.json();
+    const c = (j.companies || [])[0] || '';
+    return ID.test(c) ? c : '';
+  }
+  const coBox = $('coBox');
+  const askId = () => { if (coBox) coBox.hidden = false; };
+  $('f').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const id = clean($('id').value);
-    if (!ID.test(id)) { say(T.bad); $('id').focus(); return; }
     let login = null;
     if (A.full) {
       login = { e: String($('em').value || '').trim(), p: String($('pw').value || '') };
       if (!login.e || !login.p) { say(T.need); (login.e ? $('pw') : $('em')).focus(); return; }
     }
+    let id = clean($('id').value);
+    if (A.full && (!coBox || coBox.hidden || !id)) {
+      // The company from the email; the company ID box only when it is not found.
+      if (navigator.onLine === false) { say(T.off); return; }
+      say(''); busy(T.find);
+      try { id = await findCompany(login.e); } catch (x) { busy(''); say(x && x.message && /^[A-Z]/.test(x.message) ? x.message : T.off); return; }
+      busy('');
+      if (!id) { askId(); say(T.notFound); $('id').focus(); return; }
+    }
+    if (!ID.test(id)) { say(T.bad); $('id').focus(); return; }
     say('');
     try { localStorage.setItem('rs_company', id); } catch (x) { /* storage off */ }
     return open(id, login);

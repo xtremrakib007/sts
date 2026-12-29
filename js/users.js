@@ -176,6 +176,20 @@ async function _planStaffRoom(n){
   }catch(e){/* offline: the server check (functions) still applies */}
   return true;
 }
+// RsSmart companies (project "<id>-app"): one email, one company, so staff can
+// sign in to the RsSmart apps with only email and password (rssmart.org staff
+// directory, functions/directory.js). Returns the reason it cannot be used, or ''.
+async function _rsEmailTaken(email){
+  try{
+    const m=/^([a-z][a-z0-9-]{2,19})-app$/.exec(window.__SF.db.app.options.projectId||'');
+    if(!m||!window.crypto||!crypto.subtle)return '';
+    const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('rssmart-directory:'+String(email).trim().toLowerCase())))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const r=await fetch('https://rssmart.org/api/directory/find?h='+h);
+    if(!r.ok)return '';
+    const j=await r.json();
+    return (j.companies||[]).some(c=>c!==m[1])?'This email is already used in another company on RsSmart. Use a different email.':'';
+  }catch(e){return '';}  // offline: rssmart.org keeps it with the first company anyway
+}
 async function _uimpRun(){
   if(!_uimp||!_uimp.people.length)return;
   if(!(await _planStaffRoom(_uimp.people.length)))return;
@@ -188,6 +202,8 @@ async function _uimpRun(){
     const zoneId=p.zoneId||defZone;
     try{
       // Same as + Add User: a second auth instance, so the admin stays signed in.
+      const taken=await _rsEmailTaken(p.email);
+      if(taken)throw new Error(taken);
       const cred=await window.__SF.createUserSafe(p.email,p.password||UserImport.randomPassword());
       await window.__SF.setDoc(rootDocRef('users',cred.user.uid),{uid:cred.user.uid,name:p.name,email:p.email,role:p.role,phone:p.phone,status:'active',
         deviceLock:true,zoneId:zoneId||null,zoneName:zoneName(zoneId)!=='—'?zoneName(zoneId):null,createdBy:CU.uid,createdAt:new Date().toISOString(),importedAt:new Date().toISOString()});
@@ -257,6 +273,8 @@ async function saveUser() {
     // createUserWithEmailAndPassword on the main auth auto-signs in the new
     // user and kicks the admin out. createUserSafe uses a separate auth
     // instance that is immediately signed out after creation.
+    const taken=await _rsEmailTaken(email);
+    if(taken){showToast(taken,'error');if(saveBtn){saveBtn.disabled=false;saveBtn.textContent='Create User';}return;}
     const cred=await window.__SF.createUserSafe(email,pwd);
 
     // Users always stored at root — use rootDocRef
