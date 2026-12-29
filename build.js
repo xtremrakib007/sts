@@ -28,6 +28,7 @@ const JS_FILES = [
   'js/i18n/ur.js',                         // Urdu (right to left)
   'js/i18n/ne.js',                         // Nepali
   'js/i18n/th.js',                         // Thai
+  'js/i18n/ar.js',                         // Arabic (right to left)
   'js/invoice-template.js',                   // renderSalesInvoice(), shared with the ERP
   'js/roles.js',                           // Staff roles and their names (tests/roles.test.js)
   'js/role-change.js',                     // Who may change a role (tests/role-change.test.js)

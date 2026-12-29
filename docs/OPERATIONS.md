@@ -1373,7 +1373,7 @@ Module: `functions/three-way-match.js` (served as `/vendor/three-way-match.js`).
 ## 65. Languages in the ERP (top bar → language)
 
 - **What is translated:** the menu, page titles, buttons, column headings and the short messages, in **Bahasa Malaysia** and **Bangla**. The lists are `js/i18n/erp/ms.js` and `bn.js`.
-  - The other languages (Hindi, Urdu, Nepali, Thai) have the lists made in November. What was added since then shows in English until they are updated.
+  - The other languages (Hindi, Urdu, Nepali, Thai, and Arabic since December) have the core list (about 700 entries). What is not in it shows in English until they are updated.
   - Anything not in a list shows in English.
   - About 570 older long sentences (help text, longer warnings) are still in English. They are listed in `tests/i18n-erp-untranslated.json`, and that list can only get shorter.
 - **Each person's choice:** the language picked in the top bar is kept on the person's account (`stsb_user_prefs/{uid}`), so it follows them to any browser.

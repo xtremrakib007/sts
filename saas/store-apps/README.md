@@ -16,6 +16,14 @@ its sign-in screen goes back to the first screen. ERP opens at the ERP.
 
 **Shop and POS** open the company's own shop / POS from its company ID.
 
+**Languages.** The first screen speaks every language the apps have: English,
+Bahasa Melayu, Hindi, Bangla, Urdu, Nepali, Thai and Arabic (`door-words.js`),
+right to left for Urdu and Arabic. It follows the phone's language; 🌐 at the
+top changes it. The company's system then opens in the same language (the
+Sales App and ERP lists in `js/i18n/`), and staff can change it there in My
+Profile. A language shows in the company's own picker only once the company
+has ticked it "checked" (ERP → Settings).
+
 Not in the shared apps: push notifications (each company's own Firebase
 project would need this app registered) and background location (Play Store
 declaration). Check-in GPS while the app is open works.

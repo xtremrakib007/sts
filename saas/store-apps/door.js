@@ -13,28 +13,47 @@
 (function () {
   'use strict';
   const A = window.APP;
-  const ms = /^ms\b/i.test(navigator.language || '');
-  const T = ms ? {
-    lead: A.ms, lbl: 'ID syarikat anda', go: A.full ? 'Log masuk →' : 'Buka ' + A.name,
-    bad: 'Huruf kecil, nombor atau sengkang, 3–20 aksara, bermula dengan huruf.', off: 'Tiada sambungan internet. Sambung dan cuba lagi.',
-    help: 'Bantuan', privacy: 'Privasi', terms: 'Terma', demo: '▶ Cuba demo', demoHint: 'Belum ada akaun? Syarikat contoh dengan setiap ciri, dipadam setiap malam.', ph: 'cth. satulink',
-    lem: 'Alamat e-mel', lpw: 'Kata laluan', need: 'Masukkan e-mel dan kata laluan.',
-    none: 'Tiada syarikat dengan ID ini. Semak ID dalam mesej alu-aluan anda.', fail: 'Tidak dapat memuat turun sistem syarikat anda. Cuba lagi.',
-    old: 'Kemas kini aplikasi ini dari Play Store dahulu.', get: 'Memuat turun sistem syarikat anda (sekali sahaja)…',
-    hint: A.full ? 'Gunakan e-mel dan kata laluan yang diberi oleh syarikat anda.' : 'Ada dalam mesej alu-aluan daripada RS SMART SOLUTIONS: alamat sistem anda tanpa “-app.web.app”.',
-    find: 'Mencari syarikat anda…', notFound: 'Syarikat anda tidak ditemui untuk e-mel ini. Taip ID syarikat anda (dalam mesej alu-aluan anda).',
-    slow: 'Terlalu banyak cubaan. Tunggu sebentar dan cuba lagi.',
-  } : {
-    find: 'Finding your company…', notFound: 'We could not find your company for this email. Type your company ID (in your welcome message).',
-    slow: 'Too many tries. Wait a moment and try again.',
-    bad: 'Lower-case letters, digits or dashes, 3–20 characters, starting with a letter.', off: 'No internet connection. Connect and try again.',
-    need: 'Enter your email and password.', none: 'No company has this ID. Check the ID in your welcome message.',
-    fail: 'Could not download your company\'s system. Try again.', old: 'Update this app from the Play Store first.',
-    get: 'Downloading your company\'s system (first time only)…',
-  };
+  // The words (door-words.js): the language chosen before (🌐, or in the company's
+  // system: stfm_lang), else the phone's language, else English.
+  const W = window.DOOR_WORDS || {};
   const $ = (id) => document.getElementById(id);
-  for (const k of ['lead', 'lbl', 'go', 'hint', 'help', 'privacy', 'terms', 'demo', 'demoHint', 'lem', 'lpw']) if (T[k] && $(k)) $(k).textContent = T[k];
-  if (T.ph) $('id').placeholder = T.ph;
+  const stored = () => { try { return localStorage.getItem('stfm_lang') || ''; } catch (e) { return ''; } };
+  const phone = String(navigator.language || '').toLowerCase().slice(0, 2);
+  let lang = W[stored()] ? stored() : W[phone] ? phone : 'en';
+  let T = {};
+  /** Every word on the screen in lang; right to left for Urdu and Arabic. */
+  function words() {
+    const w = W[lang] || W.en || {};
+    T = { ...w, lead: (w.lead || {})[A.key] || A.en, go: A.full ? w.goFull : String(w.goOpen || 'Open {name}').replace('{name}', A.name), hint: A.full ? w.hintFull : w.hintId };
+    // Right to left: "Sign in →" points the other way (as in the apps).
+    if (w.dir === 'rtl' && T.go) T.go = T.go.replace(/[←→]/g, (x) => (x === '←' ? '→' : '←'));
+    const root = document.documentElement;
+    if (root) { root.lang = lang; root.dir = w.dir || 'ltr'; }
+    for (const k of ['lead', 'lbl', 'go', 'hint', 'help', 'privacy', 'terms', 'demo', 'demoHint', 'lem', 'lpw']) if (T[k] && $(k)) $(k).textContent = T[k];
+    if (T.ph && $('id')) $('id').placeholder = T.ph;
+    if (T.pwPh && $('pw')) $('pw').placeholder = T.pwPh;
+    // rssmart.org in the same language: the help centre in all of them, the legal pages in English and Malay.
+    const site = 'https://rssmart.org/';
+    if ($('help')) $('help').href = site + (lang === 'en' ? '' : lang + '/') + 'help/';
+    for (const k of ['privacy', 'terms']) if ($(k)) $(k).href = site + (lang === 'ms' ? 'ms/' : '') + k + '/';
+    const l = $('langNow'); if (l) l.textContent = w.native || lang;
+  }
+  words();
+  // 🌐 the language menu: every language, each in its own words; the company's system then opens in it.
+  const sel = $('lang');
+  if (sel && sel.appendChild) {
+    for (const [code, w] of Object.entries(W)) {
+      const o = document.createElement('option');
+      o.value = code; o.textContent = w.native; if (code === lang) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => {
+      if (!W[sel.value]) return;
+      lang = sel.value;
+      try { localStorage.setItem('stfm_lang', lang); } catch (e) { /* storage off */ }
+      words();
+    });
+  }
   const ID = /^[a-z][a-z0-9-]{2,19}$/;
   const target = (id) => {
     if (A.key === 'shop') return `https://${id}-shop.web.app/`;
@@ -69,6 +88,8 @@
       const b = await U.download({ url: new URL(m.url, base).href, version: m.version, checksum: m.checksum });
       try {
         localStorage.setItem('rs_company', id);
+        // The company's system opens in the language of this screen.
+        if (lang !== 'en' && !stored()) localStorage.setItem('stfm_lang', lang);
         if (A.key === 'erp') localStorage.setItem('rs_open', 'portal'); else localStorage.removeItem('rs_open');
         localStorage.setItem('stfm_ota_pending', 'null');
         if (login) sessionStorage.setItem('stfm_handoff', JSON.stringify({ e: login.e, p: login.p, at: Date.now() }));
