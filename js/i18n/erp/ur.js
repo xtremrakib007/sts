@@ -735,5 +735,6 @@
     "Reps' end of day saved ✓": "نمائندوں کا دن کا اختتام محفوظ ہو گیا ✓",
     "Leave empty to send it to the owner's and the Directors' mobile numbers in Staff. Up to 5.": "خالی چھوڑیں تو اسٹاف میں مالک اور ڈائریکٹرز کے موبائل نمبروں پر بھیجی جائے گی۔ زیادہ سے زیادہ 5۔",
     "👁 Preview last week's report": "👁 پچھلے ہفتے کی رپورٹ دیکھیں",
+    "Sign out and open another company?": "سائن آؤٹ کر کے دوسری کمپنی کھولیں؟",
   });
 })(typeof window !== 'undefined' ? window : globalThis);

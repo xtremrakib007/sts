@@ -2,9 +2,12 @@
 // ═══════════════ RSSMART: PLAY STORE APPS ═══════════════
 // RS SMART SOLUTIONS' own Android apps, one per product: RsSmart Sales, ERP,
 // POS and Shop (saas/store-apps/apps.json). Every customer company installs the
-// same app from the Play Store, types its company ID once, and the app opens
-// that company's own system:
-//   Sales → https://<id>-app.web.app/        ERP  → https://<id>-app.web.app/portal/
+// same app from the Play Store; each company's data stays in its own database.
+// Sales and ERP are full apps like STSB: the first screen asks company ID, email
+// and password, downloads that company's complete system once from its own
+// https://<id>-app.web.app/ota/ (the package STSB's own updates use), switches to
+// it and signs in. From then on the app opens straight to it, runs it from the
+// phone and updates it by itself; "Change company" on its sign-in screen goes back.
 //   Shop  → https://<id>-shop.web.app/       POS  → <RSPOS_APP_URL>/login?c=<id>
 // (Each company can still have its own branded app: saas-apk.yml.)
 //
@@ -31,12 +34,20 @@ function door(key, { pos = '', demo = CONF.demo } = {}) {
   const a = CONF.apps[key];
   if (!a) throw new Error(`Unknown app "${key}": ${Object.keys(CONF.apps).join(', ')}`);
   const demoId = /^[a-z][a-z0-9-]{2,19}$/.test(String(demo || '')) && key !== 'pos' ? demo : '';
-  const config = { key, name: a.name, en: a.en, ms: a.ms, pos: key === 'pos' ? pos : '', demo: demoId };
+  const config = { key, name: a.name, en: a.en, ms: a.ms, pos: key === 'pos' ? pos : '', demo: demoId, full: !!a.full };
+  // Sales and ERP: a full app like STSB, signed in here (company ID, email, password).
+  const login = a.full ? `    <label for="em" id="lem" class="lbl2">Email address</label>
+    <input id="em" type="email" inputmode="email" autocomplete="username" autocapitalize="none" placeholder="you@company.com" enterkeyhint="next">
+    <label for="pw" id="lpw" class="lbl2">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Enter your password" enterkeyhint="go">
+` : '';
   return fs.readFileSync(path.join(DIR, 'door.html'), 'utf8')
     .replace(/\{\{NAME\}\}/g, esc(a.name))
     .replace(/\{\{SHORT\}\}/g, esc(a.name.replace(/^RsSmart /, '')))
     .replace(/\{\{KEY\}\}/g, esc(key))
     .replace(/\{\{EN\}\}/g, esc(a.en))
+    .replace('{{LOGIN}}', login)
+    .replace('{{GO}}', a.full ? 'Sign in →' : esc('Open ' + a.name))
     .replace('{{DEMO}}', demoId ? '<a class="alt" href="#" id="demo">▶ Try the demo</a><p class="hint" id="demoHint">No account yet? A sample company with every feature, wiped every night.</p>' : '')
     .replace('{{CONFIG}}', JSON.stringify(config).replace(/</g, '\\u003c'));
 }
@@ -95,6 +106,9 @@ function make(key, out, env = process.env) {
     android: { allowMixedContent: false, captureInput: true, webContentsDebuggingEnabled: false },
     plugins: { SplashScreen: { launchShowDuration: 500, backgroundColor: '#ffffff', showSpinner: false, launchAutoHide: true, androidScaleType: 'CENTER_CROP' } },
   };
+  // Full apps hold the company's system on the phone and keep it up to date
+  // (the same updater as STSB; js/boot.js checks the company's own /ota/).
+  if (a.full) cap.plugins.CapacitorUpdater = { autoUpdate: false, statsUrl: '', appReadyTimeout: 15000, resetWhenUpdate: true };
   fs.writeFileSync(path.join(out, 'capacitor.config.json'), JSON.stringify(cap, null, 2) + '\n');
 
   // Android: app id, version, name; no background location (not needed: no Play Store declaration).

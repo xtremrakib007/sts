@@ -16487,6 +16487,28 @@ document.getElementById('authPwd').addEventListener('keydown', e => {
     else if (email) document.getElementById('authPwd').focus();
   })();
 
+  // RsSmart ERP (Play Store app, saas/store-apps): "Change company" goes back to
+  // the app's first screen (company ID, email, password).
+  (function () {
+    const C = window.Capacitor;
+    let co = '';
+    try { co = C && C.isNativePlatform && C.isNativePlatform() ? localStorage.getItem('rs_company') || '' : ''; } catch (e) {}
+    const pwd = document.getElementById('authPwd');
+    if (!co || !pwd || document.getElementById('rsChangeCo')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = 'rsChangeCo';
+    b.style.cssText = 'display:block;margin:14px auto 0;background:none;border:0;color:#2563eb;font-size:13px;cursor:pointer';
+    b.textContent = '↩ Change company (' + co + ')';
+    b.onclick = async () => {
+      if (!confirm('Sign out and open another company?')) return;
+      try { ['rs_company', 'rs_open', 'stfm_ota_pending'].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+      try { if (_auth && _auth.currentUser) await _auth.signOut(); } catch (e) {}
+      const U = C.Plugins && C.Plugins.CapacitorUpdater;
+      if (U) await U.reset({ toLastSuccessful: false });
+    };
+    (pwd.closest('form') || pwd.parentNode).appendChild(b);
+  })();
+
   const C = window.Capacitor;
   if (!(C && C.isNativePlatform && C.isNativePlatform())) return;
   // This page started fine: keep the app update that brought it.

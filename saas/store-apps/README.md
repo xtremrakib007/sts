@@ -1,32 +1,24 @@
-# RsSmart apps on the Play Store
+# RsSmart apps for the Play Store
 
-RS SMART SOLUTIONS' own Android apps, one per product:
+RS SMART SOLUTIONS' own Android apps: **RsSmart Sales, RsSmart ERP, RsSmart POS
+and RsSmart Shop**. One app for every company that does not want its own
+branding; each company's data stays in its own database (its own Firebase
+project), never mixed with another's. A company that wants its own name and
+logo still gets its own branded app (`saas-apk.yml`, "SaaS: Android apps").
+RsSmart's sample company (`rssmart-demo`) is the showcase in the same apps.
 
-| App | Play Store id | Opens |
-|---|---|---|
-| **RsSmart Sales** | `org.rssmart.sales` | `https://<company id>-app.web.app/` |
-| **RsSmart ERP** | `org.rssmart.erp` | `https://<company id>-app.web.app/portal/` |
-| **RsSmart POS** | `org.rssmart.pos` | `<RSPOS_APP_URL>/login?c=<company id>` |
-| **RsSmart Shop** | `org.rssmart.shop` | `https://<company id>-shop.web.app/` |
+**Sales and ERP are full apps, like STSB.** The first screen asks company ID,
+email and password. The app downloads that company's complete system once from
+`https://<id>-app.web.app/ota/` (the package STSB's own updates use), switches
+to it and signs in. From then on it opens straight to that system, runs it from
+the phone (offline too) and keeps it up to date by itself. "Change company" on
+its sign-in screen goes back to the first screen. ERP opens at the ERP.
 
-For companies that don't want their own name and logo: they install the
-RsSmart app, type their **company ID** once (it is remembered), and the app
-opens their own system: the same full Sales App, ERP, POS or shop as STSB, every
-screen and feature, with their own data. Anyone can tap **▶ Try the demo** to
-use the RsSmart demo company (every feature, sample data, wiped every night,
-with a **✨ What's inside** tour). The app has no sign-up or payment buttons:
-subscriptions are bought on rssmart.org (Play Store payment rules). The Android back button from the
-company's first screen comes back to the company ID screen (to switch company).
-The system itself is loaded live, so every update reaches the apps at once
-with no new upload. Camera, photos, GPS check-in (Sales), sharing and printing
-work. Not in these apps: push notifications and background location
-(a company's own branded app, `saas-apk.yml`, has them).
+**Shop and POS** open the company's own shop / POS from its company ID.
 
-Made by `saas/store-app.js` from the Sales App's Android project:
-`apps.json` (names, ids, version), `door.html` / `door.js` (the company ID
-screen, English and Malay), `files/` (the RsSmart launcher icons and splash,
-from `node saas/store-app.js icons`).
-
+Not in the shared apps: push notifications (each company's own Firebase
+project would need this app registered) and background location (Play Store
+declaration). Check-in GPS while the app is open works.
 ## Build
 
 GitHub → **Actions** → **RsSmart: Play Store apps** → **Run workflow** (all, or one app).

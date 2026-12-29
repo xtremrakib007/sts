@@ -5,6 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>STSB — Sairah Trading Sdn Bhd</title>
+    <script>
+        // RsSmart ERP (Play Store app, saas/store-apps): this company's system on the phone opens at the ERP.
+        try { if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && localStorage.getItem('rs_open') === 'portal' && !/\/portal\//.test(location.pathname)) location.replace('/portal/index.html'); } catch (e) {}
+    </script>
     <!-- ═══════════════════════════════════════════════════════
          SECURITY HEADERS (added improvement pass)
          ═══════════════════════════════════════════════════════ -->
