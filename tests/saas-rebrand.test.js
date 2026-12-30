@@ -139,7 +139,15 @@ test('a project without Google Analytics (no measurement ID) still rebrands, wit
 test('the short name written in two colours (ST<span>SB</span>) becomes the company\'s', () => {
   const t = R.loadTenant('rssmart');
   const list = R.swaps(sairah, t);
-  assert.equal(R.swapText('<div class="sb-brand">ST<span>SB</span></div>', list), '<div class="sb-brand">Rs<span>Smart</span></div>');
+  assert.equal(R.swapText('<div class="sb-brand">ST<span>SB</span></div>', list), '<div class="sb-brand"><b class="brand-logo-a">Rs</b><span class="brand-logo-b">Smart</span></div>');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.doesNotMatch(R.swapText(html, list), /ST<span>SB<\/span>/);
+});
+
+test('without brandStyle the short name keeps the two colours of the app (no logo classes)', () => {
+  const t = R.loadTenant('rssmart');
+  delete t.firebase.shop;
+  delete t.company.brandStyle;
+  assert.equal(R.swapText('<div class="sb-brand">ST<span>SB</span></div>', R.swaps(sairah, t)), '<div class="sb-brand">Rs<span>Smart</span></div>');
+  assert.match(fs.readFileSync(path.join(ROOT, 'app.css'), 'utf8'), /\.brand-logo-a\{color:#fff\}/);
 });

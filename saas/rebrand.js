@@ -88,7 +88,9 @@ function swaps(src, dst) {
   add(c.shortName, d.shortName, true);
   // The app's top bar and side bar write it in two colours: ST<span>SB</span>.
   const split = (x) => `${x.slice(0, 2)}<span>${x.slice(2)}</span>`;
-  add(split(c.shortName), split(d.shortName));
+  // company.brandStyle "logo": coloured like the company's logo (app.css .brand-logo-a / -b).
+  const styled = d.brandStyle === 'logo' ? `<b class="brand-logo-a">${d.shortName.slice(0, 2)}</b><span class="brand-logo-b">${d.shortName.slice(2)}</span>` : split(d.shortName);
+  add(split(c.shortName), styled);
   for (const alias of c.shortAliases || []) add(alias, d.shortName, true);
   return out.sort((x, y) => y.from.length - x.from.length);
 }
