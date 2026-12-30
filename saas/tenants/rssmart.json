@@ -28,7 +28,7 @@
   },
   "domains": {
     "root": "rssmart.org",
-    "sales": "rs-smart-official.web.app",
+    "sales": "sales.rssmart.org",
     "erp": "rs-smart-official.web.app",
     "shop": "rssmart.org",
     "customerEmail": "customer.rssmart.org"
