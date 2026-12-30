@@ -48,7 +48,16 @@ function zoneOf(hostname) {
   return parts.slice(-keep).join('.');
 }
 
-function workerSource(files, media = []) {
+/** site.json doorTo: product → address that erp./sales./shop./pos.<domain> open directly (https only). */
+function doorTargets(site = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(site.doorTo || {})) {
+    if (/^(erp|sales|shop|pos)$/.test(k) && /^https:\/\/[^\s"'<>\\]+$/.test(String(v || ''))) out[k] = String(v);
+  }
+  return out;
+}
+
+function workerSource(files, media = [], doorTo = {}) {
   const imports = files.map((f, i) => `import f${i} from "./${f.mod}";`).join('\n');
   const map = files.map((f, i) => `  ${JSON.stringify(f.rel)}: [f${i}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
   const big = media.map((f) => `  ${JSON.stringify(f.rel)}: [${JSON.stringify(f.key)}, ${JSON.stringify(TYPES[f.ext] || 'application/octet-stream')}]`).join(',\n');
@@ -61,6 +70,8 @@ ${map}
 const MEDIA = {
 ${big}
 };
+// erp./sales./shop./pos.<domain> that open RS SMART SOLUTIONS' own system (site.json doorTo).
+const DOOR_TO = ${JSON.stringify(doorTargets({ doorTo }))};
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -89,6 +100,7 @@ export default {
     if (url.hostname.startsWith('www.')) { url.hostname = url.hostname.slice(4); return Response.redirect(url.toString(), 301); }
     // erp., sales., shop. and pos.<domain>: the official door page for that product (build.js door()).
     const door = /^(erp|sales|shop|pos)\\./.exec(url.hostname);
+    if (door && DOOR_TO[door[1]]) return Response.redirect(DOOR_TO[door[1]], 302);
     if (door && (url.pathname === '/' || url.pathname === '/ms/')) url.pathname = url.pathname + 'go/' + door[1] + '/';
     const api = await handleApi(request, env, ctx);
     if (api) return api;
@@ -202,7 +214,7 @@ async function deploy() {
   const metadata = { main_module: 'worker.js', compatibility_date: '2025-01-01', bindings, keep_bindings: ['secret_text'] };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('worker.js', new Blob([workerSource(files, media)], { type: 'application/javascript+module' }), 'worker.js');
+  form.append('worker.js', new Blob([workerSource(files, media, JSON.parse(fs.readFileSync(path.join(__dirname, 'site.json'), 'utf8')).doorTo)], { type: 'application/javascript+module' }), 'worker.js');
   form.append('api.js', new Blob([fs.readFileSync(path.join(__dirname, 'worker', 'api.js'))], { type: 'application/javascript+module' }), 'api.js');
   for (const f of files) {
     form.append(f.mod, new Blob([f.buf], { type: TEXT.has(f.ext) ? 'text/plain' : 'application/octet-stream' }), f.mod);
@@ -235,4 +247,4 @@ async function deploy() {
 }
 
 if (require.main === module) deploy().then((r) => console.log('✔ Online:', JSON.stringify(r, null, 2))).catch((e) => { console.error('✖', e.message); process.exit(1); });
-module.exports = { deploy, workerSource, zoneOf };
+module.exports = { deploy, workerSource, zoneOf, doorTargets };

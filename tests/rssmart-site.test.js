@@ -672,3 +672,22 @@ test('local prices: each language page in its own currency, a currency switch on
   assert.match(js, /RS_MONEY[^]*localStorage\.setItem\('rs-cur'/, 'the switch remembers the choice');
   assert.match(fs.readFileSync(path.join(__dirname, '../rssmart-site/src/signup.js'), 'utf8'), /qs\.get\('c'\)/, 'sign-up reads ?c=');
 });
+
+test('doorTo: erp.<domain> opens RS SMART SOLUTIONS\' own ERP; other doors stay; only https addresses', async () => {
+  const { workerSource, doorTargets } = require('../rssmart-site/deploy-cloudflare.js');
+  assert.deepEqual(doorTargets({ doorTo: { erp: 'https://sales.rssmart.org/portal/', shop: 'javascript:alert(1)', x: 'https://a.b', pos: 'http://a.b' } }), { erp: 'https://sales.rssmart.org/portal/' });
+  assert.deepEqual(doorTargets({}), {});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'rssmart-site', 'site.json'), 'utf8')).doorTo, { erp: 'https://sales.rssmart.org/portal/' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-door-'));
+  const files = [{ rel: '/go/sales/index.html', ext: '.html', mod: 'f0.txt', body: 'sales door' }, { rel: '/index.html', ext: '.html', mod: 'f1.txt', body: 'home' }];
+  let src = workerSource(files, [], { erp: 'https://sales.rssmart.org/portal/' });
+  for (const f of files) { src = src.replace(`"./${f.mod}"`, `"./${f.mod}.mjs"`); fs.writeFileSync(path.join(dir, `${f.mod}.mjs`), `export default ${JSON.stringify(f.body)};`); }
+  fs.writeFileSync(path.join(dir, 'worker.mjs'), src.replace('"./api.js"', '"./api.mjs"'));
+  fs.writeFileSync(path.join(dir, 'api.mjs'), 'export async function handleApi() { return null; }');
+  const worker = (await import(path.join(dir, 'worker.mjs'))).default;
+  let r = await worker.fetch(new Request('https://erp.rssmart.org/'), {}, {});
+  assert.equal(r.status, 302); assert.equal(r.headers.get('Location'), 'https://sales.rssmart.org/portal/');
+  r = await worker.fetch(new Request('https://sales.rssmart.org/'), {}, {});
+  assert.equal(r.status, 200); assert.equal(await r.text(), 'sales door');
+  assert.equal(await (await worker.fetch(new Request('https://rssmart.org/'), {}, {})).text(), 'home');
+});
