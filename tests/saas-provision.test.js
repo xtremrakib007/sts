@@ -422,3 +422,10 @@ test('deploy: a company\'s own sales/ERP address is added to its hosting site (n
   const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
   assert.equal(t.domains.sales, 'sales.rssmart.org', 'RsSmart\'s own Sales App is at sales.rssmart.org');
 });
+
+test('deploy workflows sign gcloud in (custom domains, plan and RsPOS link use its token)', () => {
+  for (const f of ['saas-deploy.yml', 'saas-deploy-all.yml']) {
+    const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
+    assert.match(yml, /gcloud auth activate-service-account --key-file="\$RUNNER_TEMP\/sa\.json"/, f);
+  }
+});
