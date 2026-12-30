@@ -472,3 +472,9 @@
 .sg-act{flex-shrink:0;align-self:center}
 .sg-tick{display:inline-flex;width:24px;height:24px;border-radius:50%;align-items:center;justify-content:center;background:rgba(34,197,94,.15);color:var(--grn,#22c55e);font-weight:800}
 .sg-link{background:none;border:0;padding:0;color:var(--acc,#22c55e);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+
+/* A company's short name coloured like its logo (saas/rebrand.js, company.brandStyle "logo"):
+   white with a dark-blue outline, then green, both slanted. */
+.brand-logo-a,.brand-logo-b{font-style:italic;font-weight:900;text-shadow:-1px -1px 0 #0b2a6b,1px -1px 0 #0b2a6b,-1px 1px 0 #0b2a6b,1px 1px 0 #0b2a6b,0 2px 3px rgba(11,42,107,.35)}
+.brand-logo-a{color:#fff}
+.brand-name .brand-logo-b,.sb-brand .brand-logo-b{color:#6ad21c}
