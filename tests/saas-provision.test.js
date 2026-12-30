@@ -366,3 +366,28 @@ test('adding Firebase: when firebase-tools hides why, the Firebase API says why 
   assert.throws(() => addFirebase(fake([{ name: 'operations/2' }, { name: 'operations/2', done: true, error: { code: 7, message: 'denied' } }]).run, 'x-app'), /could not be added to x-app: 7 denied/);
   assert.throws(() => addFirebase(fake([{ name: 'operations/3' }]).run, 'x-app', { tries: 2 }), /still being added/);
 });
+
+test('provision: a project that already has billing (linked by hand) keeps it', () => {
+  cleanup();
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'sales' });
+  try {
+    const { run: base, calls } = fakeCloud({ exists: true });
+    const run = (cmd, args, o) => ([cmd, ...args].join(' ').includes('billing projects describe') ? (calls.push('billing projects describe'), 'True') : base(cmd, args, o));
+    const logs = [];
+    P.provision(ID, { run, billing: 'FULL-ACCOUNT', log: (m) => logs.push(m) });
+    assert.ok(!calls.some((c) => c.includes('billing projects link')), 'not linked again');
+    assert.ok(logs.some((m) => /already has billing: kept/.test(m)));
+    // without billing: linked as before
+    const fresh = fakeCloud({ exists: true });
+    P.provision(ID, { run: fresh.run, billing: 'B', log: () => {} });
+    assert.ok(fresh.calls.some((c) => c.includes('billing projects link') && c.includes('--billing-account=B')));
+  } finally { cleanup(); }
+});
+
+test('RS SMART SOLUTIONS\' own company: its project rs-smart-official, no shop project yet', () => {
+  const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
+  assert.equal(t.company.legalName, 'RS SMART SOLUTIONS');
+  assert.equal(t.firebase.app.projectId, 'rs-smart-official');
+  assert.ok(!t.products.includes('shop') && !t.firebase.shop, 'shop later, when Google allows another project');
+  assert.equal(t.contact.email, 'info@rssmart.org');
+});
