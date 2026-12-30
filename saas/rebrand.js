@@ -86,6 +86,9 @@ function swaps(src, dst) {
   for (const old of src.android.oldAppIds || []) add(old, dst.android.appId);
   add(c.nameWord, d.nameWord, true);
   add(c.shortName, d.shortName, true);
+  // The app's top bar and side bar write it in two colours: ST<span>SB</span>.
+  const split = (x) => `${x.slice(0, 2)}<span>${x.slice(2)}</span>`;
+  add(split(c.shortName), split(d.shortName));
   for (const alias of c.shortAliases || []) add(alias, d.shortName, true);
   return out.sort((x, y) => y.from.length - x.from.length);
 }

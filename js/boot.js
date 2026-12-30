@@ -79,7 +79,7 @@ async function bootApp() {
     appEl.style.display='flex';
 
     document.getElementById('sbName').textContent = CU.name;
-    document.getElementById('sbAva').textContent = CU.name[0].toUpperCase();
+    document.getElementById('sbAva').textContent = String(CU.name || CU.email || '?').trim().charAt(0).toUpperCase() || '?';
     setupNavForRole();
     startClock();
     initDateDefaults();
