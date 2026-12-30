@@ -23,7 +23,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { makeRunner, validId, hasShop } = require('./provision.js');
+const { makeRunner, validId, hasShop, rest } = require('./provision.js');
 const { rebrand, loadTenant } = require('./rebrand.js');
 
 const FIREBASE = ['npx', '--yes', 'firebase-tools@13.29.1'];
@@ -176,6 +176,13 @@ function corsStep(bucket, root, run) {
   return run('bash', ['-c', `${env}gcloud storage buckets update gs://${bucket} --cors-file=${JSON.stringify(path.join(root, 'storage-cors.json'))} --quiet`], { stream: true, allowFail: true });
 }
 
+/** The company's own sales/ERP addresses that are not Firebase's own (*.web.app, *.firebaseapp.com). */
+function customDomains(t) {
+  const d = t.domains || {};
+  return [...new Set([d.sales, d.erp].map((h) => String(h || '').toLowerCase().trim()))]
+    .filter((h) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) && !/\.(web\.app|firebaseapp\.com)$/.test(h));
+}
+
 function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfreshmart"), out = path.join(__dirname, "..", "..", "build"), dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), root = ROOT } = {}) {
   if (!validId(id) && id !== 'sairah') throw new Error(`Not a company id: "${id}"`);
   if (only && !['app', 'shop', 'hosting', 'backend'].includes(only)) throw new Error('--only is app, shop, hosting or backend');
@@ -261,6 +268,15 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
         if (!ok) stillFailed.push(step.batch);
       }
     }
+    // The company's own addresses (e.g. sales.rssmart.org) on its hosting site:
+    // Firebase checks the DNS records and issues the certificate by itself.
+    if (!sairah && parts.includes('hosting')) {
+      for (const host of customDomains(t)) {
+        const r = rest(run, 'POST', `https://firebasehosting.googleapis.com/v1beta1/projects/${pid}/sites/${pid}/customDomains?customDomainId=${host}`, {});
+        log(r === false ? `• ${host}: already on ${pid}, or Firebase refused it (Firebase console → Hosting)` : `✔ ${host} added to ${pid}`);
+        log(`  DNS for ${host}: A 199.36.158.100 and TXT "hosting-site=${pid}" (no proxy)`);
+      }
+    }
     // Staff Chat downloads encrypted files in the browser, which the bucket
     // allows only with a CORS setting (storage-cors.json: GET, any site; the
     // Storage rules still decide who may read).
@@ -293,7 +309,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, RULES_DEBUG, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
+module.exports = { deploy, customDomains, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, RULES_DEBUG, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

@@ -313,7 +313,7 @@ async function fetchBrand(id, base, { fetchFn = globalThis.fetch, log = console.
   return { color: t.company.color || '', logo, region: regionOf(t) };
 }
 
-module.exports = { addFirebase, parentArgs, newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
+module.exports = { rest, addFirebase, parentArgs, newTenant, provision, setupProject, makeRunner, validId, APIS, hasShop, fetchBrand, REGIONS, regionFor, regionOf };
 
 // ───────── Command line ─────────
 if (require.main === module) {

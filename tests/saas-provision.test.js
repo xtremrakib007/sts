@@ -412,3 +412,13 @@ test('provision: the storage bucket is asked of Firebase first (gcloud may not m
     assert.ok(!calls.some((c) => c.includes('buckets create')), 'no gcloud create once Firebase made it');
   } finally { cleanup(); }
 });
+
+test('deploy: a company\'s own sales/ERP address is added to its hosting site (not *.web.app)', () => {
+  const D = require('../saas/deploy.js');
+  assert.deepEqual(D.customDomains({ domains: { sales: 'sales.rssmart.org', erp: 'rs-smart-official.web.app' } }), ['sales.rssmart.org']);
+  assert.deepEqual(D.customDomains({ domains: { sales: 'Sales.X.com', erp: 'sales.x.com' } }), ['sales.x.com'], 'once');
+  assert.deepEqual(D.customDomains({ domains: { sales: 'a-app.firebaseapp.com', erp: 'bad host; rm' } }), []);
+  assert.equal(P.validId('rssmart'), true);
+  const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
+  assert.equal(t.domains.sales, 'sales.rssmart.org', 'RsSmart\'s own Sales App is at sales.rssmart.org');
+});
