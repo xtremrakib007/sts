@@ -111,7 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' "$RUNNER_TEMP/app/android/app/build.gradle")
-          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null)
+          files=$(ls "$RUNNER_TEMP"/*.apk "$RUNNER_TEMP"/*.aab 2>/dev/null || true)  # no .aab without the signing key
           gh release create "apk-$ID-v$version-${{ github.run_number }}" $files \
             --title "$ID $version (run ${{ github.run_number }})" \
             --notes "Android app for $ID, built from ${GITHUB_SHA::7}. Install over the existing app; later code updates arrive over the air." \
