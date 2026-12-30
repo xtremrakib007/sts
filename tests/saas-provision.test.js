@@ -391,3 +391,22 @@ test('RS SMART SOLUTIONS\' own company: its project rs-smart-official, no shop p
   assert.ok(!t.products.includes('shop') && !t.firebase.shop, 'shop later, when Google allows another project');
   assert.equal(t.contact.email, 'info@rssmart.org');
 });
+
+test('provision: the storage bucket is asked of Firebase first (gcloud may not make *.firebasestorage.app)', () => {
+  cleanup();
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'sales' });
+  try {
+    let made = false;
+    const { run: base, calls } = fakeCloud();
+    const run = (cmd, args, o) => {
+      const line = [cmd, ...args].join(' ');
+      if (line.includes('/defaultBucket')) { calls.push(line); made = true; return '{}'; }
+      if (line.includes('buckets describe') && made) { calls.push(line); return 'yes'; }
+      return base(cmd, args, o);
+    };
+    P.provision(ID, { run, billing: 'B', log: () => {} });
+    const pid = `${ID}-app`;
+    assert.ok(calls.some((c) => c.includes(`firebasestorage.googleapis.com/v1alpha/projects/${pid}/defaultBucket`) && c.includes('"location":"asia-southeast1"')));
+    assert.ok(!calls.some((c) => c.includes('buckets create')), 'no gcloud create once Firebase made it');
+  } finally { cleanup(); }
+});
