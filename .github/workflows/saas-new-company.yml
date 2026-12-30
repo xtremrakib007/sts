@@ -57,6 +57,9 @@ on:
       rspos:
         description: RsPOS shop bought with the plan, "<shop id>:<username>" (set by sign-up; optional)
         required: false
+      only:
+        description: Set up only one project — app or shop (e.g. the shop first); empty = both
+        required: false
 
 permissions:
   contents: write
@@ -135,7 +138,9 @@ jobs:
           SAAS_ORG: ${{ vars.SAAS_ORG }}
           SAAS_FOLDER: ${{ vars.SAAS_FOLDER }}
           ID: ${{ inputs.id }}
-        run: node saas/provision.js "$ID"
+          ONLY: ${{ inputs.only }}
+        run: |
+          case "$ONLY" in app|shop) node saas/provision.js "$ID" --only "$ONLY" ;; "") node saas/provision.js "$ID" ;; *) echo "::error::only is app, shop or empty"; exit 1 ;; esac
 
       - name: Pull request with the profile
         env:

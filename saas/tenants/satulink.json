@@ -7,14 +7,15 @@
     "nameWord": "Satulink",
     "shortName": "SLS",
     "shortAliases": [],
-    "shopName": "MYMART",
+    "shopName": "MYMart",
     "color": "#263a96",
     "region": "Pahang",
     "place": "Cameron Highlands, Pahang",
     "address": "2(KT.1), Taman Pinggiran Terla, Kuala Terla, 39010 Cameron Highlands, Pahang, Malaysia",
     "regNo": "202501040146 (1641555-U)",
     "tagline": "One Connection Every Solution",
-    "accent": "#f5b400"
+    "accent": "#f5b400",
+    "mapUrl": "https://www.google.com/maps/search/?api=1&query=2%28KT.1%29%2C%20Taman%20Pinggiran%20Terla%2C%20Kuala%20Terla%2C%2039010%20Cameron%20Highlands%2C%20Pahang%2C%20Malaysia"
   },
   "android": {
     "appId": "com.satulink.sales",
@@ -25,7 +26,7 @@
       "projectId": "satulink-app"
     },
     "shop": {
-      "projectId": "satulink-shop"
+      "projectId": "mymart-satulink"
     }
   },
   "domains": {
@@ -51,7 +52,7 @@
     "name": "SATULINK SOLUTIONS SDN. BHD.",
     "branchName": "",
     "address": "2(KT.1), Taman Pinggiran Terla, Kuala Terla, 39010 Cameron Highlands, Pahang, Malaysia",
-    "phone": "016-213 3426",
+    "phone": "011-3388 5282",
     "email": "info@satulinksolutions.my",
     "chequePayee": "SATULINK SOLUTIONS SDN. BHD.",
     "bankAcc": "",

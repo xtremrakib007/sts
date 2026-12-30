@@ -266,7 +266,8 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
 }
 
 /** Set up both projects and save their settings in the company's profile. */
-function provision(id, { dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), billing = process.env.SAAS_BILLING_ACCOUNT, save = true } = {}) {
+function provision(id, { only, dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), billing = process.env.SAAS_BILLING_ACCOUNT, save = true } = {}) {
+  if (only && !['app', 'shop'].includes(only)) throw new Error('--only is app or shop');
   if (!validId(id) && id !== 'sairah') throw new Error(`Not a company id: "${id}"`);
   const f = path.join(TENANTS, `${id}.json`);
   if (!fs.existsSync(f)) throw new Error(`No company profile: saas/tenants/${id}.json (make it with: node saas/provision.js new ${id} --name … --short …)`);
@@ -274,10 +275,14 @@ function provision(id, { dryRun = false, log = console.log, run = makeRunner({ d
   if (!billing && !dryRun) throw new Error('Set SAAS_BILLING_ACCOUNT to the billing account id (e.g. 0X0X0X-0X0X0X-0X0X0X)');
   const t = JSON.parse(fs.readFileSync(f, 'utf8'));
   // The website's project only when the company bought the website.
-  for (const kind of hasShop(t) ? ['app', 'shop'] : ['app']) {
+  // --only: one of the two (e.g. the shop first, while Google has no room for the app's project yet).
+  if (only === 'shop' && !hasShop(t)) throw new Error(`${id} has no website in its plan (add "shop" to its modules first)`);
+  for (const kind of only ? [only] : hasShop(t) ? ['app', 'shop'] : ['app']) {
     t.firebase[kind] = { ...t.firebase[kind], ...setupProject(t, kind, run, { billing: billing || 'BILLING_ACCOUNT', log }) };
   }
-  if (t.status === 'setup') t.status = 'ready';
+  // Ready (deployed on every merge) once every project it needs is set up.
+  const made = (kind) => ['projectId', 'apiKey', 'webAppId', 'messagingSenderId'].every((k) => (t.firebase[kind] || {})[k]);
+  if (t.status === 'setup' && made('app') && (!hasShop(t) || made('shop'))) t.status = 'ready';
   if (save && !dryRun) fs.writeFileSync(f, JSON.stringify(t, null, 2) + '\n');
   log(dryRun ? '\n(dry run: nothing was created)' : `\n✔ ${id}: ${hasShop(t) ? 'both projects are' : 'its project is'} ready — saas/tenants/${id}.json has their settings. Next: node saas/deploy.js ${id}`);
   return t;
@@ -335,9 +340,9 @@ if (require.main === module) {
       const t = newTenant(pos[1], opts);
       console.log(`✔ saas/tenants/${t.id}.json written. Check it (domains, app id, country), add pictures in saas/tenants/${t.id}/files/ (node saas/icons.js ${t.id}), then: node saas/provision.js ${t.id}`);
     } else if (pos[0]) {
-      provision(pos[0], { dryRun: !!opts.dryRun });
+      provision(pos[0], { only: typeof opts.only === 'string' ? opts.only : undefined, dryRun: !!opts.dryRun });
     } else {
-      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--shop-name "MYMART"] [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--phone 012-345 6789] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--dry-run]');
+      console.log('Usage:\n  node saas/provision.js new <id> --name "Company Sdn Bhd" --short ABC --country MY [--shop-name "MYMART"] [--app-id com.x.sales] [--domain x.com] [--plan starter|pro|business|sales+erp+whatsapp[:staff]] [--color #16a34a] [--region europe-west1] [--language ms] [--email a@x.com] [--phone 012-345 6789] [--due YYYY-MM-DD] [--pay-url https://…] [--rspos <shop id>[:<username>]]\n  node saas/provision.js <id> [--only app|shop] [--dry-run]');
     }
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

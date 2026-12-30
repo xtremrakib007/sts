@@ -53,6 +53,30 @@ test('a new company profile: valid id, names, domains, country, projects', () =>
   } finally { cleanup(); }
 });
 
+test('provision --only shop: the shop project alone; the company stays in set-up until its app project is made', () => {
+  cleanup();
+  P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'business' });
+  try {
+    const { run, calls } = fakeCloud();
+    P.provision(ID, { only: 'shop', run, billing: 'B', log: () => {} });
+    assert.ok(calls.some((c) => c.includes(`projects create ${ID}-shop`)));
+    assert.ok(!calls.some((c) => c.includes(`${ID}-app`)), 'the app project is left alone');
+    const saved = JSON.parse(fs.readFileSync(path.join(TENANTS, `${ID}.json`), 'utf8'));
+    assert.equal(saved.firebase.shop.webAppId, `1:111:web:${ID}-shop`);
+    assert.equal(saved.status, 'setup', 'not deployed on merges yet');
+    assert.throws(() => P.provision(ID, { only: 'pos', run, billing: 'B', log: () => {} }), /--only is app or shop/);
+  } finally { cleanup(); }
+});
+
+test('SatuLink\'s shop is MYMart, in the project mymart-satulink', () => {
+  const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'satulink.json'), 'utf8'));
+  assert.equal(t.firebase.shop.projectId, 'mymart-satulink');
+  assert.equal(t.company.shopName, 'MYMart', 'as on its flyer');
+  assert.match(t.company.address, /39010 Cameron Highlands/);
+  assert.match(t.company.mapUrl, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=.*Cameron%20Highlands/);
+  for (const f of ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) assert.ok(fs.existsSync(path.join(TENANTS, 'satulink', 'shop-files', 'public', f)), `the shop's ${f}: SatuLink's logo`);
+});
+
 test('provision: both projects set up in order, settings saved; a second run creates nothing', () => {
   cleanup();
   P.newTenant(ID, { name: 'Rahman Traders Ltd', short: 'RTL', country: 'BD', plan: 'business' });
