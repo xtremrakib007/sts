@@ -49,7 +49,9 @@ function swaps(src, dst) {
     if (from.includes('.')) out.push({ from: from.replace(/\./g, '\\.'), to: to.replace(/\./g, '\\.'), word });
   };
   const a = src.firebase.app, b = dst.firebase.app;
-  for (const k of ['webAppId', 'androidAppId', 'measurementId', 'apiKey', 'androidApiKey', 'storageBucket', 'authDomain']) add(a[k], b[k]);
+  for (const k of ['webAppId', 'androidAppId', 'apiKey', 'androidApiKey', 'storageBucket', 'authDomain']) add(a[k], b[k]);
+  // A project made without Google Analytics has no measurement ID: a stand-in, as the demo has.
+  add(a.measurementId, b.measurementId || 'G-NONE000000');
   add(`${a.projectId}.web.app`, `${b.projectId}.web.app`);
   add(`${a.projectId}.firebaseapp.com`, `${b.projectId}.firebaseapp.com`);
   add(a.messagingSenderId, b.messagingSenderId);
@@ -71,9 +73,11 @@ function swaps(src, dst) {
     add(c[k].toUpperCase(), d[k].toUpperCase());
   }
   // Where the company is: "Perak, Malaysia" on the shop's pages, "in Perak".
+  // A company that gave no place (most sign-ups) is shown by its country.
   if (c.place) {
-    add(c.place, d.place);
-    for (const f of ['in %s', ', %s:', 'closest to %s']) add(f.replace('%s', c.region), f.replace('%s', d.region));
+    const country = Countries.make((dst.locale || {}).country || 'MY').name;
+    add(c.place, d.place || country);
+    for (const f of ['in %s', ', %s:', 'closest to %s']) add(f.replace('%s', c.region), f.replace('%s', d.region || country));
   }
   // "STSB Trading Sdn Bhd" (the ERP sign-in screen) is the legal name, not short name + "Trading".
   if (dst.id !== src.id) add(`${c.shortName} Trading Sdn Bhd`, d.legalName);

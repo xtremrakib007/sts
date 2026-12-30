@@ -123,3 +123,15 @@ test("the shop's address and map link: Sairah's own, another company's or none",
   assert.match(R.setCompany('src/lib/company.ts', jobs, { company: { careersUrl: 'https://jobs.example.com' } }), /CAREERS_URL = "https:\/\/jobs\.example\.com";/);
   assert.ok(R.leftovers('Our address: ' + sairah.company.address, sairah, 'x.tsx', R.loadTenant('demo')).length, 'never left in another copy');
 });
+
+test('a project without Google Analytics (no measurement ID) still rebrands, with a stand-in', () => {
+  const t = R.loadTenant('rssmart');
+  assert.ok(!t.firebase.app.measurementId, 'rssmart was made without Analytics');
+  const list = R.swaps(sairah, t);
+  const m = list.find((w) => w.from === sairah.firebase.app.measurementId);
+  assert.equal(m.to, 'G-NONE000000');
+  assert.equal(R.swaps(sairah, demo).find((w) => w.from === sairah.firebase.app.measurementId).to, demo.firebase.app.measurementId, 'a real ID is used when there is one');
+  assert.ok(!t.company.place, 'rssmart gave no place');
+  assert.equal(list.find((w) => w.from === sairah.company.place).to, 'Malaysia', 'no place: the country');
+  assert.equal(list.find((w) => w.from === `in ${sairah.company.region}`).to, 'in Malaysia');
+});
