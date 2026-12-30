@@ -1,6 +1,6 @@
 {
   "id": "rssmart",
-  "status": "setup",
+  "status": "ready",
   "company": {
     "legalName": "RS SMART SOLUTIONS",
     "name": "RS SMART SOLUTIONS",
@@ -15,7 +15,15 @@
   },
   "firebase": {
     "app": {
-      "projectId": "rs-smart-official"
+      "projectId": "rs-smart-official",
+      "projectNumber": "140102679478",
+      "apiKey": "AIzaSyDGnZEs0pC41kj14BV8YOv0T2n2VC1WfvE",
+      "authDomain": "rs-smart-official.firebaseapp.com",
+      "storageBucket": "rs-smart-official.firebasestorage.app",
+      "messagingSenderId": "140102679478",
+      "webAppId": "1:140102679478:web:753866ad6bd74b8f4c5f17",
+      "androidAppId": "1:140102679478:android:5b7e067ddd7093454c5f17",
+      "androidApiKey": "AIzaSyDpyqwEWu-uzAhQ9jUZJW_V_yNJ86XwIcc"
     }
   },
   "domains": {
