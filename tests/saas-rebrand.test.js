@@ -135,3 +135,11 @@ test('a project without Google Analytics (no measurement ID) still rebrands, wit
   assert.equal(list.find((w) => w.from === sairah.company.place).to, 'Malaysia', 'no place: the country');
   assert.equal(list.find((w) => w.from === `in ${sairah.company.region}`).to, 'in Malaysia');
 });
+
+test('the short name written in two colours (ST<span>SB</span>) becomes the company\'s', () => {
+  const t = R.loadTenant('rssmart');
+  const list = R.swaps(sairah, t);
+  assert.equal(R.swapText('<div class="sb-brand">ST<span>SB</span></div>', list), '<div class="sb-brand">RS<span>S</span></div>');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.doesNotMatch(R.swapText(html, list), /ST<span>SB<\/span>/);
+});
