@@ -230,8 +230,12 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
     { signIn: { email: { enabled: true, passwordRequired: true } } });
   step('Storage');
   const bucket = `${pid}.firebasestorage.app`;
-  if (!run('gcloud', ['storage', 'buckets', 'describe', `gs://${bucket}`, `--project=${pid}`, '--format=value(name)'], { allowFail: true })) {
-    run('gcloud', ['storage', 'buckets', 'create', `gs://${bucket}`, `--location=${regionOf(t)}`, `--project=${pid}`, '--uniform-bucket-level-access']);
+  const hasBucket = () => run('gcloud', ['storage', 'buckets', 'describe', `gs://${bucket}`, `--project=${pid}`, '--format=value(name)'], { allowFail: true });
+  if (!hasBucket()) {
+    // Only Firebase may make a <project>.firebasestorage.app bucket (Google refuses
+    // gcloud: "another user owns the domain"): ask Firebase for the default bucket.
+    rest(run, 'POST', `https://firebasestorage.googleapis.com/v1alpha/projects/${pid}/defaultBucket`, { location: regionOf(t), storageClass: 'REGIONAL' });
+    if (!hasBucket()) run('gcloud', ['storage', 'buckets', 'create', `gs://${bucket}`, `--location=${regionOf(t)}`, `--project=${pid}`, '--uniform-bucket-level-access']);
   }
   rest(run, 'POST', `https://firebasestorage.googleapis.com/v1beta/projects/${pid}/buckets/${bucket}:addFirebase`, {});
 
