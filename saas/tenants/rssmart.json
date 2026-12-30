@@ -5,13 +5,13 @@
     "legalName": "RS SMART SOLUTIONS",
     "name": "RS SMART SOLUTIONS",
     "nameWord": "RS",
-    "shortName": "RSS",
+    "shortName": "RsSmart",
     "shortAliases": [],
     "shopName": "RsSmart"
   },
   "android": {
     "appId": "org.rssmart.team",
-    "appName": "RSS"
+    "appName": "RsSmart"
   },
   "firebase": {
     "app": {
