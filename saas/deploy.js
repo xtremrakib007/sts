@@ -177,10 +177,22 @@ function corsStep(bucket, root, run) {
 }
 
 /** The company's own sales/ERP addresses that are not Firebase's own (*.web.app, *.firebaseapp.com). */
+const ownHost = (h) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) && !/\.(web\.app|firebaseapp\.com)$/.test(h);
 function customDomains(t) {
   const d = t.domains || {};
-  return [...new Set([d.sales, d.erp].map((h) => String(h || '').toLowerCase().trim()))]
-    .filter((h) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) && !/\.(web\.app|firebaseapp\.com)$/.test(h));
+  return [...new Set([d.sales, d.erp].map((h) => String(h || '').toLowerCase().trim()))].filter(ownHost);
+}
+/** The shop's own address, when it is not the company's main website (the root domain stays where it is). */
+function shopDomain(t) {
+  const d = t.domains || {};
+  const h = String(d.shop || '').toLowerCase().trim();
+  return ownHost(h) && h !== String(d.root || '').toLowerCase().trim() && !customDomains(t).includes(h) ? h : '';
+}
+/** Ask Firebase Hosting to serve host on project pid; it checks the DNS records and issues the certificate itself. */
+function addDomain(run, log, pid, host) {
+  const r = rest(run, 'POST', `https://firebasehosting.googleapis.com/v1beta1/projects/${pid}/sites/${pid}/customDomains?customDomainId=${host}`, {});
+  log(r === false ? `• ${host}: already on ${pid}, or Firebase refused it (Firebase console → Hosting)` : `✔ ${host} added to ${pid}`);
+  log(`  DNS for ${host}: A 199.36.158.100 and TXT "hosting-site=${pid}" (no proxy)`);
 }
 
 function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfreshmart"), out = path.join(__dirname, "..", "..", "build"), dryRun = false, log = console.log, run = makeRunner({ dryRun, log }), root = ROOT } = {}) {
@@ -271,11 +283,7 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     // The company's own addresses (e.g. sales.rssmart.org) on its hosting site:
     // Firebase checks the DNS records and issues the certificate by itself.
     if (!sairah && parts.includes('hosting')) {
-      for (const host of customDomains(t)) {
-        const r = rest(run, 'POST', `https://firebasehosting.googleapis.com/v1beta1/projects/${pid}/sites/${pid}/customDomains?customDomainId=${host}`, {});
-        log(r === false ? `• ${host}: already on ${pid}, or Firebase refused it (Firebase console → Hosting)` : `✔ ${host} added to ${pid}`);
-        log(`  DNS for ${host}: A 199.36.158.100 and TXT "hosting-site=${pid}" (no proxy)`);
-      }
+      for (const host of customDomains(t)) addDomain(run, log, pid, host);
     }
     // Staff Chat downloads encrypted files in the browser, which the bucket
     // allows only with a CORS setting (storage-cors.json: GET, any site; the
@@ -303,13 +311,15 @@ function deploy(id, { only, shopRepo = path.join(__dirname, "..", "..", "stfresh
     } else log(`  $ node saas/rebrand.js ${id} ${dir} ${shopRepo}`);
     sh('npm ci && npm ci --prefix functions && npx next build', dir, shopEnv(t));
     fb(['deploy', '--only', 'hosting,functions,firestore,storage', '--project', t.firebase.shop.projectId, '--non-interactive'], dir);
+    const shopHost = shopDomain(t);
+    if (shopHost) addDomain(run, log, t.firebase.shop.projectId, shopHost);
   }
   if (dryRun) log('\n(dry run: nothing was deployed)');
   else if (sairah) log(`\n✔ Sairah deployed (${t.firebase.app.projectId})`);
   else log(`\n✔ ${id} deployed:\n  Sales App  https://${t.firebase.app.projectId}.web.app\n  ERP        https://${t.firebase.app.projectId}.web.app/portal${kinds.includes('shop') ? `\n  Shop       https://${t.firebase.shop.projectId}.web.app` : ''}\nThe first person to open the Sales App sets up the owner account. Custom domains (${t.domains.sales}, ${t.domains.erp}, ${t.domains.shop}): Firebase console → Hosting → Add custom domain.`);
 }
 
-module.exports = { deploy, customDomains, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, RULES_DEBUG, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
+module.exports = { deploy, customDomains, shopDomain, shopEnv, missing, appSteps, backendTargets, backendBatches, retryChunks, mergeIndexes, RULES_DEBUG, liveIndexes, FUNCTION_BATCH, BATCH_PAUSE_SECONDS, RETRY_PAUSE_SECONDS, RETRY_CHUNK };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

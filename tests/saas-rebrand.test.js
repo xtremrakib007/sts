@@ -126,6 +126,7 @@ test("the shop's address and map link: Sairah's own, another company's or none",
 
 test('a project without Google Analytics (no measurement ID) still rebrands, with a stand-in', () => {
   const t = R.loadTenant('rssmart');
+  delete t.firebase.shop; // the Sales App and ERP only (its shop project is set up on its own)
   assert.ok(!t.firebase.app.measurementId, 'rssmart was made without Analytics');
   const list = R.swaps(sairah, t);
   const m = list.find((w) => w.from === sairah.firebase.app.measurementId);
@@ -138,6 +139,7 @@ test('a project without Google Analytics (no measurement ID) still rebrands, wit
 
 test('the short name written in two colours (ST<span>SB</span>) becomes the company\'s', () => {
   const t = R.loadTenant('rssmart');
+  delete t.firebase.shop; // the Sales App and ERP only
   const list = R.swaps(sairah, t);
   assert.equal(R.swapText('<div class="sb-brand">ST<span>SB</span></div>', list), '<div class="sb-brand">RS<span>S</span></div>');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

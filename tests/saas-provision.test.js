@@ -386,11 +386,11 @@ test('provision: a project that already has billing (linked by hand) keeps it', 
   } finally { cleanup(); }
 });
 
-test('RS SMART SOLUTIONS\' own company: its project rs-smart-official, no shop project yet', () => {
+test('RS SMART SOLUTIONS\' own company: its project rs-smart-official, its shop rs-smart-shop', () => {
   const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
   assert.equal(t.company.legalName, 'RS SMART SOLUTIONS');
   assert.equal(t.firebase.app.projectId, 'rs-smart-official');
-  assert.ok(!t.products.includes('shop') && !t.firebase.shop, 'shop later, when Google allows another project');
+  assert.equal(t.firebase.shop.projectId, 'rs-smart-shop', 'its own shop project, apart from the staff data');
   assert.equal(t.contact.email, 'info@rssmart.org');
 });
 
@@ -421,4 +421,18 @@ test('deploy: a company\'s own sales/ERP address is added to its hosting site (n
   assert.equal(P.validId('rssmart'), true);
   const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
   assert.equal(t.domains.sales, 'sales.rssmart.org', 'RsSmart\'s own Sales App is at sales.rssmart.org');
+});
+
+test('deploy: the shop\'s own address goes to the shop project, never the main website', () => {
+  const D = require('../saas/deploy.js');
+  assert.equal(D.shopDomain({ domains: { root: 'rssmart.org', shop: 'shop.rssmart.org', sales: 'sales.rssmart.org' } }), 'shop.rssmart.org');
+  assert.equal(D.shopDomain({ domains: { root: 'rssmart.org', shop: 'rssmart.org' } }), '', 'the root domain stays on the website');
+  assert.equal(D.shopDomain({ domains: { root: 'x.com', shop: 'x-shop.web.app' } }), '');
+  assert.equal(D.shopDomain({ domains: { root: 'x.com', shop: 'sales.x.com', sales: 'sales.x.com' } }), '', 'not the Sales App address');
+  const t = JSON.parse(fs.readFileSync(path.join(TENANTS, 'rssmart.json'), 'utf8'));
+  assert.equal(t.firebase.shop.projectId, 'rs-smart-shop');
+  assert.equal(t.company.shopName, 'RsSmart Store');
+  assert.ok(t.modules.includes('shop') && t.products.includes('shop'));
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'rssmart-site.yml'), 'utf8');
+  assert.doesNotMatch(yml, /CF_DOMAINS:[^\n]*(sales|shop)\.rssmart\.org/, 'Firebase serves sales. and shop.');
 });

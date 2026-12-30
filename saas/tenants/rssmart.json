@@ -7,7 +7,7 @@
     "nameWord": "RS",
     "shortName": "RSS",
     "shortAliases": [],
-    "shopName": "RsSmart"
+    "shopName": "RsSmart Store"
   },
   "android": {
     "appId": "org.rssmart.team",
@@ -24,25 +24,29 @@
       "webAppId": "1:140102679478:web:753866ad6bd74b8f4c5f17",
       "androidAppId": "1:140102679478:android:5b7e067ddd7093454c5f17",
       "androidApiKey": "AIzaSyDpyqwEWu-uzAhQ9jUZJW_V_yNJ86XwIcc"
+    },
+    "shop": {
+      "projectId": "rs-smart-shop"
     }
   },
   "domains": {
     "root": "rssmart.org",
     "sales": "sales.rssmart.org",
     "erp": "rs-smart-official.web.app",
-    "shop": "rssmart.org",
+    "shop": "shop.rssmart.org",
     "customerEmail": "customer.rssmart.org"
   },
   "modules": [
     "sales",
     "erp",
     "hr",
+    "shop",
     "pos",
     "whatsapp"
   ],
   "plan": {
-    "id": "sales+erp+pos+whatsapp",
-    "userLimit": 27
+    "id": "sales+erp+shop+pos+whatsapp",
+    "userLimit": 30
   },
   "invoice": {
     "name": "RS SMART SOLUTIONS",
@@ -64,6 +68,7 @@
   "products": [
     "sales",
     "erp",
+    "shop",
     "pos",
     "whatsapp"
   ],
