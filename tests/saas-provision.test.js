@@ -269,9 +269,11 @@ test('deployable: only live companies with their settings; never Sairah, the dem
   };
   try {
     write('zzlive-a', 'live'); write('zzlive-b', 'ready'); write('zzpaused', 'paused'); write('zznoshop', 'live', false);
-    assert.deepEqual(TN.deployable('all'), ['zzlive-a', 'zzlive-b']);
-    assert.deepEqual(TN.deployable('app'), ['zzlive-a', 'zzlive-b', 'zznoshop'], 'the app part needs only the app settings');
-    assert.deepEqual(TN.deployable('shop'), ['zzlive-a', 'zzlive-b']);
+    // Real companies (e.g. rssmart) may be live too: look only at the ones made here.
+    const mine = (list) => list.filter((id) => ids.includes(id));
+    assert.deepEqual(mine(TN.deployable('all')), ['zzlive-a', 'zzlive-b']);
+    assert.deepEqual(mine(TN.deployable('app')), ['zzlive-a', 'zzlive-b', 'zznoshop'], 'the app part needs only the app settings');
+    assert.deepEqual(mine(TN.deployable('shop')), ['zzlive-a', 'zzlive-b']);
     assert.deepEqual(TN.deployable('app', 'zzlive-b'), ['zzlive-b']);
     assert.ok(!TN.all().some((t) => t.id === 'sairah'));
     assert.ok(!TN.deployable('all').includes('demo'), 'the demo company (trial) is never deployed');
