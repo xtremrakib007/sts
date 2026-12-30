@@ -1,0 +1,63 @@
+{
+  "id": "rssmart",
+  "status": "setup",
+  "company": {
+    "legalName": "RS SMART SOLUTIONS",
+    "name": "RS SMART SOLUTIONS",
+    "nameWord": "RS",
+    "shortName": "RSS",
+    "shortAliases": [],
+    "shopName": "RsSmart"
+  },
+  "android": {
+    "appId": "org.rssmart.team",
+    "appName": "RSS"
+  },
+  "firebase": {
+    "app": {
+      "projectId": "rs-smart-official"
+    }
+  },
+  "domains": {
+    "root": "rssmart.org",
+    "sales": "rs-smart-official.web.app",
+    "erp": "rs-smart-official.web.app",
+    "shop": "rssmart.org",
+    "customerEmail": "customer.rssmart.org"
+  },
+  "modules": [
+    "sales",
+    "erp",
+    "hr",
+    "pos",
+    "whatsapp"
+  ],
+  "plan": {
+    "id": "sales+erp+pos+whatsapp",
+    "userLimit": 27
+  },
+  "invoice": {
+    "name": "RS SMART SOLUTIONS",
+    "branchName": "",
+    "address": "",
+    "phone": "",
+    "email": "",
+    "chequePayee": "RS SMART SOLUTIONS",
+    "bankAcc": "",
+    "bankName": ""
+  },
+  "contact": {
+    "email": "info@rssmart.org",
+    "address": ""
+  },
+  "locale": {
+    "country": "MY"
+  },
+  "products": [
+    "sales",
+    "erp",
+    "pos",
+    "whatsapp"
+  ],
+  "dataRegion": "asia-southeast1"
+}

@@ -207,7 +207,11 @@ function setupProject(t, kind, run, { billing, log = console.log }) {
     run('gcloud', ['projects', 'create', pid, `--name=${label}`.slice(0, 37), ...parentArgs(process.env)]);
   }
   step('billing');
-  run('gcloud', ['billing', 'projects', 'link', pid, `--billing-account=${billing}`]);
+  // A project that already has billing (linked by hand in Google Cloud, e.g. when the
+  // platform's billing account is full) keeps it.
+  const paid = String(run('gcloud', ['billing', 'projects', 'describe', pid, '--format=value(billingEnabled)'], { allowFail: true }) || '').trim();
+  if (/^true$/i.test(paid)) log(`  ${pid} already has billing: kept`);
+  else run('gcloud', ['billing', 'projects', 'link', pid, `--billing-account=${billing}`]);
   step('services');
   run('gcloud', ['services', 'enable', ...APIS, `--project=${pid}`]);
   step('Firebase');
