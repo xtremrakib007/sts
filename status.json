@@ -1,0 +1,70 @@
+{
+  "at": "2027-01-02T07:47:07.922Z",
+  "today": "2027-01-02",
+  "companies": [
+    {
+      "id": "sairah",
+      "name": "Sairah Trading Sdn Bhd",
+      "country": "MY",
+      "profileStatus": "active",
+      "project": "stfm-sales",
+      "error": "could not read its Firestore — give the Sairah service account \"Cloud Datastore Viewer\" on stfm-sales"
+    },
+    {
+      "id": "demo",
+      "name": "Demo Niaga Sdn Bhd",
+      "country": "BD",
+      "profileStatus": "trial",
+      "project": "demo-niaga-app",
+      "error": "could not read its Firestore — give the platform service account \"Cloud Datastore Viewer\" on demo-niaga-app"
+    },
+    {
+      "id": "rssmart-demo",
+      "name": "Maju Jaya Distributors Sdn Bhd",
+      "country": "MY",
+      "profileStatus": "setup",
+      "project": "rssmart-demo-app",
+      "error": "not set up yet"
+    },
+    {
+      "id": "rssmart",
+      "name": "RS SMART SOLUTIONS",
+      "country": "MY",
+      "profileStatus": "ready",
+      "project": "rs-smart-official",
+      "plan": {
+        "modules": [
+          "sales",
+          "erp",
+          "hr",
+          "pos",
+          "whatsapp"
+        ],
+        "userLimit": 27,
+        "status": "active",
+        "dueDate": "",
+        "graceDays": 7,
+        "message": ""
+      },
+      "standing": "active",
+      "lockDay": "",
+      "staff": 1,
+      "orders": 0,
+      "ordersWeek": 0,
+      "lastSignin": "",
+      "setup": {
+        "done": 0,
+        "total": 11,
+        "pct": 0
+      }
+    },
+    {
+      "id": "satulink",
+      "name": "SATULINK SOLUTIONS SDN BHD",
+      "country": "MY",
+      "profileStatus": "setup",
+      "project": "satulink-app",
+      "error": "not set up yet"
+    }
+  ]
+}
